@@ -929,6 +929,7 @@ export default {
     runOutcome: '结果',
     runSkipped: '已跳过（前序失败）',
     runDetail: '回放详情',
+    stepsUnreadable: '步骤明细读不出来（数据损坏或结构变更），不等于本次跑了 0 步',
     replayTitle: '回放录制',
     replayStopOnError: '遇错即停',
     replayStopOnErrorTip: '关闭后会跑完全部步骤并汇总成「部分通过」',

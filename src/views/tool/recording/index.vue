@@ -391,7 +391,17 @@
             {{ runDetail.succeeded }} / {{ runDetail.failed }} / {{ runDetail.skipped }}
           </span>
         </div>
-        <el-table :data="runDetail.steps" size="small" border max-height="360">
+        <!-- 明细读不出来 ≠ 跑了 0 步：两种事实两种界面（㊷①）。
+             计数（成功/失败/跳过）来自运行行本身，仍照常显示；只有步骤清单换成失败条。 -->
+        <el-alert
+          v-if="runDetail.stepsUnreadable"
+          type="error"
+          :closable="false"
+          show-icon
+          class="mb-2"
+          :title="t('recording.stepsUnreadable')"
+        />
+        <el-table v-else :data="runDetail.steps" size="small" border max-height="360">
           <el-table-column :label="t('recording.stepSeq')" prop="seq" width="60" align="center" />
           <el-table-column :label="t('recording.stepMethod')" prop="method" width="90" align="center" />
           <el-table-column :label="t('recording.stepPath')" prop="path" min-width="180" show-overflow-tooltip />

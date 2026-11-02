@@ -1,5 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as Pinia from 'pinia'
+import { errorHub } from '@/utils/errorHub'
+import { __resetPersistPromptForTest } from '@/utils/persistResult'
 
 // --- mocks for the store's collaborators ---
 const hoisted = vi.hoisted(() => {
@@ -7,8 +9,10 @@ const hoisted = vi.hoisted(() => {
   const cacheBacking: { value: unknown } = { value: null }
   const cache = {
     local: {
-      setJSON: vi.fn((_k: string, v: unknown) => {
+      // 生产形状（㉓）：`setJSON` 返回布尔、不抛——`true` 才等于"落进去了"
+      setJSON: vi.fn((_k: string, v: unknown): boolean => {
         cacheBacking.value = v
+        return true
       }),
       getJSON: vi.fn(() => cacheBacking.value),
       remove: vi.fn(() => {
@@ -48,11 +52,19 @@ function makeView(overrides: Partial<View> & { path: string }): View {
 describe('store/modules/tagsView', () => {
   beforeEach(() => {
     hoisted.settings.tagsViewPersist = true
-    hoisted.cache.local.setJSON.mockClear()
+    hoisted.cache.local.setJSON.mockClear().mockImplementation((): boolean => true)
     hoisted.cache.local.getJSON.mockClear()
     hoisted.cache.local.remove.mockClear()
     hoisted.cacheBacking.value = null
+    __resetPersistPromptForTest()
+    errorHub.clear()
+    errorHub.setToastHandler(() => {})
     Pinia.setActivePinia(Pinia.createPinia())
+  })
+
+  afterEach(() => {
+    errorHub.setToastHandler(null)
+    errorHub.clear()
   })
 
   it('addView pushes a visited view (deduped by path) and caches it', () => {
@@ -296,5 +308,47 @@ describe('store/modules/tagsView', () => {
     const before = store.visitedViews.map((v: View) => v.path)
     store.sortViews(1, 0)
     expect(store.visitedViews.map((v: View) => v.path)).toEqual(before)
+  })
+
+  // ---------------------------------------------------------------------------
+  // b126 ⑤：标签页持久化的结局必须被消费——整排标签在下次访问消失是用户能感觉到的损失
+  // ---------------------------------------------------------------------------
+
+  it('持久化写失败（配额满/隐私模式）：标签当场仍在，但必须说一句且只说一句', () => {
+    const store = useTagsViewStore()
+    hoisted.cache.local.setJSON.mockReturnValue(false)
+    store.addView(makeView({ path: '/a', name: 'A', fullPath: '/a', meta: { title: 'Alpha' } }))
+    store.addView(makeView({ path: '/b', name: 'B', fullPath: '/b', meta: { title: 'Beta' } }))
+
+    expect(store.visitedViews.map((v: View) => v.path)).toEqual(['/a', '/b'])
+    expect(errorHub.issues).toHaveLength(1)
+    expect(errorHub.issues[0].level).toBe('warning')
+    expect(errorHub.issues[0].count).toBe(1)
+  })
+
+  it('持久化写成功：照旧静默（不因为"加了保险"就多话）', () => {
+    const store = useTagsViewStore()
+    store.addView(makeView({ path: '/a', name: 'A', fullPath: '/a', meta: { title: 'Alpha' } }))
+    expect(hoisted.cache.local.setJSON).toHaveBeenCalled()
+    expect(errorHub.issues).toEqual([])
+  })
+
+  it('关闭标签写失败同样要说出来（否则"下次还在"的承诺静默破裂）', () => {
+    const store = useTagsViewStore()
+    const v = makeView({ path: '/a', name: 'A', fullPath: '/a', meta: { title: 'Alpha' } })
+    store.addView(v)
+    hoisted.cache.local.setJSON.mockReturnValue(false)
+    store.delView(v)
+    expect(store.visitedViews).toEqual([])
+    expect(errorHub.issues).toHaveLength(1)
+  })
+
+  it('未开启持久化（tagsViewPersist=false）：既不写也不提示（没有承诺就没有失败）', () => {
+    hoisted.settings.tagsViewPersist = false
+    hoisted.cache.local.setJSON.mockReturnValue(false)
+    const store = useTagsViewStore()
+    store.addView(makeView({ path: '/a', name: 'A', fullPath: '/a', meta: { title: 'Alpha' } }))
+    expect(hoisted.cache.local.setJSON).not.toHaveBeenCalled()
+    expect(errorHub.issues).toEqual([])
   })
 })

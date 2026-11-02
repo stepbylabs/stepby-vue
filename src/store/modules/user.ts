@@ -1,5 +1,4 @@
 import router from '@/router'
-import cache from '@/plugins/cache'
 import { ElMessageBox } from 'element-plus'
 import { login, logout, getInfo } from '@/api/login'
 import { getToken, setToken, removeToken } from '@/utils/auth'
@@ -198,8 +197,8 @@ const useUserStore = defineStore('user', {
       // B4 强制改密标志：后端按强改开关 +（初始密码未改 || 密码过期）算好下发，
       // 前端只落库（缺字段视为 false，fail-safe ⇒ 开关关闭时零行为变化）
       this.mustChangePassword = res.mustChangePassword === true
-      cache.session.set('pwdChrtype', res.pwdChrtype || '0')
-      // P1 修复: 同步更新 passwordRule 模块级 ref，确保登录后规则实时生效
+      // 密码字符规则的会话落库只有 `setPwdChrType` 这一条来路（它同时推进内存镜像并消费写入结局）；
+      // 这里再写一次就是第二份无人消费结局的写入点。
       setPwdChrType(res.pwdChrtype || '0')
       /* B4 强制改密：开关开启时不可跳过（区别于下方软提示 confirm），只引导到改密页 */
       if (this.mustChangePassword) {

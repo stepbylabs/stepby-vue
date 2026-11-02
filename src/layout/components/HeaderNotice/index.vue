@@ -80,11 +80,7 @@
           class="right-menu-item hover-effect notice-trigger"
           role="button"
           tabindex="0"
-          :aria-label="
-            unreadCount > 0
-              ? t('layout.headerNotice.ariaWithUnread', { count: unreadCount })
-              : t('layout.headerNotice.ariaNoUnread')
-          "
+          :aria-label="triggerAriaLabel"
           @mouseenter="onNoticeEnter"
           @mouseleave="onNoticeLeave"
           @click="toggleNotice"
@@ -94,6 +90,15 @@
           <Transition name="fade">
             <span v-if="unreadCount > 0" class="notice-badge" aria-hidden="true">{{ unreadCount }}</span>
           </Transition>
+          <!-- 角标是上一次成功取数的值：刷新失败时它仍是旧数。弹层里已有"非最新 + 重试"，
+               但弹层是关着的——铃铛上必须留一个常驻记号，否则旧值被当成现状（㊷①/b90②）。 -->
+          <span
+            v-if="noticeLoadFailed"
+            class="notice-stale-dot"
+            data-test="notice-stale-dot"
+            :title="t('layout.headerNotice.staleDotLabel')"
+            aria-hidden="true"
+          ></span>
         </div>
       </template>
     </el-popover>
@@ -109,6 +114,7 @@ import type { SysNotice } from '@/types/api/system/notice'
 import useNotificationStore from '@/store/modules/notification'
 import useNoticeStore from '@/store/modules/notice'
 import modal from '@/plugins/modal'
+import { notifyOnce } from '@/utils/persistResult'
 import { isImeComposing } from '@/utils/keyboard'
 // 动效优化：通知列表增删/已读时 FLIP 过渡（Vue 原生 transition-group，零依赖）
 
@@ -128,6 +134,14 @@ const noticeList = computed(() => noticeStore.topNotices)
 const unreadCount = computed(() => noticeStore.unreadCount)
 const noticeLoading = computed(() => noticeStore.loading)
 const noticeLoadFailed = computed(() => noticeStore.loadFailed)
+// 铃铛的可访问名：取数失败时把"数字可能不是最新"一并读出来——读屏用户同样不能把旧值当现状（㊷①）
+const triggerAriaLabel = computed(() => {
+  const base =
+    unreadCount.value > 0
+      ? t('layout.headerNotice.ariaWithUnread', { count: unreadCount.value })
+      : t('layout.headerNotice.ariaNoUnread')
+  return noticeLoadFailed.value ? `${base}${t('layout.headerNotice.ariaStaleSuffix')}` : base
+})
 const noticeVisible = ref<boolean>(false)
 const noticeLeaveTimer = ref<ReturnType<typeof setTimeout> | null>(null)
 // FE-004：保存 popper 元素引用，用于卸载时移除事件监听器
@@ -221,12 +235,31 @@ function onNoticeEnter(): void {
 function toggleNotice(): void {
   // U13 优化：用户首次点击/Enter 铃铛时按需请求浏览器通知权限（替代加载时自动请求）
   // 改为 click/Enter 触发，符合 Chrome 86+ user activation 策略
-  if (!noticeVisible.value) {
-    useNotificationStore()
-      .requestBrowserPermission()
-      .catch(() => {})
-  }
-  noticeVisible.value = !noticeVisible.value
+  const willOpen = !noticeVisible.value
+  noticeVisible.value = willOpen
+  if (willOpen) askDesktopNotifyPermission()
+}
+
+/** 桌面通知权限的会话内去重键（只说一次，避免每次开铃铛都补一句） */
+const DESKTOP_NOTIFY_SIGNAL = 'header-notice-desktop-permission'
+
+/**
+ * 请求桌面通知权限，并把**结局**说出口。
+ *
+ * 原先 `.catch(() => {})` 连同返回的布尔值一起丢进黑洞：权限被拒 / 该内核根本不支持
+ * `Notification` 时，桌面通知再也不来，而界面一声不吭——用户以为"公告会弹到系统里"（㊷①）。
+ * 弹层开关不等待权限对话框：点铃铛的当场反应必须还在（那是界面态，不是持久化承诺）。
+ */
+function askDesktopNotifyPermission(): void {
+  useNotificationStore()
+    .requestBrowserPermission()
+    .then((granted: boolean) => {
+      if (!granted) notifyOnce(DESKTOP_NOTIFY_SIGNAL, t('layout.headerNotice.desktopNotifyOff'))
+    })
+    .catch(() => {
+      // 意外拒绝与"用户没给权限"对用户是同一句话（走同一条出口，b125 ⑤）
+      notifyOnce(DESKTOP_NOTIFY_SIGNAL, t('layout.headerNotice.desktopNotifyOff'))
+    })
 }
 
 // 鼠标离开铃铛区域
@@ -287,6 +320,18 @@ async function markAllRead(): Promise<void> {
     min-width: 17px;
     text-align: center;
     white-space: nowrap;
+    pointer-events: none;
+  }
+  /* 刷新失败的常驻记号：放在铃铛左侧，避免与右侧红色未读角标叠在一起读成"又多一条"。
+     用 scoped SCSS 而不是工具类：需要边框配色随主题变量、并与角标共用同一套绝对定位。 */
+  .notice-stale-dot {
+    position: absolute;
+    top: 8px;
+    left: -4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--el-color-warning);
     pointer-events: none;
   }
 }

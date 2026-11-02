@@ -263,6 +263,8 @@ import { handleThemeStyle } from '@/utils/theme'
 import modal from '@/plugins/modal'
 import cache from '@/plugins/cache'
 import ThemeEditor from '@/components/ThemeEditor/index.vue'
+import { LAYOUT_SETTING_KEY } from '@/utils/layoutSnapshot'
+import { TAGS_VIEW_PERSIST_KEY } from '@/store/modules/tagsView'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -389,29 +391,18 @@ watch(
 function saveSetting(): void {
   modal.loading(t('layout.settings.savingTip'))
   if (!settingsStore.tagsViewPersist) {
-    cache.local.remove('tags-view-visited')
+    cache.local.remove(TAGS_VIEW_PERSIST_KEY)
   }
-  const layoutSetting = {
-    navType: settingsStore.navType,
-    tagsView: settingsStore.tagsView,
-    tagsIcon: settingsStore.tagsIcon,
-    tagsViewStyle: settingsStore.tagsViewStyle,
-    tagsViewPersist: settingsStore.tagsViewPersist,
-    fixedHeader: settingsStore.fixedHeader,
-    sidebarLogo: settingsStore.sidebarLogo,
-    dynamicTitle: settingsStore.dynamicTitle,
-    footerVisible: settingsStore.footerVisible,
-    sideTheme: settingsStore.sideTheme,
-    theme: settingsStore.theme
-  }
-  cache.local.set('layout-setting', JSON.stringify(layoutSetting))
+  // b150：改造前这里是第二份手写快照（也是唯一字段齐全的那份，另两份各少一个字段）。
+  // 写出统一走 store 的唯一通道，失败的可见提示由通道经 errorHub 给一条，不在此重复弹。
+  settingsStore.persistLayoutSetting()
   timers.value.push(setTimeout(() => modal.closeLoading(), 1000))
 }
 
 function resetSetting(): void {
-  cache.local.remove('tags-view-visited')
+  cache.local.remove(TAGS_VIEW_PERSIST_KEY)
   modal.loading(t('layout.settings.resettingTip'))
-  cache.local.remove('layout-setting')
+  cache.local.remove(LAYOUT_SETTING_KEY)
   timers.value.push(
     setTimeout(() => {
       window.location.reload()

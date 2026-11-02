@@ -6,7 +6,8 @@
         effect="dark"
         :content="showSearch ? t('rightToolbar.hideSearch') : t('rightToolbar.showSearch')"
         placement="top"
-        v-if="search" >
+        v-if="search"
+      >
         <!-- search 为 prop 名（是否显示检索图标），此前误写为 "searc" 导致按钮永不渲染 -->
         <el-button
           circle
@@ -27,7 +28,8 @@
         effect="dark"
         :content="t('rightToolbar.columns')"
         placement="top"
-        v-if="Object.keys(columns).length > 0" >
+        v-if="Object.keys(columns).length > 0"
+      >
         <el-button
           circle
           icon="Menu"
@@ -35,11 +37,7 @@
           @click="showColumn()"
           v-if="showColumnsType === 'transfer'"
         />
-        <el-dropdown
-          trigger="click"
-          :hide-on-click="false"
-          class="pl-3"
-          v-if="showColumnsType === 'checkbox'" >
+        <el-dropdown trigger="click" :hide-on-click="false" class="pl-3" v-if="showColumnsType === 'checkbox'">
           <el-button circle icon="Menu" :aria-label="t('rightToolbar.columns')" />
           <template #dropdown>
             <el-dropdown-menu>
@@ -65,7 +63,8 @@
         :titles="[t('rightToolbar.show'), t('rightToolbar.hide')]"
         v-model="value"
         :data="transferData"
-        @change="dataChange" ></el-transfer>
+        @change="dataChange"
+      ></el-transfer>
     </el-dialog>
   </div>
 </template>
@@ -74,6 +73,7 @@
 /* eslint-disable vue/no-mutating-props */
 import cache from '@/plugins/cache'
 import { printTable, type PrintColumn } from '@/utils/printTable'
+import { reportPersistUnavailable, reportPersistWrite } from '@/utils/persistResult'
 import type { TableShowColumns } from '@/types/api/common'
 
 /** 列项（扩展 TableShowColumns，增加 key/prop 用于打印与筛选） */
@@ -235,22 +235,23 @@ function showColumn(): void {
 
 // 如果传入了 storageKey，从 localStorage 恢复列显隐状态
 if (props.storageKey) {
-  try {
-    const saved = cache.local.getJSON(props.storageKey) as Record<string, unknown> | null
-    if (saved && typeof saved === 'object') {
-      const columns = props.columns as ColumnsProp
-      if (Array.isArray(columns)) {
-        columns.forEach((col: TableColumnItem, index: number) => {
-          if (saved[index] !== undefined) col.visible = saved[index] as boolean
-        })
-      } else {
-        Object.keys(columns).forEach((key) => {
-          if (saved[key] !== undefined) columns[key].visible = saved[key] as boolean
-        })
-      }
+  // `cache.local.getJSON` 不抛错（脏数据由通道自己清理并返回 null），所以原先的 try/catch
+  // 是结构上不可达的分支；"读不到"与"读不出来"要分开说，后者用存储可用性判定（㊷①）。
+  const saved = cache.local.getJSON(props.storageKey) as Record<string, unknown> | null
+  if (saved && typeof saved === 'object') {
+    const columns = props.columns as ColumnsProp
+    if (Array.isArray(columns)) {
+      columns.forEach((col: TableColumnItem, index: number) => {
+        if (saved[index] !== undefined) col.visible = saved[index] as boolean
+      })
+    } else {
+      Object.keys(columns).forEach((key) => {
+        if (saved[key] !== undefined) columns[key].visible = saved[key] as boolean
+      })
     }
-  } catch (e) {
-    if (import.meta.env.DEV) console.warn('Failed to read column visibility config:', e)
+  } else {
+    // 没有可读出的记忆时，只有存储**确实不可用**才提示——从没有勾选过列的用户不该被通知"设置丢了"
+    reportPersistUnavailable(props.storageKey)
   }
 }
 if (props.showColumnsType === 'transfer') {
@@ -296,23 +297,21 @@ function toggleCheckAll(): void {
 }
 
 // 将当前列显隐状态持久化到 localStorage
-function saveStorage(): void {
-  if (!props.storageKey) return
-  try {
-    const state: { [key: string]: boolean } = {}
-    if (Array.isArray(props.columns)) {
-      props.columns.forEach((col: TableShowColumns, index: number) => {
-        state[index] = col.visible
-      })
-    } else {
-      Object.keys(props.columns).forEach((key) => {
-        state[key] = props.columns[key].visible
-      })
-    }
-    cache.local.setJSON(props.storageKey, state)
-  } catch (e) {
-    if (import.meta.env.DEV) console.warn('Failed to save column visibility config:', e)
+function saveStorage(): boolean {
+  if (!props.storageKey) return true
+  const state: { [key: string]: boolean } = {}
+  if (Array.isArray(props.columns)) {
+    props.columns.forEach((col: TableShowColumns, index: number) => {
+      state[index] = col.visible
+    })
+  } else {
+    Object.keys(props.columns).forEach((key) => {
+      state[key] = props.columns[key].visible
+    })
   }
+  // 勾选本身是当场生效的界面态，保留给用户；这里消费的是"下次访问还记不记得"这个承诺（b126 ⑤）：
+  // 写不进去时必须说一句话，否则未勾选的列下次全回来，用户完全不知道原因。
+  return reportPersistWrite(props.storageKey, cache.local.setJSON(props.storageKey, state)) === 'ok'
 }
 </script>
 

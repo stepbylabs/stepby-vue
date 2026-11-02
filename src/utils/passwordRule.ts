@@ -12,6 +12,7 @@
 
 import cache from '@/plugins/cache'
 import i18n from '@/i18n'
+import { reportPersistWrite } from '@/utils/persistResult'
 
 // 密码限制类型（模块级 ref，初次从 cache 读取；后续登录后通过 setPwdChrType 同步）
 const pwdChrType: Ref<string> = ref(cache.session.get('pwdChrtype') || '0')
@@ -23,7 +24,9 @@ const pwdChrType: Ref<string> = ref(cache.session.get('pwdChrtype') || '0')
 export function setPwdChrType(val: string): void {
   const v = val || '0'
   pwdChrType.value = v
-  cache.session.set('pwdChrtype', v)
+  // 会话存储写不进去（隐私模式）时，刷新后规则会退回登录前的值——这句只能由写入结局说（b126 ⑤）。
+  // 本次会话的规则仍以接口响应为准，所以内存镜像照常推进。
+  reportPersistWrite('pwdChrtype', cache.session.set('pwdChrtype', v))
 }
 
 // 各类型对应的正则、错误提示（使用函数确保 i18n 响应式）

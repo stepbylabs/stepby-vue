@@ -15,6 +15,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { errorHub } from '@/utils/errorHub'
+import { __resetPersistPromptForTest } from '@/utils/persistResult'
 
 const hoisted = vi.hoisted(() => ({
   topNotices: [] as unknown[],
@@ -24,7 +26,8 @@ const hoisted = vi.hoisted(() => ({
   refreshTopNotices: vi.fn(() => Promise.resolve()),
   markRead: vi.fn(() => Promise.resolve()),
   markAllUnreadRead: vi.fn(() => Promise.resolve()),
-  requestBrowserPermission: vi.fn(() => Promise.resolve()),
+  // 生产形状（㉓）：`requestBrowserPermission(): Promise<boolean>`，缺省=已授权
+  requestBrowserPermission: vi.fn((): Promise<boolean> => Promise.resolve(true)),
   msgError: vi.fn(),
   msgSuccess: vi.fn(),
   open: vi.fn()
@@ -60,6 +63,12 @@ vi.mock('@/plugins/modal', () => ({
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (k: string) => k })
+}))
+
+// 提示的唯一出口 `persistResult` 经 `@/i18n` 的全局实例取文案；本文件的 vue-i18n 是最小桩，
+// 真实 i18n 单例（createI18n）在这里起不来，所以同样桩成"键名即文案"。
+vi.mock('@/i18n', () => ({
+  default: { global: { t: (k: string) => k } }
 }))
 
 vi.mock('./DetailView.vue', () => ({
@@ -149,10 +158,15 @@ describe('layout/components/HeaderNotice', () => {
       hoisted.open
     ])
       fn.mockClear()
+    // 桌面通知那句走 persistResult 的会话内去重（`notifyOnce`），去重表住在模块里 ⇒
+    // 用例之间必须各自从头计，否则"只说一次"会被上一轮的记录洗成恒绿
+    __resetPersistPromptForTest()
+    errorHub.clear()
   })
 
   afterEach(() => {
     vi.useRealTimers()
+    errorHub.clear()
   })
 
   it('noticeTagType：1=warning、2=success、其余/undefined=info', async () => {
@@ -218,6 +232,53 @@ describe('layout/components/HeaderNotice', () => {
     api(vm).toggleNotice()
     await nextTick()
     expect(hoisted.requestBrowserPermission).toHaveBeenCalledTimes(2)
+  })
+
+  it('权限没给（含意外拒绝）：必须经 errorHub 说一句，且同一会话只说一次', async () => {
+    // 立案的旧形状是 `.catch(() => {})` 把布尔结局和拒绝一起丢进黑洞 ⇒ 桌面通知再也不来，
+    // 界面一声不吭（㊷①）。三条腿各自承重：拒绝值 / 拒绝异常 / granted 对照，
+    // 每腿前都清一次去重表与 hub，否则同键去重会让后一条恒绿（那测的是运气，不是判据）。
+    const vm = factory()
+    await nextTick()
+
+    hoisted.requestBrowserPermission.mockReturnValueOnce(Promise.resolve(false))
+    api(vm).toggleNotice()
+    await flushPromises()
+    expect(api(vm).noticeVisible).toBe(true)
+    expect(errorHub.issues).toHaveLength(1)
+    expect(errorHub.issues[0].level).toBe('warning')
+    expect(errorHub.issues[0].message).toBe('layout.headerNotice.desktopNotifyOff')
+
+    // 再开一次仍然没给 ⇒ 同一会话不补第二句（去重住在 persistResult）
+    hoisted.requestBrowserPermission.mockReturnValueOnce(Promise.resolve(false))
+    api(vm).toggleNotice()
+    await nextTick()
+    api(vm).toggleNotice()
+    await flushPromises()
+    expect(errorHub.issues).toHaveLength(1)
+
+    // 拒绝分支与"用户没给权限"是同一种结局、同一句话（b125 ⑤：同一次失败只许一条提示）
+    __resetPersistPromptForTest()
+    errorHub.clear()
+    hoisted.requestBrowserPermission.mockImplementationOnce(() => Promise.reject(new Error('insecure context')))
+    api(vm).toggleNotice()
+    await nextTick()
+    api(vm).toggleNotice()
+    await flushPromises()
+    expect(errorHub.issues).toHaveLength(1)
+    expect(errorHub.issues[0].message).toBe('layout.headerNotice.desktopNotifyOff')
+
+    // 对照组： granted 时不得凭空多说一句。必须先证"这一次真的展开了"（权限请求确已发出），
+    // 否则"没多说一句"可以被"根本没请求"满足——那是把按钮失灵读成闸门生效（前言 ⑭）。
+    __resetPersistPromptForTest()
+    errorHub.clear()
+    hoisted.requestBrowserPermission.mockReturnValueOnce(Promise.resolve(true))
+    api(vm).toggleNotice()
+    await nextTick()
+    api(vm).toggleNotice()
+    await flushPromises()
+    expect(api(vm).noticeVisible).toBe(true)
+    expect(errorHub.issues).toEqual([])
   })
 
   it('Esc 键在可见时关闭、不可见时不动作', async () => {

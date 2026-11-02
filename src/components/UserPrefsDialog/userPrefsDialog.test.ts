@@ -109,7 +109,15 @@ describe('用户偏好保存：持久化结局必须可见（b141）', () => {
     expect(w.findComponent({ name: 'ElDialogStub' }).props('modelValue')).toBe(false)
   })
 
-  it('落盘失败 ⇒ 警告"本次会话生效、下次启动恢复原值"，不得报成功', async () => {
+  /**
+   * b150（b125 ⑤）：同一次失败只许一条提示。
+   *
+   * 改造前这里会自己补一句 `saveNotPersisted`，而 store 侧的唯一出口在结局为 false 时
+   * 已经经 `errorHub` 说了"浏览器没能保存「用户偏好设置」…"——两句措辞不同、去重各一套，
+   * 用户看到的是同一件事弹两次。现在对话框只保留**成功**话术的闸（失败时不得报成功），
+   * 失败那句话由通道说。`msgWarning` 不得被调用是这一条的判据，不是"顺手没断言"。
+   */
+  it('落盘失败 ⇒ 不得报成功，也不得自己补第二句（失败由唯一出口说）', async () => {
     hoisted.updateUserPrefs.mockReturnValue(false)
     const w = await mountOpen()
 
@@ -117,8 +125,9 @@ describe('用户偏好保存：持久化结局必须可见（b141）', () => {
     await flushPromises()
 
     expect(hoisted.msgSuccess).not.toHaveBeenCalled()
-    expect(hoisted.msgWarning).toHaveBeenCalledTimes(1)
-    expect(hoisted.msgWarning.mock.calls[0][0]).toBe('userPrefs.saveNotPersisted')
+    expect(hoisted.msgWarning, '同一次失败只许一条提示（b125 ⑤）').not.toHaveBeenCalled()
+    // 偏好本次会话已生效 ⇒ 对话框照常关闭（失败不等于"这次操作没做"）
+    expect(w.findComponent({ name: 'ElDialogStub' }).props('modelValue')).toBe(false)
   })
 
   it('提交的是整份表单偏好（不是丢字段的部分更新），并关闭对话框', async () => {

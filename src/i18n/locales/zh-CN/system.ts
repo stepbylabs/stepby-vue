@@ -1694,8 +1694,7 @@ export default {
     tzUTC: '协调世界时',
     cancel: '取消',
     save: '保存',
-    saveSuccess: '偏好设置已保存',
-    saveNotPersisted: '偏好已在本会话生效，但未能保存到本地存储（下次启动会恢复原值）'
+    saveSuccess: '偏好设置已保存'
   },
   rp: {
     searchByName: '按名称搜索',

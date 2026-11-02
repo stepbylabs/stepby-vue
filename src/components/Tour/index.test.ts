@@ -13,8 +13,11 @@ import { h, nextTick } from 'vue'
 import type { SetupContext } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { errorHub } from '@/utils/errorHub'
+import { __resetPersistPromptForTest } from '@/utils/persistResult'
 
-const hoisted = vi.hoisted(() => ({ localSet: vi.fn() }))
+// 生产形状：`cache.local.set` 返回布尔、**不抛**（㉓）；写不进去时返回 false。
+const hoisted = vi.hoisted(() => ({ localSet: vi.fn((): boolean => true) }))
 
 vi.mock('@/plugins/cache', () => ({
   default: { local: { set: hoisted.localSet, get: () => null } }
@@ -70,7 +73,10 @@ function btnByText(wrapper: ReturnType<typeof factory>, text: string) {
 
 describe('components/Tour', () => {
   beforeEach(() => {
-    hoisted.localSet.mockClear()
+    hoisted.localSet.mockReset().mockReturnValue(true)
+    __resetPersistPromptForTest()
+    errorHub.clear()
+    errorHub.setToastHandler(() => {})
     // 造目标元素 + 记录 scrollIntoView
     for (const cls of ['tour-target-a', 'tour-target-b', 'tour-target-c']) {
       const el = document.createElement('div')
@@ -84,6 +90,8 @@ describe('components/Tour', () => {
 
   afterEach(() => {
     document.body.innerHTML = ''
+    errorHub.setToastHandler(null)
+    errorHub.clear()
   })
 
   it('visible=false 不渲染；true 渲染并显示首步与计数', async () => {
@@ -133,6 +141,50 @@ describe('components/Tour', () => {
     await nextTick()
     expect(hoisted.localSet).toHaveBeenCalledWith('k-tour', 'skipped')
     expect(w.emitted('skip')).toHaveLength(1)
+  })
+
+  // ---------------------------------------------------------------------------
+  // b126 ⑤：完成/跳过标记的写入结局必须可见——标记没落盘 = 引导下次还会自动弹，
+  // 而用户明明点过"跳过"。弹层当场关掉是界面态（把用户困在引导里不是失败该有的结局）。
+  // ---------------------------------------------------------------------------
+
+  it('标记写失败（配额满）：必须说一句，且仍让用户退出引导', async () => {
+    hoisted.localSet.mockReturnValueOnce(false)
+    const w = factory({ storageKey: 'k-tour-fail' })
+    await nextTick()
+    btnByText(w, 'Skip')!.trigger('click')
+    await nextTick()
+    expect(hoisted.localSet).toHaveBeenCalledWith('k-tour-fail', 'skipped')
+    expect(w.emitted('skip')).toHaveLength(1)
+    expect(w.emitted('update:visible')?.at(-1)).toEqual([false])
+    expect(errorHub.issues).toHaveLength(1)
+    expect(errorHub.issues[0].level).toBe('warning')
+    w.unmount()
+  })
+
+  it('同一个键反复写失败只说一次（去重在唯一出口里，不在组件里）', async () => {
+    hoisted.localSet.mockReturnValue(false)
+    const w = factory({ storageKey: 'k-tour-storm' })
+    await nextTick()
+    btnByText(w, 'Skip')!.trigger('click')
+    await nextTick()
+    await w.setProps({ visible: true })
+    await nextTick()
+    btnByText(w, 'Skip')!.trigger('click')
+    await nextTick()
+    expect(hoisted.localSet).toHaveBeenCalledTimes(2)
+    expect(errorHub.issues).toHaveLength(1)
+    expect(errorHub.issues[0].count).toBe(1)
+    w.unmount()
+  })
+
+  it('写成功照旧：不说任何话', async () => {
+    const w = factory({ storageKey: 'k-tour-ok' })
+    await nextTick()
+    btnByText(w, 'Skip')!.trigger('click')
+    await nextTick()
+    expect(errorHub.issues).toEqual([])
+    w.unmount()
   })
 
   it('无 storageKey 时 skip 不写缓存', async () => {

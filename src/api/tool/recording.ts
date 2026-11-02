@@ -75,8 +75,14 @@ export interface OpReplayRun {
   finishedAt?: string | null
 }
 
-/** 运行详情（运行 + 逐步骤） */
-export type OpReplayRunDetail = OpReplayRun & { steps: OpReplayStep[] }
+/**
+ * 运行详情（运行 + 逐步骤）。
+ *
+ * `stepsUnreadable` 是后端给的第**三**种事实：`true` = 明细**读不出来**（脏数据 / 结构变更），
+ * `false` + `steps` 为空 = 这一次真跑了 0 步。两者必须画成两种界面（AGENTS ㊷①）——
+ * 少了这个字段，一次解码失败就会显示成"跑了但没有步骤"，而 succeeded/failed 仍在计数。
+ */
+export type OpReplayRunDetail = OpReplayRun & { steps: OpReplayStep[]; stepsUnreadable: boolean }
 
 /** 预检渲染的一步 */
 export interface OpStepPreview {

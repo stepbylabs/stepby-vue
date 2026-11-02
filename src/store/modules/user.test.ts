@@ -159,7 +159,9 @@ describe('store/modules/user', () => {
     expect(store.nickName).toBe('Bobby')
     // empty avatar -> local default asset
     expect(store.avatar).toBe('/default-avatar.png')
-    expect(cacheSessionSet).toHaveBeenCalledWith('pwdChrtype', '2')
+    // 会话键 `pwdChrtype` 只有 `setPwdChrType` 一条来路（它会消费写入结局）；
+    // store 自己再写一次 = 第二份没人接住结局的写入点 ⇒ 必须 0 次
+    expect(cacheSessionSet).not.toHaveBeenCalled()
     expect(setPwdChrType).toHaveBeenCalledWith('2')
   })
 
@@ -253,8 +255,8 @@ describe('store/modules/user', () => {
     expect(store.permissions).toEqual([])
     expect(store.id).toBe('')
     expect(store.name).toBe('')
-    // no pwdChrtype -> default '0'
-    expect(cacheSessionSet).toHaveBeenCalledWith('pwdChrtype', '0')
+    // no pwdChrtype -> default '0'（同样只经 setPwdChrType 落库，store 不自行写会话键）
+    expect(cacheSessionSet).not.toHaveBeenCalled()
     expect(setPwdChrType).toHaveBeenCalledWith('0')
   })
 

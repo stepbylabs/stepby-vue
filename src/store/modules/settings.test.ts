@@ -2,21 +2,27 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 
-const DEFAULT_SETTINGS = {
-  title: 'App',
-  sideTheme: 'theme-auto',
-  showSettings: true,
-  navType: 1,
-  tagsView: true,
-  tagsViewPersist: false,
-  tagsIcon: false,
-  tagsViewStyle: 'card',
-  fixedHeader: true,
-  sidebarLogo: true,
-  dynamicTitle: false,
-  footerVisible: false,
-  footerContent: 'Footer'
-}
+// `DEFAULT_SETTINGS` 必须住在 vi.hoisted 里：mock 工厂在**第一个 import 求值时**就要跑，
+// 而本文件顶部有静态 import（layoutSnapshot / sideTheme 都会拉起 @/settings）。写成普通
+// top-level const 的话，谁在文件顶部新加一条 import 就撞 TDZ（b150 实测红在
+// "Cannot access 'DEFAULT_SETTINGS' before initialization"）。
+const { DEFAULT_SETTINGS } = vi.hoisted(() => ({
+  DEFAULT_SETTINGS: {
+    title: 'App',
+    sideTheme: 'theme-auto',
+    showSettings: true,
+    navType: 1,
+    tagsView: true,
+    tagsViewPersist: false,
+    tagsIcon: false,
+    tagsViewStyle: 'card',
+    fixedHeader: true,
+    sidebarLogo: true,
+    dynamicTitle: false,
+    footerVisible: false,
+    footerContent: 'Footer'
+  }
+}))
 
 vi.mock('@/settings', () => ({ default: { ...DEFAULT_SETTINGS } }))
 
@@ -67,7 +73,15 @@ const { applyDynamicTitle, handleThemeStyle, cacheMock, matchMediaMock } = vi.ho
 vi.mock('@/utils/dynamicTitle', () => ({ applyDynamicTitle }))
 vi.mock('@/utils/theme', () => ({ handleThemeStyle }))
 vi.mock('@/plugins/cache', () => ({ default: cacheMock }))
+// b150：persistLayoutSetting 现在经 `utils/layoutSnapshot` → `utils/persistResult` 这条唯一出口，
+// 写不进时由出口取文案并经 errorHub 留痕。这里接管两者，避免把整套 i18n/element-plus 拉进本文件
+// 的模块图（本用例判的是快照形状与结局，不是文案解析；措辞与去重由 persistResult 那两个文件判）。
+vi.mock('@/i18n', () => ({ default: { global: { t: (key: string) => key } } }))
+const { errorHubMock } = vi.hoisted(() => ({ errorHubMock: { report: vi.fn() } }))
+vi.mock('@/utils/errorHub', () => ({ errorHub: errorHubMock }))
 
+import { LAYOUT_SETTING_KEY, LAYOUT_SETTING_KEYS } from '@/utils/layoutSnapshot'
+import { hasUserChosenSideTheme } from '@/utils/sideTheme'
 import { DEFAULT_USER_PREFS } from '@/utils/userPrefs'
 
 async function loadSettingsStore() {
@@ -75,6 +89,21 @@ async function loadSettingsStore() {
   vi.resetModules()
   const mod = await import('./settings')
   return mod.default()
+}
+
+/**
+ * 落盘判据：通道现在走 `cache.local.setJSON`（b150 之前 store 用 `set(key, JSON.stringify())`），
+ * 所以"写没写"必须两条 API 一起数。只数其中一条的话，那三条 `not.toHaveBeenCalled()` 会在
+ * 实现换 API 之后**恒成立**——结构性打不中的负控制比没判更坏，它看起来在保护（AGENTS ⑥/⑬）。
+ */
+function layoutWrites(): number {
+  const hit = (calls: unknown[][]) => calls.filter((c) => c[0] === LAYOUT_SETTING_KEY).length
+  return hit(cacheMock.local.set.mock.calls) + hit(cacheMock.local.setJSON.mock.calls)
+}
+
+/** 存储里真实的布局快照（判内容，不判哪个 API 被调——API 名是实现细节） */
+function persistedLayout(): Record<string, unknown> {
+  return JSON.parse(cacheMock.local._store[LAYOUT_SETTING_KEY]) as Record<string, unknown>
 }
 
 describe('store/modules/settings', () => {
@@ -86,6 +115,11 @@ describe('store/modules/settings', () => {
     handleThemeStyle.mockClear()
     cacheMock.local.set.mockClear()
     cacheMock.local.setJSON.mockClear()
+    // 用例里可能把结局改成 false（写不进那一支），每条用例都要拿回"能写进去"的默认桩
+    cacheMock.local.setJSON.mockImplementation((key: string, value: unknown) => {
+      cacheMock.local._store[key] = JSON.stringify(value)
+      return true
+    })
     for (const k of Object.keys(cacheMock.local._store)) delete cacheMock.local._store[k]
     vi.stubGlobal('matchMedia', matchMediaMock)
   })
@@ -148,7 +182,8 @@ describe('store/modules/settings', () => {
     store.changeSetting({ key: 'tagsView', value: false })
     expect(store.tagsView).toBe(false)
     expect(handleThemeStyle).not.toHaveBeenCalled()
-    expect(cacheMock.local.set).toHaveBeenCalledWith('layout-setting', expect.stringContaining('"tagsView":false'))
+    expect(persistedLayout().tagsView).toBe(false)
+    expect(layoutWrites(), '非主题键也必须落盘一次').toBe(1)
   })
 
   it('changeSetting ignores unknown keys (no state mutation / no persist)', async () => {
@@ -157,29 +192,67 @@ describe('store/modules/settings', () => {
     cacheMock.local.set.mockClear()
     store.changeSetting({ key: 'evilProto', value: 'boom' })
     expect(store.evilProto).toBeUndefined()
-    expect(cacheMock.local.set).not.toHaveBeenCalled()
+    expect(layoutWrites(), '未知键不得触发任何落盘').toBe(0)
     expect(warn).toHaveBeenCalled()
     warn.mockRestore()
   })
 
-  it('persistLayoutSetting serializes the documented layout keys', async () => {
+  it('persistLayoutSetting writes exactly the field table — every key with a real value', async () => {
     const store = await loadSettingsStore()
+    // b150 立的案：改造前三份手写快照字段集互不相同（store 这份**缺 navType**、
+    // Settings 那份缺 footerVisible），而该键是整体覆盖写 ⇒ 在设置抽屉改一次主色就把
+    // 导航布局静默重置回默认。所以下面这三条都必须是**由字段表派生**的判定，
+    // 不是手抄一份"应该有哪些键"的清单（手抄那份正是把这个缺陷签成期望的载体——
+    // 原用例列的十项里就没有 navType）。
     store.persistLayoutSetting()
     const persisted = JSON.parse(cacheMock.local._store['layout-setting'])
-    expect(Object.keys(persisted).sort()).toEqual(
-      [
-        'dynamicTitle',
-        'fixedHeader',
-        'sideTheme',
-        'tagsIcon',
-        'tagsView',
-        'tagsViewPersist',
-        'tagsViewStyle',
-        'theme',
-        'footerVisible',
-        'sidebarLogo'
-      ].sort()
-    )
+
+    // ① 键集 === 表（两侧都少一边就红：少写 = 静默重置，多写 = 没人读的字段的假功能）
+    expect(Object.keys(persisted).sort()).toEqual([...LAYOUT_SETTING_KEYS].sort())
+    // ② 每一项都带着 store 的真实值，不是 undefined（undefined 会被 JSON.stringify
+    //    整个丢掉 ⇒ 与"少写一个字段"同一结局，所以这一条与 ① 不是重复判定）
+    for (const key of LAYOUT_SETTING_KEYS) {
+      expect(persisted[key], `${key} 必须落盘`).toEqual((store.$state as Record<string, unknown>)[key])
+      expect(persisted[key], `${key} 不得是 undefined`).toBeDefined()
+    }
+    // ③ 正控：表里确实有当年被漏掉的那一项（否则 ①② 可以同时成立于"表本身就少一项"）
+    expect(LAYOUT_SETTING_KEYS).toContain('navType')
+    expect(LAYOUT_SETTING_KEYS).toContain('footerVisible')
+    expect(LAYOUT_SETTING_KEYS.length).toBeGreaterThanOrEqual(11)
+    // ④ 不持久化的项确实没写出去（title/showSettings/footerContent 是运行期或构建期值，
+    //    userPrefs 有自己的键）
+    for (const key of ['title', 'showSettings', 'footerContent', 'userPrefs']) {
+      expect(persisted, `${key} 不得进布局快照`).not.toHaveProperty(key)
+    }
+  })
+
+  it('persistLayoutSetting 把存储结局原样返回：写不进 ⇒ false 且留痕一条', async () => {
+    const store = await loadSettingsStore()
+    errorHubMock.report.mockClear()
+    cacheMock.local.setJSON.mockReturnValueOnce(false)
+    expect(store.persistLayoutSetting()).toBe(false)
+    expect(errorHubMock.report).toHaveBeenCalledTimes(1)
+    expect(errorHubMock.report).toHaveBeenCalledWith('warning', 'other', 'persist.writeFailed')
+    // 对照组：写成功不得提示（否则每次保存都多一条无关告警）
+    errorHubMock.report.mockClear()
+    expect(store.persistLayoutSetting()).toBe(true)
+    expect(errorHubMock.report).not.toHaveBeenCalled()
+  })
+
+  it('changeSetting 与 setUserSideTheme 都经同一通道写出完整快照', async () => {
+    const store = await loadSettingsStore()
+    store.changeSetting({ key: 'navType', value: 3 })
+    let persisted = JSON.parse(cacheMock.local._store['layout-setting'])
+    expect(persisted.navType).toBe(3)
+    expect(Object.keys(persisted).sort()).toEqual([...LAYOUT_SETTING_KEYS].sort())
+
+    cacheMock.local.setJSON.mockClear()
+    expect(store.setUserSideTheme('theme-dark')).toBe(true)
+    persisted = JSON.parse(cacheMock.local._store['layout-setting'])
+    expect(persisted.sideTheme).toBe('theme-dark')
+    // 用户显式选过侧栏主题 ⇒ 必须留下标记（平台旋钮的优先级链靠它，b86 N-1）。
+    // 判据取通道自己的读函数，不手抄那个存储键名。
+    expect(hasUserChosenSideTheme()).toBe(true)
   })
 
   it('setTitle stores title and refreshes the dynamic document title', async () => {
@@ -219,6 +292,68 @@ describe('store/modules/settings', () => {
     expect(cacheMock.local.setJSON).toHaveBeenCalledTimes(1)
   })
 
+  /**
+   * b150 收口：结局必须在 store 这一层经唯一出口说一句。
+   *
+   * 立在案上的不是"返回值没传"而是"没人接住它"：`updateUserPrefs` 有 9 个消费点，
+   * 其中 8 个直接把布尔丢掉（ThemeEditor、Navbar、Settings 抽屉、useColumnPreferences、
+   * useTableColumns、task 页、user 页、toggleTheme 自调）。只在返回值上锁 = 锁在
+   * "下一个调用点会不会记得判"上，而那正是 AGENTS ㉘ 说的"同一句纪律写九遍就有九个严格度"。
+   */
+  it('updateUserPrefs 写不进必须经唯一出口说一句（不靠 9 个调用点各自记得判返回值）', async () => {
+    const store = await loadSettingsStore()
+    errorHubMock.report.mockClear()
+    cacheMock.local.setJSON.mockReturnValueOnce(false)
+
+    expect(store.updateUserPrefs({ defaultPageSize: 50 })).toBe(false)
+    expect(errorHubMock.report).toHaveBeenCalledTimes(1)
+    // i18n 在本文件被 mock 成"键名原样返回"，所以这里判的是**经过了出口**而不是措辞
+    // （措辞与去重由 utils/persistResult.test.ts 判）
+    expect(errorHubMock.report).toHaveBeenCalledWith('warning', 'other', 'persist.writeFailed')
+  })
+
+  it('对照组：updateUserPrefs 写成功不得提示（否则每改一次偏好就多一条无关告警）', async () => {
+    const store = await loadSettingsStore()
+    errorHubMock.report.mockClear()
+
+    expect(store.updateUserPrefs({ defaultPageSize: 50 })).toBe(true)
+    expect(errorHubMock.report, '写成功时一条都不许说').not.toHaveBeenCalled()
+  })
+
+  /**
+   * 读侧折叠（b150）：`getJSON` 在"从没存过"与"读不出来"两种情况下都回 null，
+   * 而这一层随后按出厂值建 store —— 隐私模式下的用户看到的是"我的设置全被重置了"，
+   * 界面上没有任何东西说这是读失败（㊷①：失败与没有必须可分）。
+   * 判据取 `storageAvailable` 而不是"读到了 null"：后者分不清这两件事。
+   */
+  it('存储读不出来时，建 store 必须点名"读不出上次保存的设置"，而不是静默按出厂值显示', async () => {
+    // 与真机同形：Safari 隐私模式 / Chrome「阻止站点数据」下 setItem 直接抛 SecurityError
+    const probe = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('SecurityError', 'NotAllowedError')
+    })
+    try {
+      errorHubMock.report.mockClear()
+      const store = await loadSettingsStore()
+      // 坏了也不能抛穿：默认值照常可用（这条防的是"加提示把整页取数链炸掉"）
+      expect(store.theme).toBe('#409EFF')
+      expect(store.userPrefs).toEqual(DEFAULT_USER_PREFS)
+
+      const sentences = errorHubMock.report.mock.calls.map((call) => call[2])
+      expect(sentences, '存储不可用必须说一句读失败').toContain('persist.readFailed')
+      // 两个键各说一句：布局与偏好是两件不同的事，合并成一句就不知道坏的是哪个
+      expect(sentences.filter((s) => s === 'persist.readFailed')).toHaveLength(2)
+    } finally {
+      probe.mockRestore()
+    }
+  })
+
+  it('对照组：存储可用但从没存过时不得提示（"没设置过"不是故障）', async () => {
+    errorHubMock.report.mockClear()
+    const store = await loadSettingsStore()
+    expect(store.theme).toBe('#409EFF')
+    expect(errorHubMock.report, '首次访问的用户不该被告知"设置读不出来"').not.toHaveBeenCalled()
+  })
+
   it('updateUserPrefs with followSystemDark=false unregisters an existing watcher', async () => {
     const removeEventListener = vi.fn()
     matchMediaMock.mockImplementation(() => ({
@@ -256,7 +391,8 @@ describe('store/modules/settings', () => {
     expect(store.setUserSideTheme('theme-dark')).toBe(true)
     expect(store.sideTheme).toBe('theme-dark')
     expect(localStorage.getItem('stepby_sidetheme_user_set')).toBe('1')
-    expect(cacheMock.local.set).toHaveBeenCalledWith('layout-setting', expect.any(String))
+    expect(persistedLayout().sideTheme).toBe('theme-dark')
+    expect(layoutWrites(), '合法值必须落盘').toBeGreaterThan(0)
     expect(handleThemeStyle).toHaveBeenCalled()
   })
 
@@ -269,7 +405,7 @@ describe('store/modules/settings', () => {
     }
     expect(store.sideTheme).toBe(before)
     expect(localStorage.getItem('stepby_sidetheme_user_set')).toBeNull()
-    expect(cacheMock.local.set).not.toHaveBeenCalled()
+    expect(layoutWrites(), '非法值不得写存档（未知类名一旦落盘就进 DOM）').toBe(0)
   })
 
   it('changeSetting(sideTheme) 经同一通道：绕过标记就没有"尊重用户选择"这回事', async () => {
@@ -286,7 +422,7 @@ describe('store/modules/settings', () => {
     expect(store.sideTheme).toBe('theme-dark')
     // 平台缺省不是用户的选择：写进存档就等于把它冻成"用户显式选择"，
     // 之后平台再改就永远不生效（这条是"假旋钮复活"的唯一机械判据）
-    expect(cacheMock.local.set).not.toHaveBeenCalled()
+    expect(layoutWrites(), '平台缺省不得写进用户存档').toBe(0)
     expect(localStorage.getItem('stepby_sidetheme_user_set')).toBeNull()
   })
 

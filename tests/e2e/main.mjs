@@ -106,7 +106,7 @@ import {
   probeClickChannel,
   writeClickFailureReport
 } from './capture-kit.mjs'
-import { PAGE_STATE_PROBE, judgePageLoaded } from './page-state.mjs'
+import { PAGE_STATE_PROBE, judgePageLoaded, pollToSettle } from './page-state.mjs'
 import { assertFreshServedApp, resolveArtifactDir } from './build-freshness.mjs'
 import { readZipEntries, readZipEntry, zipInspectSelfCheck } from './zip-inspect.mjs'
 import { capturePageCaptcha, fillCaptchaOnPage, fetchCaptchaForApi, readCaptchaCodeFromRedis } from './e2e/run/auth.mjs'
@@ -25294,6 +25294,70 @@ async function testFeature100(page) {
  * 本功能对这些页面做深度验证——关键控件存在性 + 主操作交互 + 数据权限规则回显回归锁
  * （本轮修复的 dataRule roleIds 回显缺陷）。
  */
+/**
+ * 任务类型筛选的**契约来源**（b150）：值集合由后端白名单给，标签由前端 i18n 给。
+ *
+ * 为什么不再是三个手抄的中文串：b148 把筛选项 `backup` 换成 `replay`（`backup` 自那起**零生产者**
+ * ——写入侧 `sys_task_service::TASK_TYPES` 强校验，白名单外的值结构上不可能有行），而本判据当时
+ * 没跟上，直到 b150 全量轮才红。手抄的期望值属于"没有锁的抄本"：它不会让任何门禁变红，
+ * 只会让下一批把"少一项"当成产品回归去查（前言 72(a)）。
+ *
+ * 三条输入任一取不到一律返回 `reason` 而**不是空集合**——"判据输入坏了"与"页面少了选项"
+ * 必须可区分，否则错误提示把人支使去改页面（前言 ⑥/②/⑨）。路径按脚本位置反推，不用 cwd（⑯(b)）。
+ */
+function readTaskTypeContract() {
+  const axumSrc = path.resolve(__dirname, '../../../stepby-axum/src/service/sys_task_service.rs')
+  const viewSrc = path.resolve(__dirname, '../../src/views/system/task/index.vue')
+  const localeSrc = path.resolve(__dirname, '../../src/i18n/locales/zh-CN/system.ts')
+  for (const p of [axumSrc, viewSrc, localeSrc]) {
+    if (!fs.existsSync(p)) {
+      return { ok: false, reason: `判据输入文件缺失：${path.basename(p)}` }
+    }
+  }
+  // ① 后端白名单
+  const rs = fs.readFileSync(axumSrc, 'utf-8')
+  const constM = /pub const TASK_TYPES\s*:\s*&\[&str\]\s*=\s*&\[([^\]]*)\]/.exec(rs)
+  if (!constM) {
+    return { ok: false, reason: '后端 TASK_TYPES 常量解析不到 ⇒ 采集面坏了，不得据此判页面' }
+  }
+  const backend = [...constM[1].matchAll(/"([^"]+)"/g)].map((x) => x[1])
+  if (backend.length === 0) {
+    return { ok: false, reason: 'TASK_TYPES 解析出 0 个值（正则或写法变了），空集合不得读成"没有类型"' }
+  }
+  // ② 视图里**类型下拉那一段**的 el-option：从 `prop="taskType"` 起、到该 select 结束
+  const vue = fs.readFileSync(viewSrc, 'utf-8')
+  const seg = vue.split('prop="taskType"')[1]
+  if (!seg) return { ok: false, reason: '视图里找不到 prop="taskType" 的表单项（模板结构变了）' }
+  const head = seg.split('</el-select>')[0]
+  const tags = [...head.matchAll(/<el-option\b[^>]*\/>/g)].map((x) => x[0])
+  if (tags.length === 0) {
+    return { ok: false, reason: '类型下拉里一个 <el-option …/> 都没解析到（写法变了，不是"没有选项"）' }
+  }
+  // 属性顺序无关：label 与 value 各自在**同一个标签内**取
+  const pairs = tags.map((tag) => {
+    const labelM = /:label="t\('([^']+)'\)"/.exec(tag)
+    const valueM = /\bvalue="([^"]+)"/.exec(tag)
+    return labelM && valueM ? { key: labelM[1], value: valueM[1] } : null
+  })
+  const dropped = pairs.filter((p) => !p).length
+  if (dropped > 0) {
+    // 静默丢弃会让"换个写法"从采集面里溜走（前言 ㉓：锁的输入形状必须实测）
+    return { ok: false, reason: `${dropped}/${tags.length} 个 el-option 形状不认识，不得跳过` }
+  }
+  // ③ zh-CN 标签
+  const loc = fs.readFileSync(localeSrc, 'utf-8')
+  const options = pairs.map((p) => {
+    const leaf = p.key.split('.').pop()
+    const km = new RegExp(`\\b${leaf}\\s*:\\s*'([^']*)'`).exec(loc)
+    return { ...p, label: km ? km[1] : null }
+  })
+  const missing = options.filter((o) => !o.label).map((o) => o.key)
+  if (missing.length > 0) {
+    return { ok: false, reason: `这些 i18n 键在 zh-CN 里取不到标签：${missing.join(', ')}` }
+  }
+  return { ok: true, backend, options }
+}
+
 async function testFeature101(page) {
   log('=== 功能 101：冒烟页深度功能验证 ===')
   const { token } = await apiLogin()
@@ -25320,22 +25384,68 @@ async function testFeature101(page) {
       .waitFor({ state: 'visible', timeout: 2000 })
       .then(() => true)
       .catch(() => false)
-    // 任务类型下拉含 3 项（操作日志导出/数据备份/其他）
-    let typeOptionsOk = false
-    const selects = page.locator('form.el-form--inline .el-select__wrapper')
-    if ((await selects.count()) > 0) {
-      await selects.first().click()
-      await sleep(500)
-      const opts = (await page.getByRole('option').allTextContents()).map((s) => s.trim()).join('|')
-      typeOptionsOk = opts.includes('操作日志导出') && opts.includes('数据备份')
-      await page.keyboard.press('Escape')
+    // 类型下拉的期望值**由契约派生**（见 readTaskTypeContract）。两条腿判的对象不同、互不顶班：
+    // A 腿 = 视图筛选项 vs 后端白名单（源码 vs 源码，判"能不能筛到一个不存在的类型"= 假入口）；
+    // B 腿 = 浏览器里真渲染出来的下拉文本 vs 同一批派生标签（判"渲染没落地"）。
+    // ⚠ B 腿的期望值取自视图，因此它**结构上看不见视图本身错了**（㉔：参考集合不得包含被审对象
+    // 自己）——视图错只能由 A 腿抓，这是两条腿必须同时存在的原因。
+    const contract = readTaskTypeContract()
+    if (!contract.ok) {
+      record(101, '任务类型筛选项与后端白名单同源', false, `判据输入: ${contract.reason}`)
+      record(
+        101,
+        '任务进度页：表格+搜索+类型下拉项完整',
+        false,
+        `table=${tableOk}, search=${searchOk}, 契约输入坏=${contract.reason.slice(0, 60)}`
+      )
+    } else {
+      const viewVals = contract.options
+        .map((o) => o.value)
+        .sort()
+        .join(',')
+      const backVals = [...contract.backend].sort().join(',')
+      const missing = contract.options.map((o) => o.value).filter((v) => !contract.backend.includes(v))
+      const unfiltered = contract.backend.filter((v) => !contract.options.some((o) => o.value === v))
+      record(
+        101,
+        '任务类型筛选项与后端白名单同源',
+        viewVals === backVals,
+        `视图=[${viewVals}] 后端=[${backVals}] 筛了不存在的类型=${missing.join(',') || '无'} 白名单内却没有筛选项=${unfiltered.join(',') || '无'}`
+      )
+      let typeOptionsOk = false
+      let domDetail = '下拉未展开'
+      const selects = page.locator('form.el-form--inline .el-select__wrapper')
+      if ((await selects.count()) > 0) {
+        await selects.first().click()
+        // 落定由事实判（㉞/㉟）：轮询到「读数 == 契约期望集合」并**再读一拍确认**（防动画中途读半截），
+        // 到预算仍未相等 ⇒ 带着两侧集合判红并把原因落进凭证，不拿"等满了 6 秒"冒充终态。
+        const wantLabels = contract.options.map((o) => o.label).sort()
+        const wantKey = wantLabels.join('|')
+        // 落定由事实判，且与 deep M21 共用同一份实现（㉘"同一句纪律写两遍就有两个严格度"）：
+        // 连续两拍「读数 == 契约期望集合」才算等到；预算走完仍未相等 ⇒ 带着两侧集合判红，
+        // 不拿"等满了 6 秒"冒充终态（㉞ 的第③洞）。
+        const settle = await pollToSettle(
+          () =>
+            page
+              .getByRole('option')
+              .allTextContents()
+              .then((list) => list.map((s) => s.trim()).sort()),
+          { until: (v) => v.join('|') === wantKey, deadlineMs: 6000, intervalMs: 120 }
+        )
+        const opts = settle.value
+        typeOptionsOk = settle.settled
+        domDetail =
+          `期望=[${wantLabels.join(',')}] 实测=[${opts.join(',')}] ` +
+          `落定=${settle.settled}（${settle.waitedMs}ms / ${settle.rounds} 拍）`
+        await page.keyboard.press('Escape')
+      }
+      record(
+        101,
+        '任务进度页：表格+搜索+类型下拉项完整',
+        tableOk && searchOk && typeOptionsOk,
+        `table=${tableOk}, search=${searchOk}, typeOpts=${typeOptionsOk} ${domDetail}`
+      )
     }
-    record(
-      101,
-      '任务进度页：表格+搜索+类型下拉项完整',
-      tableOk && searchOk && typeOptionsOk,
-      `table=${tableOk}, search=${searchOk}, typeOpts=${typeOptionsOk}`
-    )
   } catch (err) {
     record(101, '任务进度页：表格+搜索+类型下拉项完整', false, `异常: ${err.message.slice(0, 200)}`)
   }

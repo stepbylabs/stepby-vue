@@ -1730,9 +1730,7 @@ export default {
     tzUTC: 'Coordinated Universal Time',
     cancel: 'Cancel',
     save: 'Save',
-    saveSuccess: 'Preferences saved',
-    saveNotPersisted:
-      'Preferences applied for this session but could not be saved locally (the old values will return on next launch)'
+    saveSuccess: 'Preferences saved'
   },
   rp: {
     searchByName: 'Search by name',

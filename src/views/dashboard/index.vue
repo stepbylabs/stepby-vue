@@ -152,8 +152,9 @@ function cycleSpan(item: LayoutItem): void {
 function onReset(): void {
   ElMessageBox.confirm(t('dashboard.layout.resetConfirm'), t('common.confirm'), { type: 'warning' })
     .then(() => {
-      reset()
-      ElMessage.success(t('dashboard.layout.resetSuccess'))
+      // "重置成功"只能由写入结局决定：存储写不进去时布局下次就回到默认，
+      // 这句成功话此时说出口就是假成功（b90②/b126 ⑤）；失败的那一句由 persistResult 单通道给出。
+      if (reset()) ElMessage.success(t('dashboard.layout.resetSuccess'))
     })
     .catch(() => {})
 }

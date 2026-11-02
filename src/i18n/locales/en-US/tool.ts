@@ -899,6 +899,8 @@ export default {
     runOutcome: 'Outcome',
     runSkipped: 'Skipped (earlier failure)',
     runDetail: 'Replay detail',
+    stepsUnreadable:
+      'Step details could not be read (corrupted data or schema change); this is not the same as zero steps',
     replayTitle: 'Replay recording',
     replayStopOnError: 'Stop on error',
     replayStopOnErrorTip: 'When off, all steps run and the result is reported as partially passed',

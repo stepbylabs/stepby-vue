@@ -7,7 +7,12 @@
  *    失败后该字典在整个会话内再也加载不出来，缓存失效后也只会拿到旧数据；
  * 3. locale=en-US 时按 dictLabelEn 取标签，英文标签为空必须回退中文 dictLabel
  *    （同时保留 labelZh/labelEn，供 locale 切换免重查）；
- * 4. 底层请求失败/后端 data 缺失时结果必须是空数组（不抛错、不产生 unhandled rejection）。
+ * 4. 底层请求失败/后端 data 缺失时结果必须是空数组（不抛错、不产生 unhandled rejection）；
+ * 5. **b150**：失败必须**可归因**——原先 `.catch(() => { res[dictType] = [] })` 把 err 整个丢掉，
+ *    请求层那句通用提示里说不出"是哪个字典空了"，而 dictType 只有 useDict 这一层知道；
+ *    归因判据按请求层**真实产出的三种拒绝形状**各走一遍（401 的 `httpStatus` / axios 的
+ *    `response.status` / 业务码失败的裸 `Error`），少喂一种就是那一支没有生效路径（㉓）；
+ * 6. **b150**：同一次失败只许一条提示（b125⑤）——请求层已经报过，useDict 侧不得再补第二句。
  *
  * 仅 mock 字典 api 模块与 i18n 的 getLanguage；pinia store 用真实实例（每例新 pinia）。
  */
@@ -25,10 +30,28 @@ vi.mock('@/api/system/dict/data', () => ({ getDicts: h.getDicts }))
 vi.mock('@/i18n', () => ({ getLanguage: h.getLanguage }))
 
 import { useDict } from './dict'
+import { attachTraceId } from './traceId'
+import { isRequestLayerError, markRequestLayerError } from './requestError'
 import useDictStore from '@/store/modules/dict'
+import { errorHub } from '@/utils/errorHub'
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 3; i++) await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+/**
+ * 401 的拒绝形状，逐字段照 `utils/request.ts` 的私有函数 `sessionExpiredError` 复刻
+ * （该函数不该为了测试放开，所以这里复刻形状而不是引它）。
+ *
+ * 但形状**必须由它对齐**：401 走的是 `httpStatus` 而不是 `response.status`，
+ * 读错一支 = 会话过期时字典静默变空且说不出原因。本仓已经因为"按被测方的注释造夹具"
+ * 错过一次真缺陷（AGENTS ㉓：`permission.test.ts` 的 401 夹具结构与产出码不符，
+ * 守卫的 401 分支结构上从来没有生效路径，17 条单测全绿地看着真机落进 /500）。
+ */
+function sessionExpiredFixture(message: string): Error & { httpStatus?: number } {
+  const err = new Error(message) as Error & { httpStatus?: number }
+  err.httpStatus = 401
+  return err
 }
 
 function deferred<T>() {
@@ -46,6 +69,8 @@ describe('utils/dict useDict', () => {
     setActivePinia(createPinia())
     h.getDicts.mockReset()
     h.getLanguage.mockReset().mockReturnValue('zh-CN')
+    // errorHub 是模块级单例，不清就会跨用例累积计数（b126/㉕：跨用例污染全局容器）
+    errorHub.clear()
   })
 
   it('同一字典类型并发调用只发一次底层请求（pendingMap 去重）', async () => {
@@ -153,18 +178,109 @@ describe('utils/dict useDict', () => {
   })
 
   it('底层请求失败：结果为空数组且不抛出，再次调用会重新请求（.finally 清理 rejected Promise）', async () => {
-    h.getDicts.mockRejectedValueOnce(new Error('字典服务不可用'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      h.getDicts.mockRejectedValueOnce(new Error('字典服务不可用'))
 
-    const res = useDict('sys_fail')
-    await flush()
-    expect(res['sys_fail'].value).toEqual([])
-    expect(useDictStore().getDict('sys_fail')).toBeNull()
+      const res = useDict('sys_fail')
+      await flush()
+      expect(res['sys_fail'].value).toEqual([])
+      expect(useDictStore().getDict('sys_fail')).toBeNull()
 
-    h.getDicts.mockResolvedValueOnce({ data: [{ dictLabel: '恢复', dictValue: '9' }] })
-    const retry = useDict('sys_fail')
-    expect(h.getDicts).toHaveBeenCalledTimes(2)
-    await flush()
-    expect(retry['sys_fail'].value).toEqual([{ label: '恢复', labelZh: '恢复', labelEn: '', value: '9' }])
+      h.getDicts.mockResolvedValueOnce({ data: [{ dictLabel: '恢复', dictValue: '9' }] })
+      const retry = useDict('sys_fail')
+      expect(h.getDicts).toHaveBeenCalledTimes(2)
+      await flush()
+      expect(retry['sys_fail'].value).toEqual([{ label: '恢复', labelZh: '恢复', labelEn: '', value: '9' }])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  /**
+   * 失败归因必须按**请求层真实产出的三种拒绝形状**各判一遍（b150 F3 / AGENTS ㉓）。
+   *
+   * 为什么一条不够：`utils/request.ts` 对不同失败走**不同**的 reject 形状，而
+   * `httpStatusOf` 是这三条的唯一读法——只喂其中两条，第三条漏读照样绿。
+   * 夹具一律由**生产码自己的构造函数**造，不按注释的形状手搓（㉓ 立的正是这件事：
+   * `permission.test.ts` 拿 `{ response: { status: 401 } }` 当 401 的夹具，而真实 401
+   * 是 `sessionExpiredError()` 造的 `Error`（只有 `httpStatus`、没有 `response`），
+   * 于是那条守卫的 401 分支结构上从来没有生效路径，17 条单测全绿地看着真机落进 /500）。
+   */
+  it('失败归因：三种真实拒绝形状各说出自己的状态码（不得丢弃 err）', async () => {
+    vi.stubEnv('DEV', true)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      // ① 401：与 request.ts 同一条构造链（sessionExpiredError → attachTraceId → 打请求层标记）
+      const expired = attachTraceId(sessionExpiredFixture('会话已过期'), 'trace-401')
+      markRequestLayerError(expired)
+      // ② HTTP 错误：axios 错误原样透出（状态码在 response.status）
+      const gateway = attachTraceId(
+        Object.assign(new Error('后端返回的那句话'), { response: { status: 503 } }),
+        'trace-503'
+      )
+      markRequestLayerError(gateway)
+      // ③ 业务码失败（400/403/500）：`new Error(msg)` —— 结构上带不出状态码
+      const biz = attachTraceId(new Error('该字典已被停用'), 'trace-biz')
+      markRequestLayerError(biz)
+      // ④ 非请求层的意外（本层自己抛的）：读不出状态，也不得被当成请求层失败
+      const bare = new Error('字典服务不可用')
+
+      h.getDicts.mockRejectedValueOnce(expired).mockRejectedValueOnce(gateway).mockRejectedValueOnce(biz)
+      useDict('dict_expired')
+      useDict('dict_gateway')
+      useDict('dict_biz_code')
+      await flush()
+
+      const lines = warn.mock.calls.map((call) => String(call[0]))
+      const find = (name: string) => lines.find((line) => line.includes(name))
+      // 每一条都必须点名到"是哪个字典空了"——归因是这一条存在的理由
+      for (const name of ['dict_expired', 'dict_gateway', 'dict_biz_code']) {
+        expect(find(name), `留痕必须点名 ${name}`).toBeDefined()
+      }
+      // ① 401 走 `httpStatus`：漏读这一支就等于"会话过期时字典静默变空且说不出原因"
+      expect(find('dict_expired')).toContain('401')
+      // ② axios 形状
+      expect(find('dict_gateway')).toContain('503')
+      // ③ 取不到状态一律 unknown，不得回落成某个具体状态码（与 `Number(null) === 0` 同族）
+      expect(find('dict_biz_code')).toContain('unknown')
+      // 不转发异常原文：那句话请求层已经提示过（同一次失败只许一条），且原文可能带路径（C.9）
+      for (const leak of ['后端返回的那句话', '该字典已被停用', '会话已过期']) {
+        expect(lines.join('\n'), `不得把请求层原文再抄一遍：${leak}`).not.toContain(leak)
+      }
+
+      // ④ 非请求层的意外同样要能归因（这一支防"只有打标记的才留痕"那种实现）
+      warn.mockClear()
+      h.getDicts.mockRejectedValueOnce(bare)
+      useDict('dict_not_request_layer')
+      await flush()
+      expect(warn.mock.calls.map((call) => String(call[0])).join('\n')).toContain('dict_not_request_layer')
+      expect(isRequestLayerError(bare), '裸 Error 不得被当成请求层失败（边界须按未知处理）').toBe(false)
+      expect(isRequestLayerError(expired), '请求层拒绝必须带标记（同一次失败只许一条的依据）').toBe(true)
+    } finally {
+      warn.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('同一次失败只许一条提示：请求层报过之后 useDict 不得再补第二句（b125⑤）', async () => {
+    // 正控用 record 而不是 report：report 会调度 600ms 的聚合弹窗定时器，
+    // 用例之间不该留下一个还会自己弹框的时钟（㉓(c)：定时器会跨用例记账）。
+    errorHub.record('error', 'api', '请求层的那句提示')
+    const before = errorHub.issues.length
+    // 正控必须成立——否则"计数没变"什么也证明不了（⑥：反脆弱要配真能转红的正控）
+    expect(before).toBe(1)
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      h.getDicts.mockRejectedValueOnce(new Error('字典服务不可用'))
+      useDict('dict_single_sentence')
+      await flush()
+      expect(errorHub.issues.length).toBe(before)
+    } finally {
+      warn.mockRestore()
+      errorHub.clear()
+    }
   })
 
   it('后端 data 缺失（undefined/null）时映射为空数组而不是抛错', async () => {

@@ -1,17 +1,43 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import cache from '@/plugins/cache'
+import { errorHub } from '@/utils/errorHub'
+import { __resetPersistPromptForTest } from '@/utils/persistResult'
 import { useSearchPersistence } from './useSearchPersistence'
 
 const HOUR = 60 * 60 * 1000
 
+/** 配额满的真实形状：`setItem` 抛，通道吞掉后 `cache.local.setJSON` 返回 false（不抛，㉓） */
+function makeLocalWriteThrow(): void {
+  const real = window.localStorage
+  Object.defineProperty(window, 'localStorage', {
+    value: {
+      getItem: (k: string) => real.getItem(k),
+      removeItem: (k: string) => real.removeItem(k),
+      setItem: () => {
+        throw new DOMException('quota exceeded', 'QuotaExceededError')
+      }
+    },
+    configurable: true,
+    writable: true
+  })
+}
+
+const REAL_LOCAL = window.localStorage
+
 describe('composables/useSearchPersistence', () => {
   beforeEach(() => {
     localStorage.clear()
+    __resetPersistPromptForTest()
+    errorHub.clear()
+    // 提示一律经 errorHub 单通道；这里注入空实现，避免把真实 DOM 弹窗带进用例
+    errorHub.setToastHandler(() => {})
     vi.restoreAllMocks()
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
+    errorHub.setToastHandler(null)
+    errorHub.clear()
+    Object.defineProperty(window, 'localStorage', { value: REAL_LOCAL, configurable: true, writable: true })
   })
 
   it('returns null savedQuery when nothing is stored', () => {
@@ -90,25 +116,50 @@ describe('composables/useSearchPersistence', () => {
     expect(savedQuery.value).toEqual({ only: 'x' })
   })
 
-  it('swallows storage write failures (saveQuery)', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  it('写失败（配额满）：不抛、返回 false、savedQuery 不被推进，且失败可见（b126 ⑤）', () => {
     const { savedQuery, saveQuery } = useSearchPersistence('fail')
-    vi.spyOn(cache.local, 'setJSON').mockImplementation(() => {
-      throw new Error('quota')
-    })
+    makeLocalWriteThrow()
     expect(() => saveQuery({ a: 1 })).not.toThrow()
-    // failure happens before savedQuery.value is assigned
+    expect(saveQuery({ a: 1 })).toBe(false)
+    // 关键：界面不得在没落盘时声称"筛选已保存"
     expect(savedQuery.value).toBeNull()
-    if (import.meta.env.DEV) expect(warn).toHaveBeenCalled()
+    // 可见出口存在即可（措辞由 `utils/persistResult` 与语言包锁定，用例不跟语言漂移较劲）
+    expect(errorHub.issues).toHaveLength(1)
+    expect(errorHub.issues[0].level).toBe('warning')
+    expect(localStorage.getItem('search-persist:fail')).toBeNull()
   })
 
-  it('swallows removal failures (clearQuery) without throwing', () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  it('写失败只说一次：同一键连续保存不产生第二句（防 Toast 风暴）', () => {
+    const { saveQuery } = useSearchPersistence('storm')
+    makeLocalWriteThrow()
+    saveQuery({ a: 1 })
+    saveQuery({ a: 2 })
+    saveQuery({ a: 3 })
+    // `count` 必须停在 1：errorHub 自己也会合并同文案（计数+1），只看条数抓不到"说了三遍"
+    expect(errorHub.issues).toHaveLength(1)
+    expect(errorHub.issues[0].count).toBe(1)
+  })
+
+  it('写成功必须照旧：返回 true、savedQuery 推进、不落第二句提示', () => {
+    const { savedQuery, saveQuery } = useSearchPersistence('ok-path')
+    expect(saveQuery({ a: 1 })).toBe(true)
+    expect(savedQuery.value).toEqual({ a: 1 })
+    expect(JSON.parse(localStorage.getItem('search-persist:ok-path')!).data).toEqual({ a: 1 })
+    expect(errorHub.issues).toEqual([])
+  })
+
+  it('removes the entry and resets savedQuery on clearQuery', () => {
+    const { saveQuery, clearQuery, savedQuery } = useSearchPersistence('list')
+    saveQuery({ a: 1 })
+    clearQuery()
+    expect(savedQuery.value).toBeNull()
+    expect(localStorage.getItem('search-persist:list')).toBeNull()
+  })
+
+  it('存储坏掉时 clearQuery 也不抛（remove 是幂等降级）', () => {
     const { saveQuery, clearQuery } = useSearchPersistence('list')
     saveQuery({ a: 1 })
-    vi.spyOn(cache.local, 'remove').mockImplementation(() => {
-      throw new Error('boom')
-    })
+    makeLocalWriteThrow()
     expect(() => clearQuery()).not.toThrow()
   })
 

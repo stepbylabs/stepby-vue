@@ -12,7 +12,7 @@
  * 使用方式：
  *   import { useSearchPersistence } from '@/composables/useSearchPersistence'
  *   const { savedQuery, saveQuery, clearQuery } = useSearchPersistence('user-list')
- *   // 保存查询条件
+ *   // 保存查询条件（返回 `false` = 没落进存储，此时已给出"不会被记住"的解释且内存未推进）
  *   saveQuery({ userName: 'admin', status: '0' })
  *   // 读取保存的查询条件
  *   if (savedQuery.value) {
@@ -21,6 +21,7 @@
  */
 import { ref } from 'vue'
 import cache from '@/plugins/cache'
+import { commitIfPersisted } from '@/utils/persistResult'
 
 const STORAGE_PREFIX = 'search-persist:'
 const DEFAULT_EXPIRE_HOURS = 24
@@ -36,53 +37,48 @@ export function useSearchPersistence(key: string, expireHours: number = DEFAULT_
   // （原 onMounted 中加载会导致 setup 顶层读取到 null）
   const savedQuery = ref<Record<string, unknown> | null>(loadQuery())
 
-  /** 从 localStorage 加载保存的查询条件 */
+  /** 从 localStorage 加载保存的查询条件（`cache.local` 不抛错，读不到就是 null） */
   function loadQuery(): Record<string, unknown> | null {
-    try {
-      const saved = cache.local.getJSON(storageKey) as SavedQueryData | null
-      if (!saved || typeof saved !== 'object') return null
-      // 检查过期时间
-      const elapsed = Date.now() - saved.timestamp
-      if (elapsed > expireHours * 60 * 60 * 1000) {
-        // 已过期，清除
-        cache.local.remove(storageKey)
-        return null
-      }
-      return saved.data
-    } catch {
+    const saved = cache.local.getJSON(storageKey) as SavedQueryData | null
+    if (!saved || typeof saved !== 'object') return null
+    // 检查过期时间
+    const elapsed = Date.now() - saved.timestamp
+    if (elapsed > expireHours * 60 * 60 * 1000) {
+      // 已过期，清除
+      cache.local.remove(storageKey)
       return null
     }
+    return saved.data
   }
 
-  /** 保存查询条件到 localStorage */
-  function saveQuery(data: Record<string, unknown>): void {
-    try {
-      const payload: SavedQueryData = {
-        data,
-        timestamp: Date.now()
-      }
-      cache.local.setJSON(storageKey, payload)
-      savedQuery.value = data
-    } catch (e) {
-      if (import.meta.env.DEV) console.warn('[useSearchPersistence] save failed:', e)
-    }
+  /**
+   * 保存查询条件到 localStorage：**先写存储、拿到布尔，再推进内存镜像**（b126 ⑤）。
+   *
+   * 原先写完无条件 `savedQuery.value = data`，而 `cache.local.setJSON` 在隐私模式 / 配额满时
+   * 返回 false 且不抛——于是界面认为"筛选已保存"，刷新后条件全丢，且一句解释都没有。
+   *
+   * @returns 是否真的落进存储（false 时由 `persistResult` 给那一句，内存保持原样）
+   */
+  function saveQuery(data: Record<string, unknown>): boolean {
+    const payload: SavedQueryData = { data, timestamp: Date.now() }
+    return (
+      commitIfPersisted(storageKey, cache.local.setJSON(storageKey, payload), () => {
+        savedQuery.value = data
+      }) === 'ok'
+    )
   }
 
-  /** 清除保存的查询条件 */
+  /** 清除保存的查询条件（`remove` 幂等：存储本就不可用时没有东西需要删） */
   function clearQuery(): void {
-    try {
-      cache.local.remove(storageKey)
-      savedQuery.value = null
-    } catch (e) {
-      if (import.meta.env.DEV) console.warn('[useSearchPersistence] clear failed:', e)
-    }
+    cache.local.remove(storageKey)
+    savedQuery.value = null
   }
 
-  /** 更新单个字段（合并保存） */
-  function updateQueryField(field: string, value: unknown): void {
+  /** 更新单个字段（合并保存），返回值同 `saveQuery` */
+  function updateQueryField(field: string, value: unknown): boolean {
     const current = savedQuery.value || {}
     current[field] = value
-    saveQuery(current)
+    return saveQuery(current)
   }
 
   return {

@@ -5,6 +5,14 @@
  * 避免导入 store 时触发的浏览器副作用（useDark / localStorage / 主题样式等）。
  */
 
+/**
+ * 用户偏好的存储键（b150：唯一出口，别处不得再写字面量）。
+ *
+ * 读写都在 `store/modules/settings.ts`，但键名由本模块给 —— 它同时是 `UserPrefs`
+ * 形状与白名单的属主；键与形状分家，改名时就只有一侧会跟着改。
+ */
+export const USER_PREFS_KEY = 'user-prefs'
+
 /** 用户偏好设置结构 */
 export interface UserPrefs {
   /** 默认每页条数 */
@@ -50,10 +58,7 @@ export interface TableColumnDef {
  * @param saved 存档的可见列 key 列表（可能 undefined）
  * @param columns 当前列定义（按显示顺序）
  */
-export function resolveTableColumns(
-  saved: string[] | undefined,
-  columns: TableColumnDef[]
-): string[] {
+export function resolveTableColumns(saved: string[] | undefined, columns: TableColumnDef[]): string[] {
   const allKeys = columns.map((c) => c.key)
   if (!saved) {
     const defaults = columns.filter((c) => c.defaultVisible !== false).map((c) => c.key)

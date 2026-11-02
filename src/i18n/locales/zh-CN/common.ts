@@ -291,7 +291,11 @@ export default {
       loadFailed: '公告加载失败，显示的可能不是最新内容',
       statusClosed: '已关闭',
       ariaWithUnread: '消息通知，{count} 条未读',
-      ariaNoUnread: '消息通知，无未读消息'
+      ariaNoUnread: '消息通知，无未读消息',
+      // b126 ⑤：角标是上一次成功取数的值，刷新失败时它仍是旧数——必须让用户分辨"没有新公告"与"没刷动"
+      ariaStaleSuffix: '（上次刷新失败，数字可能不是最新）',
+      staleDotLabel: '公告刷新失败',
+      desktopNotifyOff: '浏览器通知未开启，公告只在站内铃铛提醒'
     },
     topNav: {
       moreMenus: '更多菜单'
@@ -402,5 +406,22 @@ export default {
     offline: '网络连接已断开，操作可能失败；恢复后会自动提示',
     recovered: '网络连接已恢复',
     ariaLabel: '网络连接状态'
+  },
+  // b126 ⑤：浏览器存储写不进去（隐私模式 / 站点数据被禁 / 配额满）时的唯一一句话。
+  // 措辞只在这里定义一处（`utils/persistResult.ts`），各页面不得再补第二条同义提示。
+  persist: {
+    writeFailed: '浏览器没能保存「{target}」，本次修改不会在下次访问时保留（多为隐私模式或本地存储已满）',
+    readFailed: '浏览器读不出上次保存的「{target}」，这次按默认值显示（多为隐私模式或本地存储被禁用）',
+    targets: {
+      generic: '本地设置',
+      searchQuery: '列表筛选条件',
+      tagsView: '已打开的标签页',
+      dashboardLayout: '仪表盘卡片布局',
+      layout: '布局设置',
+      announcement: '公告关闭状态',
+      tour: '新手引导完成状态',
+      pwdChrType: '密码字符限制',
+      userPrefs: '用户偏好设置'
+    }
   }
 }

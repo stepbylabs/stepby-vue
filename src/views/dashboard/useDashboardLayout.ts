@@ -6,6 +6,7 @@
  */
 import { ref, watch } from 'vue'
 import cache from '@/plugins/cache'
+import { reportPersistWrite } from '@/utils/persistResult'
 import { type LayoutItem, type WidgetId, type WidgetSpan, normalizeLayout, defaultLayout } from './dashboardLayout'
 
 const STORAGE_KEY = 'dashboard-layout'
@@ -19,8 +20,9 @@ export function useDashboardLayout() {
   const layout = ref<LayoutItem[]>(loadLayout())
   const editing = ref(false)
 
-  function persist(): void {
-    cache.local.setJSON(STORAGE_KEY, layout.value)
+  /** 落库并消费结局：写不进去时必须说一句，否则用户拖完的布局下次回到默认（b126 ⑤） */
+  function persist(): boolean {
+    return reportPersistWrite(STORAGE_KEY, cache.local.setJSON(STORAGE_KEY, layout.value)) === 'ok'
   }
 
   // 深度监听：拖拽重排 / 宽度 / 显隐变化后统一落库
@@ -36,8 +38,15 @@ export function useDashboardLayout() {
     if (item) item.span = span
   }
 
-  function reset(): void {
+  /**
+   * 恢复默认布局。
+   *
+   * @returns 这次恢复有没有真的落进存储；`false` 时 `persistResult` 已经说过那一句，
+   *   调用点**不得**再说"重置成功"（提示必须先等结果，b90②）。
+   */
+  function reset(): boolean {
     layout.value = defaultLayout()
+    return persist()
   }
 
   return { layout, editing, toggleVisible, setSpan, reset }

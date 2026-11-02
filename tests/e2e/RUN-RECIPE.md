@@ -5525,3 +5525,83 @@ b145 实测（旧树 = `_scratch/b145_pre_hook_dist/frontend-dist/`，新树 = `
   改成"归一化内容多重集相等"就没有这一步的自由度（㉘：同一件事写两份必然漂，这里是"两种配对法"）。
 - 归一化**只用于"证明没有语义变化"这一句**；`build-freshness` 的服务一致腿仍然比字节（比哈希不下 5.8 MB），
   两者判的不是同一件事，不得互相顶替。
+
+### 3.135 落定只能由事实判：`pollToSettle` 是唯一实现，两套件不得各写一遍（b150 固化）
+
+b150 全量轮里唯一一条"判据缺陷型"的红是这个形状（`_logs/b150_deep_full.log` 第 524 行）：
+
+```
+❌ FAIL [M21] 用户详情: 内容渲染 - 抽屉文本=6 字，含详情字段=false，错误 Toast=0
+```
+
+同一判据、同一份产物、同一台机器，定点复跑记 `✅ 抽屉文本=217 字，命中字段=[手机,状态,创建时间]，
+落定=true（130ms / 2 拍，预算 6000ms）`。根因不是产品：`.el-drawer` 的**外壳**先可见（前置的
+`waitForVisibleDrawer` 由此返回 true），而 `<el-descriptions>` 还在 detail 请求的路上——
+63 那条「看得见 ≠ 点得动」在**读**面上的孪生是**「看得见 ≠ 它已经是这次的内容」**。
+
+唯一实现 `tests/e2e/page-state.mjs::pollToSettle`：
+
+```js
+const { value, settled, rounds, run, waitedMs, deadlineMs } = await pollToSettle(
+  () => page.evaluate(() => document.querySelector('.el-drawer__body')?.innerText ?? ''),
+  { until: (t) => t.length > 40 && /创建时间/.test(t), deadlineMs: 6000, intervalMs: 120, stableReads: 2 }
+)
+if (!settled) record.fail(`… ⇒ 读数每拍都在变，终态证不了，不得拿最后一拍当结论`)
+```
+
+三条使用纪律（都有对应用例，改判据前先读它们）：
+
+1. **取数函数里不要用 `locator.innerText()`**——它自带 actionability 等待，元素不存在时会干等满 30 秒
+   （b88 §9 的同一条：「轮询到落定」会被它偷偷变成「轮询到超时」）。一律一次 `page.evaluate` 取文本。
+2. **`settled:false` 只能判红，不能判 SKIP**：面板本不该持续变化，"预算走完了"只证明我等了这么久，
+   不证明到了终态（㉞ 的第③洞）。凭证必须把 `waitedMs / rounds / deadlineMs` 三个数一起落盘——
+   红的时候要说得出是"每拍都在变"还是"根本没采到拍"。
+3. **谓词写在 `until` 里，不要写在外面再判一次**：`until` 由轮询在这几拍上**逐拍**校验，
+   拿到 `settled:true` 就意味着"连续若干拍都满足"；在外面补一句 `if (!cond) fail` 会退化成
+   "最后一拍满足即可"，而最后一拍恰好是最容易是半截的那一拍。
+
+自检与载体：`node tests/e2e/page-state-selftest.mjs`（现 **25 条双向**，条数由脚本自打），
+常驻电池 `pagestatesynth`。它还钉住"两套件必须真的调用这份实现"（接线反查，剔注释行）——
+自己再写一遍 `while (Date.now() -` 的轮询会被这把锁点名，因为**同一件事写两遍就有两个严格度**（㉘）。
+
+盘上变异八支（`/tmp/b150_settle_mut.log`，各自只红自己那几条，还原 `RESTORE_BYTE_IDENTICAL`）：
+MA 稳定即落定、不管谓词 ⇒ 红 1；MB 预算走完算作等到 ⇒ 红 4；MC 首拍即终态（退回"读一眼"）⇒ 红 11；
+MD 零预算一拍不采 ⇒ 红 2；ME 吞掉读数抛错 ⇒ 红 1；MF 接线反查不剔注释 ⇒ 红 1；
+MG 接线反查恒返 1 ⇒ 红 1；MH 接线反查恒返 0 ⇒ 红 3。
+**MA 与 MC 是相反方向**（一个"多等也算落定"、一个"不等就算落定"），只写一支时另一支的坏法打不中；
+MF/MG/MH 是**同一个 needle 的三个方向**（会误算注释 / 恒真 / 恒假），缺一条就有"摘掉判据也绿"或"每轮必红"的通道。
+浏览器侧另两条腿（`/tmp/b150_m21_mut.log`）：MR-B 把"命中字段"换成永不出现的名字 ⇒ 红（证字段维承重，
+只判字数会放过"渲染出别的内容"）；MR-D 把 `stableReads` 顶到 999 ⇒ 红且文案点名
+`落定=false（6025ms / 48 拍，预算 6000ms）`（证"不落定"确实判红而不是被最后一拍洗成通过）。
+
+### 3.136 后端用例条数的 delta 只能由工具给：`scripts/libtest_diff.py`（b150 固化）
+
+收口时"libtest 从 N 涨到 M"这句话每一次都要回答两件事：**新增的是哪些名字**、**有没有名字消失**
+（消失可能是删除，也可能只是改名——两者在总数上逐字节同形，㉗）。b149 那轮用一次性 scratch 脚本做的这件事，
+台账里没留可复跑标识集合，下一批只能重做一遍（㉙）。现在它是常驻工具：
+
+```bash
+python scripts/libtest_diff.py <旧日志> <新日志> [旧标签] [新标签]   # 真对账
+python scripts/libtest_diff.py --selftest                          # 电池条目 libdiffsynth
+```
+
+b150 实测（`/tmp/b150_libdiff_real.log`）：`b149 ok 名 = 2128 / b150 ok 名 = 2136 / 新增 8 / 消失 0`，
+逐模块闭合 = `service::sys_tenant_service::tests` +3、`handler::api_contract_guard::api_contract_mod` +2、
+`common::fold_scan::tests` +1、`integration_tests::monitor_alert` +1、`service::op_recording_replay::tests` +1，
+末行 `对账通过：passed=2136 failed=0 ignored=1（与名字集合同数）`。
+
+四个前提都写在代码里，任何一条被绕过都会产出一个"看起来可修的假缺陷"：
+
+- **只取第一段**：遇第一行 `test result:` 即停。同一份日志里可能串着 `-p governance` / `-p migration` 的用例，
+  全文件取名字会把它们算进主 crate ⇒ 虚报"新增 N 条"。自检的夹具因此故意在尾部追加一段 `governance::outsider_*`。
+- **采集面下限 `MIN_NAMES = 500`**：解析器坏了会扫出 0 个名字，而"0 个新增"与"一条都没解析出来"
+  在报告里同形（⑥：零捕获 ≠ PASS）。
+- **汇总行 `passed` 与名字集合必须同数**：只比名字集合时，漏解析一段仍报"消失 0"；只信汇总行时，
+  成员归属根本没判（⑧ 标签与计数同源）。
+- **消失明细区分改名与删除**：本批 b139 就遇到过"三个同名用例从 `common::excel` 迁入 `common::http_download`"，
+  按总数看是"消失 3"，按名字集合看才是"迁移"。
+
+本工具**不判产品**：它只回答"条数与成员这句话怎么说"。产品结论仍然由 `libtest` 那把电池条目给。
+文档里凡是写条数的现行值（AGENTS「后端 lib tests」行、TESTING 的 `cargo test --lib 基线` 行、
+`docs/optimization/current-baselines.json` 的 `backend.libPassed`）都由 `docnum` 三相对账，
+**改数字必须与跑出新数字同一批**（⑩）。

@@ -293,7 +293,11 @@ export default {
       loadFailed: 'Failed to load notices; content may be out of date',
       statusClosed: 'Closed',
       ariaWithUnread: 'Notifications, {count} unread',
-      ariaNoUnread: 'Notifications, no unread messages'
+      ariaNoUnread: 'Notifications, no unread messages',
+      // b126 ⑤: the badge is the last successful count; a failed refresh must not read as "nothing new"
+      ariaStaleSuffix: ' (last refresh failed, the count may be out of date)',
+      staleDotLabel: 'Notice refresh failed',
+      desktopNotifyOff: 'Desktop notifications are off; notices only appear in the in-app bell.'
     },
     topNav: {
       moreMenus: 'More Menus'
@@ -404,5 +408,25 @@ export default {
     offline: 'You are offline. Actions may fail; you will be notified when the connection returns.',
     recovered: 'Connection restored',
     ariaLabel: 'Network connection status'
+  },
+  // b126 ⑤: the single sentence for "the browser refused to persist this" (private mode,
+  // site data blocked, quota full). Wording lives here only (`utils/persistResult.ts`);
+  // call sites must not add a second synonymous toast.
+  persist: {
+    writeFailed:
+      'The browser could not save “{target}”. This change will not survive the next visit (private mode or full local storage).',
+    readFailed:
+      'The browser could not read the saved “{target}”, so defaults are shown (private mode or local storage disabled).',
+    targets: {
+      generic: 'local settings',
+      searchQuery: 'saved list filters',
+      tagsView: 'open tabs',
+      dashboardLayout: 'dashboard card layout',
+      layout: 'layout settings',
+      announcement: 'announcement dismissal',
+      tour: 'guided tour status',
+      pwdChrType: 'password character rule',
+      userPrefs: 'user preferences'
+    }
   }
 }

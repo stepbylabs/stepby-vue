@@ -108,9 +108,11 @@ async function handleSave() {
   submitLoading.value = true
   try {
     const persisted = settingsStore.updateUserPrefs(form.value)
-    // 本次会话已生效；落不了盘时下次启动会退回旧值 ⇒ 不得报"已保存"（b141，b89/b121 口径）
+    // 本次会话已生效；落不了盘时下次启动会退回旧值 ⇒ 不得报"已保存"（b141，b89/b121 口径）。
+    // 失败那一句由 `store/modules/settings` 经 `utils/persistResult` 唯一出口说（b150：
+    // 这条链有 9 个消费点，逐个记得判返回值正是立过案的失效形状），这里再补一句就是
+    // 同一次失败两种措辞、两套去重（b125 ⑤）。
     if (persisted) modal.msgSuccess(t('userPrefs.saveSuccess'))
-    else modal.msgWarning(t('userPrefs.saveNotPersisted'))
     visible.value = false
   } finally {
     submitLoading.value = false

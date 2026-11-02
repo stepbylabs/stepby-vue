@@ -1,6 +1,7 @@
 import useDictStore from '@/store/modules/dict'
 import { getDicts } from '@/api/system/dict/data'
 import { getLanguage } from '@/i18n'
+import { httpStatusOf } from '@/utils/requestError'
 import type { DictOption } from '@/types'
 import type { SysDictData } from '@/types'
 
@@ -56,11 +57,20 @@ export function useDict(...args: string[]) {
           })
         pendingMap.set(dictType, p)
       }
-      // 失败时给出空数组兜底，避免 unhandled rejection
+      // 失败时接住拒绝只为**避免 unhandled rejection**——`res[dictType]` 在本轮开头已是 `[]`。
+      // 请求层已对这次失败说了唯一一句提示（b125⑤），这里不再补第二条；但那句提示说不出
+      // 「是哪个字典空了」，而 dictType 只有这一层知道，所以归因必须由这里给。
+      // 只落状态码（走 `httpStatusOf` 单一实现，取不到记 0 ⇒ 说 unknown 而不冒充某一类失败），
+      // 不转发异常原文：原文里可能带后端 msg，而那条 msg 用户已经在提示里看过了。
       p.then((data) => {
         res[dictType] = data
-      }).catch(() => {
-        res[dictType] = []
+      }).catch((err: unknown) => {
+        if (import.meta.env.DEV) {
+          const status = httpStatusOf(err)
+          console.warn(
+            `[useDict] dict "${dictType}" load failed (HTTP ${status || 'unknown'}), fallback to empty options`
+          )
+        }
       })
     }
   })

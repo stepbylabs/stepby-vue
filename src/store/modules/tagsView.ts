@@ -1,8 +1,15 @@
 import cache from '@/plugins/cache'
+import { reportPersistWrite } from '@/utils/persistResult'
 import useSettingsStore from '@/store/modules/settings'
 import type { LocationQueryRaw } from 'vue-router'
 
-const PERSIST_KEY = 'tags-view-visited'
+/**
+ * 已打开标签的存储键（b150：唯一出口，别处不得再写字面量）。
+ *
+ * 「恢复默认」时设置抽屉也要删这个键 —— 写字面量等于给同一个键两条来路，
+ * 改名时其中一条会静默失效（用户以为标签清空了，实际下次访问又回来）。
+ */
+export const TAGS_VIEW_PERSIST_KEY = 'tags-view-visited'
 
 function isPersistEnabled() {
   return useSettingsStore().tagsViewPersist
@@ -38,15 +45,17 @@ function saveVisitedViews(views: View[]) {
       query: v.query,
       meta: v.meta
     }))
-  cache.local.setJSON(PERSIST_KEY, toSave)
+  // 写不进去时标签页本身还在（当场生效的界面态），但"下次打开还在"这个承诺已经破了：
+  // 整排标签在下次访问静默消失。结局必须消费并说那一句，不许当什么都没发生（b126 ⑤）。
+  reportPersistWrite(TAGS_VIEW_PERSIST_KEY, cache.local.setJSON(TAGS_VIEW_PERSIST_KEY, toSave))
 }
 
 function loadVisitedViews(): View[] {
-  return (cache.local.getJSON(PERSIST_KEY) || []) as View[]
+  return (cache.local.getJSON(TAGS_VIEW_PERSIST_KEY) || []) as View[]
 }
 
 function clearVisitedViews() {
-  cache.local.remove(PERSIST_KEY)
+  cache.local.remove(TAGS_VIEW_PERSIST_KEY)
 }
 
 interface ViewMeta {

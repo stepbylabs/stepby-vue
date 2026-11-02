@@ -4,7 +4,9 @@ import { applyDynamicTitle } from '@/utils/dynamicTitle'
 import { handleThemeStyle } from '@/utils/theme'
 import cache from '@/plugins/cache'
 import { getItem, getJSON, setItem } from '@/utils/webStorage'
-import { DEFAULT_USER_PREFS, sanitizeUserPrefs, type UserPrefs } from '@/utils/userPrefs'
+import { LAYOUT_SETTING_KEY, persistLayoutSettings, type LayoutSettings } from '@/utils/layoutSnapshot'
+import { reportPersistUnavailable, reportPersistWrite } from '@/utils/persistResult'
+import { DEFAULT_USER_PREFS, sanitizeUserPrefs, USER_PREFS_KEY, type UserPrefs } from '@/utils/userPrefs'
 import {
   DEFAULT_SIDE_THEME,
   hasUserChosenSideTheme,
@@ -30,32 +32,29 @@ const {
 } = defaultSettings
 
 // 安全解析 localStorage，防止脏数据导致模块加载失败
-interface SettingsStorage {
-  theme: string
-  sideTheme: string
-  navType: number
-  tagsView: boolean
-  tagsViewPersist: boolean
-  tagsIcon: boolean
-  tagsViewStyle: string
-  fixedHeader: boolean
-  sidebarLogo: boolean
-  dynamicTitle: boolean
-  footerVisible: boolean
-}
+// b150：字段形状与写出表由 `utils/layoutSnapshot` 单源给出（改造前三份快照实现各有
+// 缺失字段，整体覆盖写会把用户那一项设置静默重置成出厂值）。
+type SettingsStorage = LayoutSettings
 
 // 存储读取一律走 `@/utils/webStorage`（b89 项 8）：`localStorage` 这个属性**本身**
 // 在隐私模式/站点数据被禁时会抛 SecurityError，而原先外层那句 `try` 只包住了
 // `JSON.parse`——读句柄那一步在 try 之内只是因为整段在模块顶层被 try 覆盖，
 // 一旦有人把 `!localStorage` 当守卫（cache.ts 的原形状）就会漏。
 // `getJSON` 自带"脏数据 → null 并清行"，`getItem` 自带"句柄坏了 → null"，都不抛。
-const storageSetting: Partial<SettingsStorage> = getJSON<Partial<SettingsStorage>>('layout-setting') ?? {}
+// b150：**不抛不等于没坏**——隐私模式 / 站点数据被禁时读回来同样是 null，
+// 而这一层随后就按出厂值建 store，屏幕上没有任何东西说"你的设置读不出来"。
+// `reportPersistUnavailable` 只在存储**确实不可用**时开口（"没存过"保持安静，㊷①）。
+const persistedLayout = getJSON<Partial<SettingsStorage>>(LAYOUT_SETTING_KEY)
+if (!persistedLayout) reportPersistUnavailable(LAYOUT_SETTING_KEY)
+const storageSetting: Partial<SettingsStorage> = persistedLayout ?? {}
 
 // 用户偏好设置（独立存储 key，便于扩展）
 // sanitizeUserPrefs / USER_PREFS_KEYS / UserPrefs / DEFAULT_USER_PREFS 已抽离至 @/utils/userPrefs
 // （P2 修复：JSON.parse 后做字段白名单过滤，只保留 UserPrefs 已知字段，
 //  防止 localStorage 被注入未知键污染 store 状态）。
-const userPrefs: Partial<UserPrefs> = sanitizeUserPrefs(getJSON<Record<string, unknown>>('user-prefs') ?? {})
+const persistedPrefs = getJSON<Record<string, unknown>>(USER_PREFS_KEY)
+if (!persistedPrefs) reportPersistUnavailable(USER_PREFS_KEY)
+const userPrefs: Partial<UserPrefs> = sanitizeUserPrefs(persistedPrefs ?? {})
 
 interface SettingsState {
   title: string
@@ -156,7 +155,7 @@ const useSettingsStore = defineStore('settings', {
       // 国产浏览器夜间模式强制反色（vivo 实锤大片异常蓝背景）。存档中 followSystemDark
       // 为 false 且用户从未显式设置过（无标记）→ 升级为新默认 true；显式设置过的尊重选择。
       // 取不到存储时 `getItem` 回 null ⇒ hasArchive=false ⇒ 什么都不改（fail-safe，不抛）。
-      const hasArchive = !!getItem('user-prefs')
+      const hasArchive = !!getItem(USER_PREFS_KEY)
       const userExplicit = getItem('stepby_fsd_user_set') === '1'
       if (hasArchive && !userExplicit && merged.followSystemDark === false) {
         merged.followSystemDark = true
@@ -199,21 +198,10 @@ const useSettingsStore = defineStore('settings', {
         if (import.meta.env.DEV) console.warn('[settings] Unknown setting key:', key)
       }
     },
-    // 持久化布局设置到 localStorage（与 Settings 抽屉 saveSetting 共用结构，避免重复实现）
-    persistLayoutSetting() {
-      const layoutSetting = {
-        tagsView: this.tagsView,
-        tagsIcon: this.tagsIcon,
-        tagsViewStyle: this.tagsViewStyle,
-        tagsViewPersist: this.tagsViewPersist,
-        fixedHeader: this.fixedHeader,
-        sidebarLogo: this.sidebarLogo,
-        dynamicTitle: this.dynamicTitle,
-        footerVisible: this.footerVisible,
-        sideTheme: this.sideTheme,
-        theme: this.theme
-      }
-      cache.local.set('layout-setting', JSON.stringify(layoutSetting))
+    // 持久化布局设置：写出走 `utils/layoutSnapshot` 的唯一通道（字段表与读回侧同源，
+    // b150 之前这里是第三份手写快照）。返回值是存储通道的真实结局，调用方据此决定提示。
+    persistLayoutSetting(): boolean {
+      return persistLayoutSettings(this.$state)
     },
     // 设置网页标题
     setTitle(title: string) {
@@ -276,9 +264,11 @@ const useSettingsStore = defineStore('settings', {
     // 更新用户偏好设置；返回 false = 只在本会话生效、没有落盘（b141）
     updateUserPrefs(prefs: Partial<UserPrefs>): boolean {
       this.userPrefs = { ...this.userPrefs, ...prefs }
-      // 存储不可用 / 配额满时 setJSON 返回 false（b126 口径）——调用方据此决定能否报"已保存"，
-      // 否则页面在隐私模式下提示"偏好已保存"、下次启动却退回旧值（假成功）
-      const persisted = cache.local.setJSON('user-prefs', this.userPrefs)
+      // 存储不可用 / 配额满时 setJSON 返回 false（b126 口径）。这条链有 9 个消费点
+      // （偏好对话框、主题编辑器、列偏好、任务页、用户页、设置抽屉、toggleTheme…），
+      // 逐个记得判返回值正是本批立过的失效形状（AGENTS ㉘：同一句纪律写九遍就有九个严格度），
+      // 所以结局在 store 这一层就经唯一出口说一句，返回值仍给需要分支的调用方。
+      const outcome = reportPersistWrite(USER_PREFS_KEY, cache.local.setJSON(USER_PREFS_KEY, this.userPrefs))
       // 存量迁移配套：用户显式设置过 followSystemDark 后写标记，此后升级迁移不再触碰该值
       if (prefs.followSystemDark !== undefined) {
         // 写不进（配额满/隐私模式）不阻断本次切换——只是下次升级仍会被默认值碰一次
@@ -291,7 +281,7 @@ const useSettingsStore = defineStore('settings', {
           systemDarkUnwatch = null
         }
       }
-      return persisted
+      return outcome === 'ok'
     },
     // 初始化系统暗色模式监听（在 App.vue 或 layout onMounted 调用）
     initSystemDarkWatcher() {

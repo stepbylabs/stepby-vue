@@ -25,7 +25,9 @@
  *   node tests/e2e/endpoint-coverage.mjs --update-baseline --migrate-baseline
  *                                                                  # 口径迁移（换触达源）时承认它并落 migratedFrom；
  *                                                                  # 该旗标**只在这条组合下有效**，单用或配 --gate 一律 EXIT=2
- * 退出码：0 正常 / 1 棘轮回退 / 2 输入不可用（数据集缺失或非全量、路由源解析失败、旗标组合无效）
+ *   node tests/e2e/endpoint-coverage.mjs --gate --operlog --retire-stale  # 零命中登记真删并留痕（退役要求两源都证明打过，故必须带 --operlog）
+ *   node tests/e2e/endpoint-coverage.mjs --gate --operlog --since=<UTC> --until=<UTC>  # 历史断面人工对账（窗口由人给，新鲜度闸不介入）
+ * 退出码：0 正常 / 1 棘轮回退 / 2 输入不可用（数据集缺失或非全量、路由源解析失败、旗标组合无效、**含未识别旗标**）
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -885,6 +887,47 @@ function runSelftest() {
     ]
   ]
   for (const [desc, ok] of cases26) if (!ok) fail.push(`㉖ ${desc}`)
+  // ㉗ **未知旗标不得静默放过**（b150）：`--gtae` 这类拼错原先走 plain 分支、打清单、EXIT=0，
+  //    而 plain 打印与 `--gate` 结论在终端上长得一样——"形态错的命令可以跑得完全绿"（前言 72(b)）。
+  //    正控必须逐个在册旗标单独给都不判坏，否则这道闸会把自己的合法用法拦死（⑯(c)）。
+  const cases27 = [
+    ['拼错的旗标必须拒并点名', /--gtae/.test(unknownFlagGap(['--gtae']) || '')],
+    [
+      '混在合法组合里的未知旗标同样必须拒（不得因前面有 --gate 就放过）',
+      unknownFlagGap(['--gate', '--operlog', '--update-baselin']) !== null
+    ],
+    ['常规组合必须放行（正控）', unknownFlagGap(['--gate', '--operlog']) === null],
+    [
+      '取值型 --since=/--until= 必须放行（正控：闸不得把合法用法拦死）',
+      unknownFlagGap(['--gate', '--since=2026-01-01T00:00:00Z', '--until=2026-01-02T00:00:00Z']) === null
+    ],
+    [
+      '每一个在册旗标单独给都必须放行（正控，逐条由集合派生，不手抄）',
+      KNOWN_FLAGS.every((f) => unknownFlagGap([f]) === null) && KNOWN_FLAGS.length >= 5
+    ],
+    ['不带任何旗标的 plain 打印必须放行（正控）', unknownFlagGap([]) === null],
+    [
+      '拒绝文案必须写出可用旗标清单（否则人只会再试一次别的错拼）',
+      KNOWN_FLAGS.every((f) => (unknownFlagGap(['--nope']) || '').includes(f))
+    ]
+  ]
+  // 正控的**依据**不能是我自己抄的一份清单——那"每个在册旗标都放行"就只是同义反复（⑥）。
+  // 在册集合必须等于由本文件源码派生的真实读点集合：少一条 = 新旗标忘了登记（会被自己的闸拦死），
+  // 多一条 = 登记了一条代码根本不读的死旗标（⑮ 在允许表上的形状）。
+  const ownSrc = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8')
+  const readPoints = ownFlagReadPoints(ownSrc)
+  const registered = [...KNOWN_FLAGS, ...KNOWN_VALUE_FLAGS].sort()
+  cases27.push(
+    [
+      '在册集合必须逐条等于本文件真实读点集合（少=漏登记，多=死条目）',
+      JSON.stringify(registered) === JSON.stringify(readPoints)
+    ],
+    ['读点派生本身必须非空（扫不出读点时上面那条会恒绿）', readPoints.length >= 6],
+    // 这里刻意用 Set.has 而不是 includes：写成 includes('--feature') 的话，
+    // 这条反证自己就是被 harvest 的那个形状，needle 会匹配到判据源码（㉔ 的同一条）。
+    ['注释里的旗标不得被算成读点（--feature 只出现在用法说明）', !new Set(readPoints).has('--feature')]
+  )
+  for (const [desc, ok] of cases27) if (!ok) fail.push(`㉗ ${desc}`)
   fs.rmSync(TMPD, { recursive: true, force: true })
 
   if (fail.length) {
@@ -895,10 +938,10 @@ function runSelftest() {
   // 条数：①–⑱ 是手编号的既有用例（18 条），⑲⑳ 由用例表长度派生——新增用例时只有 18 那一个是常量，
   // 它对应代码里确实存在的 18 个编号，不是一句凭记忆的叙述。
   console.log(
-    `SYNTH_OK 写端点触达判据 ${18 + baseCases.length + cases22.length + cases23.length + 3 + cases21.length + cases24.length + cases25.length + cases26.length} 条双向（既有用例 18 条：4 类响亮失败 + 正控条数 + ` +
+    `SYNTH_OK 写端点触达判据 ${18 + baseCases.length + cases22.length + cases23.length + 3 + cases21.length + cases24.length + cases25.length + cases26.length + cases27.length} 条双向（既有用例 18 条：4 类响亮失败 + 正控条数 + ` +
       `服务端触达源 4 条 + 窗口自证 3 条 + 源族标签 1 条；基线可比性 ${baseCases.length} 条；基线新鲜度 ${cases22.length} 条；` +
       `集合式棘轮 3 条；未触达登记表对账 ${cases21.length} 条；退役登记 ${cases23.length} 条；执行完整性闸 ${cases24.length} 条；` +
-      `窗口精度闸 ${cases25.length} 条；旗标生效路径 ${cases26.length} 条）`
+      `窗口精度闸 ${cases25.length} 条；旗标生效路径 ${cases26.length} 条；未知旗标闸 ${cases27.length} 条）`
   )
   return 0
 }
@@ -1060,8 +1103,55 @@ function migrateChannelCheck(list) {
   return null
 }
 
+/**
+ * 未知旗标的输入闸（b150）。拼错一个旗标原先**被静默忽略** ⇒ 走 plain 分支、打一份
+ * "本轮未触达清单"、EXIT=0——命令形态错了却跑得完全绿（前言 72(b) 在 `--module` 上实测过同一族，
+ * 那次是"只跑了最后一个模块"，这里是"根本没跑判据"）。取值型一律 `--since=` / `--until=` 前缀形。
+ * 在册集合**刻意窄**：新增旗标时忘了登记会 EXIT=2（响亮）而不是被放过（静默）。
+ */
+const KNOWN_FLAGS = ['--selftest', '--gate', '--update-baseline', '--migrate-baseline', '--retire-stale', '--operlog']
+const KNOWN_VALUE_FLAGS = ['--since=', '--until=']
+
+function unknownFlagGap(list) {
+  const stray = list.filter(
+    (a) => a.startsWith('--') && !KNOWN_FLAGS.includes(a) && !KNOWN_VALUE_FLAGS.some((p) => a.startsWith(p))
+  )
+  if (!stray.length) return null
+  return (
+    `未识别的旗标：${stray.join(' ')}。本工具只认 ${KNOWN_FLAGS.join(' / ')} 与 ` +
+    `${KNOWN_VALUE_FLAGS.join(' / ')}（取值形）。拼错的旗标会被忽略并退化成 plain 打印，` +
+    `看着像跑过了判据其实一条都没判——所以这里直接拒（EXIT=2），不静默放过`
+  )
+}
+
+/**
+ * 从**本文件自己的源码**里派生"真实读点旗标集合"（b150）。
+ * 只认 `includes('--x')` / `startsWith('--x=')` 两种调用形状——用法注释里的 `--feature=N`
+ * 不是读点（⑬"注释不得决定刀口"在同一把尺上的形状）。正控靠它成立：在册集合 ≠ 读点集合就是漂移，
+ * 少了 ⇒ 新旗标忘了登记（会被自己的闸拦死），多了 ⇒ 登记了一条代码不读的死旗标。
+ */
+function ownFlagReadPoints(src) {
+  const code = src
+    .split('\n')
+    .filter((line) => {
+      const t = line.trim()
+      return !(t.startsWith('//') || t.startsWith('*') || t.startsWith('/*') || t.startsWith('*/'))
+    })
+    .join('\n')
+  const found = new Set()
+  const re = /(?:includes|startsWith)\(\s*'(--[a-z][a-z-]*=?)'\s*\)/g
+  let m
+  while ((m = re.exec(code)) !== null) found.add(m[1])
+  return [...found].sort()
+}
+
 async function main() {
   const args = process.argv.slice(2)
+  const strayErr = unknownFlagGap(args)
+  if (strayErr) {
+    console.log(`[FATAL] ${strayErr}`)
+    process.exit(2)
+  }
   if (args.includes('--selftest')) process.exit(runSelftest())
   const migrateErr = migrateChannelCheck(args)
   if (migrateErr) {

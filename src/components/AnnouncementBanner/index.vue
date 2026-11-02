@@ -36,6 +36,7 @@ import { WarningFilled, InfoFilled, SuccessFilled, Close } from '@element-plus/i
 import { listNotice } from '@/api/system/notice'
 import cache from '@/plugins/cache'
 import { navigate } from '@/utils/navigation'
+import { commitIfPersisted } from '@/utils/persistResult'
 import useNotificationStore from '@/store/modules/notification'
 import { createLatestGuard } from '@/composables/latestRequest'
 
@@ -133,11 +134,21 @@ async function loadAnnouncement() {
   }
 }
 
-function dismiss() {
-  visible.value = false
-  if (noticeId.value) {
-    cache.local.setJSON(DISMISS_KEY, { noticeId: noticeId.value, at: Date.now() })
+/**
+ * 关闭横幅：**先写"这条已经关过"、写进去了才收回**（b126 ⑤）。
+ *
+ * 原先无条件 `visible = false` 再补一次写入：`cache.local.setJSON` 在隐私模式 / 配额满时
+ * 返回 false 且不抛，于是界面当场消失、下次进来同一条公告又弹出来，用户被告知"已关闭"却
+ * 没有任何解释。关闭这件事本身就是持久化承诺，所以写失败时保持显示并给出那一句。
+ */
+function dismiss(): void {
+  if (!noticeId.value) {
+    hideBanner()
+    return
   }
+  commitIfPersisted(DISMISS_KEY, cache.local.setJSON(DISMISS_KEY, { noticeId: noticeId.value, at: Date.now() }), () => {
+    hideBanner()
+  })
 }
 
 function handleLink() {

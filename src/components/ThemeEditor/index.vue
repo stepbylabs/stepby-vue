@@ -52,7 +52,6 @@ import { ref, computed } from 'vue'
 import useSettingsStore from '@/store/modules/settings'
 import { handleThemeStyle } from '@/utils/theme'
 import modal from '@/plugins/modal'
-import cache from '@/plugins/cache'
 import { DEFAULT_SIDE_THEME } from '@/utils/sideTheme'
 
 const { t } = useI18n()
@@ -122,19 +121,9 @@ function handleReset() {
 }
 
 function saveLayoutSetting() {
-  const layoutSetting = {
-    theme: settingsStore.theme,
-    sideTheme: settingsStore.sideTheme,
-    navType: settingsStore.navType,
-    tagsView: settingsStore.tagsView,
-    tagsViewPersist: settingsStore.tagsViewPersist,
-    tagsIcon: settingsStore.tagsIcon,
-    tagsViewStyle: settingsStore.tagsViewStyle,
-    fixedHeader: settingsStore.fixedHeader,
-    sidebarLogo: settingsStore.sidebarLogo,
-    dynamicTitle: settingsStore.dynamicTitle
-  }
-  cache.local.set('layout-setting', JSON.stringify(layoutSetting))
+  // b150：改造前这里是第三份手写快照，且**少了 `footerVisible`** ——
+  // 在主题编辑器里改一次主色就会把页脚设置静默重置。写出统一走 store 的唯一通道。
+  settingsStore.persistLayoutSetting()
 }
 </script>
 

@@ -41,8 +41,7 @@ const SHELL_CHILD_SELECTOR = '.el-backtop,.copyright'
  *            crashed:boolean, notFound:boolean, msgToast:number}}
  */
 export const PAGE_STATE_PROBE = () => {
-  const visible = (root, sel) =>
-    Array.from(root.querySelectorAll(sel)).some((el) => el.getClientRects().length > 0)
+  const visible = (root, sel) => Array.from(root.querySelectorAll(sel)).some((el) => el.getClientRects().length > 0)
   const CONTENT =
     '.el-table,.el-card,.el-tree,.el-form,.el-descriptions,.el-row,.el-tabs__content,' +
     '.el-empty,.el-result,.el-timeline,.el-steps,.app-container,canvas,svg,iframe,img,' +
@@ -67,7 +66,67 @@ export const PAGE_STATE_PROBE = () => {
   }
 }
 
-/** 判据 ④ 的文本下限（空壳的内容区拿不到，正常页轻松超过） */
+/**
+ * 「落定只能由事实判」的**唯一**轮询实现（批一百五十）。
+ *
+ * ## 为什么必须有这一条，而且只许有一份
+ *
+ * 两套件各写过一次"导航后读一眼"：`safeGoto` → `page.evaluate` → 判文本长度。
+ * b150 全量轮的实测形状是 `❌ [M21] 用户详情: 内容渲染 - 抽屉文本=6 字，含详情字段=false`
+ * ——`.el-drawer` 的外壳已经可见（`waitForVisibleDrawer` 由此返回 true），而
+ * `<el-descriptions>` 还在 detail 请求的路上；同一份代码另一些轮次记 ✅。
+ * 结论由网络快慢决定 = 前言 ④/㉞ 明令禁止的形态；而"复原期望值"也不能改成
+ * "把预算走完当通过"（那是拿"我等了 6 秒"冒充终态，㉞ 的第③洞）。
+ *
+ * ## 语义（两条腿共用一份，取更严的那个）
+ *
+ * - **连续 `stableReads` 拍读数相同**才算落定；只相同 1 拍不算（防动画读到半截）。
+ * - 给了 `until` ⇒ 还要求这连续几拍**都满足谓词**（F101 的"等于契约期望集合"），
+ *   谓词是读数的函数，故读数相同 ⇒ 谓词同真同假，无需单独重置计数。
+ * - 预算走完仍未落定 ⇒ `settled:false`，调用方必须把它读成**证不了终态**并判红
+ *   （详情面板本不该持续变化；把它洗成 SKIP 就是前言 ⑯(c) 的"给不可能的形状编理由"）。
+ * - 读数**抛错一律外抛**，不折成"稳定"也不折成"空"：`page.evaluate` 抛的是判据输入坏了，
+ *   吞掉会让"页面崩了"与"页面没内容"同形（与"读失败 ≠ 空数据"整个族一致）。
+ * - 至少采一拍：`deadlineMs: 0` 也要有 `value` 与 `rounds:1`，调用方不得拿到 `undefined`。
+ *
+ * 本函数与浏览器无关（`read` 由调用方注入），自检直接喂合成读数即可证伪。
+ *
+ * @param {() => Promise<any>} read 一次取数（可以是 `page.evaluate`）
+ * @param {{until?:(v:any)=>boolean, deadlineMs?:number, intervalMs?:number,
+ *          stableReads?:number, keyOf?:(v:any)=>string}} [o]
+ * @returns {Promise<{value:any, settled:boolean, rounds:number, run:number,
+ *                     waitedMs:number, deadlineMs:number}>}
+ */
+export async function pollToSettle(
+  read,
+  { until = null, deadlineMs = 6000, intervalMs = 120, stableReads = 2, keyOf = (v) => JSON.stringify(v) } = {}
+) {
+  const t0 = Date.now()
+  let value
+  let rounds = 0
+  let run = 0
+  let lastKey = null
+  let settled = false
+  for (;;) {
+    const v = await read()
+    rounds += 1
+    const k = keyOf(v)
+    run = k === lastKey ? run + 1 : 1
+    lastKey = k
+    value = v
+    if (run >= stableReads && (!until || until(v))) {
+      settled = true
+      break
+    }
+    if (Date.now() - t0 >= deadlineMs) break
+    await new Promise((r) => setTimeout(r, intervalMs))
+  }
+  return { value, settled, rounds, run, waitedMs: Date.now() - t0, deadlineMs }
+}
+
+/**
+ * 判据 ④ 的文本下限（空壳的内容区拿不到，正常页轻松超过）
+ */
 export const MIN_SCOPE_TEXT = 40
 
 /**

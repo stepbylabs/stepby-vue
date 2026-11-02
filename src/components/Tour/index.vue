@@ -64,6 +64,7 @@
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import cache from '@/plugins/cache'
+import { reportPersistWrite } from '@/utils/persistResult'
 import { isEditableTarget, isImeComposing } from '@/utils/keyboard'
 
 const { t } = useI18n()
@@ -246,18 +247,26 @@ function updatePopoverHeight(): void {
   })
 }
 
+/**
+ * 落"这个引导已看过/已跳过"的标记。
+ *
+ * `cache.local.set` 不抛错，隐私模式 / 配额满时返回 false——原先这个结局被丢掉，
+ * 于是用户明确点过"完成/跳过"之后引导每个会话重新弹一次，且界面一声不吭（b126 ⑤）。
+ * 关掉弹层是当场生效的界面态，保留：把用户困在引导里不是"没记住"该有的结局。
+ */
+function markTourDone(marker: 'completed' | 'skipped'): void {
+  if (!props.storageKey) return
+  reportPersistWrite(props.storageKey, cache.local.set(props.storageKey, marker))
+}
+
 function finish() {
-  if (props.storageKey) {
-    cache.local.set(props.storageKey, 'completed')
-  }
+  markTourDone('completed')
   visible.value = false
   emit('finish')
 }
 
 function skip() {
-  if (props.storageKey) {
-    cache.local.set(props.storageKey, 'skipped')
-  }
+  markTourDone('skipped')
   visible.value = false
   emit('skip')
 }

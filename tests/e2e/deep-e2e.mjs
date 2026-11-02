@@ -96,7 +96,7 @@ import { assertFreshServedApp } from './build-freshness.mjs'
 import { createCaptureHub, markClickLanded } from './capture-kit.mjs'
 import { loadConsoleAllowlist, matchEntry, matchEveryUrl } from './console-allowlist.mjs'
 import { noteEnvironmentAbort } from './e2e-env-abort.mjs'
-import { PAGE_STATE_PROBE, judgePageLoaded } from './page-state.mjs'
+import { PAGE_STATE_PROBE, judgePageLoaded, pollToSettle } from './page-state.mjs'
 import {
   readCaptchaCodeFromRedis,
   capturePageCaptcha,
@@ -7112,23 +7112,43 @@ async function testModule21(page, consoleErrors, pageErrors, token) {
     const drawer = linkOk ? await waitForVisibleDrawer(page, 5000) : false
     record(M, '用户详情抽屉: 打开', linkOk && drawer, linkOk ? `抽屉可见=${drawer}` : '行内用户名称链接点不到')
     if (drawer) {
-      const content = await page
-        .evaluate(() => {
-          const d = Array.from(document.querySelectorAll('.el-drawer')).find((n) => n.getClientRects().length > 0)
-          const txt = d ? (d.textContent || '').replace(/\s+/g, ' ').trim() : ''
-          return {
-            len: txt.length,
-            hasFields: /手机|昵称|状态|创建时间|Phone|Status|Create/i.test(txt),
-            errorToast: document.querySelectorAll('.el-message--error').length
-          }
-        })
-        .catch(() => ({ len: -1, hasFields: false, errorToast: -1 }))
-      record(
-        M,
-        '用户详情: 内容渲染',
-        content.len > 40 && content.hasFields && content.errorToast === 0,
-        `抽屉文本=${content.len} 字，含详情字段=${content.hasFields}，错误 Toast=${content.errorToast}`
-      )
+      // 抽屉**外壳可见** ≠ 正文已渲染：详情是点击之后才发的请求，"读一眼就定论"会让
+      // 结论由网络快慢决定（b150 全量轮实测 `抽屉文本=6 字，含详情字段=false`，
+      // 同一份代码另一些轮次 ✅ —— 前言 ④/㉞ 禁止的形状）。落定由事实判：
+      // 连续两拍读数完全相同才认终态，与 main F101 共用 `pollToSettle` 一份实现（㉘）。
+      let settle = null
+      try {
+        settle = await pollToSettle(() =>
+          page.evaluate(() => {
+            const d = Array.from(document.querySelectorAll('.el-drawer')).find((n) => n.getClientRects().length > 0)
+            const txt = d ? (d.textContent || '').replace(/\s+/g, ' ').trim() : ''
+            const low = txt.toLowerCase()
+            return {
+              len: txt.length,
+              // 只登记**命中的字段名**、不登记正文：正文含手机号等 PII，不得进日志（C.9）
+              fields: ['手机', '昵称', '状态', '创建时间', 'Phone', 'Status', 'Create'].filter((k) =>
+                low.includes(k.toLowerCase())
+              ),
+              errorToast: document.querySelectorAll('.el-message--error').length
+            }
+          })
+        )
+      } catch (err) {
+        // 取数抛错 = 判据输入坏了，绝不折成"抽屉里没有内容"（读失败 ≠ 空数据）
+        record(M, '用户详情: 内容渲染', false, `抽屉正文取数抛错: ${err.message.slice(0, 120)}`)
+      }
+      if (settle) {
+        const c = settle.value
+        const ok = settle.settled && c.len > 40 && c.fields.length > 0 && c.errorToast === 0
+        record(
+          M,
+          '用户详情: 内容渲染',
+          ok,
+          `抽屉文本=${c.len} 字，命中字段=[${c.fields.join(',')}]，错误 Toast=${c.errorToast}，` +
+            `落定=${settle.settled}（${settle.waitedMs}ms / ${settle.rounds} 拍，预算 ${settle.deadlineMs}ms）` +
+            (settle.settled ? '' : ' ⇒ 读数每拍都在变，终态证不了，不得拿最后一拍当结论')
+        )
+      }
       await closeDrawer(page)
     } else {
       record(M, '用户详情: 内容渲染', false, '抽屉未打开')
