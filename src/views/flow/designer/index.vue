@@ -47,6 +47,7 @@
               link
               type="success"
               icon="Promotion"
+              :loading="rowRunning.includes(row.flowId)"
               @click="handlePublish(row)"
             >
               {{ t('flowDef.publish') }}
@@ -68,6 +69,7 @@
               link
               type="danger"
               icon="Delete"
+              :loading="rowRunning.includes(row.flowId)"
               @click="handleRemove(row)"
             >
               {{ t('common.delete') }}
@@ -88,20 +90,37 @@
 
       <!-- 版本对比（同 code：历史版本 vs 最新版本） -->
       <el-drawer v-model="diffOpen" :title="t('flowDef.diffTitle', { code: diffCode })" size="480px">
-        <div v-if="diff">
-          <h4 class="mb-2 font-medium">{{ t('flowDef.diffNodes') }}</h4>
-          <ul class="mb-4 list-inside text-sm">
-            <li v-for="n in diff.addedNodes" :key="'an' + n" class="text-[var(--el-color-success)]">+ {{ n }}</li>
-            <li v-for="n in diff.removedNodes" :key="'rn' + n" class="text-[var(--el-color-danger)]">- {{ n }}</li>
-            <li v-for="n in diff.changedNodes" :key="'cn' + n" class="text-[var(--el-color-warning)]">~ {{ n }}</li>
-            <li v-if="diffEmpty" class="text-[var(--el-text-color-secondary)]">{{ t('flowDef.diffNoChange') }}</li>
-          </ul>
-          <h4 class="mb-2 font-medium">{{ t('flowDef.diffEdges') }}</h4>
-          <ul class="list-inside text-sm">
-            <li v-for="e in diff.addedEdges" :key="'ae' + e" class="text-[var(--el-color-success)]">+ {{ e }}</li>
-            <li v-for="e in diff.removedEdges" :key="'re' + e" class="text-[var(--el-color-danger)]">- {{ e }}</li>
-            <li v-for="e in diff.changedEdges" :key="'ce' + e" class="text-[var(--el-color-warning)]">~ {{ e }}</li>
-          </ul>
+        <div v-loading="diffLoading">
+          <!-- 取数失败必须可见且可重试（㉗）：原先失败时抽屉里什么都没有，
+               与"这两个版本确实没有差异"逐像素同形 -->
+          <el-alert
+            v-if="diffError"
+            type="error"
+            :title="t('common.loadFailed')"
+            :closable="false"
+            show-icon
+            class="mb-3"
+            data-test="flow-diff-load-error"
+          >
+            <template #default>
+              <el-button link type="primary" @click="retryDiff">{{ t('common.retry') }}</el-button>
+            </template>
+          </el-alert>
+          <div v-if="diff">
+            <h4 class="mb-2 font-medium">{{ t('flowDef.diffNodes') }}</h4>
+            <ul class="mb-4 list-inside text-sm">
+              <li v-for="n in diff.addedNodes" :key="'an' + n" class="text-[var(--el-color-success)]">+ {{ n }}</li>
+              <li v-for="n in diff.removedNodes" :key="'rn' + n" class="text-[var(--el-color-danger)]">- {{ n }}</li>
+              <li v-for="n in diff.changedNodes" :key="'cn' + n" class="text-[var(--el-color-warning)]">~ {{ n }}</li>
+              <li v-if="diffEmpty" class="text-[var(--el-text-color-secondary)]">{{ t('flowDef.diffNoChange') }}</li>
+            </ul>
+            <h4 class="mb-2 font-medium">{{ t('flowDef.diffEdges') }}</h4>
+            <ul class="list-inside text-sm">
+              <li v-for="e in diff.addedEdges" :key="'ae' + e" class="text-[var(--el-color-success)]">+ {{ e }}</li>
+              <li v-for="e in diff.removedEdges" :key="'re' + e" class="text-[var(--el-color-danger)]">- {{ e }}</li>
+              <li v-for="e in diff.changedEdges" :key="'ce' + e" class="text-[var(--el-color-warning)]">~ {{ e }}</li>
+            </ul>
+          </div>
         </div>
       </el-drawer>
     </template>
@@ -338,6 +357,7 @@ import {
   type GraphValidationMessage
 } from '../definition/flowGraph'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useUnsavedChangesGuard } from '@/composables/useUnsavedChangesGuard'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { confirmAction } from '@/utils/confirm'
@@ -395,6 +415,11 @@ const { beforeClose: beforeAddEdgeClose, cancel: cancelAddEdge } = useDialogDirt
 const diffOpen = ref(false)
 const diffCode = ref('')
 const diff = ref<GraphDiff>()
+/** 对比取数的在途/失败态与身份（b152）：抽屉里"没对比出来"和"取数失败"必须是两种界面 */
+const diffLoading = ref(false)
+const diffError = ref(false)
+const diffBaseFlowId = ref<number | null>(null)
+const diffGuard = createLatestGuard()
 
 interface FlowDefUpsertFormLike {
   flowId?: number
@@ -606,20 +631,29 @@ async function handleSave(): Promise<void> {
   }
 }
 
+/**
+ * 行内写动作（发布 / 删除）的互斥闸（b152）。
+ *
+ * 原先两处都没有任何在途状态：连点两次会弹两个确认框，依次确认就发两次布、
+ * 删两次（第二次是对已删行的 404，而屏幕上第一遍已经成功）。
+ * 这里用的是仓内既有单一实现——`busy` 是**同步** Set，占位在 `await confirm()` 之前，
+ * 所以第二次点击连确认框都不会再弹；`runningIds` 只负责按钮的 loading。
+ */
+const { runningIds: rowRunning, guarded: guardRowAction } = useRowActionGuard<number>((flowId, e) => {
+  // 拦截器已提示；这里只留可归因的 DEV 日志，保持列表可继续操作，不得整页崩溃
+  if (import.meta.env.DEV) console.error('[flowDesigner] row action failed:', flowId, e)
+})
+
 async function handlePublish(row: FlowDefinition): Promise<void> {
-  try {
-    await ElMessageBox.confirm(t('flowDef.publishConfirm'), t('common.warning'), { type: 'warning' })
-  } catch {
-    return // 取消
-  }
-  try {
-    const res = await publishFlowDefinition(row.flowId)
-    ElMessage.success(t('flowDef.publishDone', { version: res.data?.version ?? '' }))
-    load()
-  } catch (e) {
-    // 拦截器已提示（如版本唯一约束冲突）；保持列表可继续操作，不得整页崩溃
-    if (import.meta.env.DEV) console.error('[flowDesigner] publish:', e)
-  }
+  await guardRowAction(
+    row.flowId,
+    () => ElMessageBox.confirm(t('flowDef.publishConfirm'), t('common.warning'), { type: 'warning' }),
+    async () => {
+      const res = await publishFlowDefinition(row.flowId)
+      ElMessage.success(t('flowDef.publishDone', { version: res.data?.version ?? '' }))
+      load()
+    }
+  )
 }
 
 // ==================== 批次十七：提交测试单据（按图推进体验入口） ====================
@@ -676,18 +710,15 @@ async function confirmGraphSubmit(): Promise<void> {
 }
 
 async function handleRemove(row: FlowDefinition): Promise<void> {
-  try {
-    await ElMessageBox.confirm(t('flowDef.removeConfirm'), t('common.warning'), { type: 'warning' })
-  } catch {
-    return // 取消
-  }
-  try {
-    await removeFlowDefinition(row.flowId)
-    ElMessage.success(t('common.operationSuccess'))
-    load()
-  } catch (e) {
-    if (import.meta.env.DEV) console.error('[flowDesigner] remove:', e)
-  }
+  await guardRowAction(
+    row.flowId,
+    () => ElMessageBox.confirm(t('flowDef.removeConfirm'), t('common.warning'), { type: 'warning' }),
+    async () => {
+      await removeFlowDefinition(row.flowId)
+      ElMessage.success(t('common.operationSuccess'))
+      load()
+    }
+  )
 }
 
 /** 版本对比：历史版本 vs 同 code 最新版本 */
@@ -699,9 +730,38 @@ async function openDiff(row: FlowDefinition): Promise<void> {
     ElMessage.info(t('flowDef.diffNoOlderVersion'))
     return
   }
-  const [oldRes, newRes] = await Promise.all([getFlowDefinition(row.flowId), getFlowDefinition(latest.flowId)])
-  diff.value = diffGraphs(parseGraphJson(oldRes.data?.graphJson), parseGraphJson(newRes.data?.graphJson))
+  // 换身份先丢快照再开抽屉（㉗）：原先取数成功才 `diffOpen = true`，加载期间屏幕上
+  // 毫无反应，而两次连点（不同版本）会让后到的旧响应盖掉新一次的对比结果。
+  const ticket = diffGuard.begin()
+  diffBaseFlowId.value = row.flowId
+  diff.value = undefined
+  diffError.value = false
   diffOpen.value = true
+  diffLoading.value = true
+  try {
+    const [oldRes, newRes] = await Promise.all([getFlowDefinition(row.flowId), getFlowDefinition(latest.flowId)])
+    if (!diffGuard.isCurrent(ticket)) return
+    diff.value = diffGraphs(parseGraphJson(oldRes.data?.graphJson), parseGraphJson(newRes.data?.graphJson))
+  } catch (e) {
+    // 拒绝必须落在这里：`openDiff` 是行内点击处理器，逸出的拒绝会交给 ErrorBoundary
+    // 把整页换成交底（b90 ④ / b126 ⑤ 的同一条）
+    if (!diffGuard.isCurrent(ticket)) return
+    diffError.value = true
+    if (import.meta.env.DEV) console.error('[flowDesigner] diff:', e)
+  } finally {
+    if (diffGuard.isCurrent(ticket)) diffLoading.value = false
+  }
+}
+
+/** 重新取本次对比（失败出口用）：按当初点进来的那一版本重跑，而不是重找"最新" */
+function retryDiff(): void {
+  const row = rows.value.find((r: FlowDefinition) => r.flowId === diffBaseFlowId.value)
+  if (!row) {
+    // 列表已刷新且该版本不在当前页：无法重取，只提示不静默
+    ElMessage.info(t('flowDef.diffRowNotAvailable'))
+    return
+  }
+  void openDiff(row)
 }
 
 onMounted(load)

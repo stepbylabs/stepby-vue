@@ -865,6 +865,7 @@ export default {
     createTime: 'Created',
     detail: 'Detail',
     detailTitle: 'Recording detail',
+    detailLoadFailed: 'Failed to load recording detail, please retry',
     edit: 'Edit',
     replay: 'Replay',
     export: 'Export script',

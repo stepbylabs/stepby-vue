@@ -1779,6 +1779,7 @@ export default {
     diffEdges: '边差异',
     diffNoChange: '无差异',
     diffNoOlderVersion: '该版本即为最新版本（或无同编码版本），无可对比项',
+    diffRowNotAvailable: '该版本已不在当前列表，请重新打开对比',
     newDefinition: '新建流程定义',
     newDefinitionDefaultName: '未命名流程',
     addNode: '添加审批节点',

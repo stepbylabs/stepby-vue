@@ -182,6 +182,7 @@
 
 <script setup lang="ts" name="SystemFile">
 import { useMobileFilter } from '@/composables/useMobileFilter'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { Document } from '@element-plus/icons-vue'
 import type { UploadRequestOptions } from 'element-plus'
@@ -397,39 +398,54 @@ async function handleCopyUrl(row: FileInfo): Promise<void> {
   else modal.msgError(t('common.copyFail'))
 }
 
-async function handleDelete(row: FileInfo): Promise<void> {
-  try {
-    await modal.confirm(t('file.tip.confirmDelete', { name: row.fileName }))
-    await deleteFile(row.fileName)
-    modal.msgSuccess(t('common.deleteSuccess'))
-    getList()
-    // 清除选中状态：避免删除后按钮 disabled 状态与已删除数据不一致
-    ids.value = []
-    multiple.value = true
-  } catch (err) {
-    if (err !== 'cancel' && import.meta.env.DEV) console.error('[FileMgr] Delete failed:', err)
-  }
+/**
+ * 删除类动作的**同步**互斥闸（b152 F5）。
+ *
+ * 两条删除原先都是"`await modal.confirm(...)` 之后才发请求"，确认框打开期间页面没有任何
+ * 在途标志 ⇒ 连点两次弹两个框，各自确认就是两次删除。单条按文件名分键、批量按**本次选中集**
+ * 分键（排序后拼接，同一批的两次点击键相同 ⇒ 被挡；不同批互不阻塞）。
+ */
+const { guarded: guardDelete } = useRowActionGuard<string>((key, e) => {
+  // 取消不走到这里；请求失败由拦截器统一提示，这里只留可归因的 DEV 日志
+  if (import.meta.env.DEV) console.error('[FileMgr] delete failed:', key, e)
+})
+
+function handleDelete(row: FileInfo): void {
+  void guardDelete(
+    row.fileName,
+    () => modal.confirm(t('file.tip.confirmDelete', { name: row.fileName })),
+    async () => {
+      await deleteFile(row.fileName)
+      modal.msgSuccess(t('common.deleteSuccess'))
+      getList()
+      // 清除选中状态：避免删除后按钮 disabled 状态与已删除数据不一致
+      ids.value = []
+      multiple.value = true
+    }
+  )
 }
 
-async function handleBatchDelete(): Promise<void> {
+function handleBatchDelete(): void {
   if (!ids.value.length) return
-  try {
-    await modal.confirm(t('file.tip.confirmBatchDelete', { count: ids.value.length }))
-    // 使用 allSettled：部分失败时仍能正确统计成功/失败数，避免整体 reject 掩盖部分成功
-    const results = await Promise.allSettled(ids.value.map((fileName: string) => deleteFile(fileName)))
-    const successCount = results.filter((r: PromiseSettledResult<unknown>) => r.status === 'fulfilled').length
-    const failCount = results.length - successCount
-    if (failCount === 0) {
-      modal.msgSuccess(t('common.batchDeleteSuccess'))
-    } else {
-      modal.msgWarning(
-        t('file.tip.batchDeletePartial', { success: successCount, total: results.length, fail: failCount })
-      )
+  const key = [...ids.value].sort().join(',')
+  void guardDelete(
+    key,
+    () => modal.confirm(t('file.tip.confirmBatchDelete', { count: ids.value.length })),
+    async () => {
+      // 使用 allSettled：部分失败时仍能正确统计成功/失败数，避免整体 reject 掩盖部分成功
+      const results = await Promise.allSettled(ids.value.map((fileName: string) => deleteFile(fileName)))
+      const successCount = results.filter((r: PromiseSettledResult<unknown>) => r.status === 'fulfilled').length
+      const failCount = results.length - successCount
+      if (failCount === 0) {
+        modal.msgSuccess(t('common.batchDeleteSuccess'))
+      } else {
+        modal.msgWarning(
+          t('file.tip.batchDeletePartial', { success: successCount, total: results.length, fail: failCount })
+        )
+      }
+      getList()
     }
-    getList()
-  } catch (err) {
-    if (err !== 'cancel' && import.meta.env.DEV) console.error('[FileMgr] Batch delete failed:', err)
-  }
+  )
 }
 
 onMounted(getList)

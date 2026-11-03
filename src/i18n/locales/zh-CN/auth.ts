@@ -286,7 +286,6 @@ export default {
     logout: '注销',
     logoutConfirm: '确认注销来自 {ip}（{browser}）的会话？',
     logoutSuccess: '会话已注销',
-    logoutFail: '注销失败',
     secureGood: '安全',
     secureNormal: '注意',
     secureWarn: '风险',

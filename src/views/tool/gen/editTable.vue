@@ -193,12 +193,15 @@ const info = ref<Record<string, unknown>>({})
 
 /** 提交按钮 */
 async function submitForm(): Promise<void> {
+  // 占闸先于 `await nextTick()`（b152）：原先闸排在 nextTick 之后，两次连点都会停在
+  // 那个 tick 上、都还没占闸，于是各发一次 `updateGenTable`（后一次把前一次的结果盖掉）。
+  if (submitLoading.value) return
+  submitLoading.value = true
   // FE-003：通过 defineExpose 暴露的 ref 直接访问，替代 .$refs 中转
   // G7 ②：切换 tab 后对应子表单的 ref 可能尚未挂载，先 nextTick 确保已激活 tab 的 ref 就绪
   await nextTick()
   const basicForm = basicInfoRef.value?.basicInfoFormRef
   const genForm = genInfoRef.value?.genInfoFormRef
-  submitLoading.value = true
   Promise.all([basicForm, genForm].map(getFormPromise))
     .then((res) => {
       const validateResult = res.every((item) => !!item)

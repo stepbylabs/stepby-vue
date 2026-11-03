@@ -895,6 +895,7 @@ export default {
     createTime: '创建时间',
     detail: '详情',
     detailTitle: '录制详情',
+    detailLoadFailed: '录制详情加载失败，请重试',
     edit: '编辑',
     replay: '回放',
     export: '导出脚本',

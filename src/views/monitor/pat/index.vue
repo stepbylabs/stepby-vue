@@ -86,6 +86,7 @@
               link
               type="danger"
               icon="Delete"
+              :loading="patRunning.includes(scope.row.patId)"
               @click="handleRevoke(scope.row)"
               v-hasPermi="['monitor:pat:revoke']"
             >
@@ -118,6 +119,7 @@ import type { SysPat } from '@/types/api/monitor/pat'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { createLatestGuard } from '@/composables/latestRequest'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { isRevoked, computeExpiryInfo, expiryTagType, summarizeScopes, type ExpiryStatus } from '@/utils/patUtils'
 
@@ -136,6 +138,12 @@ const total = ref(0)
 const loadError = ref(false)
 const userIdInput = ref('')
 const queryParams = reactive({ pageNum: 1, pageSize: 10 })
+/** 撤销按钮的同步互斥闸（b152 F5）：确认框弹出前就占位，连点只弹一个。
+ *  键取 `string`——`patId` 线上就是字符串（`revokePat(patId: string)`），拿默认的数字键会把类型错留给调用点。 */
+const { runningIds: patRunning, guarded: guardPatAction } = useRowActionGuard<string>((patId, e) => {
+  // 失败提示由请求拦截器统一给出；这里只留可归因的 DEV 日志，列表必须继续可操作
+  if (import.meta.env.DEV) console.error('[pat] revoke failed:', patId, e)
+})
 
 function getList(): void {
   const ticket = listGuard.begin()
@@ -193,17 +201,22 @@ function expiryText(row: SysPat): string {
 }
 
 function handleRevoke(row: SysPat): void {
-  ElMessageBox.confirm(t('pat.msg.revokeConfirm', { name: row.name }), t('common.warning'), {
-    confirmButtonText: t('common.confirm'),
-    cancelButtonText: t('common.cancel'),
-    type: 'warning'
-  })
-    .then(() => revokePat(row.patId))
-    .then(() => {
+  // 连点必须只弹一个确认框：`busy` 是**同步** Set，在 `confirm()` 之前占位，
+  // 而 `:loading` 用的那个标志要到 `.then` 里才置位——那时第二次点击早已进来了（b152 F5）。
+  void guardPatAction(
+    row.patId,
+    () =>
+      ElMessageBox.confirm(t('pat.msg.revokeConfirm', { name: row.name }), t('common.warning'), {
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning'
+      }),
+    async () => {
+      await revokePat(row.patId)
       ElMessage.success(t('pat.msg.revoked'))
       getList()
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 getList()

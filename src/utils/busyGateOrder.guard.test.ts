@@ -41,6 +41,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { maskVueSource, templateRegion } from '@/utils/listPageSurface'
+import { lineNumberAt, scanFunctionRanges } from '@/utils/e2eSuiteScanKit'
 
 const VUE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SRC_DIR = resolve(VUE_ROOT, 'src')
@@ -50,60 +51,23 @@ const GATE_ATTR_RE = /(?:^|\s):(?:loading|disabled)="([A-Za-z_$][\w$]*)"/g
 const V_LOADING_RE = /\bv-loading="([A-Za-z_$][\w$]*)"/g
 
 /**
- * 函数体区间（`function` 声明与花括号体箭头）。
- * 掩码后的文本里花括号配对不受字符串/注释干扰，因此可以直接扫。
+ * 函数体区间。
+ *
+ * 解析器住在 `e2eSuiteScanKit`（b152 提升）：花括号配平这件事**写两份必然漂**，
+ * 而 `visiblePolling` 的"自排期定时器"腿要的是同一把尺。TS 返回类型注解与泛型形参
+ * 两维（都是"整个函数体不进面"级别的洞，实测漏过 3 个页面的真缺陷）在那里有完整注释，
+ * 双向用例见 `e2eSuiteScanKit.test.ts`。
  */
-function functionRanges(text: string): Array<{ start: number; end: number }> {
-  const ranges: Array<{ start: number; end: number }> = []
-  const blockFrom = (open: number): number | null => {
-    if (text[open] !== '{') return null
-    let depth = 0
-    for (let i = open; i < text.length; i += 1) {
-      if (text[i] === '{') depth += 1
-      else if (text[i] === '}') {
-        depth -= 1
-        if (depth === 0) return i + 1
-      }
-    }
-    return null
-  }
-  // function 声明：跳过形参括号再取块体（默认参数里的对象字面量会把 indexOf('{') 带偏）
-  for (const m of text.matchAll(/\b(?:async\s+)?function\s*[\w$]*\s*/g)) {
-    let j = (m.index ?? 0) + m[0].length
-    if (text[j] !== '(') continue
-    let depth = 0
-    while (j < text.length) {
-      if (text[j] === '(') depth += 1
-      else if (text[j] === ')') {
-        depth -= 1
-        if (depth === 0) {
-          j += 1
-          break
-        }
-      }
-      j += 1
-    }
-    while (/\s/.test(text[j] ?? '')) j += 1
-    const end = blockFrom(j)
-    if (end !== null) ranges.push({ start: j, end })
-  }
-  // 箭头函数：`) =>` 或 `x =>` 之后紧跟 `{` 才算块体
-  for (const m of text.matchAll(/=>/g)) {
-    let j = (m.index ?? 0) + 2
-    while (/\s/.test(text[j] ?? '')) j += 1
-    const end = blockFrom(j)
-    if (end !== null) ranges.push({ start: j, end })
-  }
-  return ranges
+export function functionRanges(text: string): Array<{ start: number; end: number }> {
+  return scanFunctionRanges(text).map((r) => ({ start: r.start, end: r.end }))
 }
 
 /** 单文件判定：返回"占闸晚于 await"的违规描述（空数组 = 合规或不在面内） */
 export function auditLateGateClaim(rel: string, raw: string): string[] {
   const masked = maskVueSource(raw)
-  const gates = new Set<string>()
-  for (const m of templateRegion(masked).matchAll(GATE_ATTR_RE)) gates.add(m[1])
-  for (const m of templateRegion(masked).matchAll(V_LOADING_RE)) gates.add(m[1])
-  if (gates.size === 0) return []
+  // 闸位口径只有一份实现（㉘）：面、判定、活性探针都读 lockGateNames
+  const gates = [...new Set(lockGateNames(masked))]
+  if (gates.length === 0) return []
   // 写入点扫**整份掩码文本**：模板区不可能有 `X.value = true`，而 maskVueScript 只截
   // 第一个 script 块（真实 SFC 偶有两块），面不得因为分块而缩小
   const script = masked
@@ -119,17 +83,13 @@ export function auditLateGateClaim(rel: string, raw: string): string[] {
       const late = enclosing.find((r) => /\bawait\b/.test(script.slice(r.start, at)))
       if (late) {
         out.push(
-          `${rel}: ${gate}.value = true 之前已经 await（函数体起于第 ${lineOf(script, late.start)} 行）` +
+          `${rel}: ${gate}.value = true 之前已经 await（函数体起于第 ${lineNumberAt(script, late.start)} 行）` +
             ` ⇒ 两次点击都会通过校验各提交一次；占闸必须是函数体第一件事`
         )
       }
     }
   }
   return out
-}
-
-function lineOf(text: string, offset: number): number {
-  return text.slice(0, offset).split('\n').length
 }
 
 /** 有裸闸位的文件（第一层面） */
@@ -150,6 +110,34 @@ function gateNames(masked: string): string[] {
   return [...[...tpl.matchAll(GATE_ATTR_RE)].map((m) => m[1]), ...[...tpl.matchAll(V_LOADING_RE)].map((m) => m[1])]
 }
 
+/** `IDENT.value = false` 的写入点（释放）——与"举起"配对才是锁 */
+function writesFalse(masked: string, name: string): boolean {
+  return new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\.value\\s*=\\s*false`).test(masked)
+}
+
+/**
+ * 本腿真正约束的闸位：**在同一文件里既被举起又被放下**的那些。
+ *
+ * 为什么必须收这一维（b152：解析器补宽之后才暴露的过度采集）：`file/index.vue` 的
+ * `multiple` 是**选中态**标志（RuoYi 口径 `true` = 当前没选中 ⇒ 批量按钮置灰），它的放下
+ * 由 `useCrudTable` 的 `handleSelectionChange` 负责，本文件只在"删除成功后清选中"那一处
+ * 写 `multiple.value = true`。把它当在途锁判红有两重错：① 那次写入的正确时刻**本来就在**
+ * `await deleteFile()` 成功之后（用户取消时选中态必须原样留着）；② 它不是"举起来挡住
+ * 第二次点击"的锁，判它等于让判据去管一个不存在的失败模式（前言 ⑯(c)）。
+ * 判别法取事实而不是名字：**本文件从不放下的标志不是锁**。
+ * 只举不放的闸位单独计数留痕（`unpairedGateNames`），不得静默当成干净。
+ */
+function lockGateNames(masked: string): string[] {
+  return gateNames(masked).filter((n) => writesFalse(masked, n))
+}
+
+/** 只被举起、本文件从不释放的模板闸位（不是锁，但必须可见） */
+function unpairedGateNames(masked: string): string[] {
+  return gateNames(masked).filter(
+    (n) => !writesFalse(masked, n) && new RegExp(`\\b${n.replace(/\$/g, '\\$')}\\.value\\s*=\\s*true`).test(masked)
+  )
+}
+
 /**
  * 占闸点：`NAME.value = true` 且 NAME 是本页面的闸位、且落在某个函数体内。
  *
@@ -163,7 +151,7 @@ function gateNames(masked: string): string[] {
 function claimSites(masked: string): number[] {
   const ranges = functionRanges(masked)
   const out: number[] = []
-  for (const n of gateNames(masked)) {
+  for (const n of lockGateNames(masked)) {
     const re = new RegExp(`\\b${n.replace(/\$/g, '\\$')}\\.value\\s*=\\s*true`, 'g')
     for (const m of masked.matchAll(re)) {
       const at = m.index ?? -1
@@ -184,8 +172,13 @@ describe('静态守卫：占闸必须早于任何 await', () => {
   it('① 真实树：任何页面都不得"先 await 再占闸"', () => {
     const report: string[] = []
     for (const f of claiming) report.push(...auditLateGateClaim(rel(f), readFileSync(f, 'utf8')))
+    // 只举不放的模板闸位（选中态一类，由组合子释放）：本腿不判，但必须可见——
+    // 静默排除与"确实没有"在报告里同形（前言 ⑥）。
+    const unpaired = files.flatMap((f) =>
+      unpairedGateNames(maskVueSource(readFileSync(f, 'utf8'))).map((n) => `${rel(f)}#${n}`)
+    )
     console.warn(
-      `[busyGateGuard] 采集面 src ${files.length} 个 .vue / 有函数内占闸点 ${claiming.length} 个 / 违规 ${report.length} 处`
+      `[busyGateGuard] 采集面 src ${files.length} 个 .vue / 有函数内占闸点 ${claiming.length} 个 / 违规 ${report.length} 处 / 只举不放的标志 ${unpaired.length} 个${unpaired.length ? `：${unpaired.join('、')}` : ''}`
     )
     expect(report, `占闸晚于 await（连点会重复提交）：\n${report.join('\n')}`).toEqual([])
   })
@@ -249,8 +242,10 @@ async function handleExport() {
     expect(auditLateGateClaim('member.vue', member), '成员路径闸位不属于本腿的面').toEqual([])
 
     // 必须被抓：占闸写在**已 await 过的处理器所发起的回调**里（取"任一层"而不是最内层）
+    // 注：每条"必须被抓"的夹具都带一处释放（`busy.value = false`）——那才是锁的形状
     const nested = `${tpl(':loading="busy"')}
 <script setup>const busy = ref(false)
+function close() { busy.value = false }
 async function open(row) {
   await loadDetail(row.id)
   rows.forEach((r) => {
@@ -262,12 +257,130 @@ async function open(row) {
     // 控制组：同一个形状但外层没有 await ⇒ 必须不报（否则上一条是恒真）
     const nestedClean = `${tpl(':loading="busy"')}
 <script setup>const busy = ref(false)
+function close() { busy.value = false }
 function open(row) {
   rows.forEach((r) => {
     if (r.id === row.id) busy.value = true
   })
 }</script>`
     expect(auditLateGateClaim('nestedClean.vue', nestedClean), '外层不 await 时必须不报').toEqual([])
+
+    // ===== b152 补的两维：旧解析器在 `)` 后要求直接遇 `{`，于是带 TS 返回类型注解的
+    // 处理器**整个函数体从不进面**——本仓 `<script setup>` 里这是常见写法，
+    // 三个页面的真双发缺陷因此藏了 12 批（台账 b152 §1）。=====
+    const annotatedLate = `${tpl(':loading="saving"')}
+<script setup>const saving = ref(false)
+async function handleSave(): Promise<void> {
+  if (!(await validate())) return
+  saving.value = true
+  try {
+    await persist()
+  } finally {
+    saving.value = false
+  }
+}</script>`
+    expect(
+      auditLateGateClaim('annotatedLate.vue', annotatedLate),
+      '返回类型注解不得让函数体整块逃出采集面'
+    ).toHaveLength(1)
+
+    const annotatedFirst = `${tpl(':loading="saving"')}
+<script setup>const saving = ref(false)
+async function handleSave(): Promise<void> {
+  saving.value = true
+  try {
+    if (!(await validate())) return
+    await persist()
+  } finally {
+    saving.value = false
+  }
+}</script>`
+    expect(auditLateGateClaim('annotatedFirst.vue', annotatedFirst), '带注解但先占闸：不得误报').toEqual([])
+
+    // 泛型参数形状同样必须进面（旧实现在 text[j] !== '(' 处直接丢弃）
+    const genericLate = `${tpl(':loading="busy"')}
+<script setup>const busy = ref(false)
+async function pick<T>(row: T): Promise<void> {
+  await loadDetail(row)
+  busy.value = true
+  try {
+    await act(row)
+  } finally {
+    busy.value = false
+  }
+}</script>`
+    expect(auditLateGateClaim('genericLate.vue', genericLate), '泛型形参不得让函数体逃出采集面').toHaveLength(1)
+
+    // 注解里含**类型字面量的花括号**：函数体起点必须是括号深度为 0 的那个 `{`。
+    // 取错的话该函数不进面 ⇒ 下面这条"晚占闸"会不报（这一支专门挡它）。
+    const typeLiteralLate = `${tpl(':loading="busy"')}
+<script setup>const busy = ref(false)
+async function load(): Promise<{ rows: number[] }> {
+  const rows = await fetchRows()
+  busy.value = true
+  try {
+    await render(rows)
+  } finally {
+    busy.value = false
+  }
+}</script>`
+    expect(
+      auditLateGateClaim('typeLiteralLate.vue', typeLiteralLate),
+      '类型字面量的 { 不得被当成函数体起点'
+    ).toHaveLength(1)
+
+    // ===== b152 的第三维：选中态标志不是锁（本文件只举不放，释放由组合子负责）=====
+    const selectionFlag = `${tpl(':disabled="noneSelected"')}
+<script setup>const noneSelected = ref(true)
+async function handleDelete(row) {
+  await confirmBox()
+  await removeApi(row.id)
+  ids.value = []
+  noneSelected.value = true
+}</script>`
+    expect(auditLateGateClaim('selectionFlag.vue', selectionFlag), '本文件从不释放的标志不是在途锁，不得判红').toEqual(
+      []
+    )
+
+    // 判别法的反证：同一个名字只要在本文件里也写过 `= false`，就必须回到面上
+    // ——否则"少写一处释放"就能把真锁洗出面（方向必须是"宁可多判"）
+    const selectionFlagPaired = `${tpl(':disabled="noneSelected"')}
+<script setup>const noneSelected = ref(true)
+function onSel(s) { noneSelected.value = false }
+async function handleDelete(row) {
+  await confirmBox()
+  await removeApi(row.id)
+  ids.value = []
+  noneSelected.value = true
+}</script>`
+    expect(
+      auditLateGateClaim('selectionFlagPaired.vue', selectionFlagPaired),
+      '有释放配对就必须重新受约束'
+    ).toHaveLength(1)
+  })
+
+  it('⑤ 真实文件断言：带返回类型注解的占闸函数确实落在函数体区间里（判据的输入形状，不是结论）', () => {
+    // ⑬ 的同一条纪律：除了合成双向，必须有一条**真实文件**断言证明"锁的输入非空且形状对"——
+    // 否则红的时候分不清是产品没修好还是解析器又瞎了。
+    const must = [
+      'src/views/monitor/observability/index.vue',
+      'src/views/system/user/profile/totp.vue',
+      'src/views/tool/gen/createTable.vue'
+    ]
+    const escaped: string[] = []
+    for (const m of must) {
+      const masked = maskVueSource(readFileSync(resolve(VUE_ROOT, m), 'utf8'))
+      const ranges = functionRanges(masked)
+      expect(ranges.length, `${m} 一个函数体都没解析出来 ⇒ 解析器坏了`).toBeGreaterThan(0)
+      for (const name of gateNames(masked)) {
+        const re = new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\.value\\s*=\\s*true`, 'g')
+        for (const hit of masked.matchAll(re)) {
+          const at = hit.index ?? -1
+          if (!ranges.some((r) => at >= r.start && at < r.end)) escaped.push(`${m} :: ${name}.value = true`)
+        }
+      }
+    }
+    expect(escaped, `这三页里"落在任何函数体之外"的占闸点（旧解析器的漏网形状）：\n${escaped.join('\n')}`).toEqual([])
   })
 
   it('④ 差异法活性：每个受约束页面把 await 插到占闸点之前，该页必须转为违规', () => {

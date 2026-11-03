@@ -22,7 +22,7 @@
           <el-option v-for="b in boards" :key="b.id" :value="b.id" :label="b.name" />
         </el-select>
 
-        <el-button icon="Plus" v-hasPermi="['tool:reportBoard:save']" @click="createBoard">
+        <el-button icon="Plus" :loading="creating" v-hasPermi="['tool:reportBoard:save']" @click="createBoard">
           {{ t('reportBoard.newBoard') }}
         </el-button>
         <el-button
@@ -30,6 +30,7 @@
           icon="Delete"
           type="danger"
           plain
+          :loading="deletingBoard"
           v-hasPermi="['tool:reportBoard:save']"
           @click="removeBoard"
         >
@@ -213,6 +214,15 @@ const { getChart, withDark } = useChart()
 // ==================== 状态 ====================
 
 const loading = ref(false)
+/** 「新建看板」按钮自身的在途闸：确认框打开期间 `loading` 还没占住，连点会建出两块看板（b152） */
+const creating = ref(false)
+/**
+ * 「删除看板」的在途闸（b152 F5）：**同步**占位，且必须排在 `await ElMessageBox.confirm` 之前。
+ *
+ * 与 `creating` 同一族：确认框打开期间标志还没置位，连点会弹两个框、各删一次；
+ * 第二次删除服务端回 4xx，用户在一件已经做完的事情后面看到一条错误。
+ */
+const deletingBoard = ref(false)
 /** 初始加载（数据源白名单 + 看板清单）失败：与"没有看板"是两种状态（b141） */
 const pageLoadError = ref(false)
 /** 看板清单（本人） */
@@ -500,21 +510,35 @@ async function saveBoard(): Promise<void> {
 
 /** 新建看板：弹窗输入名称 → POST → 选中新看板 */
 async function createBoard(): Promise<void> {
-  let name: string
+  // 占闸先于 `await ElMessageBox.prompt`（b152）：确认框打开期间页面遮罩还没落下，
+  // 连点会弹两个输入框、各建一块看板。这里用**只作用于该按钮**的 creating 挡住连点，
+  // 不把整页 v-loading 压在正在输入的对话框下面。
+  if (creating.value) return
+  creating.value = true
   try {
-    const { value } = await ElMessageBox.prompt(t('reportBoard.boardName'), t('reportBoard.newBoard'), {
-      inputPattern: /^.{1,64}$/u,
-      inputPlaceholder: t('reportBoard.boardNamePlaceholder'),
-      inputErrorMessage: t('reportBoard.nameRequired')
-    })
-    name = value.trim()
-  } catch {
-    return // 取消/关闭：不产生副作用，也不得把拒绝逸出成全局错误
+    let name: string
+    try {
+      const { value } = await ElMessageBox.prompt(t('reportBoard.boardName'), t('reportBoard.newBoard'), {
+        inputPattern: /^.{1,64}$/u,
+        inputPlaceholder: t('reportBoard.boardNamePlaceholder'),
+        inputErrorMessage: t('reportBoard.nameRequired')
+      })
+      name = value.trim()
+    } catch {
+      return // 取消/关闭：不产生副作用，也不得把拒绝逸出成全局错误
+    }
+    if (!name) {
+      ElMessage.warning(t('reportBoard.nameRequired'))
+      return
+    }
+    await postNewBoard(name)
+  } finally {
+    creating.value = false
   }
-  if (!name) {
-    ElMessage.warning(t('reportBoard.nameRequired'))
-    return
-  }
+}
+
+/** 新建看板的实际写入：整页遮罩由这一层持有，占闸必须是函数体第一件事 */
+async function postNewBoard(name: string): Promise<void> {
   loading.value = true
   try {
     const resp = await addBoard({ name, config: { cards: [] } })
@@ -536,15 +560,18 @@ async function createBoard(): Promise<void> {
 
 /** 删除当前看板（二次确认） */
 async function removeBoard(): Promise<void> {
-  if (!activeId.value) return
+  if (!activeId.value || deletingBoard.value) return
+  // 占闸排在 confirm **之前**（b152 F5，与同页 `createBoard` 同一口径）：
+  // 先等确认再占闸，等于让第二次点击也停在同一个 await 上，两个框都能走到删除。
+  deletingBoard.value = true
   try {
-    await ElMessageBox.confirm(t('reportBoard.confirmDeleteBoard'), t('reportBoard.deleteBoard'), {
-      type: 'warning'
-    })
-  } catch {
-    return // 取消：不产生副作用，也不得把拒绝逸出成全局错误
-  }
-  try {
+    try {
+      await ElMessageBox.confirm(t('reportBoard.confirmDeleteBoard'), t('reportBoard.deleteBoard'), {
+        type: 'warning'
+      })
+    } catch {
+      return // 取消：不产生副作用，也不得把拒绝逸出成全局错误
+    }
     await deleteBoardApi(activeId.value)
     boards.value = boards.value.filter((b: BoardVo) => b.id !== activeId.value)
     activeId.value = boards.value.length ? boards.value[0].id : null
@@ -552,6 +579,8 @@ async function removeBoard(): Promise<void> {
   } catch (e) {
     // 拦截器已提示；阻止拒绝逸出（async 事件处理器的拒绝会被全局 errorHandler 接管）
     if (import.meta.env.DEV) console.error('[reportBoard] removeBoard:', e)
+  } finally {
+    deletingBoard.value = false
   }
 }
 </script>

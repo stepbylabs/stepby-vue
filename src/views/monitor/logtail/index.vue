@@ -117,6 +117,7 @@
 <script setup lang="ts" name="MonitorLogTail">
 import { Document } from '@element-plus/icons-vue'
 import { formatClockTime } from '@/utils'
+import { useVisiblePolling } from '@/composables/useVisiblePolling'
 import { listLogFiles, tailLogFile } from '@/api/monitor/logtail'
 import type { LogFileInfo, LogLine } from '@/api/monitor/logtail'
 import type { AjaxResult } from '@/types'
@@ -139,7 +140,8 @@ const tailLoadError = ref(false)
 const tailLastSuccessAt = ref<number | null>(null)
 const autoRefresh = ref(false)
 const logArea = ref<HTMLElement | null>(null)
-let refreshTimer: ReturnType<typeof setTimeout> | null = null
+/** 自动刷新的节律（原来是散在 `scheduleRefresh` 里的字面量 10000） */
+const AUTO_REFRESH_INTERVAL_MS = 10_000
 
 /** 加载日志文件列表 */
 async function loadFiles(): Promise<void> {
@@ -208,30 +210,27 @@ function applyFilter(): void {
   loadTail()
 }
 
-const scheduleRefresh = (): void => {
-  refreshTimer = setTimeout(async () => {
-    await loadTail()
-    scheduleRefresh()
-  }, 10000)
-}
+/**
+ * 自动刷新走单一实现（b152 收口 b113 那一族）：原先是页内手写的递归 `setTimeout`，
+ * 三个洞各不相同——① 隐藏标签页照样每 10 秒拉一次尾部日志；
+ * ② `onBeforeUnmount` 只 `clearTimeout` 当前那一发，若此刻请求**正在途中**，
+ *    它的 `await` 回来后仍会 `scheduleRefresh()` 再排一次 ⇒ 离开页面之后
+ *    定时器复活，继续向已卸载的组件写状态；
+ * ③ 慢请求（大文件尾部）不重叠的保障只是"排期在 await 之后"，人工点刷新时会并发。
+ * `useVisiblePolling` 三条都自带：隐藏即停、可见立即补一次、在途不叠加、卸载即 stop（含在途那一路）。
+ */
+const tailPolling = useVisiblePolling(
+  () => loadTail(),
+  () => (autoRefresh.value ? AUTO_REFRESH_INTERVAL_MS : 0)
+)
 
 watch(autoRefresh, (val: boolean) => {
-  if (refreshTimer) {
-    clearTimeout(refreshTimer)
-    refreshTimer = null
-  }
-  if (val) scheduleRefresh()
+  if (val) tailPolling.start()
+  else tailPolling.stop()
 })
 
 onMounted(() => {
   loadFiles()
-})
-
-onBeforeUnmount(() => {
-  if (refreshTimer) {
-    clearTimeout(refreshTimer)
-    refreshTimer = null
-  }
 })
 </script>
 

@@ -30,7 +30,13 @@
               </div>
             </div>
           </div>
-          <el-button type="danger" plain size="small" :loading="unbinding === b.provider" @click="handleUnbind(b)">
+          <el-button
+            type="danger"
+            plain
+            size="small"
+            :loading="unbindingIds.includes(b.provider)"
+            @click="handleUnbind(b)"
+          >
             {{ t('oauth.action.unbind') }}
           </el-button>
         </div>
@@ -70,6 +76,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { listMyBindings, listEnabledProviders, getAuthorizeUrl, unbindOauth } from '@/api/oauth'
 import type { MyOauthBinding, EnabledOauthProvider } from '@/types/api/oauth'
 import { errorHub } from '@/utils/errorHub'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 
 const { t } = useI18n()
 const loading = ref(true)
@@ -78,7 +85,19 @@ const loadError = ref(false)
 const bindingList = ref<MyOauthBinding[]>([])
 const allProviders = ref<EnabledOauthProvider[]>([])
 const binding = ref('')
-const unbinding = ref('')
+/**
+ * 解绑的**同步**互斥闸（b152 F5）：占位必须早于 `confirm()`。
+ *
+ * 原先 `unbinding` 在确认通过之后才置位 ⇒ 连点两次会弹两个确认框，各自确认就是两次
+ * `DELETE /oauth2/unbind`（第二次回 4xx，用户在一次成功的解绑后面看到错误）。
+ * 在途标记取守卫的 `runningIds`：它在 `guarded` 自己的 try/finally 里维护，页面再叠一份
+ * 私有 ref + `try/finally` 既是第二份实现（必漂），那份 try 没有 catch 还会让请求失败时
+ * 拒绝从 thunk 里逸出（`asyncApiRejection` 守卫判的正是这一族）。
+ */
+const { guarded: guardUnbind, runningIds: unbindingIds } = useRowActionGuard<string>((provider, e) => {
+  // 提示由请求拦截器统一给出；这里只留可归因的 DEV 日志，页面必须继续可用
+  if (import.meta.env.DEV) console.error('[oauth] unbind failed:', provider, e)
+})
 
 const availableProviders = computed(() => {
   const bound = new Set(bindingList.value.map((b: MyOauthBinding) => b.provider))
@@ -137,24 +156,20 @@ function handleBind(p: EnabledOauthProvider): void {
 function handleUnbind(b: MyOauthBinding): void {
   const isLast = bindingList.value.length === 1
   const message = isLast ? t('oauth.tip.unbindSelfLast') : t('oauth.tip.unbindConfirm')
-  ElMessageBox.confirm(message, t('common.warning'), {
-    confirmButtonText: t('common.confirm'),
-    cancelButtonText: t('common.cancel'),
-    type: isLast ? 'warning' : 'info'
-  })
-    .then(() => {
-      unbinding.value = b.provider
-      unbindOauth(b.provider)
-        .then(() => {
-          ElMessage.success(t('oauth.tip.unbindSuccess'))
-          load()
-        })
-        .catch(() => {})
-        .finally(() => {
-          unbinding.value = ''
-        })
-    })
-    .catch(() => {})
+  void guardUnbind(
+    b.provider,
+    () =>
+      ElMessageBox.confirm(message, t('common.warning'), {
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+        type: isLast ? 'warning' : 'info'
+      }),
+    async () => {
+      await unbindOauth(b.provider)
+      ElMessage.success(t('oauth.tip.unbindSuccess'))
+      load()
+    }
+  )
 }
 
 onMounted(load)

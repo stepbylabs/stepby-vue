@@ -386,12 +386,16 @@ function methodTagType(method: string): 'success' | 'primary' | 'warning' | 'dan
 }
 
 async function handleClearSlow(): Promise<void> {
+  // 占闸必须是函数体第一件事（b152）：原先排在 `await modal.confirm` 之后，
+  // 两次点击会各自弹一个确认框、各自清空一次（慢 SQL 表被清两遍，第二次是空表上的无害写，
+  // 但操作日志里会留下两条"清空"事实，审计面失真）。
+  slowClearing.value = true
   try {
     await modal.confirm(t('observability.slow.confirmClear'))
   } catch {
+    slowClearing.value = false
     return // 用户取消
   }
-  slowClearing.value = true
   try {
     await clearSlowSql()
     // 清空成功必须等取数也有结局：刷新失败时页面留旧数据 + 错误条，不得再弹“清空成功”
@@ -471,12 +475,14 @@ function handleErrorReset(): void {
 }
 
 async function handleClearError(): Promise<void> {
+  // 同 handleClearSlow：闸先占，确认框期间第二次点击直接被 :loading 挡住
+  errorClearing.value = true
   try {
     await modal.confirm(t('observability.error.confirmClear'))
   } catch {
+    errorClearing.value = false
     return // 用户取消
   }
-  errorClearing.value = true
   try {
     await clearErrorLog()
     const results = await Promise.all([getErrorList(), getErrorStats()])

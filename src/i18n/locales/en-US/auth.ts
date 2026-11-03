@@ -291,7 +291,6 @@ export default {
     logout: 'Logout',
     logoutConfirm: 'Confirm logout session from {ip} ({browser})?',
     logoutSuccess: 'Session logged out',
-    logoutFail: 'Logout failed',
     secureGood: 'Secure',
     secureNormal: 'Caution',
     secureWarn: 'At Risk',

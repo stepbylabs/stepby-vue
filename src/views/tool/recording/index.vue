@@ -214,6 +214,23 @@
       destroy-on-close
     >
       <div v-loading="detailLoading">
+        <!-- 取数失败必须自己成一条可见出口（㉗）：抽屉此前只有 v-if="detail" 一支，
+             失败时既没有提示也点不到重试，用户只能关掉再开一次。
+             两种失败各有其话：旧数据还在屏上 ⇒ 说"刷新失败、显示的是上次加载的数据"；
+             从来没有读到过 ⇒ 说"加载失败"（㊷①：不得用同一句话盖两种状态）。 -->
+        <el-alert
+          v-if="detailError"
+          type="error"
+          :title="detail ? t('common.staleDataHint') : t('recording.detailLoadFailed')"
+          :closable="false"
+          show-icon
+          class="mb-3"
+          data-test="recording-detail-load-error"
+        >
+          <template #default>
+            <el-button link type="primary" @click="reloadDetail">{{ t('common.retry') }}</el-button>
+          </template>
+        </el-alert>
         <template v-if="detail">
           <el-descriptions :column="2" border size="small" class="mb-3">
             <el-descriptions-item :label="t('recording.name')">{{ detail.name }}</el-descriptions-item>
@@ -542,7 +559,9 @@ import { computed, reactive, ref, toRefs } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { checkPermi } from '@/utils/permission'
 import {
@@ -691,6 +710,18 @@ function handleUpdate(row: OpRecording): void {
 
 // ==================== 删除 ====================
 
+/**
+ * 本页三个破坏性动作（删除录制 / 清空步骤 / 删除单步）的**同步**互斥闸（b152 F5）。
+ *
+ * 三条原先都是"确认框弹出之后才发请求、期间没有任何标志"——连点会弹两个框，各自确认
+ * 就是两次删除：第二次服务端回 4xx，用户在一件已经做成功的事情后面看到一条错误。
+ * 键取**本次动作的目标集合**（同一次连点的键相同 ⇒ 被挡；不同行不互相阻塞）。
+ */
+const { guarded: guardDestructive } = useRowActionGuard<string>((key, e) => {
+  // 提示由请求拦截器统一给出；这里只留可归因的 DEV 日志，列表必须继续可操作
+  if (import.meta.env.DEV) console.error('[recording] action failed:', key, e)
+})
+
 function handleDelete(row?: OpRecording): void {
   const selectedIds = new Set(ids.value.map(String))
   const targets: OpRecording[] = row
@@ -698,75 +729,118 @@ function handleDelete(row?: OpRecording): void {
     : dataList.value.filter((r: OpRecording) => selectedIds.has(String(r.recordingId)))
   if (!targets.length) return
   const names = targets.map((r: OpRecording) => r.name).join('、')
-  ElMessageBox.confirm(t('recording.confirmDelete', { names }), t('common.warning'), {
-    type: 'warning',
-    confirmButtonText: t('common.confirm'),
-    cancelButtonText: t('common.cancel')
-  })
-    .then(() => delRecording(targets.map((r) => r.recordingId)))
-    .then(() => {
+  const key = `recording:${targets
+    .map((r: OpRecording) => r.recordingId)
+    .sort((a, b) => a - b)
+    .join(',')}`
+  void guardDestructive(
+    key,
+    () =>
+      ElMessageBox.confirm(t('recording.confirmDelete', { names }), t('common.warning'), {
+        type: 'warning',
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel')
+      }),
+    async () => {
+      await delRecording(targets.map((r) => r.recordingId))
       // 被删的若正是抽屉里那条，必须关掉抽屉——否则用户还在看一条已不存在的数据
       if (detail.value && targets.some((r: OpRecording) => r.recordingId === detail.value!.recordingId)) {
         detailOpen.value = false
       }
       getList()
-    })
-    .catch(() => {
-      // 取消或请求失败：失败提示由 request 拦截器统一给出，这里不重复
-    })
+    }
+  )
 }
 
 // ==================== 详情抽屉 ====================
 
 const detailOpen = ref(false)
 const detailLoading = ref(false)
+/**
+ * 详情取数失败：与"这条录制没有步骤"是两种界面（前言 ㉗）。
+ * 原先只有 `v-if="detail"` 一支，取数失败时抽屉要么停在上**一条**录制的快照上
+ * （换身份没丢快照），要么一片空白 —— 用户看不出"没加载出来"和"真的没内容"。
+ */
+const detailError = ref(false)
 const detail = ref<OpRecordingDetail | null>(null)
 const runs = ref<OpReplayRun[]>([])
 const detailRecordingId = ref<number | null>(null)
+/** 先打开 A 再打开 B 时，A 的后发响应不得写进 B 的抽屉（b119 的同一条竞态） */
+const detailGuard = createLatestGuard()
+
+/** 换一个查询身份：先丢快照、再让在飞请求作废，最后才取数 */
+function resetDetailSnapshot(): void {
+  detail.value = null
+  runs.value = []
+  detailError.value = false
+  detailGuard.invalidate()
+}
 
 async function openDetail(row: OpRecording): Promise<void> {
   detailRecordingId.value = row.recordingId
+  resetDetailSnapshot()
   detailOpen.value = true
   await reloadDetail()
 }
 
 async function reloadDetail(): Promise<void> {
   if (!detailRecordingId.value) return
+  const ticket = detailGuard.begin()
   detailLoading.value = true
   try {
     const [detailRes, runsRes] = await Promise.all([
       getRecording(detailRecordingId.value),
       listRuns(detailRecordingId.value, 20)
     ])
+    if (!detailGuard.isCurrent(ticket)) return
     detail.value = detailRes?.data ?? null
     runs.value = runsRes?.data ?? []
+    // 200 但载荷为空同样算"没读到"：抽屉不得用空白冒充"这条录制没有详情"
+    detailError.value = detail.value === null
+  } catch (e) {
+    // 拒绝必须在这里落地成可见结局：`openDetail` 是点击处理器，逸出的拒绝会
+    // 被全局 errorHandler / ErrorBoundary 接管并把整页换成交底（b90 ④）
+    if (!detailGuard.isCurrent(ticket)) return
+    // 「失败且屏上已有本条录制的旧数据」与「失败且从未读到过」是两种界面（㉗/㊷）：
+    // 前者保留行并说明这是上一次成功加载的数据，后者才是失败占位。
+    // 换身份时 `resetDetailSnapshot()` 已把 `detail` 清空，所以这里不会把
+    // **另一条录制**的步骤说成本条的旧数据。
+    if (!detail.value) runs.value = []
+    detailError.value = true
+    if (import.meta.env.DEV) console.error('[recording] reloadDetail:', e)
   } finally {
-    detailLoading.value = false
+    if (detailGuard.isCurrent(ticket)) detailLoading.value = false
   }
 }
 
 function handleClearSteps(): void {
-  if (!detailRecordingId.value) return
-  ElMessageBox.confirm(t('recording.clearStepsConfirm'), t('common.warning'), { type: 'warning' })
-    .then(() => clearSteps(detailRecordingId.value as number))
-    .then(() => {
+  const rid = detailRecordingId.value
+  if (rid === null) return
+  void guardDestructive(
+    `clear-steps:${rid}`,
+    () => ElMessageBox.confirm(t('recording.clearStepsConfirm'), t('common.warning'), { type: 'warning' }),
+    async () => {
+      await clearSteps(rid)
       ElMessage.success(t('common.success'))
       reloadDetail()
       getList()
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 function handleDeleteStep(step: { stepId: number }): void {
-  if (!detailRecordingId.value) return
-  ElMessageBox.confirm(t('recording.deleteStepConfirm'), t('common.warning'), { type: 'warning' })
-    .then(() => delStep(detailRecordingId.value as number, step.stepId))
-    .then(() => {
+  const rid = detailRecordingId.value
+  if (rid === null) return
+  void guardDestructive(
+    `delete-step:${step.stepId}`,
+    () => ElMessageBox.confirm(t('recording.deleteStepConfirm'), t('common.warning'), { type: 'warning' }),
+    async () => {
+      await delStep(rid, step.stepId)
       ElMessage.success(t('common.success'))
       reloadDetail()
       getList()
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 // ==================== 步骤就地编辑 ====================

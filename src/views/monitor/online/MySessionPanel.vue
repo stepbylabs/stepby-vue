@@ -138,7 +138,7 @@
               type="danger"
               link
               size="small"
-              :loading="logoutTokenId === row.tokenId"
+              :loading="logoutRunning.includes(row.tokenId)"
               @click="handleForceLogout(row)"
             >
               {{ t('mySession.logout') }}
@@ -160,6 +160,7 @@ import { getToken } from '@/utils/auth'
 import { identifyToken } from '@/utils/sessionToken'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { createLatestGuard } from '@/composables/latestRequest'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import modal from '@/plugins/modal'
 
 const { t } = useI18n()
@@ -307,22 +308,34 @@ function resetQuery() {
 }
 
 // 强退其他会话
-const logoutTokenId = ref<string | null>(null)
+/**
+ * 同步互斥闸（b152 F5）：占位必须早于确认框。
+ *
+ * 原先 `logoutTokenId` 在 `await modal.confirm(...)` **之后**才置位，它只是按钮 loading，
+ * 挡不住第二次点击——两次点击各弹一个框，各自确认就是两次强退（第二次回 4xx，
+ * 而用户看到的是「撤销失败」，其实第一条已经真的撤掉了）。
+ *
+ * 在途标记一律取守卫的 `runningIds`：它在 `guarded` 自己的 try/finally 里维护，
+ * 页面再叠一个私有 ref + `try/finally` 就是第二份实现（必漂），而且那份 try 没有 catch
+ * ⇒ 请求失败时拒绝会从 thunk 里逸出（`asyncApiRejection` 守卫判的正是这一族）。
+ */
+const { guarded: guardLogout, runningIds: logoutRunning } = useRowActionGuard<string>((tokenId, e) => {
+  // 拦截器已提示；这里只留可归因的 DEV 日志，面板必须继续可操作
+  if (import.meta.env.DEV) console.error('[mySession] force logout failed:', tokenId, e)
+})
 
-async function handleForceLogout(row: SessionRow) {
-  try {
-    await modal.confirm(t('mySession.logoutConfirm', { ip: row.ipaddr, browser: row.browser }))
-    logoutTokenId.value = row.tokenId
-    await forceLogout(row.tokenId)
-    modal.msgSuccess(t('mySession.logoutSuccess'))
-    await getList()
-  } catch (e) {
-    if (e !== 'cancel') {
-      modal.msgError(t('mySession.logoutFail'))
+function handleForceLogout(row: SessionRow): void {
+  const tokenId = row.tokenId
+  if (!tokenId) return
+  void guardLogout(
+    tokenId,
+    () => modal.confirm(t('mySession.logoutConfirm', { ip: row.ipaddr, browser: row.browser })),
+    async () => {
+      await forceLogout(tokenId)
+      modal.msgSuccess(t('mySession.logoutSuccess'))
+      await getList()
     }
-  } finally {
-    logoutTokenId.value = null
-  }
+  )
 }
 
 onMounted(() => {

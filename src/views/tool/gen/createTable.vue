@@ -407,8 +407,19 @@ function show(): void {
   initDefaultColumns()
 }
 
-// 提交建表
+// 提交建表：闸必须在**任何 await 之前**占住（b152）——原先排在表单校验与
+// 「无主键」确认框之后，两次连点会各自走完校验、各建一张表。
 async function handleSubmit(): Promise<void> {
+  if (submitting.value) return
+  submitting.value = true
+  try {
+    await submitTable()
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function submitTable(): Promise<void> {
   if (!formRef.value) return
 
   if (!(await validateForm(formRef.value))) {
@@ -508,7 +519,6 @@ async function handleSubmit(): Promise<void> {
     }))
   }
 
-  submitting.value = true
   try {
     const res = await createTable(submitData)
     if (res.code === 200) {
@@ -526,8 +536,6 @@ async function handleSubmit(): Promise<void> {
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err)
     modal.msgError(message || t('gen.createTable.msg.createFail'))
-  } finally {
-    submitting.value = false
   }
 }
 

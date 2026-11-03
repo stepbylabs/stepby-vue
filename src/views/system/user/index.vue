@@ -333,6 +333,7 @@
                     type="danger"
                     icon="UserFilled"
                     :aria-label="t('user.erasure.button')"
+                    :loading="erasureLoadingIds.includes(scope.row.userId)"
                     @click="handleAnonymize(scope.row)"
                     v-hasPermi="['system:user:remove']"
                   ></el-button>
@@ -456,7 +457,7 @@ import modal from '@/plugins/modal'
 import { addDateRange } from '@/utils/stepby'
 import { download } from '@/utils/request'
 import { getConfigKey } from '@/api/system/config'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useSearchPersistence } from '@/composables/useSearchPersistence'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useTableColumns } from '@/composables/useTableColumns'
@@ -846,6 +847,18 @@ function handleImportSuccess() {
  * 两次请求的终态互相覆盖。
  */
 const { runningIds: statusLoadingIds, guarded } = useRowActionGuard<number>()
+/**
+ * 匿名化（GDPR，**不可逆**）单独一把闸（b152 F5）。
+ *
+ * 不与上面的状态闸共用实例：共用的话 `runningIds` 会同时喂给状态开关的 loading，
+ * 一次匿名化会让那一行的开关看起来在忙——两件事互相伪装。
+ * 闸必须覆盖**整条链**（预检 → 确认 → 执行）：预检在飞时连点会弹两个确认框，
+ * 各自确认就是两次不可逆执行，第二次回 4xx，用户在一件已经做完的事情后面看到错误。
+ */
+const { runningIds: erasureLoadingIds, guarded: guardErasure } = useRowActionGuard<number>((userId, e) => {
+  // 提示由请求拦截器统一给出；这里只留可归因的 DEV 日志，列表必须继续可操作
+  if (import.meta.env.DEV) console.error('[user] anonymize failed:', userId, e)
+})
 
 async function handleStatusChange(row: SysUser): Promise<void> {
   const oldVal = row.status === '0' ? '1' : '0'
@@ -873,27 +886,40 @@ function handleAuthRole(row: SysUser) {
   router.push('/system/user-auth/role/' + userId)
 }
 
-/** 重置密码按钮操作 */
-function handleResetPwd(row: SysUser) {
-  ElMessageBox.prompt(t('user.tip.editPwd'), t('user.tip.resetPwdTitle'), {
-    confirmButtonText: t('common.confirm'),
-    cancelButtonText: t('common.cancel'),
-    closeOnClickModal: false,
-    inputValidator: pwdPromptValidator
-  })
-    .then(({ value }: { value: string }) => {
-      resetUserPwd(row.userId!, value)
-        .then(() => {
-          modal.msgSuccess(t('user.tip.resetPwdSuccess', { password: value }))
-        })
-        .catch(() => {})
-    })
-    // M4: 用户取消 prompt（e 为 'cancel'）不记录；重置失败由 request 拦截器提示，此处记录日志
-    .catch((e: unknown) => {
-      if (e instanceof Error) {
-        if (import.meta.env.DEV) console.error('Failed to reset password:', e)
-      }
-    })
+/**
+ * 重置密码的同步互斥闸（b152 F5）：键取被重置的用户。
+ *
+ * 原先直接 `ElMessageBox.prompt(...).then(() => resetUserPwd(...))`，提示框打开期间没有
+ * 任何在途标志 ⇒ 连点两次弹两个输入框，各自确认就是两次重置：第二次的成功提示会盖在
+ * 第一次上面，而用户照着第一条提示去登录时，那个口令已经被第二次改掉了。
+ */
+const { guarded: guardResetPwd } = useRowActionGuard<number>((userId, e) => {
+  // 重置失败由拦截器统一提示；取消（e === 'cancel'）不进这里
+  if (import.meta.env.DEV) console.error('[user] reset password failed:', userId, e)
+})
+
+function handleResetPwd(row: SysUser): void {
+  const userId = row.userId!
+  let nextPwd = ''
+  void guardResetPwd(
+    userId,
+    async () => {
+      const { value } = await ElMessageBox.prompt(t('user.tip.editPwd'), t('user.tip.resetPwdTitle'), {
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+        closeOnClickModal: false,
+        inputValidator: pwdPromptValidator
+      })
+      // 提示框的"确定"也可能给出空串（输入框清空后回车）：抛错 = 视为未确认，
+      // 让执行端一次请求都不发，而不是把空口令写进 updatePwd 的载荷里
+      if (!value) throw new Error('empty password')
+      nextPwd = value
+    },
+    async () => {
+      await resetUserPwd(userId, nextPwd)
+      modal.msgSuccess(t('user.tip.resetPwdSuccess', { password: nextPwd }))
+    }
+  )
 }
 
 /**
@@ -907,40 +933,48 @@ function handleResetPwd(row: SysUser) {
  */
 async function handleAnonymize(row: SysUser): Promise<void> {
   if (!row.userId) return
-  let report: UserErasureReport | undefined
-  try {
-    const pre = await anonymizeUserPrecheck(row.userId)
-    report = pre.data
-  } catch (e) {
-    if (import.meta.env.DEV) console.error('[user] anonymize precheck failed:', e)
-    return
-  }
-  if (!report) return
-  const detail = t('user.erasure.confirm', {
-    user: row.userName || '',
-    fields: report.fields?.length ?? 0,
-    pat: report.patCount ?? 0,
-    sso: report.ssoBindingCount ?? 0,
-    sessions: report.onlineSessionCount ?? 0
-  })
-  try {
-    await ElMessageBox.confirm(detail, t('user.erasure.title'), {
-      confirmButtonText: t('user.erasure.confirmBtn'),
-      cancelButtonText: t('common.cancel'),
-      type: 'warning',
-      closeOnClickModal: false
-    })
-  } catch {
-    // 用户取消：不执行（预检是只读的，无副作用）
-    return
-  }
-  try {
-    await anonymizeUser(row.userId)
-    modal.msgSuccess(t('user.erasure.done', { user: row.userName || '' }))
-    getList()
-  } catch (e) {
-    if (import.meta.env.DEV) console.error('[user] anonymize failed:', e)
-  }
+  const userId = row.userId
+  // 整条链（只读预检 → 确认框 → 不可逆执行）都在同步闸后面（b152 F5）：
+  // 预检在飞时连点会弹两个确认框，各自确认就是两次匿名化——第二次回 4xx，
+  // 而第一次已经把不可逆的事情做完了。
+  void guardErasure(
+    userId,
+    async () => {
+      let report: UserErasureReport | undefined
+      try {
+        report = (await anonymizeUserPrecheck(userId)).data
+      } catch (e) {
+        // 失败提示由请求拦截器统一给出；这里只留可归因的 DEV 日志后原样上抛，
+        // 上抛 = 让 guarded 认定"本次没有确认"⇒ 执行端点一次都不发
+        if (import.meta.env.DEV) console.error('[user] anonymize precheck failed:', e)
+        throw e
+      }
+      if (!report) {
+        // 200 但载荷为空 = 影响面未知，绝不能走进不可逆执行（b140(f)）
+        ElMessage.error(t('common.loadFailed'))
+        throw new Error('anonymize precheck returned no report')
+      }
+      const detail = t('user.erasure.confirm', {
+        user: row.userName || '',
+        fields: report.fields?.length ?? 0,
+        pat: report.patCount ?? 0,
+        sso: report.ssoBindingCount ?? 0,
+        sessions: report.onlineSessionCount ?? 0
+      })
+      // 用户取消 ⇒ ElMessageBox 拒绝 ⇒ guarded 不执行动作段（既定语义）
+      await ElMessageBox.confirm(detail, t('user.erasure.title'), {
+        confirmButtonText: t('user.erasure.confirmBtn'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning',
+        closeOnClickModal: false
+      })
+    },
+    async () => {
+      await anonymizeUser(userId)
+      modal.msgSuccess(t('user.erasure.done', { user: row.userName || '' }))
+      getList()
+    }
+  )
 }
 
 /** 选择条数  */

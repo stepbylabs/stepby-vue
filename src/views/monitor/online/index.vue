@@ -192,6 +192,7 @@ import modal from '@/plugins/modal'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useCrudTable, clampPageToRowCount } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import MySessionPanel from './MySessionPanel.vue'
 import useUserStore from '@/store/modules/user'
 import { checkPermi } from '@/utils/permission'
@@ -301,22 +302,36 @@ function handleSelectionChange(rows: SysUserOnline[]) {
   selectedTokenIds.value = rows.map((r) => r.tokenId!)
 }
 
-/** 批量强退：复用单个强退的后端吊销逻辑，逐项返回结果 */
-async function handleBatchForceLogout() {
-  try {
-    await modal.confirm(t('online.tip.confirmBatchForceLogout', { count: selectedTokenIds.value.length }))
-    const res = await batchForceLogout(selectedTokenIds.value)
-    const successCount = res.data?.successCount ?? 0
-    const failedCount = res.data?.failed?.length ?? 0
-    getList()
-    if (failedCount > 0) {
-      modal.msgWarning(t('online.tip.batchForceLogoutPartial', { ok: successCount, failed: failedCount }))
-    } else {
-      modal.msgSuccess(t('online.tip.batchForceLogoutDone', { count: successCount }))
+/**
+ * 批量强退的**同步**互斥闸（b152 F5）；后端复用单个强退的吊销逻辑，逐项返回结果。
+ *
+ * 原先是 `await modal.confirm(...)` 之后才发请求 ⇒ 确认框打开期间没有任何在途标志，
+ * 连点两次弹两个框、各自确认就是两批强退。第二批里第一批已经撤掉的会话只会出现
+ * 在 `data.failed` 中（本仓批量语义是"整体 200 + 逐项结果"），于是用户看到的是一句
+ * 「部分撤不掉」——而真相对他毫无意义。键取本次选中集（排序后拼接）。
+ */
+const { guarded: guardBatchLogout } = useRowActionGuard<string>((key, e) => {
+  if (import.meta.env.DEV) console.error('[online] batch force logout failed:', key, e)
+})
+
+function handleBatchForceLogout(): void {
+  const tokenIds = [...selectedTokenIds.value]
+  const key = tokenIds.sort().join(',')
+  void guardBatchLogout(
+    key,
+    () => modal.confirm(t('online.tip.confirmBatchForceLogout', { count: tokenIds.length })),
+    async () => {
+      const res = await batchForceLogout(tokenIds)
+      const successCount = res.data?.successCount ?? 0
+      const failedCount = res.data?.failed?.length ?? 0
+      getList()
+      if (failedCount > 0) {
+        modal.msgWarning(t('online.tip.batchForceLogoutPartial', { ok: successCount, failed: failedCount }))
+      } else {
+        modal.msgSuccess(t('online.tip.batchForceLogoutDone', { count: successCount }))
+      }
     }
-  } catch {
-    // 用户取消或请求失败（失败已由拦截器提示）
-  }
+  )
 }
 
 // TierS-7: 接入自动刷新（读取 userPrefs.autoRefreshInterval，0 表示禁用）

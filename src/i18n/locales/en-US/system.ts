@@ -1818,6 +1818,7 @@ export default {
     diffEdges: 'Edge changes',
     diffNoChange: 'No changes',
     diffNoOlderVersion: 'This is the latest version (or no same-code version); nothing to compare',
+    diffRowNotAvailable: 'That version is no longer in the list; reopen the comparison',
     newDefinition: 'New flow definition',
     newDefinitionDefaultName: 'Untitled flow',
     addNode: 'Add approval node',

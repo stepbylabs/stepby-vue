@@ -421,6 +421,224 @@ export function blankOutsideVueScripts(src: string): string {
 }
 
 /**
+ * 函数体区间（**TS 感知**：返回类型注解、泛型形参、默认参数里的对象字面量都会把
+ * "声明后第一个花括号"带偏）。
+ *
+ * 单一实现给两把守卫共用（`busyGateOrder` 判"占闸晚于 await"、`visiblePolling` 判
+ * "自排期定时器"），因为花括号配平这件事写两份必然漂——本仓已为同一句话立过多次案。
+ *
+ * 输入必须是**掩码后**的文本：注释/字符串/正则里的花括号不参与配对，
+ * 而掩码器的等长契约让下标可以直接切回原文。
+ *
+ * 取"块体"而不是"整个函数"：调用方要的是"这段代码属于哪个函数体"，
+ * 声明头（含形参默认值）里的花括号是对象字面量，不是函数体。
+ */
+/** 跳过空白，返回下一个非空白下标（越界返回 -1） */
+export function skipScanWs(text: string, i: number): number {
+  while (i >= 0 && i < text.length && /\s/.test(text[i])) i += 1
+  return i
+}
+
+/**
+ * 跳过**形参表**（可选的前导 `<T>` 泛型参数 + `(...)`），返回 `)` 之后的下标；形状不对返回 -1。
+ *
+ * 泛型参数这一维不能省：`function pick<T>(x: T): void {}` 在 `text[j] !== '('` 处
+ * 直接放弃，会让**整个函数体不进面**——而"不进面"是静默的漏检，比报错更坏。
+ */
+function skipParams(text: string, from: number): number {
+  let j = skipScanWs(text, from)
+  if (text[j] === '<') {
+    let depth = 0
+    while (j < text.length) {
+      if (text[j] === '<') depth += 1
+      else if (text[j] === '>') {
+        depth -= 1
+        if (depth === 0) {
+          j += 1
+          break
+        }
+      } else if (text[j] === '(' || text[j] === '{' || text[j] === ';') return -1
+      j += 1
+    }
+    if (depth !== 0) return -1
+    j = skipScanWs(text, j)
+  }
+  if (text[j] !== '(') return -1
+  let depth = 0
+  while (j < text.length) {
+    if (text[j] === '(') depth += 1
+    else if (text[j] === ')') {
+      depth -= 1
+      if (depth === 0) return j + 1
+    }
+    j += 1
+  }
+  return -1
+}
+
+/**
+ * 从 TS **返回类型注解**的 `:` 起，找到"所有括号深度为 0"的第一个 `{` = 函数体起点。
+ *
+ * 不能直接取下一个 `{`：`): Promise<{ a: string }> {` 的第一个花括号在尖括号**里面**，
+ * 那是类型字面量不是函数体。`=>` 里的 `>` 只在尖括号深度 >0 时才当作闭合
+ * （注解里的箭头函数一律写在 `()` 或 `<>` 内，深度不配平只会让本函数不进面，
+ * 而"不进面"另有各守卫自己的差异法活性兜住）。
+ */
+function bodyBraceAfterAnnotation(text: string, colon: number): number {
+  let angle = 0
+  let paren = 0
+  let bracket = 0
+  for (let i = colon + 1; i < text.length; i += 1) {
+    const c = text[i]
+    if (c === '<') angle += 1
+    else if (c === '>') angle = Math.max(0, angle - 1)
+    else if (c === '(') paren += 1
+    else if (c === ')') paren = Math.max(0, paren - 1)
+    else if (c === '[') bracket += 1
+    else if (c === ']') bracket = Math.max(0, bracket - 1)
+    else if (c === '{' && angle === 0 && paren === 0 && bracket === 0) return i
+    else if (c === ';' && angle === 0 && paren === 0 && bracket === 0) return -1
+  }
+  return -1
+}
+
+/** 从 `{` 起做花括号配平，返回闭括号之后的下标；不是 `{` 或不配平返回 -1 */
+export function blockEndAfter(text: string, open: number): number {
+  if (text[open] !== '{') return -1
+  let depth = 0
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === '{') depth += 1
+    else if (text[i] === '}') {
+      depth -= 1
+      if (depth === 0) return i + 1
+    }
+  }
+  return -1
+}
+
+/**
+ * 从声明的**右值起点**向前推进到函数体 `{`：`(参数) [: 注解] => { … }` 或 `x => { … }`。
+ *
+ * 为什么不用"从 `=>` 往回找配对的 `(`"：返回值注解写在 `=>` **之前**
+ * （`const run = (): Promise<void> => { … }` 是本仓真实形状），回扫第一眼落在
+ * `Promise<void>` 的 `>` 上而不是形参表的 `)` ⇒ 这个名字取不到。方向一律取"从名字往前推"，
+ * 与 `function` 那一支共用同一套推进规则（两种写法一条尺，㉘）。
+ *
+ * 取不到一律返回 -1：表达式体（`=> foo({a:1})`）不产区间——把对象字面量的 `{` 当函数体
+ * 会凭空造出一片"函数体内"，那才是真的把数据当代码。
+ */
+function arrowBodyFrom(text: string, from: number): number {
+  let j = from
+  if (text[j] === '(') {
+    j = skipParams(text, j)
+    if (j < 0) return -1
+  } else if (/[\w$]/.test(text[j] ?? '')) {
+    while (j < text.length && /[\w$]/.test(text[j])) j += 1
+  } else {
+    return -1
+  }
+  let angle = 0
+  let paren = 0
+  let bracket = 0
+  while (j < text.length) {
+    const c = text[j]
+    if (c === '<') angle += 1
+    else if (c === '>') angle = Math.max(0, angle - 1)
+    else if (c === '(') paren += 1
+    else if (c === ')') paren = Math.max(0, paren - 1)
+    else if (c === '[') bracket += 1
+    else if (c === ']') bracket = Math.max(0, bracket - 1)
+    else if (c === '=' && text[j + 1] === '>' && angle === 0 && paren === 0 && bracket === 0) {
+      const body = skipScanWs(text, j + 2)
+      return text[body] === '{' ? body : -1
+    } else if (angle === 0 && paren === 0 && bracket === 0 && (c === ';' || c === '{' || c === '}')) {
+      return -1
+    }
+    j += 1
+  }
+  return -1
+}
+
+/**
+ * `const/let/var NAME = (async) (箭头|function 表达式) { … }` 的 **函数体起点 ⇒ 名字** 表。
+ *
+ * 成员赋值（`obj.h = () => …`）不进表：那里的名字是**属性名**，把它当函数名会让
+ * 同名判定认错人（`poll.stop()` 与 `function poll()` 混为一谈）。
+ */
+function declaredBodyNames(text: string): Map<number, string> {
+  const map = new Map<number, string>()
+  for (const m of text.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?/g)) {
+    const from = skipScanWs(text, (m.index ?? 0) + m[0].length)
+    if (from < 0) continue
+    let body = -1
+    if (/^function\b/.test(text.slice(from, from + 8))) {
+      let j = skipParams(text, from + 8)
+      if (j >= 0) {
+        j = skipScanWs(text, j)
+        if (text[j] === ':') j = bodyBraceAfterAnnotation(text, j)
+        if (j >= 0 && text[j] === '{') body = j
+      }
+    } else {
+      body = arrowBodyFrom(text, from)
+    }
+    if (body >= 0) map.set(body, m[1])
+  }
+  return map
+}
+
+/** 一个函数体区间；`name` 为 null 表示匿名（箭头表达式体、无名 function 表达式、回调） */
+export interface ScanFnRange {
+  name: string | null
+  /** 函数体开括号 `{` 的下标 */
+  start: number
+  /** 函数体闭括号 `}` 之后的下标（不含） */
+  end: number
+}
+
+/**
+ * 扫出掩码文本里的全部函数体区间（具名声明带上名字）。
+ *
+ * 已知局限（按实登记，不得当成"扫不到就是干净"）：
+ * · 对象/类里的**方法简写** `poll() { … }` 与调用表达式无法靠纯文本区分，不进面；
+ *   本仓生产码用 `<script setup>` 里的 `function` 声明与 `const NAME = () => {}`，
+ *   两形都在面上（活性由各守卫的差异法自证兜住）。
+ * · 箭头表达式体（`x => foo(x)`）没有块体，因此不产生区间——它也不可能自排期，
+ *   少一条腿不是漏检。
+ */
+export function scanFunctionRanges(text: string): ScanFnRange[] {
+  const out: ScanFnRange[] = []
+  const declared = declaredBodyNames(text)
+  // 具名 / 匿名 function 声明（含 function 表达式）
+  for (const m of text.matchAll(/\b(?:async\s+)?function\s*([\w$]*)\s*/g)) {
+    let j = skipParams(text, (m.index ?? 0) + m[0].length)
+    if (j < 0) continue
+    j = skipScanWs(text, j)
+    if (text[j] === ':') {
+      const brace = bodyBraceAfterAnnotation(text, j)
+      if (brace < 0) continue
+      j = brace
+    }
+    const end = blockEndAfter(text, j)
+    if (end >= 0) out.push({ name: m[1] || declared.get(j) || null, start: j, end })
+  }
+  // 箭头：`=>` 之后紧跟 `{` 才算块体（返回注解写在 `=>` **之前**，名字由 declared 表供给）
+  for (const m of text.matchAll(/=>/g)) {
+    const body = skipScanWs(text, (m.index ?? 0) + 2)
+    const end = blockEndAfter(text, body)
+    if (end < 0) continue
+    out.push({ name: declared.get(body) ?? null, start: body, end })
+  }
+  return out.sort((a, b) => a.start - b.start)
+}
+
+/** 只取具名声明的区间（同名自排期判定用） */
+export function namedFunctionRanges(text: string): Array<{ name: string; start: number; end: number }> {
+  return scanFunctionRanges(text)
+    .filter((r): r is ScanFnRange & { name: string } => r.name !== null)
+    .map((r) => ({ name: r.name, start: r.start, end: r.end }))
+}
+
+/**
  * 把合成站点插进 `.vue` 的**最后一个** `<script>` 块开头（紧跟开始标签那一行）。
  *
  * 与 `plantInVueTemplate` 同理但方向相反：插错区间（比如插进模板）会让活性自证恒不成立，

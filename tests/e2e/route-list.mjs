@@ -71,6 +71,12 @@ export const ROUTES = [
   '/tool/help',
   '/tool/changelog',
   '/tool/about',
+  // 报表看板与操作录制（b152 补捕：sys_menu 4130 / 4200 都是 `menu_type='C'`、`visible='0'`
+  // 的正式菜单页，`/tool` 目录之下，本文件此前**从来没有这两条**——两页从建页起就在
+  // a11y / collect-warnings / action-inventory 三套采集面之外，而 b152 恰好改了它们的
+  // 失败态与删除闸（不是"为改动而加"，是补齐既有漏扫）。
+  '/tool/reportBoard',
+  '/tool/recording',
   // 个人中心（隐藏但可直达）
   '/user/profile/index',
   '/user/profile/msgPref',

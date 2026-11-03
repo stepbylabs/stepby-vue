@@ -41,8 +41,10 @@ import {
   lineNumberAt,
   muteComments,
   muteNonCode,
+  namedFunctionRanges,
   plantInVueScript,
   plantInVueTemplate,
+  scanFunctionRanges,
   vueTemplateRegion
 } from '@/utils/e2eSuiteScanKit'
 
@@ -195,5 +197,83 @@ describe('e2eSuiteScanKit：SFC 区间采集', () => {
     const tricky = 'const s = "// 这不是注释"\nconst t = 1\n'
     expect(muteNonCode(tricky)).not.toContain('这不是注释')
     expect(muteComments(tricky), '字符串里的 // 不得被当行注释起点').toContain('这不是注释')
+  })
+})
+
+/**
+ * 函数体解析器（b152 提升为共用实现）。
+ *
+ * 立项原因：两把守卫（`busyGateOrder` 的"占闸晚于 await"、`visiblePolling` 的"同名自排期"）
+ * 要的是同一把尺，花括号配平写两份必然漂（㉘）。而这条尺**坏法安静**——泛型形参、
+ * TS 返回类型注解、默认参数里的对象字面量任一形状不认识，代价是"整个函数体不进面"，
+ * 报出来的仍然是"0 违规"（前言 ⑥：扫不到与干净逐字节同形）。所以刀口的输入形状必须在
+ * **真实载体**上被断言，而不是只在合成夹具里自证。
+ */
+describe('e2eSuiteScanKit：函数体解析器（两把守卫共用的刀）', () => {
+  const SRC = 'src'
+  const srcCode = (rel: string): string => {
+    const raw = read(rel)
+    return rel.endsWith('.vue') ? muteNonCode(blankOutsideVueScripts(raw)) : muteNonCode(raw)
+  }
+
+  it('真实载体：泛型形参 + TS 返回注解的声明必须解析出名字与块体', () => {
+    const names = [...new Set(namedFunctionRanges(srcCode('src/composables/useCrudTable.ts')).map((r) => r.name))]
+    // `export function resetQueryDefaults<Q extends object>(queryParams: Ref<Q>): void {`
+    // 两个会让朴素实现放弃的形状同时在场：前导泛型参数 + `)` 与 `{` 之间的返回类型注解
+    for (const must of ['resetQueryDefaults', 'snapshotQueryDefaults']) {
+      expect(names, `${must} 未进面 ⇒ 解析器又不认识泛型/注解了`).toContain(must)
+    }
+    expect(
+      [...new Set(namedFunctionRanges(srcCode('src/composables/useChart.ts')).map((r) => r.name))],
+      'withDark<T extends EChartsOption>(…): T 必须具名进面'
+    ).toContain('withDark')
+  })
+
+  it('区间形状自证：每个区间的起点是 {、终点前一个字符是 }（全 src 面，报出来的行号靠这个）', () => {
+    const bad: string[] = []
+    let total = 0
+    for (const rel of [...collectByExt(VUE_ROOT, SRC, '.ts'), ...collectByExt(VUE_ROOT, SRC, '.vue')]) {
+      const code = srcCode(rel)
+      for (const r of scanFunctionRanges(code)) {
+        total += 1
+        if (code[r.start] !== '{' || code[r.end - 1] !== '}') bad.push(`${rel}@${r.start}`)
+      }
+    }
+    console.warn(`[e2eSuiteScanKit] 函数体解析面：${total} 个区间`)
+    expect(total, '一个函数体都没解析出来 ⇒ 刀口空跑').toBeGreaterThanOrEqual(2000)
+    expect(bad, `起止不落在花括号上的区间：\n${bad.slice(0, 10).join('\n')}`).toEqual([])
+  })
+
+  it('合成双向：具名形态都取得到名字；匿名与成员赋值不得有名字', () => {
+    const named = `function pick<T>(x: T): void { void x }
+const run = (): Promise<void> => { void 1 }
+const step = (n: number) => { void n }
+const one = (n: number) => n + 1
+const id = x => { void x }
+`
+    const names = [...new Set(namedFunctionRanges(muteNonCode(named)).map((r) => r.name))]
+    for (const must of ['pick', 'run', 'step', 'id']) expect(names, `${must} 必须具名进面`).toContain(must)
+    // 表达式体箭头（`one`）没有块体 ⇒ 不产生区间，也就永远不会被当成自排期载体
+    expect(names, '表达式体箭头不得产生区间').not.toContain('one')
+
+    const anonymous = `const obj = { handler: () => { void 1 } }
+obj.handler = () => { void 2 }
+list.forEach((x) => { void x })
+`
+    const ranges = scanFunctionRanges(muteNonCode(anonymous))
+    expect(ranges.length, '夹具本身要能被解析（否则这条断言恒真）').toBeGreaterThan(0)
+    for (const r of ranges) expect(r.name, `成员赋值的右值不得拿到属性名当函数名：${JSON.stringify(r.name)}`).toBeNull()
+  })
+
+  it('形状已坏不得吞掉文件余下部分（不配平的函数被跳过，后面的仍要扫得到）', () => {
+    // 前言 ① 的那一族换了个面：掩码器坏时会吞掉余下文本，解析器坏时是"少一片区间"，
+    // 两种都表现为"0 违规"。方向一律取"少一段也不吞整份"。
+    const broken = 'function a() { if (b) {\nconst x = 1\nfunction afterShapeBreak() { void 0 }\n'
+    const ranges = scanFunctionRanges(muteNonCode(broken))
+    expect(ranges.length, '不配平的那一支不得产出区间').toBeLessThanOrEqual(1)
+    expect(
+      namedFunctionRanges(muteNonCode(broken)).map((r) => r.name),
+      '后面的具名函数必须照常进面'
+    ).toContain('afterShapeBreak')
   })
 })

@@ -143,6 +143,7 @@ import { Lock, Key } from '@element-plus/icons-vue'
 import { setupTotp, verifyTotp, getTotpStatus, disableTotp } from '@/api/system/totp'
 import type { TotpSetupResponse, TotpStatusResponse } from '@/api/system/totp'
 import modal from '@/plugins/modal'
+import { validateForm } from '@/utils/formValidate'
 import { useRetryAfterLock } from '@/composables/useRetryAfterLock'
 import type { FormInstance, FormRules } from 'element-plus'
 
@@ -211,47 +212,45 @@ async function handleSetup(): Promise<void> {
 }
 
 async function handleVerify(): Promise<void> {
-  if (!verifyRef.value) return
-  await verifyRef.value.validate(async (valid: boolean) => {
-    if (!valid) return
-    verifyLoading.value = true
-    try {
-      await verifyTotp(verifyForm.code, verifyForm.secret)
-      // 成功即解锁：万一后端提前放开了窗口（管理员清了计数），不该让按钮继续锁着
-      stopRetryLock()
-      modal.msgSuccess(t('profile.totp.enableSuccess'))
-      status.value.enabled = true
-      stepActive.value = 0
-      verifyForm.code = ''
-      verifyForm.secret = ''
-    } catch (err) {
-      // 锁定态（429 + Retry-After）⇒ 起闸；其它失败（如动态码错）不带提示 ⇒ 不起闸
-      startRetryLock(err)
-      if (import.meta.env.DEV) console.error('[TOTP] Verification failed:', err)
-    } finally {
-      verifyLoading.value = false
-    }
-  })
+  if (!verifyRef.value || verifyLoading.value) return
+  // 占闸先于校验：原先 `await validate(...)` 之后才置位，连点两次会各发一次
+  // `verifyTotp`，第二次拿同一个已上屏的动态码必然失败并**错误地起 429 闸**。
+  verifyLoading.value = true
+  try {
+    if (!(await validateForm(verifyRef.value))) return
+    await verifyTotp(verifyForm.code, verifyForm.secret)
+    // 成功即解锁：万一后端提前放开了窗口（管理员清了计数），不该让按钮继续锁着
+    stopRetryLock()
+    modal.msgSuccess(t('profile.totp.enableSuccess'))
+    status.value.enabled = true
+    stepActive.value = 0
+    verifyForm.code = ''
+    verifyForm.secret = ''
+  } catch (err) {
+    // 锁定态（429 + Retry-After）⇒ 起闸；其它失败（如动态码错）不带提示 ⇒ 不起闸
+    startRetryLock(err)
+    if (import.meta.env.DEV) console.error('[TOTP] Verification failed:', err)
+  } finally {
+    verifyLoading.value = false
+  }
 }
 
 async function handleDisable(): Promise<void> {
-  if (!disableRef.value) return
-  await disableRef.value.validate(async (valid: boolean) => {
-    if (!valid) return
-    disableLoading.value = true
-    try {
-      await disableTotp(disableForm.password, disableForm.code)
-      modal.msgSuccess(t('profile.totp.disableSuccess'))
-      status.value.enabled = false
-      showDisable.value = false
-      disableForm.password = ''
-      disableForm.code = ''
-    } catch (err) {
-      if (import.meta.env.DEV) console.error('[TOTP] Disable failed:', err)
-    } finally {
-      disableLoading.value = false
-    }
-  })
+  if (!disableRef.value || disableLoading.value) return
+  disableLoading.value = true
+  try {
+    if (!(await validateForm(disableRef.value))) return
+    await disableTotp(disableForm.password, disableForm.code)
+    modal.msgSuccess(t('profile.totp.disableSuccess'))
+    status.value.enabled = false
+    showDisable.value = false
+    disableForm.password = ''
+    disableForm.code = ''
+  } catch (err) {
+    if (import.meta.env.DEV) console.error('[TOTP] Disable failed:', err)
+  } finally {
+    disableLoading.value = false
+  }
 }
 
 function copySuccess(ok: boolean): void {

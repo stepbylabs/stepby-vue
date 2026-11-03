@@ -36,7 +36,12 @@
       <el-table-column prop="signCount" :label="t('profile.passkey.column.signCount')" width="100" align="center" />
       <el-table-column :label="t('profile.passkey.column.action')" width="90" align="center">
         <template #default="scope">
-          <el-button link type="danger" :loading="deleting === scope.row.credId" @click="handleDelete(scope.row)">
+          <el-button
+            link
+            type="danger"
+            :loading="deletingIds.includes(scope.row.credId)"
+            @click="handleDelete(scope.row)"
+          >
             {{ t('profile.passkey.delete') }}
           </el-button>
         </template>
@@ -88,6 +93,7 @@ import {
   registrationToDto
 } from '@/utils/webauthn'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import useUserStore from '@/store/modules/user'
 
 const { t } = useI18n()
@@ -99,7 +105,19 @@ const loading = ref(false)
 const loadError = ref(false)
 const adding = ref(false)
 const credentials = ref<WebauthnCredentialVo[]>([])
-const deleting = ref(0)
+/**
+ * 删除通行密钥的**同步**互斥闸（b152 F5）。
+ *
+ * 原先 `deleting` 是在确认通过之后才置位——连点两次时两次都还没占闸、都停在确认框上，
+ * 各自确认后就是**两次删除**（第二次回 4xx，用户在一件已经成功的事情后面看到一条错误）。
+ * 互斥必须由 `busy` Set 在 `confirm()` 之前完成；在途标记取守卫的 `runningIds`
+ * （它在 `guarded` 自己的 try/finally 里维护，页面再叠一份就是第二份实现，且那份 try
+ * 没有 catch ⇒ 失败时拒绝从 thunk 逸出，正是 `asyncApiRejection` 判的那一族）。
+ */
+const { guarded: guardDelete, runningIds: deletingIds } = useRowActionGuard<number>((credId, e) => {
+  // 提示由请求拦截器统一给出；这里只留可归因的 DEV 日志，页面必须继续可用
+  if (import.meta.env.DEV) console.error('[passkeys] delete failed:', credId, e)
+})
 const dialogVisible = ref(false)
 const formRef = useTemplateRef<FormInstance>('formRef')
 const form = reactive<{ name: string }>({ name: '' })
@@ -167,23 +185,20 @@ function handleAdd(): void {
 }
 
 function handleDelete(row: WebauthnCredentialVo): void {
-  ElMessageBox.confirm(t('profile.passkey.deleteConfirm', { name: row.name }), t('common.warning'), {
-    confirmButtonText: t('common.confirm'),
-    cancelButtonText: t('common.cancel'),
-    type: 'warning'
-  })
-    .then(() => {
-      deleting.value = row.credId
-      return deleteCredential(row.credId)
-    })
-    .then(() => {
+  void guardDelete(
+    row.credId,
+    () =>
+      ElMessageBox.confirm(t('profile.passkey.deleteConfirm', { name: row.name }), t('common.warning'), {
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning'
+      }),
+    async () => {
+      await deleteCredential(row.credId)
       ElMessage.success(t('profile.passkey.deleteSuccess'))
       load()
-    })
-    .catch(() => {})
-    .finally(() => {
-      deleting.value = 0
-    })
+    }
+  )
 }
 
 onMounted(() => {
