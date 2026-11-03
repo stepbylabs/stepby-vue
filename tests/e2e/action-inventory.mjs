@@ -217,12 +217,24 @@ const ROW_SURFACE_MIN_LOST_ACTIONS = 3
  * 于是 `totalBacklog` 从 46 涨到 50。那**不是退步，是旧尺量不出新面**：
  * 让这种"内容退步"拒绝落盘，等于把一份被瞬时读数污染的旧基线永久钉成天花板。
  */
-const INVENTORY_SAMPLING = 'page-scope-v4'
+const INVENTORY_SAMPLING = 'backlog-face-v5'
 // v1→v2（b88）：落定判据把"可见 el-table 的数量"也变成比较项，并为"整页没采到表"开出
 // tableMissing ⇒ UNRUN 通道。
 // v2→v3（b88 收口）：接受的依据从**秒表**换成**请求静默**（`acceptSettled` 的 net 通道）。
-// v3→**v4（b89 收口）**：采集作用域从"整份文档"改成**路由页面容器 `.app-main`**。
-// 起因是 b89 权威轮的 `ℹ 逐页明细与基线有 2 处差异`——`/tool/build` 6→7、`/tool/swagger` 1→2，
+// v3→v4（b89 收口）：采集作用域从"整份文档"改成**路由页面容器 `.app-main`**（成因见下面 v4 段）。
+// v4→**v5（b153 项 3，收台账 b152 N-152-E）**：基线补 `perRoute[path].bl`——**逐页补测队列的动作名集合**。
+// 立案事实不是"数字漂了"而是"数字漂了却说不出为什么漂"：b152 那轮 `backlog 44 → 42`，
+// 而基线只有聚合 `totalBacklog` 一栏（逐页存的是 `a/c/i/k` 与 `rowPerRoute`，**没有** backlog 集合），
+// 生成的 `action-inventory.json` 每轮被覆盖且不入库 ⇒ 少了两条待办**看得见、归不了因**（㉙）。
+// 更要紧的是 `a/c/i/k` 四栏都看不见这一族的变动：backlog = 未点击 **且** 非"分页禁用"，
+// 一次 backlog↔stateLocked 的重分类不改 `a`（动作数）、不改 `c`（覆盖数）、不改 `i`（点击数）、
+// 也不改 `k`（控件名集合）——它只动 `totalBacklog` 这一个聚合数。
+// 判据方向刻意只判**工具栏侧新增**（见 `backlogSurface`）：工具栏控件与数据行无关，
+// 新增一条盲区必然来自"加了按钮没配用例"或"原用例的点击证据被摘掉"，两种都有唯一动作（补真点击）；
+// 而行内动作的出现在本轮 0 行的页面上由数据态决定，判红就是"每轮必红直到有人造夹具"（⑯(c)），
+// 那一侧只做归因打印。
+// v4 段原始证据（保留，防止下一次又有人把 `.app-container` 当"本仓不存在"）：起因是 b89 权威轮的
+// `ℹ 逐页明细与基线有 2 处差异`——`/tool/build` 6→7、`/tool/swagger` 1→2，
 // 两条都是同一个 `关闭该公告提示`：旧代码 `querySelector('.app-container') || document.body`
 // 的**前半句在那两页取不到**，于是 `||` 生效、量的是整份文档——
 // 全站壳层（`layout/index.vue:25-29` 的 `.fixed-header`：环境横幅 + 公告横幅 + navbar + tags-view）
@@ -240,6 +252,75 @@ const INVENTORY_SAMPLING = 'page-scope-v4'
 // 另一条同源证据（为什么"预算走完"不能当终态）：`/system/user` 用 v2 采满 8031ms 每拍都是
 // `{tables:0, tablesAll:0}`，而紧随其后的 collectActions 在同一页读到 `列 12 / 行 2 / 表 1 张`
 // ⇒ v2 的"预算走完即合法"会把"还没挂载"洗成"这页本来没表"，正是它自己要防的那一形。
+
+/**
+ * 逐页补测队列守恒（b153 项 3，收台账 b152 N-152-E）。
+ *
+ * 三条方向各挡一种坏法：
+ * ① **工具栏侧新增 ⇒ 判红**。工具栏控件的存在与数据行数无关（`k` 那一面），所以"这一页的补测队列
+ *    多了一条"只有两种成因：新增了按钮没配用例，或原用例的点击证据被摘掉（`interacted()` 的 ±3 行
+ *    窗口不再命中）。两种的动作都是"补一条真点击"，与 N-152-D 完全同型，所以不设容差
+ *    （与 `controlSurfaceRegressions` 同一取向：一个就是一次入口变更）。
+ * ② **行内侧新增 ⇒ 只打印**。行内按钮只在有数据行时存在于 DOM，本轮 0 行与上一轮 3 行的差
+ *    由数据态决定；拿它判红会把"下一批造夹具"变成"这一批放宽阈值"（⑯(c)）。
+ *    分因文案跟着本轮该页的行数走，取不到行数不得读成 0（`NaN` 同族）。
+ * ③ **结清（基线有、本轮没有）⇒ 永不判红**，只打 ℹ。这是改善方向；而"按钮整个没了"
+ *    那一支由 `k` / `rowPerRoute` 各自负责，这里再判一次就是同一件事写两遍（㉘）。
+ *
+ * `comparable: false` 只在基线条目缺 `bl` 栏时给（旧格式），调用方必须走 UNRUN 而不是当成"没有差异"。
+ */
+function backlogSurface(base, curMap) {
+  const per = base?.perRoute
+  if (!per || typeof per !== 'object' || Array.isArray(per) || !Object.keys(per).length) {
+    return { comparable: false, regressions: [], notices: ['基线缺 perRoute 明细栏 ⇒ 逐页补测队列无法比对'] }
+  }
+  if (Object.keys(per).some((p) => !Array.isArray(per[p]?.bl))) {
+    return {
+      comparable: false,
+      regressions: [],
+      notices: ['基线缺 perRoute.bl 栏（旧格式）⇒ 逐页补测队列无法比对，须与新判据同批 --update-baseline 重生成']
+    }
+  }
+  const regressions = []
+  const notices = []
+  const paths = [...new Set([...Object.keys(per), ...Object.keys(curMap || {})])].sort()
+  for (const p of paths) {
+    const b = per[p]
+    const c = curMap?.[p]
+    if (!c) {
+      notices.push(`${p}：本轮未采到该页（基线补测队列 ${b.bl.length} 条不参与比对）`)
+      continue
+    }
+    if (!b) {
+      // 新增页面：基线无从比对，只打印（否则每加一页都必红，而该页的盲区本来会进 totalBacklog 棘轮）
+      notices.push(`新增页面 ${p}：本轮补测队列 ${c.bl.length} 条（${c.bl.join('、') || '—'}）`)
+      continue
+    }
+    const baseSet = new Set(b.bl)
+    const curSet = new Set(c.bl)
+    const entered = [...curSet].filter((n) => !baseSet.has(n))
+    const left = [...baseSet].filter((n) => !curSet.has(n))
+    if (!entered.length && !left.length) continue
+    const tb = new Set((c.toolbarNames || []).concat())
+    const grew = entered.filter((n) => tb.has(n))
+    const grewRow = entered.filter((n) => !tb.has(n))
+    if (grew.length) {
+      regressions.push(
+        `补测队列新增（工具栏侧）${p}：${grew.join('、')}——` +
+          '新增了按钮没配用例，或原用例的点击证据被摘掉；唯一让它回去的动作是补一条真实点击'
+      )
+    }
+    if (grewRow.length) {
+      const r = typeof c.rowCount === 'number' ? c.rowCount : '未知'
+      notices.push(
+        `${p}：行内侧新增补测队列 ${grewRow.join('、')}（本轮该页 行=${r}）——` +
+          '行内动作只在有数据行时存在于 DOM，这一栏不判红，只登记'
+      )
+    }
+    if (left.length) notices.push(`${p}：补测队列结清 ${left.join('、')}`)
+  }
+  return { comparable: true, regressions, notices }
+}
 
 /** 行内动作面棘轮的比较式（`--gate` 与 `--update-baseline` 共用，同 `ratchetRegressions` 的纪律） */
 function rowRatchetRegressions(base, curRows) {
@@ -381,6 +462,10 @@ function baselineShapeGaps(base, curRows) {
     gaps.push('perRoute')
   } else if (Object.keys(per).some((p) => !Array.isArray(per[p]?.k))) {
     gaps.push('perRoute.k')
+  } else if (Object.keys(per).some((p) => !Array.isArray(per[p]?.bl))) {
+    // b153 项 3（N-152-E）：缺逐页补测队列集合 ⇒ "backlog 降了 2 条"这一句归不了因。
+    // 与 k 同一族——缺栏走 UNRUN 而不是"没有差异"（⑥：没跑与跑了且干净必须可区分）。
+    gaps.push('perRoute.bl')
   }
   // 采样口径戳：换尺就必须与重生成基线同批（见 INVENTORY_SAMPLING 的成因）
   if (base?.sampling !== INVENTORY_SAMPLING) gaps.push('sampling')
@@ -1059,9 +1144,15 @@ function makeCoveredChecker(sources) {
  *   const b = page.locator('button:has-text("新增")')
  *   await b.click()
  * 同行 `getByRole(...).click()` 也算。
+ *
+ * b153 项 2 补 `setInputFiles`：**文件选择型动作**（导入脚本 / 导入模板）在真浏览器里的
+ * 交互就是往 `input[type=file]` 落一个文件，它和 `fill`、`selectOption` 同族——是用户
+ * 真的把内容交给这个控件。此前通道只认 click 族，于是这类动作"点了但没被看见"，
+ * 只能靠点按钮本身留下证据；把 `setInputFiles` 计入通道，判据才与真实交互同形。
+ * 方向仍是"必须带接收者的调用形状"（`.setInputFiles(`）：只出现同名标识符不算。
  */
 const INTERACTION_RE =
-  /\.(click|check|uncheck|fill|selectOption|press|hover|setChecked|type)\s*\(|getBy(?:Role|Text|Label|Placeholder)\([^\n]*\)\s*\.\s*(click|check|fill|press|hover)|\b(?:clickRowButton|clickDialogBtn|clickMessageBoxBtn|clickButton|clickRow|realClick|safeClick|fillDialogField|fillSearchField|selectDialogOption|checkRow|click|tap)\s*\(/
+  /\.(click|check|uncheck|fill|selectOption|setInputFiles|press|hover|setChecked|type)\s*\(|getBy(?:Role|Text|Label|Placeholder)\([^\n]*\)\s*\.\s*(click|check|fill|press|hover)|\b(?:clickRowButton|clickDialogBtn|clickMessageBoxBtn|clickButton|clickRow|realClick|safeClick|fillDialogField|fillSearchField|selectDialogOption|checkRow|click|tap)\s*\(/
 /** 函数定义行不是"点过"的证据（`async function clickRowButton(page) {…}` 也会命中上面的助手名）。 */
 const DEFINITION_RE = /\bfunction\s+[A-Za-z_$][\w$]*\s*\(/
 const METHOD_INTERACTION_RE = /\.(click|check|uncheck|fill|selectOption|press|hover|setChecked|type)\s*\(/
@@ -1143,6 +1234,18 @@ function runSelftest() {
     ['具名助手 clickRowButton 调用算点过', 'await clickRowButton(page, "删除", "page")', '删除', true],
     ['助手函数定义本身不算点过', 'async function clickRowButton(page) { /* 删除 */ }', '删除', false],
     ['同名变量未调用不算点过', 'const label = "展开/收起"\nconst click = pendingAction', '展开/收起', false],
+    [
+      '文件选择型交互算点过（setInputFiles 与 fill/selectOption 同族）',
+      'await page.locator(\'input[type="file"]\').setInputFiles("导入脚本.json")',
+      '导入脚本',
+      true
+    ],
+    [
+      'setInputFiles 同名标识符未调用不算点过（通道只认调用形状）',
+      'const setInputFiles = "导入脚本"\nawait sleep(100)',
+      '导入脚本',
+      false
+    ],
     ['状态成对同样适用于点击证据', 'await page.getByText("展开全部").click()', '收起全部', true]
   ]
   let iBad = 0
@@ -1547,12 +1650,37 @@ function runSelftest() {
   }
   realCtl++
   console.log('  ✅ [OK] 已提交基线的覆盖率与自身明细逐字对账相等（非手改）')
+  /**
+   * 逐页补测队列集合与聚合数必须自洽（b153 项 3，前言 ⑧"标签与计数同源"在基线侧的形态）：
+   * `totalBacklog` 是 Σ_p backlogCount，而 `bl` 是同一份 classifyActions 产出的名字集合，
+   * 两侧同数才算"这一栏真落过盘"。对不上只有两种成因：写基线时漏了某页（聚合里有它、集合里没有），
+   * 或有人只改了聚合数（手改基线）。两种都必须红在这里，而不是等到下一轮"backlog 降了却说不出哪几页"。
+   * ⚠ 集合**保留重复**（同一页工具栏与行内各有一条同名时算两条），所以这里比的是长度而不是去重后的大小。
+   */
+  const sumBl = Object.values(real.perRoute || {}).reduce((n, v) => n + (Array.isArray(v?.bl) ? v.bl.length : 0), 0)
+  const blPages = Object.keys(real.perRoute || {}).filter((p) => Array.isArray(real.perRoute[p]?.bl)).length
+  if (blPages !== Object.keys(real.perRoute || {}).length) {
+    deferredFails.push(
+      `❌ 真实基线里 ${Object.keys(real.perRoute || {}).length - blPages} 个页面缺 bl 栏 ⇒ 逐页补测队列不可比` +
+        `（换尺必须与重生成基线同批：跑 --update-baseline）`
+    )
+  } else if (sumBl !== real.totalBacklog) {
+    deferredFails.push(
+      `❌ 真实基线自相矛盾：Σ perRoute.bl = ${sumBl}，而记的 totalBacklog = ${real.totalBacklog}` +
+        `（${blPages} 页）⇒ 要么写基线时漏了页，要么聚合数被手改过`
+    )
+  } else {
+    console.log(
+      `  ✅ [OK] 真实基线自证：perRoute.bl ${blPages} 页 / Σbl=${sumBl} === totalBacklog=${real.totalBacklog}`
+    )
+  }
+  realCtl++
   // baselineShapeGaps 的正控：完整基线必须报 0 个缺栏，否则口径闸会把每一轮都判成不可比
   const fullGap = baselineShapeGaps(
     {
       totalBacklog: 0,
       totalStateLocked: 0,
-      perRoute: { '/a': { a: 1, c: 1, i: 0, k: ['新增'] } },
+      perRoute: { '/a': { a: 1, c: 1, i: 0, k: ['新增'], bl: [] } },
       rowPerRoute: { '/a': { t: 1, c: 1 } },
       rowSurfaceCoverage: 1,
       rowSurfaceMinLostActions: ROW_SURFACE_MIN_LOST_ACTIONS,
@@ -1570,7 +1698,7 @@ function runSelftest() {
     {
       totalBacklog: 0,
       totalStateLocked: 0,
-      perRoute: { '/a': { a: 1, c: 1, i: 0, k: ['新增'] } },
+      perRoute: { '/a': { a: 1, c: 1, i: 0, k: ['新增'], bl: [] } },
       rowPerRoute: { '/a': { t: 1, c: 1 } },
       rowSurfaceCoverage: 1,
       rowSurfaceMinLostActions: ROW_SURFACE_MIN_LOST_ACTIONS
@@ -2198,6 +2326,115 @@ function runSelftest() {
     process.exit(1)
   }
 
+  /**
+   * 第七族（b153 项 3，收台账 b152 N-152-E）：逐页补测队列集合。
+   *
+   * 立案的形状是"聚合动了而说不出动了谁"：b152 那轮 `backlog 44 → 42`，基线只有聚合一栏，
+   * 逐页存的是 `a/c/i/k`——而 backlog↔stateLocked 的重分类**四栏全不动**，只动聚合。
+   * 三条方向各挡一种坏法（见 backlogSurface 的注释）：工具栏侧新增判红、行内侧新增只登记、
+   * 结清永不判红。最后一条尤其重要：把改善方向判成红，下一批就没人敢补用例了（⑯(c)）。
+   */
+  const blCases = [
+    [
+      '工具栏侧新增补测队列 ⇒ 必须判红',
+      { '/a': { bl: [], toolbarNames: [] } },
+      { '/a': { bl: ['批量删除'], toolbarNames: ['批量删除'], rowCount: 3 } },
+      true
+    ],
+    [
+      '行内侧新增不得判红（行内按钮只在有数据行时存在于 DOM，判红=每轮必红直到有人造夹具）',
+      { '/a': { bl: [], toolbarNames: [] } },
+      { '/a': { bl: ['修改'], toolbarNames: ['新增'], rowCount: 3 } },
+      false
+    ],
+    [
+      '结清（基线有、本轮没有）永不判红——这是改善方向',
+      { '/a': { bl: ['批量删除'], toolbarNames: [] } },
+      { '/a': { bl: [], toolbarNames: ['批量删除'], rowCount: 3 } },
+      false
+    ],
+    [
+      '聚合相等而成员换了必须抓（A 结清一条 + B 工具栏新增一条 = totalBacklog 不动）',
+      { '/a': { bl: ['导出'], toolbarNames: [] }, '/b': { bl: [], toolbarNames: [] } },
+      {
+        '/a': { bl: [], toolbarNames: ['导出'], rowCount: 1 },
+        '/b': { bl: ['批量删除'], toolbarNames: ['批量删除'], rowCount: 1 }
+      },
+      true
+    ],
+    [
+      '名字两侧都在场（顺序不同）不得报（集合比较，不是序列比较）',
+      { '/a': { bl: ['导出', '清空'], toolbarNames: [] } },
+      { '/a': { bl: ['清空', '导出'], toolbarNames: [], rowCount: 0 } },
+      false
+    ],
+    [
+      '页面本轮未采到不得判红（只登记——增删页面由 routes 棘轮与 k 各自负责）',
+      { '/a': { bl: ['导出'], toolbarNames: [] } },
+      {},
+      false
+    ],
+    [
+      '新增页面不得判红（否则每加一页必红，而该页盲区本来会进 totalBacklog 棘轮）',
+      {},
+      { '/new': { bl: ['导出'], toolbarNames: ['导出'], rowCount: 0 } },
+      false
+    ]
+  ]
+  let blBad = 0
+  for (const [desc, baseRoutes, curMap, want] of blCases) {
+    const r = backlogSurface({ perRoute: baseRoutes }, curMap)
+    const got = r.comparable && r.regressions.length > 0
+    const ok = got === want
+    if (!ok) blBad++
+    console.log(`  ${ok ? '✅' : '✘'} [${ok ? 'OK' : 'MISMATCH'}] 补测队列：${desc}：期望判红=${want}，实际 ${got}`)
+  }
+  // 红出来的那句话必须能照着做：点名页面 + 动作名 + 唯一让它回去的动作（⑨ 的"错误提示不得把人支使错"）
+  const blWhy = backlogSurface(
+    { perRoute: { '/a': { bl: [], toolbarNames: [] } } },
+    { '/a': { bl: ['批量删除'], toolbarNames: ['批量删除'], rowCount: 2 } }
+  ).regressions[0]
+  if (!blWhy || !blWhy.includes('/a') || !blWhy.includes('批量删除') || !blWhy.includes('点击')) {
+    blBad++
+    console.error(`❌ 补测队列退步文案缺页面/动作名/可执行动作：${blWhy}`)
+  } else {
+    console.log('  ✅ [OK] 补测队列退步文案点名到页与动作，并给出唯一动作（补真实点击）')
+  }
+  // 行内侧新增必须**留痕**（不判红不等于不打印，⑰"留痕不静默"）
+  const blRowNotice = backlogSurface(
+    { perRoute: { '/a': { bl: [], toolbarNames: [] } } },
+    { '/a': { bl: ['修改'], toolbarNames: ['新增'], rowCount: 3 } }
+  ).notices.join(' ')
+  if (!blRowNotice.includes('行内侧新增') || !blRowNotice.includes('行=3')) {
+    blBad++
+    console.error(`❌ 行内侧新增没有留痕或没带本轮行数（实际文案：${blRowNotice || '空'}）`)
+  } else {
+    console.log('  ✅ [OK] 行内侧新增不判红但留痕，且带"本轮该行数"作分因')
+  }
+  // 行数取不到 ⇒ 不得读成 0 行（`NaN > 容差` 恒 false 同族：取不到与"确实是 0"是两件事）
+  const blNoRow = backlogSurface(
+    { perRoute: { '/a': { bl: [], toolbarNames: [] } } },
+    { '/a': { bl: ['修改'], toolbarNames: ['新增'] } }
+  ).notices.join(' ')
+  if (!blNoRow.includes('行=未知')) {
+    blBad++
+    console.error(`❌ rowCount 缺失被读成了具体行数（实际文案：${blNoRow || '空'}）——取不到不得冒充实测`)
+  } else {
+    console.log('  ✅ [OK] rowCount 取不到 ⇒ 文案写「行=未知」，不落成 0')
+  }
+  // 缺 bl 栏必须走"不可比 + 基线缺"前缀（--update-baseline 的迁移通道按这三个字识别）
+  const blShape = backlogSurface({ perRoute: { '/a': { k: ['新增'] } } }, { '/a': { bl: [], toolbarNames: [] } })
+  if (blShape.comparable || !blShape.notices[0]?.includes('基线缺')) {
+    blBad++
+    console.error(`❌ 缺 bl 栏未被判成"不可比 + 基线缺"（实际 ${JSON.stringify(blShape)}）`)
+  } else {
+    console.log('  ✅ [OK] 缺 bl 栏走不可比通道（前缀「基线缺」供迁移通道识别，不当作"没有差异"）')
+  }
+  if (blBad) {
+    console.error(`❌ 逐页补测队列自检失败 ${blBad} 条`)
+    process.exit(1)
+  }
+
   if (deferredFails.length) {
     for (const m of deferredFails) console.error(`❌ ${m}`)
     console.error(
@@ -2218,6 +2455,7 @@ function runSelftest() {
       ` + 稳定≠可接受 ${aCases.length} 条双向（b88 收口把尺从秒表换成请求静默，含"0 行 vs 还没回""静默 1 拍不算终态""计数器下溢"三支反脆弱）` +
       ` + tab 标签落定 ${lCases.length} 条双向（b88 实测 /monitor/cache 的 nav 在 2.6s 只有 1 项）` +
       ` + 非行内控件面守恒 ${ctlCases.length} 条双向 + 缺栏通道 1 条 + 分因可执行 1 条（b96 / b88 N-H）` +
+      ` + 逐页补测队列集合 ${blCases.length} 条双向 + 退步文案/留痕/行数缺失/缺栏 4 条（b153 项 3，收 N-152-E）` +
       ` + 生效路径反查 ${revChecks.length} 条（读的是掩码后的正文，清单自己不算证据）` +
       ` + 采集作用域 ${scopeCases.length} 条双向（b89：作用域取不到≠这页没动作）+ 作用域反查/反证 2 条（正文必须以 .app-main 为根、不得回到 || document.body）`
   )
@@ -2847,6 +3085,19 @@ function main() {
       ])
     )
     const rowSelfSurface = rowSurface(curRows, curRows)
+    // 本轮逐页补测队列（b153 项 3）：名字集合 + 工具栏侧身份 + 行数。
+    // 三者一起给，`backlogSurface` 才能分因——只给集合就只能说"多了 1 条"，
+    // 说不出是"新按钮没配用例"（判红）还是"这页本轮有行了"（只登记）。
+    const curBacklog = Object.fromEntries(
+      pages.map((p) => [
+        p.path,
+        {
+          bl: [...p.backlogNames].sort(),
+          toolbarNames: [...new Set(p.toolbar.map((b) => b.name))],
+          rowCount: p.rowCount
+        }
+      ])
+    )
     // 两条口径闸（自相矛盾 / 基线记有行内动作而本轮无可见表）**排在写产物之前**，见上面 1900 行附近：
     // 写完了再判，坏尺的报告会先落盘（b88 实测第一轮就是这样）。
     if (UPDATE_BASELINE) {
@@ -2862,7 +3113,8 @@ function main() {
           : [
               ...ratchetRegressions(base, cur),
               ...rowRatchetRegressions(base, curRows).regressions,
-              ...controlSurfaceRegressions(base, curControls).regressions
+              ...controlSurfaceRegressions(base, curControls).regressions,
+              ...backlogSurface(base, curBacklog).regressions
             ]
         // 唯一允许"带病落盘"的一种：现存基线是**旧格式**（没有这几栏），此时任何一条
         // 比都判不了。这种情形下必须让新判据把栏位写进去，否则这个闸永远等不到可比断面
@@ -2920,7 +3172,12 @@ function main() {
                   i: p.clickedCount,
                   // b96：非行内控件面的**身份**（去重升序的按钮名）。只记数会让
                   // "一页少一个、另一页多一个"在聚合上完全同形（b88 N-H）。
-                  k: [...new Set(p.toolbar.map((b) => b.name))].sort()
+                  k: [...new Set(p.toolbar.map((b) => b.name))].sort(),
+                  // b153 项 3（N-152-E）：**补测队列的动作名集合**（升序，重复保留 ⇒
+                  // Σ_p bl.length 恰等于 totalBacklog，由自检的真实基线正控钉住）。
+                  // 保留重复而不是去重：去重会让"同一页工具栏与行内各有一条同名"被算成一条，
+                  // 于是集合之和与聚合数从此不等——那正是⑧"标签与计数同源"要防的形状。
+                  bl: [...p.backlogNames].sort()
                 }
               ])
             ),
@@ -2932,7 +3189,7 @@ function main() {
             // 参数进基线并由代码常量逐条核（前言 ⑱）：换判据必须与重生成基线同批，
             // 旧基线缺这一项一律拒绝比对（UNRUN），不能拿更松的尺去量旧数字
             rowSurfaceMinLostActions: ROW_SURFACE_MIN_LOST_ACTIONS,
-            note: '逐页动作清单基线：--gate 时覆盖率不得低于本值（容差 1pp），路由数不得减少，totalBacklog / totalStateLocked 只许降（各自容差 2）；clicked 仅记录趋势；行内动作面覆盖率（rowSurfaceCoverage）以 rowPerRoute 的 t 之和为固定分母，本轮 0 行 ⇒ 该栏下降；退步必须同时超相对容差与绝对下限 rowSurfaceMinLostActions（低于下限只留痕不判红，前言 ⑱）；perRoute.k 是非行内控件面的按钮名集合（b96）：基线里出现过的按钮本轮必须在场，少了即判红（数据驱动的按行数分因）；旧格式基线缺这些栏或参数与本常量不一致 ⇒ --gate 判 UNRUN（不可比），须同批 --update-baseline 重生成'
+            note: '逐页动作清单基线：--gate 时覆盖率不得低于本值（容差 1pp），路由数不得减少，totalBacklog / totalStateLocked 只许降（各自容差 2）；clicked 仅记录趋势；行内动作面覆盖率（rowSurfaceCoverage）以 rowPerRoute 的 t 之和为固定分母，本轮 0 行 ⇒ 该栏下降；退步必须同时超相对容差与绝对下限 rowSurfaceMinLostActions（低于下限只留痕不判红，前言 ⑱）；perRoute.k 是非行内控件面的按钮名集合（b96）：基线里出现过的按钮本轮必须在场，少了即判红（数据驱动的按行数分因）；perRoute.bl 是该页补测队列的动作名集合（b153 项 3，收 N-152-E）：工具栏侧新增即判红（新增按钮没配用例，或原用例的点击证据被摘掉），行内侧新增只登记（行内动作随数据行出现，判红=每轮必红），结清永不判红；旧格式基线缺这些栏或参数与本常量不一致 ⇒ --gate 判 UNRUN（不可比），须同批 --update-baseline 重生成'
           },
           null,
           2
@@ -2959,10 +3216,16 @@ function main() {
     }
     const rowNow = rowRatchetRegressions(base, curRows)
     const ctlNow = controlSurfaceRegressions(base, curControls)
-    const bad = [...ratchetRegressions(base, cur), ...rowNow.regressions, ...ctlNow.regressions]
+    const blNow = backlogSurface(base, curBacklog)
+    const bad = [...ratchetRegressions(base, cur), ...rowNow.regressions, ...ctlNow.regressions, ...blNow.regressions]
     // 留痕必须照打——判红与判绿两条路都要（低于绝对下限的缩水若不打印，就是"静默消化"，
     // 与 request-storm 的 below-floor 同一族纪律）
     for (const n of rowNow.notices) console.warn(`[inventory] ${n}`)
+    // 逐页补测队列的归因（b153 项 3，收 N-152-E）：**没有这八行，"backlog 44 → 42"这句话就只是
+    // 一个符号**——b152 那轮写"降 2 是给 /tool/gen 补闸那两个动作"，一查基线结构即被证伪：
+    // 基线只存聚合，逐页存的是 a/c/i/k，backlog 的成员集合从没落过盘。
+    // 结清与行内侧新增走这里（ℹ），工具栏侧新增走 bad（红），方向差异见函数注释。
+    for (const n of blNow.notices) console.warn(`[inventory] ${n}`)
     if (bad.length) {
       console.error(`❌ 覆盖率棘轮回退：\n  · ${bad.join('\n  · ')}`)
       process.exit(1)

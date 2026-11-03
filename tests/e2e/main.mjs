@@ -21554,6 +21554,94 @@ async function testFeature158(page) {
     const replayBtn = row.getByRole('button', { name: /回放|Replay/i }).first()
     const btnVisible = rowVisible && (await _visible(replayBtn, 4000))
     record(158, '⑭ UI 列表出现该录制且行内「回放」按钮可用', btnVisible, `row=${rowVisible} btn=${btnVisible}`)
+
+    // ⑮ 文件选择型导入的**真实 UI 链**（b153 项 2，收台账 b152 N-152-D）：
+    // 「导入脚本」是工具栏按钮，此前只有 API 侧判据（F159 直接 POST /tool/recording/import），
+    // 按钮本身在两套浏览器套件里**零真实交互证据** ⇒ 动作清单把它记进补测队列。
+    // "点得动 → 文件读得进来 → 提交得了 → 列表回显"这四步里任何一步坏掉，此前都不会被
+    // 任何判据看见（后端照常 200，界面上只是一个点了没反应的按钮）。
+    // 夹具用内存 buffer：Playwright 的 setInputFiles 支持 {name,mimeType,buffer}，
+    // 不落磁盘就不可能留下需要人工清理的残留（比"写临时文件再删"少一条失败出口）。
+    const uiImportName = `e2e-ui-import-${stamp}`
+    const importPayload = {
+      name: uiImportName,
+      description: `e2e ui import ${stamp}`,
+      steps: [{ method: 'GET', path: '/system/dict/type/list', queryString: 'pageNum=1&pageSize=1' }]
+    }
+    const importClicked = await page
+      .getByRole('button', { name: '导入脚本' })
+      .first()
+      .click({ timeout: 8000 })
+      .then(() => true)
+      .catch(() => false)
+    const importDlgOk = await _visible(page.locator('.el-dialog:visible'), 6000)
+    const fileInputFound =
+      (await page
+        .locator('input[type="file"]')
+        .count()
+        .catch(() => 0)) > 0
+    let fileFilled = false
+    let importStatus = 0
+    let importedId = null
+    if (importClicked && importDlgOk && fileInputFound) {
+      await page
+        .locator('input[type="file"]')
+        .first()
+        .setInputFiles({
+          name: `${uiImportName}.json`,
+          mimeType: 'application/json',
+          buffer: Buffer.from(JSON.stringify(importPayload), 'utf8')
+        })
+        .catch(() => null)
+      // onImportFilePicked 把 file.text() 写进 textarea ⇒ 这是"文件真被组件读到"的唯一可见事实；
+      // 只判 input.files 长度证明的是浏览器而不是产品（㉓：夹具/断言要落在被测方的产出上）
+      for (let i = 0; i < 25 && !fileFilled; i += 1) {
+        const v = await page
+          .locator('textarea[aria-label="导入脚本"]')
+          .first()
+          .inputValue()
+          .catch(() => '')
+        fileFilled = v.includes(uiImportName)
+        if (!fileFilled) await sleep(200)
+      }
+      if (fileFilled) {
+        const respWait = page
+          .waitForResponse((r) => r.url().includes('/tool/recording/import'), { timeout: 12000 })
+          .catch(() => null)
+        const submitClicked = await page
+          .getByRole('button', { name: '开始导入' })
+          .first()
+          .click({ timeout: 8000 })
+          .then(() => true)
+          .catch(() => false)
+        const resp = await respWait
+        importStatus = resp ? resp.status() : 0
+        if (submitClicked && resp) {
+          const json = await resp.json().catch(() => null)
+          importedId = json?.data?.recordingId ?? null
+          if (importedId) createdRecordings.push(importedId)
+        }
+      }
+    }
+    record(
+      158,
+      '⑮ 导入脚本按钮真实点击 → 文件读进输入框 → POST /recording/import 200 且返回 id',
+      importClicked && importDlgOk && fileInputFound && fileFilled && importStatus === 200 && !!importedId,
+      `btn=${importClicked} dlg=${importDlgOk} input=${fileInputFound} filled=${fileFilled} status=${importStatus} id=${importedId ?? '无'}`
+    )
+
+    // ⑯ 导入的行在列表回显，且来源列写「脚本导入」——提交成功而不只是"库里多了一行"
+    const importedRow = page.locator('.el-table__row').filter({ hasText: uiImportName }).first()
+    const importedRowOk = await _visible(importedRow, 8000)
+    const importedSourceOk = importedRowOk
+      ? (await importedRow.innerText().catch(() => '')).includes('脚本导入')
+      : false
+    record(
+      158,
+      '⑯ 导入的行在列表回显且来源列=「脚本导入」（不是只写进库里看不见）',
+      importedRowOk && importedSourceOk,
+      `row=${importedRowOk} source=${importedSourceOk} name=${uiImportName}`
+    )
   } finally {
     // 自清理：字典类型（若 ⑩ 未走到）+ 三条录制（删除会级联清步骤与回放记录）
     if (dictId) {
@@ -31706,7 +31794,8 @@ async function testFeature140(page) {
 
   const token = await sessionTokenOf(page)
   const auth = { Authorization: `Bearer ${token}` }
-  const boardName = `e2e140-board-${Date.now()}`
+  const stamp = Date.now()
+  const boardName = `e2e140-board-${stamp}`
 
   // ③ 新建看板：ElMessageBox.prompt → 输入名 → 确定
   await _click(page.getByRole('button', { name: '新建看板' }))
@@ -31737,7 +31826,109 @@ async function testFeature140(page) {
     `board=${boardName}, hit=${!!created}, delBtnAfter=${delBtnAfter}, total=${Array.isArray(rows) ? rows.length : 'n/a'}`
   )
 
-  // ⑤ 删除看板（自清理 + 复核）
+  // ⑤ 编辑模式 → 添加卡片 → 数据请求真实发出（b153 项 2，收台账 b152 N-152-D）。
+  // 为什么必须先建一张卡片：新建的看板零卡片 ⇒ refreshData 一个请求都不发，
+  // 「点了没反应」与「本来就没有数据」在界面上逐像素同形（b90 ①那一族）。
+  // 只有卡片存在时，⑥ 的「刷新数据」才有可观测的结局可判。
+  const SOURCE_RE = /登录趋势|Login Trend/
+  // ⚠ 开关**可点击的面**不是 `getByRole('switch')` 命中的那个元素：Element Plus 把
+  // `role="switch"` 与 `aria-label` 挂在隐藏的原生 `<input class="el-switch__input">` 上，
+  // 真响应指针的是外层 `.el-switch`（b153 首跑实测：点 input 得 `element is not visible`，
+  // 空等满 8000ms 后 `switch=false`，而卡片与刷新两条腿照常绿）。
+  // 这与 b79 那条「EP 2.x 的选择器展开热区是 .el-select__wrapper，点 input 会卡在 readonly 输入框」
+  // 同形：**可访问名与可点面分居两处**，按可访问名点 = 点到一个不可见的 input。
+  const switchSurface = page
+    .locator('.el-switch')
+    .filter({ has: page.getByRole('switch', { name: '编辑模式开关' }) })
+    .first()
+  // 编辑模式**唯一可观测的用户可见后果**：工具栏多出「保存看板」（模板 `v-if="editing"` 分支）。
+  // 前后都取实测值而不是硬编码终态（前言 ③）：默认档 editing=false ⇒ before 必须为 false，
+  // 若它已经是 true，这次点击是"关掉"，只看 after 就会把反向动作读成成功。
+  const saveBtnBefore = await _visible(page.getByRole('button', { name: '保存看板' }))
+  const switchClicked = await switchSurface
+    .click({ timeout: 8000 })
+    .then(() => true)
+    .catch(() => false)
+  const saveBtnAfter = await _visible(page.getByRole('button', { name: '保存看板' }), 5000)
+  const switchToggled = switchClicked && saveBtnBefore === false && saveBtnAfter === true
+  const addCardClicked = await page
+    .getByRole('button', { name: '添加卡片' })
+    .first()
+    .click({ timeout: 8000 })
+    .then(() => true)
+    .catch(() => false)
+  const cardDialogOk = await _visible(page.locator('.el-dialog:visible'), 6000)
+  const cardTitle = `e2e140-card-${stamp}`
+  const titleFilled = await page
+    .getByPlaceholder(/请输入卡片标题/)
+    .first()
+    .fill(cardTitle)
+    .then(() => true)
+    .catch(() => false)
+  // EP 2.x 的选择器展开热区是 .el-select__wrapper（点 input 会卡在 readonly 输入框上，b79 实测）
+  await page
+    .locator('.el-dialog:visible .el-select__wrapper')
+    .first()
+    .click({ timeout: 8000 })
+    .catch(() => {})
+  const sourcePicked = await page
+    .locator('.el-select-dropdown__item')
+    .filter({ hasText: SOURCE_RE })
+    .first()
+    .click({ timeout: 8000 })
+    .then(() => true)
+    .catch(() => false)
+  const dataRespAfterAdd = page
+    .waitForResponse((r) => r.url().includes('/tool/report-board/data/'), { timeout: 12000 })
+    .catch(() => null)
+  const confirmClicked = await page
+    .locator('.el-dialog:visible')
+    .getByRole('button', { name: '确定' })
+    .first()
+    .click({ timeout: 8000 })
+    .then(() => true)
+    .catch(() => false)
+  const addResp = await dataRespAfterAdd
+  const cardRendered =
+    (await page
+      .locator('.board-card')
+      .count()
+      .catch(() => 0)) > 0
+  record(
+    140,
+    '⑤ 编辑模式 + 添加卡片真实点击：卡片渲染且数据请求 200',
+    switchToggled &&
+      addCardClicked &&
+      cardDialogOk &&
+      titleFilled &&
+      sourcePicked &&
+      confirmClicked &&
+      cardRendered &&
+      (addResp?.status() ?? 0) === 200,
+    `switch=${switchClicked} 编辑态可见${saveBtnBefore}→${saveBtnAfter} add=${addCardClicked} dlg=${cardDialogOk} title=${titleFilled} src=${sourcePicked} ok=${confirmClicked} card=${cardRendered} status=${addResp?.status() ?? '无'}`
+  )
+
+  // ⑥ 「刷新数据」的真实点击证据（本条就是 N-152-D 登记的那一个动作）：
+  // 判据取"这一次点击之后又发出了一次取数响应"，而不是"按钮看得见"——
+  // 可见性判据挡不住"按钮接线被摘掉"，那种退化下页面照常渲染、请求一个不发。
+  const dataRespAfterRefresh = page
+    .waitForResponse((r) => r.url().includes('/tool/report-board/data/'), { timeout: 12000 })
+    .catch(() => null)
+  const refreshClicked = await page
+    .getByRole('button', { name: '刷新数据' })
+    .first()
+    .click({ timeout: 8000 })
+    .then(() => true)
+    .catch(() => false)
+  const refreshResp = await dataRespAfterRefresh
+  record(
+    140,
+    '⑥ 刷新数据按钮真实点击后再次发出取数请求且 200（不是只看按钮可见）',
+    refreshClicked && (refreshResp?.status() ?? 0) === 200,
+    `click=${refreshClicked} status=${refreshResp?.status() ?? '无'} url=${refreshResp ? new URL(refreshResp.url()).pathname : '无'}`
+  )
+
+  // ⑦ 删除看板（自清理 + 复核）
   if (created) {
     await _click(page.getByRole('button', { name: '删除看板' }))
     await _click(page.locator('.el-message-box__btns button.el-button--primary'))
@@ -31745,9 +31936,9 @@ async function testFeature140(page) {
     const list2 = await apiWithBackoff('/tool/report-board/list', { headers: auth })
     const rows2 = list2.body?.data || list2.body?.rows || []
     const still = Array.isArray(rows2) ? rows2.find((b) => (b.name || b.boardName) === boardName) : null
-    record(140, '⑤ 删除看板（API 复核已移除）', !still, `remaining=${!!still}`)
+    record(140, '⑦ 删除看板（API 复核已移除）', !still, `remaining=${!!still}`)
   } else {
-    record(140, '⑤ 删除看板（API 复核已移除）', false, '新建未落库，跳过删除')
+    record(140, '⑦ 删除看板（API 复核已移除）', false, '新建未落库，跳过删除')
   }
 }
 
