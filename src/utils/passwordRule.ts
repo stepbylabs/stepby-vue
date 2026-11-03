@@ -14,6 +14,36 @@ import cache from '@/plugins/cache'
 import i18n from '@/i18n'
 import { reportPersistWrite } from '@/utils/persistResult'
 
+/** 第 1 条：必填。 */
+export interface PwdRequiredRule {
+  required: true
+  message: string
+  trigger: string
+}
+/** 第 2 条：长度区间。 */
+export interface PwdLengthRule {
+  min: number
+  max: number
+  message: string
+  trigger: string
+}
+/** 第 3 条：字符集（按 chrtype 取那一支正则）。 */
+export interface PwdCharSetRule {
+  pattern: RegExp
+  message: string
+  trigger: string
+}
+/**
+ * 三条规则的**位置契约**（0 必填 → 1 长度 → 2 字符集，数组顺序即 el-form 的执行顺序）。
+ *
+ * 为什么不靠推断：不写返回类型时，TS 把三条不同形状的字面量**归一成一个"每个属性都可选"的
+ * 对象类型**（实测：`rules[1].required` 与 `rules[0].pattern` 都照常编译，而第 3 条的
+ * `pattern` 是 `RegExp | undefined`）。于是消费方拿到的尺比生产码真实产出的形状松——
+ * 少写一条规则不会红，读到不该存在的键也不会红（AGENTS ㉓ 的镜像：类型也必须等于产出形状）。
+ * 元组把"第 3 条一定带 pattern"签进类型，测试与页面都不必再靠断言或 `as` 说服编译器。
+ */
+export type PwdFormRules = [PwdRequiredRule, PwdLengthRule, PwdCharSetRule]
+
 // 密码限制类型（模块级 ref，初次从 cache 读取；后续登录后通过 setPwdChrType 同步）
 const pwdChrType: Ref<string> = ref(cache.session.get('pwdChrtype') || '0')
 
@@ -29,8 +59,11 @@ export function setPwdChrType(val: string): void {
   reportPersistWrite('pwdChrtype', cache.session.set('pwdChrtype', v))
 }
 
+/** chrtype → 该档的正则与提示（不带 `trigger`：它只在组装成规则数组时补上） */
+type CharSetPolicy = { pattern: RegExp; message: string }
+
 // 各类型对应的正则、错误提示（使用函数确保 i18n 响应式）
-function getPwdRules(): Record<string, { pattern: RegExp; message: string }> {
+function getPwdRules(): Record<string, CharSetPolicy> {
   const t = i18n.global.t
   return {
     '0': { pattern: /^[^<>"'|\\]+$/, message: t('passwordRule.illegalChars') },
@@ -46,7 +79,7 @@ function getPwdRules(): Record<string, { pattern: RegExp; message: string }> {
 
 export function usePasswordRule() {
   // 默认密码校验
-  const pwdValidator = computed(() => {
+  const pwdValidator = computed<PwdFormRules>(() => {
     const rules = getPwdRules()
     const rule = rules[pwdChrType.value] || rules['0']
     return [
@@ -67,7 +100,7 @@ export function usePasswordRule() {
     }
   }
   // 个人中心密码校验
-  const infoPwdValidator = computed(() => {
+  const infoPwdValidator = computed<PwdFormRules>(() => {
     const rules = getPwdRules()
     const rule = rules[pwdChrType.value] || rules['0']
     return [
@@ -79,7 +112,7 @@ export function usePasswordRule() {
   // 注册页面密码校验
   // P1 修复：注册强制"字母 + 数字"（chrtype 3），避免 6 位纯数字/纯字母弱密码直接注册；
   // 此前固定用 rules['0']（仅禁非法字符），与登录后 setPwdChrType 的强策略不一致。
-  const registerPwdValidator = computed(() => {
+  const registerPwdValidator = computed<PwdFormRules>(() => {
     const rules = getPwdRules()
     const rule = rules['3']
     return [

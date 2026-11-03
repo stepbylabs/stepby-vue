@@ -111,7 +111,7 @@
         </div>
       </div>
     </template>
-    <SkeletonTable v-else :rows="2" :cols="2" />
+    <SkeletonTable v-else :rows="2" :columns="2" />
   </el-card>
 </template>
 

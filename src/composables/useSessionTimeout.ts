@@ -104,7 +104,10 @@ export function useSessionTimeout(): void {
           confirmButtonText: i18n.global.t('session.continueOperation'),
           cancelButtonText: i18n.global.t('session.logoutNow'),
           type: 'warning',
-          duration: 0, // 不自动关闭
+          // 这里**没有** `duration`：`ElMessageBox` 的选项面里没有这个键（`duration` 属于 ElMessage），
+          // 消息框本来就不会自动关闭。改造前写着 `duration: 0 // 不自动关闭`，
+          // 于是 `vue-tsc` 报 TS2769"没有匹配的重载"，而既有单测把这个**无效键**写成了期望
+          // （`opts.duration === 0`）——一个从不生效的选项被测试签成了"已实现"（AGENTS ⑮/70(a) 同族）。
           // 误触遮罩/ESC 会走 catch 分支直接登出并丢掉未保存表单 —— 必须显式做选择
           closeOnClickModal: false,
           closeOnPressEscape: false,

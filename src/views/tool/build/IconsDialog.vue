@@ -51,15 +51,34 @@ const originList = Object.keys(iconComponents)
 const iconList = ref<string[]>([...originList])
 const key = ref<string>('')
 const active = ref<string>('')
-const emit = defineEmits(['select'])
-const value = defineModel()
+// b151：调用方写的是 `<icons-dialog :current="activeData[currentIconModel]" @select="setIcon" />`，
+// 但组件**从未声明 `current` 这个 prop**——它落进 `$attrs`、被当成一个无效 DOM 属性贴到根 div 上，
+// 于是"当前选中的图标"在类型层是 TS2353、在界面上是**从不高亮**（看着像"这个控件没有当前值"）。
+// 现在声明它并让高亮跟着它走：`select` 也用类型形 emits，父组件的 `@select` 因此进入同一份契约。
+const props = defineProps<{
+  /** 打开时已经选中的图标名；未选时为空 */
+  current?: string
+}>()
+const emit = defineEmits<{ select: [icon: string] }>()
+// 同 `current`：未给类型的 `defineModel()` 是 `ModelRef<unknown>`，落到 `<el-dialog v-model>`
+// 上就是「unknown 不能赋给 boolean | undefined」。开关只有两种状态，类型如实写出来；
+// `required: true` 是因为**每一个**调用点都绑了真实的布尔 ref——若取掉 required，回写载荷
+// 会变成 `boolean | undefined`，父侧那个 `Ref<boolean>` 反而接不住（本轮实测）。
+const value = defineModel<boolean>({ required: true })
+
+watch(
+  () => props.current,
+  (val: string | undefined) => {
+    active.value = val ?? ''
+  },
+  { immediate: true }
+)
 
 function onSelect(icon: string): void {
   active.value = icon
   emit('select', icon)
-  if (value.value !== undefined) {
-    value.value = false
-  }
+  // 选完即关窗（`value` 是必填的双向模型，直接写 false 就是父组件那个 ref）
+  value.value = false
 }
 
 watch(key, (val: string) => {

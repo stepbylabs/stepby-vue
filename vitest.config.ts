@@ -28,6 +28,14 @@ export default defineConfig({
     // 这条改的是**预算**不是**判据**：没有任何断言依赖耗时；真挂死的用例照样在 30s 失败，
     // 而"每批都要重新祈祷机器不忙"的门禁等于没有门禁（AGENTS 测试门禁全景 前言 ④）。
     testTimeout: 30_000,
+    // 上面那条纪律的**姊妹预算**，b151 实测补上：整轮 vitest 从 45.3s 变成 92.69s（同一棵树、
+    // 同一台机器），`passwordRule.test.ts` 的 `beforeEach`（`resetModules` + 动态 import）跨过
+    // 默认的 10s 被判红，而**隔离复跑该文件 3.63s / 1 passed** —— 与上面那批一模一样的形状：
+    // 结论由机器负载决定，不是产品缺陷。`testTimeout` 管不到钩子，钩子另有 `hookTimeout`，
+    // 而这条预算此前没人写过 ⇒ "只改失败那条用例"正是前言 ④ 禁止的形态（那等于把同一风险
+    // 留给下一条还没被测到的钩子）。取与 testTimeout 同值：真挂死的钩子照样在 30s 失败。
+    // `retries` 保持默认 0（不把红洗成"重试之后绿"）。
+    hookTimeout: 30_000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

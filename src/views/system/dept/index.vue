@@ -190,7 +190,7 @@
 
 <script setup lang="ts" name="Dept">
 import { useMobileFilter } from '@/composables/useMobileFilter'
-import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
+import { resetQueryDefaults, useCrudTable, type CrudPageQuery } from '@/composables/useCrudTable'
 import {
   listDept,
   getDept,
@@ -214,8 +214,10 @@ const { sys_normal_disable } = useDict('sys_normal_disable')
 
 const deptOptions = ref<TreeSelect[]>([])
 
-// 树形页查询参数（无分页语义，pageNum/pageSize 仅为 useCrudTable 契约占位，后端 listDept 忽略）
-type DeptCrudQueryParams = DeptQueryParams & { pageNum?: number; pageSize?: number }
+// 树形页查询参数（无分页语义，分页键只是 useCrudTable 的形状要求，后端 listDept 忽略）：
+// 分页键取自组合子导出的 `CrudPageQuery`，不再手写一份 `{pageNum?: number; pageSize?: number}`——
+// 那份手抄与组合子的契约是同一件事的两把尺，组合子改键名时它不会跟着变（AGENTS ㉘）。
+type DeptCrudQueryParams = DeptQueryParams & CrudPageQuery
 
 const data = reactive({
   form: {} as SysDept,

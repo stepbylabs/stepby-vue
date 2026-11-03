@@ -9964,6 +9964,30 @@ async function testFeature40(page) {
     record(40, 'TierB-3 搜索保存（实际操作：输入→刷新→恢复）', false, `异常: ${err.message.slice(0, 80)}`)
   }
 
+  // ---------- 3c. 本用例自造的搜索持久化必须收回去（b151）----------
+  // 为什么要一条判定而不是"顺手清一下"：上面那段真实按了「搜索」，于是 `search-persist:user-list`
+  // 里留下一条 `userName=test_persist` 的**已保存查询**，而持久化的语义就是"下次进这页自动带上它"
+  // ——产品这样做是对的（用户刷新后不该丢自己的筛选）。坏的是**测试没收拾自己造的状态**：
+  // 全量轮里 F40 与 F52 分属两个分段进程（1-24 / 25-48 / 49-72…），localStorage 不跨进程，
+  // 所以这个残留从未被下一个功能看见；而按影响面跑子集时（本批 `--feature=...,40,52,...`）
+  // 两段共用同一个浏览器上下文 ⇒ F52 一进 `/system/user` 就被这条筛选过滤成 0 行，
+  // 它的「打印弹窗有真实数据行」判红在**上一功能的残留**上（b151 实测：独跑 F52 恢复绿）。
+  // 残留类判据在本仓是常驻纪律（上传残留 / 软删夹具 / recording 任务行都各有清理腿），
+  // 这一族此前漏了持久化；补齐的方式与其余各条相同：**清完必须回读证明它真的没了**。
+  try {
+    const persistCleared = await page.evaluate(() => {
+      const hit = Object.keys(localStorage).filter((k) => k.includes('search-persist') || k.includes('searchPersist'))
+      hit.forEach((k) => localStorage.removeItem(k))
+      return (
+        Object.keys(localStorage).filter((k) => k.includes('search-persist') || k.includes('searchPersist')).length ===
+        0
+      )
+    })
+    record(40, 'TierB-3 收尾：本用例自造的搜索持久化已清空', persistCleared)
+  } catch (err) {
+    record(40, 'TierB-3 收尾：本用例自造的搜索持久化已清空', false, `异常: ${err.message.slice(0, 80)}`)
+  }
+
   // ---------- 4. TierB-4 头像裁剪增强（拖拽上传） ----------
   try {
     // 访问个人中心头像
@@ -21781,6 +21805,503 @@ async function testFeature159(page) {
   }
 }
 
+/**
+ * 功能 160：字典加载失败的可见/可重试 + 切语言不重拉 + 作废后自愈（b151）。
+ *
+ * 立的案是 N-150-A 那条改造的**承诺面**：改造前 `useDict` 在取数那一刻按当前语言算死 label，
+ * 于是 `layout/index.vue` 必须在 locale 变化时 `cleanDict()` 清空全站字典缓存再重拉——那句话
+ * 写在注释里而没有生效路径。改造后缓存只存语言中立的原文，label 是**派生读数**。
+ * 单测（`src/utils/dictLocaleSwitch.test.ts`）证明了"读数跟着换语言"，但**出网次数**与
+ * "缓存没被清"这两件事只有真浏览器才看得见——它们也正是退化时会坏的那两面。
+ *
+ * 后半段（⑨–⑭）补的是同一次改造暴露出的**另一半**：派生读数解决了"值变了要重算"，
+ * 没解决"没人再取"。站内有五条作废缓存的路（字典类型增/改/删、「刷新缓存」、字典数据写三处），
+ * 而页面在 `<keep-alive>` 里 ⇒ 作废之后已挂载的下拉永久空白。判据因此必须走 **SPA 导航**
+ * （整页 goto 会把实例与页签一起重建，缺陷当场消失、判据恒绿），并把"没重载"做成回读事实。
+ *
+ * ⚠ 这一段在 b151 曾经**恒绿而测不到自愈**：全站 keep-alive 因为「缓存名单装路由名、
+ * 组件名是另一个」而从未命中（b151 一次性探针实测往返后实例标记丢失，见台账 b151 §1），
+ * 于是"作废后选项回来了"由整页重建满足——摘掉 `useDict` 的自愈 watch，判据一条都不红。
+ * 所以 ⑨⑩ 是**两条前提腿**（页面没重载 + 实例真被复用），⑫⑬ 必须与它们同判。
+ *
+ * 判据形状各自承重，且都刻意**不依赖翻译数据**（本仓 `sys_normal_disable` 的
+ * `dict_label_en` 与中文同文，拿"文字必须变"当判据会恒假）：
+ * ① 失败必须与"没有数据"分得开（全局条 + 页面照常渲染，两个事实同时成立）；
+ * ② 重试必须真的补回数据（失败时下拉 0 项 ⇒ 重试后 ≥2 项，同一探针两侧都判，"永远禁用"与
+ *    "永远显示失败条"两种假修复都过不去）；
+ * ③ 切语言必须**一字不差地不出网**且**缓存仍在**（请求条数相等 AND 下拉选项数相等）；
+ * ⑨⑩ 前提：走的是 SPA（命令式哨兵未被洗掉）+ 同一页面实例被复用（DOM expando 仍在）；
+ * ⑪⑫⑬ 作废后必须自愈（三条前提先成立：作废前确有选项、实例确实复用、刷新缓存真 200；
+ *    ⑫⑬ 的条件都 AND 上这三条，否则"什么都没发生"会读成绿）；
+ * ⑭ 合法空字典（200 + `data: []`）不得被记成失败、不得继续出网——"落定"由连续四拍计数相同
+ *    这个**行为**判，不靠手写的次数上限。
+ */
+async function testFeature160(page) {
+  log('=== 功能 160：字典失败可见/可重试 + 切语言不重拉 + 作废后自愈（b151） ===')
+
+  const DICT_MARK = '/system/dict/data/type/'
+  const DICT_ROUTE = '**/system/dict/data/type/**'
+  let dictHits = 0
+  const onRequest = (req) => {
+    if (req.url().includes(DICT_MARK)) dictHits++
+  }
+  page.on('request', onRequest)
+
+  /**
+   * 失败条读数：一次 evaluate，绝不用 `locator.innerText()`（元素不存在时它会干等满 30s，把"轮询"偷成"超时"）。
+   * `scope` 同 `statusOptionCount`：跨页切换的过渡期间上一页仍在文档里，不限定就可能替另一页作答。
+   */
+  const readNotice = (scope = '') =>
+    page
+      .evaluate((sel) => {
+        const el = document.querySelector(`${sel}[data-testid="dict-failure-notice"]`)
+        if (!el) return { present: false, text: '', retry: false }
+        const btn = [...el.querySelectorAll('button')].find((b) => b.offsetParent !== null)
+        return { present: true, text: (el.textContent || '').replace(/\s+/g, ' ').trim(), retry: !!btn }
+      }, scope)
+      .catch(() => ({ present: false, text: '⟵ 探针 evaluate 失败', retry: false }))
+
+  /**
+   * 状态下拉的选项数：必须先把下拉打开（EP 的 popper 是懒渲染的），取**可见**项。
+   *
+   * `atLeast`/`budgetMs` 是给"取数在途"那类判据用的（AGENTS ㉞/75(a)：落定只能由事实判，
+   * 不能由秒表判，也不能由"看一眼"判）：`n >= atLeast` 才算到终态，预算走完仍不足则如实
+   * 返回最后一次读数——**不把"还没长出来"洗成"没有"**，调用方的断言照常判红。
+   * 默认 `atLeast = 0` 保持老口径（一次读数即返回），只给确实需要等的读数开这一档。
+   *
+   * `scope` 只限定**点击哪一个下拉**，不限定计数作用域：EP 的下拉面板默认 teleport 到 `body`，
+   * 把它写成页面容器的后代选择器会**恒为 0**（判据红在自己的假设上，AGENTS ⑯(c)）。
+   * 限定点击是必要的：`/system/dict` 的筛选区同样有一个「状态」下拉，而 `mode="out-in"`
+   * 过渡期间上一页仍留在文档里 ⇒ 不限定就可能点到上一页那个，读出 2 项替本页作答（本批 ⑫ 实测）。
+   * 计数取**可见**项即可区分：每次读毕按 Escape 收起，未展开的 popper 不占可见项。
+   */
+  const statusOptionCount = async (atLeast = 0, budgetMs = 0, scope = '') => {
+    const wrapper = page.locator(`${scope}.el-select__wrapper`).first()
+    if (
+      !(await wrapper
+        .click({ timeout: 4000 })
+        .then(() => true)
+        .catch(() => false))
+    )
+      return -1
+    const deadline = Date.now() + budgetMs
+    let n = -1
+    for (let i = 0; ; i++) {
+      n = await page
+        .evaluate(
+          () =>
+            [...document.querySelectorAll('.el-select-dropdown__item')].filter((x) => x.offsetParent !== null).length
+        )
+        .catch(() => -1)
+      if (n >= atLeast) break
+      if (Date.now() >= deadline) break
+      await sleep(200)
+      if (i > 200) break // 预算被外部改坏时的止损，不让跑批挂死
+    }
+    await page.keyboard.press('Escape').catch(() => {})
+    await sleep(200)
+    return n
+  }
+
+  const waitNoticeGone = async (timeoutMs) => {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (!(await readNotice()).present) return true
+      await sleep(200)
+    }
+    return false
+  }
+
+  /**
+   * 字典出网计数**是否落定**（⑭ 的第二条腿）。
+   * 判"有没有变成轮询"不能靠一个手写的上限：上限既是噪声放大器（正常补两轮也会撞线），
+   * 又挡不住慢风暴（每 3s 一发、总数永远"合规"）。这里观察的是**行为**：
+   * 连续 4 拍计数相同才算停；预算走完仍在增长 ⇒ `stable:false`，那一发一发地写出来。
+   */
+  const pollDictHitsStable = async (budgetMs = 4000) => {
+    const start = Date.now()
+    const baseline = dictHits
+    let last = baseline
+    let same = 1
+    while (Date.now() - start < budgetMs) {
+      await sleep(250)
+      if (dictHits === last) {
+        same += 1
+        if (same >= 4) return { stable: true, growth: dictHits - baseline, elapsedMs: Date.now() - start }
+      } else {
+        last = dictHits
+        same = 1
+      }
+    }
+    return { stable: false, growth: dictHits - baseline, elapsedMs: Date.now() - start }
+  }
+
+  try {
+    // ① 注入：字典接口整条 500
+    await page
+      .route(DICT_ROUTE, (route) =>
+        route
+          .fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({ code: 500, msg: 'e2e160 注入：字典服务不可用' })
+          })
+          .catch(() => {})
+      )
+      .catch(() => {})
+
+    const opened = await openPage(page, '/system/user', '/system/user')
+    const notice = await readNotice()
+    const optsWhenFailed = await statusOptionCount()
+    record(
+      160,
+      '① 取数失败必须点名是哪个字典（全局条在册且含状态码）',
+      opened && notice.present && /sys_normal_disable/.test(notice.text) && /500/.test(notice.text),
+      `opened=${opened} 条=${notice.present} 文案=${JSON.stringify(notice.text.slice(0, 70))}`
+    )
+    record(
+      160,
+      '② 失败与"没有数据"必须同时看得见（页面照常渲染、下拉确实空）',
+      optsWhenFailed === 0 &&
+        (await page
+          .evaluate(
+            () =>
+              !!document.querySelector('.el-table') && !!document.querySelector('[data-testid="dict-failure-notice"]')
+          )
+          .catch(() => false)),
+      `失败时下拉选项数=${optsWhenFailed}`
+    )
+    record(160, '③ 失败条必须带重试入口（不是只说一句就走）', notice.retry === true, `retry=${notice.retry}`)
+
+    // ④ 放行 + 点重试 ⇒ 条消失，且期间确实重新出网（"永远显示失败条"与"重试是空函数"都过不去）
+    await page.unroute(DICT_ROUTE).catch(() => {})
+    const hitsBeforeRetry = dictHits
+    const retryBtn = page.locator('[data-testid="dict-failure-notice"] button').first().filter({ hasText: /.+/ })
+    await retryBtn.click({ timeout: 5000 }).catch(() => {})
+    const gone = await waitNoticeGone(8000)
+    const retries = dictHits - hitsBeforeRetry
+    record(
+      160,
+      '④ 重试必须真的补一轮取数并让失败条消失',
+      gone && retries >= 1,
+      `条消失=${gone} 重试期间字典请求=${retries}`
+    )
+    const optsAfterRetry = await statusOptionCount(2, 4000)
+    record(
+      160,
+      '⑤ 重试成功后已挂载页面的下拉直接长出选项（无需重挂载、无需整页重载）',
+      optsAfterRetry >= 2,
+      `失败时=${optsWhenFailed} → 重试后=${optsAfterRetry}`
+    )
+
+    // ⑥⑦ 本批主承诺的浏览器级证据：切语言**只重新求值**，不重新出网、不清缓存
+    const hitsBeforeLocale = dictHits
+    const langIcon = page.locator('#lang-select, #lang-select .lang-icon--style').first()
+    await langIcon.click({ timeout: 4000 }).catch(() => {})
+    await sleep(600)
+    const enOption = page.locator('.el-dropdown-menu__item:visible').filter({ hasText: 'English' }).first()
+    await enOption.click({ timeout: 4000 }).catch(() => {})
+    const enApplied = await waitForHtmlLang(page, 'en-US', 6000)
+    const optsInEn = await statusOptionCount()
+    record(
+      160,
+      '⑥ 切语言不重新出网（字典请求条数一字不变）',
+      enApplied && dictHits === hitsBeforeLocale,
+      `lang=en-US=${enApplied} 切换前=${hitsBeforeLocale} 切换后=${dictHits}`
+    )
+    record(
+      160,
+      '⑦ 切语言不清缓存（派生读数仍在：下拉选项数不变）',
+      optsInEn === optsAfterRetry && optsInEn >= 2,
+      `中文态=${optsAfterRetry} 英文态=${optsInEn}`
+    )
+
+    // ⑧ 恢复环境（后续功能依赖中文文案）——按 b123 教训：可见 + 语言文案限定，并以 html lang 实测收局
+    await langIcon.click({ timeout: 4000 }).catch(() => {})
+    await sleep(600)
+    const zhOption = page
+      .locator('.el-dropdown-menu__item:not(.is-disabled):visible')
+      .filter({ hasText: /^(Simplified Chinese|简体中文)$/ })
+      .first()
+    await zhOption.click({ timeout: 4000 }).catch(() => {})
+    const restored = await waitForHtmlLang(page, 'zh-CN', 6000)
+    record(
+      160,
+      '⑧ 切回中文（恢复环境）且仍不重新出网',
+      restored && dictHits === hitsBeforeLocale,
+      `lang=zh-CN=${restored} 字典请求累计=${dictHits}（切换前基线 ${hitsBeforeLocale}）`
+    )
+
+    // ─── ⑨–⑭ 缓存作废之后的自愈（b151）─────────────────────────────────────────
+    // 立的案：`useDict` 改造后把读数做成派生（computed 读缓存 + 语言），但**取数只有 setup 那一次**。
+    // 而「刷新缓存」/改字典数据会把缓存条目清掉 ⇒ keep-alive 保住的已挂载页面从此永久读空：
+    // 下拉空白、标签列空白，只能关掉页签重进才好（页签不关就一直在）。这是"修一处不是修一类"：
+    // b151 消除了「切语言清缓存」，但"缓存被作废"这个入口本来就有五条（cleanDict 两处 + removeDict 三处）。
+    //
+    // ⚠ 这一段只能走 **SPA 导航**：`openPage` 是整页 `goto`，会把 keep-alive 的实例连同页签一起重建
+    // ⇒ 缺陷形状当场消失、判据恒绿（AGENTS ⑭：判据要落在"交互确实发生"，这里更要落在"前提真的成立"）。
+    // 所以：① 导航用侧栏 `router-link`（`<a href="/system/dict">`）而不是 goto；
+    // ② "到底有没有重载"由 `window.__b151SpaAlive` 这枚**命令式**哨兵回读（b116/b122 的运行时事实通道：
+    //   重载会把它一起洗掉）；③ "实例到底有没有被复用"由 `.app-container` 上那枚 **DOM expando** 回读
+    //   （keep-alive 复用 ⇒ 同一个 DOM 节点原样挂回、expando 存活；未缓存/重建 ⇒ 新节点、读不到）；
+    // ④ ⑫⑬ 的条件都 AND 上"作废真成功 + 两条前提成立"，绝不允许在前提没成立时读成绿。
+    //   —— 这一条正是本批盘上变异 A 立起来的：keep-alive 修好之前，摘掉自愈 watch 也一条不红。
+    await openPage(page, '/system/user', '/system/user')
+    const instanceMarked = await page
+      .evaluate(() => {
+        window.__b151SpaAlive = true
+        const host = document.querySelector('.app-main .app-container')
+        if (!host) return false
+        // 同时给一个**属性**标记：DOM expando 只能由 JS 读，属性可以让后面的选择器直接把
+        // 读数限定在"本页那个容器"内（上一页的容器在过渡期间仍留在文档里）。
+        host.setAttribute('data-b151-user', '')
+        host.__b151SpaInstance = 'user'
+        return true
+      })
+      .catch(() => false)
+    const USER_SCOPE = '.app-main .app-container[data-b151-user] '
+    const hitsBeforeInvalidate = dictHits
+    const optsBeforeInvalidate = await statusOptionCount(2, 4000, USER_SCOPE)
+
+    /**
+     * SPA 切页：优先点页签（按 `data-path`，路径就是路由身份，不靠标题文案——locale 一改文案就漂），
+     * 页签还不存在时点侧栏 `router-link`。返回"到没到"，到达由 `location.pathname` 轮询实证（不是"点击返回成功"）。
+     *
+     * 三条形状约束都是真机探针实测出来的，不是推断（取证形状记于台账 b151 §6）：
+     * ① `AppLink` 把 `<a>` 包在 `el-menu-item` **外面**（`<a><li>…</li></a>`），所以
+     *    `.el-menu-item a[href=…]` 结构上永远匹配不到，只有 `.sidebar-container a[href=…]` 命中；
+     * ② 分组展开状态由 `li.el-sub-menu` 的 `is-opened` 类给出，`aria-expanded` 这个版本根本没写
+     *    ⇒ 判据只能读类名；把"未展开"读反就会点掉一个**已展开**的分组（探针实测：可见 200×44 → 0×0），
+     *    于是导航通道在自己手里被关掉，红出来的是"点不到"而不是"没有这条通道"；
+     * ③ 展开是带过渡的（`el-collapse-transition-*`），点完标题那一刻锚点尺寸仍可能是 0
+     *    ⇒ 必须轮询到可见再点，不能点完就断言。
+     */
+    const spaTo = async (path) => {
+      const arrive = async () => {
+        const deadline = Date.now() + 8000
+        while (Date.now() < deadline) {
+          const here = await page.evaluate(() => location.pathname).catch(() => '')
+          if (here === path) return true
+          await sleep(200)
+        }
+        return false
+      }
+      const tab = page.locator(`.tags-view-item[data-path="${path}"]`).first()
+      if (await tab.isVisible().catch(() => false)) {
+        const clicked = await tab
+          .click({ timeout: 5000 })
+          .then(() => true)
+          .catch(() => false)
+        if (clicked && (await arrive())) return true
+      }
+      const link = page.locator(`.sidebar-container a[href="${path}"]`).first()
+      if (await link.isVisible().catch(() => false)) {
+        const clicked = await link
+          .click({ timeout: 5000 })
+          .then(() => true)
+          .catch(() => false)
+        if (clicked && (await arrive())) return true
+      }
+      // 分组折叠着 ⇒ 只点开**尚未展开**的祖先分组（点开已展开的等于把它关掉）
+      const expanded = await page
+        .evaluate((p) => {
+          const anchor = document.querySelector(`.sidebar-container a[href="${p}"]`)
+          if (!anchor) return false
+          let opened = false
+          let node = anchor.parentElement
+          while (node && node !== document.body) {
+            if (node.classList?.contains('el-sub-menu') && !node.classList.contains('is-opened')) {
+              const title = node.querySelector(':scope > .el-sub-menu__title')
+              if (title) {
+                title.click()
+                opened = true
+              }
+            }
+            node = node.parentElement
+          }
+          return opened
+        }, path)
+        .catch(() => false)
+      if (!expanded) return false
+      const deadline = Date.now() + 4000
+      while (Date.now() < deadline) {
+        if (await link.isVisible().catch(() => false)) break
+        await sleep(150)
+      }
+      const retry = await link
+        .click({ timeout: 5000 })
+        .then(() => true)
+        .catch(() => false)
+      return retry && (await arrive())
+    }
+    /** 同一枚哨兵的第二支读数：页面若被重载，实例与哨兵一起没了 ⇒ 前提不成立（⑨ 必须红） */
+    const spaAlive = () => page.evaluate(() => window.__b151SpaAlive === true).catch(() => false)
+    /**
+     * 前提之二「实例被复用」的读数：**只在回到用户页之后读**，且必须**轮询到"当前页那个容器**
+     * 就是带标记的那一个"这一事实成立，不取秒表（AGENTS ㉞）。
+     *
+     * 三条形状约束都是盘上实测出来的，不是推断：
+     * ① 字典页的根节点同样叫 `.app-container`，在字典页上读必然读不到这枚标记
+     *    ——那会把"复用正常"报成"前提不成立"（AGENTS ⑯(a)：判据读的是哪个节点）；
+     * ② `AppMain` 的 `<Transition mode="out-in">` 让**离场的上一页节点在过渡期间仍留在文档里**
+     *    （b131 立过这条：看得见、命中得到、但已失效），且 `location.pathname` 在导航那一刻就变了
+     *    ⇒ "路径已是本页"完全不等于"读到的是本页的 DOM"；
+     * ③ 由此，"文档里只剩一个容器"也**还不是**落定条件——本批 ⑫⑬ 首跑正是采到
+     *    `容器1/标记0`（那一个是正在离场的字典页容器），而同样的两拍在 ⑭ 读成 `容器1/标记1`。
+     *    落定必须取「剩下的那一个**就是**带标记的那一个」。
+     *
+     * ⚠ 这一条腿为什么必须存在：keep-alive 名单装的是路由名、组件名是另一个 ⇒ 全站缓存从未命中
+     * ⇒ 切页签等于重建 ⇒ "作废后选项回来了"由重建满足。没有这条腿，摘掉 `useDict` 的自愈 watch，
+     * ⑫⑬ 一条都不红（盘上变异 A 实测）。
+     */
+    const spaInstanceReused = async (budgetMs = 6000) => {
+      const deadline = Date.now() + budgetMs
+      let last = { onPage: false, hosts: -1, marked: -1, settled: false }
+      for (;;) {
+        const read = await page
+          .evaluate(() => {
+            const hosts = [...document.querySelectorAll('.app-main .app-container')]
+            return {
+              onPage: location.pathname === '/system/user',
+              hosts: hosts.length,
+              marked: hosts.filter((h) => h.__b151SpaInstance === 'user').length
+            }
+          })
+          .catch(() => ({ onPage: false, hosts: -1, marked: -1 }))
+        last = { ...read, settled: read.onPage && read.hosts === 1 && read.marked === 1 }
+        if (last.settled) break
+        if (Date.now() >= deadline) break
+        await sleep(200)
+      }
+      return last
+    }
+
+    const toDict = await spaTo('/system/dict')
+    const noReloadOnDict = await spaAlive()
+    record(
+      160,
+      '⑨ 前提成立（其一）：作废前本页下拉确有选项，且切页走的是 SPA（页面没有重载）',
+      optsBeforeInvalidate >= 2 && toDict && noReloadOnDict,
+      `作废前选项数=${optsBeforeInvalidate} 到达字典页=${toDict} 未重载=${noReloadOnDict}`
+    )
+
+    // ⑩ 前提之二：同一个**页面实例**被复用。这条腿是本批盘上变异逼出来的——
+    // keep-alive 名单装的是路由名、组件名是另一个 ⇒ 全站缓存从未命中 ⇒ 切页签等于重建，
+    // 于是"作废后选项回来了"由重建满足：摘掉 `useDict` 的自愈 watch，⑫⑬ 一条都不红。
+    const backToUserForPremise = await spaTo('/system/user')
+    const reusedOnPremise = await spaInstanceReused()
+    record(
+      160,
+      '⑩ 前提成立（其二）：切页签确实复用同一页面实例（keep-alive 真生效，否则下面两条测的是重建）',
+      instanceMarked && backToUserForPremise && reusedOnPremise.settled,
+      `标记种入=${instanceMarked} 回到本页=${backToUserForPremise} 落定=${reusedOnPremise.settled} ` +
+        `(容器数=${reusedOnPremise.hosts} 带标记=${reusedOnPremise.marked} 在本页=${reusedOnPremise.onPage})`
+    )
+
+    const toDictForRefresh = await spaTo('/system/dict')
+    const refreshResp = page
+      .waitForResponse((r) => r.url().includes('/system/dict/type/refreshCache') && r.status() === 200, {
+        timeout: 15000
+      })
+      .catch(() => null)
+    // 「刷新缓存」长在工具栏行 `.mb8` 里（`<el-col><el-button type="danger" plain icon="Refresh">`），
+    // **不在表单里** —— 上一版写成 `form .el-form-item button` 结构上永远命中不到（探针实测），
+    // 而 `.catch(() => {})` 把"没点到"洗成"点了"，于是 ⑪–⑭ 四条一起红在通道上而不是产品上。
+    // 同排的「删除」同为 danger，必须靠文案排除；两字标签给双语形（AGENTS ⑯ e2eLocaleLabelSpacing）。
+    const refreshBtn = page
+      .locator('.mb8 button.el-button--danger:not(.is-disabled)')
+      .filter({ hasText: /^刷\s*新$|^Refresh$/i })
+      .first()
+    await refreshBtn.click({ timeout: 5000 }).catch(() => {})
+    const refreshed = toDictForRefresh && (await refreshResp) !== null
+    record(
+      160,
+      '⑪ 整站缓存确实被作废（刷新缓存真返回 200，否则下面两条测的是失败态而不是自愈）',
+      refreshed,
+      `到达字典页=${toDictForRefresh} refreshCache 200=${refreshed}`
+    )
+
+    const toUser = await spaTo('/system/user')
+    const noReloadOnUser = await spaAlive()
+    // ⚠ **顺序承重**：必须先轮询到"本页容器就是带标记的那一个"，再读下拉选项数。
+    // 反过来写会拿到一次系统性的假绿：`mode="out-in"` 的插入排在上一页离场之后，
+    // 而 `location.pathname` 在导航那一刻就已改 ⇒ 若不落定就点下拉，点中的是**正在离场的字典页**
+    // 那个同名「状态」筛选（本批 ⑫ 首跑实测：`选项数=2` 与 `容器1/标记0` 同时成立）。
+    const reusedOnUser = await spaInstanceReused()
+    const optsAfterInvalidate = await statusOptionCount(2, 6000, USER_SCOPE)
+    const refetches = dictHits - hitsBeforeInvalidate
+    record(
+      160,
+      '⑫ 缓存整站作废后，仍挂载着的页面必须自己把字典取回来（下拉不得永久空白）',
+      // ⚠ 必须同时 AND 上"作废真成功"与"实例真被复用"：前者不成立时读数当然还是 2，
+      // 后者不成立时"回来了"是重建的产物——两种绿都不是自愈（AGENTS ⑥/⑳/㉞）。
+      refreshed && instanceMarked && reusedOnUser.settled && toUser && noReloadOnUser && optsAfterInvalidate >= 2,
+      `作废前=${optsBeforeInvalidate} → 作废后=${optsAfterInvalidate} 回到本页=${toUser} 未重载=${noReloadOnUser} ` +
+        `实例复用=${reusedOnUser.settled}(容器${reusedOnUser.hosts}/标记${reusedOnUser.marked}) 作废成功=${refreshed}`
+    )
+    record(
+      160,
+      '⑬ 回填来自真实重取，而不是"缓存其实没被清"（作废之后字典请求确有新增）',
+      // 这一条同样要求"实例复用"：重建会顺带把字典重新拉一遍，`refetches >= 1` 因此在
+      // keep-alive 失效时**恒成立**——它证明的是"取数发生过"，只有配上 ⑩ 才证明"是自愈取的"。
+      refreshed && reusedOnUser.settled && refetches >= 1,
+      `作废后新增出网=${refetches}（累计 ${dictHits}，基线 ${hitsBeforeInvalidate}）` +
+        `实例复用=${reusedOnUser.settled}(容器${reusedOnUser.hosts}/标记${reusedOnUser.marked})`
+    )
+    // ⑭ 反证性对照：合法空字典（后端 200 + data=[]）**不是**"没读到"，既不得出现失败条，
+    // 也不得被自愈通道反复重拉。没有这一条，"每次读到空数组就再发一次请求"同样满足⑫⑬，
+    // 而那是把①那一族失败伪装成无限轮询（AGENTS ㊷①：失败与没有是两种界面，两种都不能装成对方）。
+    const emptyHitsBefore = dictHits
+    await page
+      .route(DICT_ROUTE, (route) =>
+        route
+          .fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ code: 200, msg: 'ok', data: [] })
+          })
+          .catch(() => {})
+      )
+      .catch(() => {})
+    const backToDict = await spaTo('/system/dict')
+    const emptyRefreshResp = page
+      .waitForResponse((r) => r.url().includes('/system/dict/type/refreshCache') && r.status() === 200, {
+        timeout: 15000
+      })
+      .catch(() => null)
+    await refreshBtn.click({ timeout: 5000 }).catch(() => {})
+    const emptyRefreshed = (await emptyRefreshResp) !== null
+    const backToUserAfterEmpty = await spaTo('/system/user')
+    // 与 ⑫ 同一条顺序纪律：先落定到"本页容器就是带标记那一个"，再读选项与失败条
+    const reusedOnEmptyDict = await spaInstanceReused()
+    const optsWhenEmptyDict = await statusOptionCount(0, 0, USER_SCOPE)
+    const emptyNotice = await readNotice(USER_SCOPE)
+    const emptyPolling = dictHits - emptyHitsBefore
+    // "有没有变成轮询"不靠一个手写的上限（那既是噪声放大器，又挡不住慢风暴），
+    // 而是**观察它落没落定**：连续 4 拍计数相同才算停；预算走完仍在增长 ⇒ 判红并给出实测增量。
+    const quiet = await pollDictHitsStable()
+    await page.unroute(DICT_ROUTE).catch(() => {})
+    record(
+      160,
+      '⑭ 合法空字典：不得出现失败条、不得反复重拉（作废一次只补一轮，之后必须落定）',
+      backToDict &&
+        backToUserAfterEmpty &&
+        emptyRefreshed &&
+        reusedOnEmptyDict.settled &&
+        emptyNotice.present === false &&
+        optsWhenEmptyDict === 0 &&
+        emptyPolling >= 1 &&
+        quiet.stable,
+      `失败条=${emptyNotice.present} 选项数=${optsWhenEmptyDict} 作废后新增出网=${emptyPolling} ` +
+        `落定=${quiet.stable}（静默观察窗内再增长 ${quiet.growth} 次，观察 ${quiet.elapsedMs}ms，` +
+        `作废成功=${emptyRefreshed} 实例复用=${reusedOnEmptyDict.settled}(容器${reusedOnEmptyDict.hosts}/标记${reusedOnEmptyDict.marked})）`
+    )
+  } finally {
+    await page.unroute(DICT_ROUTE).catch(() => {})
+    page.off('request', onRequest)
+  }
+}
+
 async function main() {
   parseCliArgs()
   // 批六十四质量工程：--merge 模式（合并各 shard JSON 输出总汇总）——不起浏览器、
@@ -22079,7 +22600,8 @@ async function main() {
       { id: 156, fn: testFeature156 },
       { id: 157, fn: testFeature157 },
       { id: 158, fn: testFeature158 },
-      { id: 159, fn: testFeature159 }
+      { id: 159, fn: testFeature159 },
+      { id: 160, fn: testFeature160 }
     ]
 
     // 注册表自检（b73 轮 16，无条件执行，不受 --feature 过滤影响）：

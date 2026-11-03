@@ -1,7 +1,6 @@
 <template>
   <el-scrollbar
     ref="scrollContainer"
-    :vertical="false"
     class="scroll-container relative overflow-hidden w-full whitespace-nowrap"
     @wheel.prevent="handleScroll"
   >

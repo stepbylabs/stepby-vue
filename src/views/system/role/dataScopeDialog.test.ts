@@ -13,6 +13,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent, h, reactive, type SetupContext } from 'vue'
+import type { SysRole } from '@/types/api/system/role'
 
 const hoisted = vi.hoisted(() => ({
   dataScope: vi.fn(),
@@ -71,16 +72,27 @@ const stubs = {
 }
 
 function mountDialog(treeLoaded: boolean) {
-  const form = reactive({
+  // `reactive<SysRole>`：夹具的声明形状必须等于父页真实持有的对象类型（前言 ㉓）。
+  // 裸字面量会把 `dataScope` 推成 `string`，而 `SysRole.dataScope` 是 `DataScope` 值域 ⇒ 传不进 prop。
+  const form = reactive<SysRole>({
     roleId: 5,
     roleName: 'r',
     roleKey: 'rk',
     dataScope: '2',
     deptCheckStrictly: true,
-    deptIds: [] as number[]
+    deptIds: []
   })
   const w = mount(DataScopeDialog, {
-    props: { title: 't', deptOptions: [{ id: 10, label: 'A' }], treeLoaded, open: true, form },
+    // `disabled` / `children` 是必填的**事实**而不是声明冗余：后端 `common::response::TreeSelectVo`
+    // 的两个字段都是非 Option、无 `skip_serializing_if`（`sys_dept_handler.rs:116` 的文档注释
+    // 逐字写着 `{ id, label, disabled, children }`）⇒ 夹具必须带全，否则类型层就看不见真实载荷。
+    props: {
+      title: 't',
+      deptOptions: [{ id: 10, label: 'A', disabled: false, children: [] }],
+      treeLoaded,
+      open: true,
+      form
+    },
     global: { stubs }
   })
   return { w, form }

@@ -342,6 +342,7 @@
 
 <script setup lang="ts" name="MonitorAlert">
 import { useSortArrow } from '@/composables/useSortArrow'
+import type { SortEffect } from '@/utils/sortDirection'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import {
@@ -399,7 +400,7 @@ function comparatorLabel(comparator: string): string {
   return hit ? hit.label : comparator
 }
 
-const defaultSort = ref({ prop: 'lastFiredAt', order: 'descending' })
+const defaultSort = ref<SortEffect>({ prop: 'lastFiredAt', order: 'descending' })
 
 // 消息渠道/模板下拉数据（编辑弹窗与列表展示共用）
 // b134：上限（不得超服务端 MAX_PAGE_SIZE）、截断（按 total 判）、失败可见、后发先回

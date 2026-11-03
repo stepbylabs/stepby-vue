@@ -116,7 +116,7 @@ import { escapeHtml } from '@/utils'
 import { isExternal, isHttp } from '@/utils/validate'
 import useSettingsStore from '@/store/modules/settings'
 import usePermissionStore from '@/store/modules/permission'
-import i18n from '@/i18n'
+import { getLanguage } from '@/i18n'
 import { translateTitle } from '@/composables/useMenuTitle'
 import type { AppRouteRecord } from '@/types'
 // UX-9：数据级搜索（用户 / 角色 / 字典）
@@ -212,7 +212,10 @@ const router = useRouter()
 const theme = computed(() => useSettingsStore().theme)
 const routes = computed(() => usePermissionStore().defaultRoutes)
 // 监听 locale 变化，重新生成 searchPool（响应语言切换）
-const locale = computed(() => i18n.global.locale.value)
+// 取 `getLanguage()` 而不是直读 `i18n.global.locale.value`：后者在类型层是构造期推断出的
+// 字面量 `'zh-CN'`（en-US 按需加载 ⇒ 见 `src/i18n/index.ts` 的读写出口说明），
+// 让这个 computed 带着"只可能是中文"的假类型参与响应式，任何后续比较都会被读成恒假。
+const locale = computed(() => getLanguage())
 
 function click(): void {
   show.value = !show.value

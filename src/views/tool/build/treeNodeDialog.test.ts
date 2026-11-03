@@ -8,7 +8,7 @@
  *    什么都没发生，用户以为按钮坏了（b90 ① 同族：失败必须可见）。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { defineComponent, h, type SetupContext } from 'vue'
+import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 
 const h_ = vi.hoisted(() => ({ msgError: vi.fn() }))
@@ -28,7 +28,7 @@ const DialogStub = defineComponent({
   name: 'ElDialogStub',
   props: { modelValue: Boolean },
   emits: ['open', 'close'],
-  setup(_p: Record<string, unknown>, { slots }: SetupContext) {
+  setup(_props, { slots }) {
     return () => h('div', { class: 'dialog-stub' }, [slots.default?.(), slots.footer?.()])
   }
 })
@@ -37,7 +37,7 @@ const InputStub = defineComponent({
   name: 'ElInputStub',
   props: { modelValue: [String, Number] },
   emits: ['update:modelValue'],
-  setup(_p: Record<string, unknown>, { slots }: SetupContext) {
+  setup(_props, { slots }) {
     return () => h('div', { class: 'input-stub' }, [slots.default?.(), slots.append?.()])
   }
 })
@@ -46,7 +46,7 @@ const SelectStub = defineComponent({
   name: 'ElSelectStub',
   props: { modelValue: String },
   emits: ['update:modelValue'],
-  setup(_p: Record<string, unknown>, { slots }: SetupContext) {
+  setup(_props, { slots }) {
     return () => h('div', { class: 'select-stub' }, slots.default?.())
   }
 })
@@ -54,7 +54,7 @@ const SelectStub = defineComponent({
 /** 表单替身：校验恒通过（本文件的被测对象是"提交载荷"，不是 EP 的校验实现） */
 const FormStub = defineComponent({
   name: 'ElFormStub',
-  setup(_p: Record<string, unknown>, { slots, expose }: SetupContext) {
+  setup(_props, { slots, expose }) {
     expose({ validate: (cb: (valid: boolean) => void) => cb(true) })
     return () => h('div', { class: 'form-stub' }, slots.default?.())
   }
@@ -64,7 +64,7 @@ const ButtonStub = defineComponent({
   name: 'ElButtonStub',
   props: { loading: Boolean, disabled: Boolean },
   emits: ['click'],
-  setup(_p: Record<string, unknown>, { slots, emit }: SetupContext) {
+  setup(_props, { slots, emit }) {
     return () => h('button', { class: 'btn-stub', onClick: () => emit('click') }, slots.default?.())
   }
 })

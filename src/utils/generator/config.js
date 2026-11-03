@@ -1,3 +1,8 @@
+// 这三个导出在类型层取构建器自己的声明（views/tool/build/types.ts），而不是让消费侧
+// 各自 `as` 一把：JS 里裸写的 `'default'` / `'dynamic'` / `''` 会被放宽成 `string`，
+// 于是「组件模板播种了一个值域外的档」这件事在类型层看不见（b151 实测 RightPanel 的
+// tagChange 两处 TS2322 报的就是这个放宽）。播种值本就都在档位内，这里只是把它写实。
+/** @type {import('@/views/tool/build/types').BuildFormConf} */
 export const formConf = {
   formRef: 'formRef',
   formModel: 'formData',
@@ -11,6 +16,7 @@ export const formConf = {
   formBtns: true
 }
 
+/** @type {import('@/views/tool/build/types').PaletteComponent[]} */
 export const inputComponents = [
   {
     label: '单行文本',
@@ -106,6 +112,7 @@ export const inputComponents = [
   }
 ]
 
+/** @type {import('@/views/tool/build/types').PaletteComponent[]} */
 export const selectComponents = [
   {
     label: '下拉选择',
@@ -409,6 +416,7 @@ export const selectComponents = [
   }
 ]
 
+/** @type {import('@/views/tool/build/types').PaletteComponent[]} */
 export const layoutComponents = [
   {
     layout: 'rowFormItem',

@@ -193,7 +193,15 @@ function modalOpened() {
 }
 
 /** 覆盖默认上传行为 */
-function requestUpload() {}
+/**
+ * `el-upload` 在本页只承担"选文件"的入口：文件不出网——预览交给 FileReader，
+ * 落库由裁剪完成后的头像上传 API 承担（`action="#"` 因此是刻意的）。
+ * EP 的 `http-request` 契约要求返回 `XMLHttpRequest | Promise`，所以这里给一个立即完成的
+ * Promise，而不是留一个类型不合规的空函数（b151 活化 vue 类型面后实测该形状报 TS2322）。
+ */
+function requestUpload(): Promise<unknown> {
+  return Promise.resolve()
+}
 
 /** 向左旋转 */
 function rotateLeft() {
@@ -219,11 +227,25 @@ async function beforeUpload(file: File) {
     return false
   }
   const reader = new FileReader()
-  reader.readAsDataURL(file)
+  const reportReadFailure = () => {
+    // 读失败既没有预览也没有提示 ⇒ 用户只会看到"点了上传没反应"（b90① / b133③ 的同族）
+    modal.msgError(t('profile.avatar.readError'))
+  }
+  // 处理器必须排在 `readAsDataURL` 之前：读完后浏览器直接派发 load/error，
+  // 排在后面就存在"事件先于赋值"的窗口（b113 那条"占闸必须早于任何 await"的同一形状）。
+  reader.onerror = reportReadFailure
   reader.onload = () => {
-    options.img = reader.result
+    const result = reader.result
+    if (typeof result !== 'string') {
+      // `FileReaderResult` 是 `string | ArrayBuffer | null`；本页只用 DataURL 通道，
+      // 拿到其它形态时不能把它当字符串塞给裁剪器（裁剪器会拿着 null 去设 `<img src>`）
+      reportReadFailure()
+      return
+    }
+    options.img = result
     options.filename = file.name
   }
+  reader.readAsDataURL(file)
   return true
 }
 

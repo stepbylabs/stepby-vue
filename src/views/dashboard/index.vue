@@ -33,16 +33,7 @@
       <el-button type="primary" @click="onReset">{{ t('dashboard.layout.reset') }}</el-button>
     </el-empty>
 
-    <draggable
-      v-else
-      v-model="layout"
-      :disabled="!editing"
-      handle=".widget-drag-handle"
-      item-key="id"
-      tag="div"
-      class="widget-grid"
-      ghost-class="widget-cell--ghost"
-    >
+    <draggable v-else v-bind="gridSortable" v-model="layout" item-key="id" tag="div" class="widget-grid">
       <template #item="{ element }">
         <div
           v-show="editing || element.visible"
@@ -102,6 +93,11 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Rank, View, Hide, Setting, RefreshLeft } from '@element-plus/icons-vue'
 import draggable from 'vuedraggable'
+// 网格的拖拽转发项：`disabled` / `handle` / `ghostClass` 不在库的 props 里，经 `$attrs` 交给
+// `Sortable.create()`。值域只取 `sortablejs` 的 `SortableOptions` 这一份定义——此前给它们提供类型的是
+// `global.d.ts` 里那份 `declare module 'vuedraggable'`（脚本文件里的环境模块声明会整块顶替库自带类型），
+// 已由遮蔽锁判 0 处删除。`disabled` 跟 editing 走，因此是 computed 而不是常量。
+import type { SortableOptions } from 'sortablejs'
 import { WIDGET_REGISTRY, type WidgetId, type LayoutItem, nextSpan } from './dashboardLayout'
 import { useDashboardLayout } from './useDashboardLayout'
 import StatCardsWidget from './widgets/StatCardsWidget.vue'
@@ -114,6 +110,16 @@ import RecentOperLogWidget from './widgets/RecentOperLogWidget.vue'
 
 const { t } = useI18n()
 const { layout, editing, toggleVisible, setSpan, reset } = useDashboardLayout()
+
+/**
+ * 网格拖拽转发项（值域取自 `sortablejs` 的 `SortableOptions`，见上方 import 注释）。
+ * 与改造前的模板属性逐字等价：非编辑态整表停用拖拽、抓手限定在卡片标题条、拖影用专属幽灵类。
+ */
+const gridSortable = computed<SortableOptions>(() => ({
+  disabled: !editing.value,
+  handle: '.widget-drag-handle',
+  ghostClass: 'widget-cell--ghost'
+}))
 
 const WIDGET_COMPONENTS: Record<WidgetId, Component> = {
   stats: StatCardsWidget,

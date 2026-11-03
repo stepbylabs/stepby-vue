@@ -11,7 +11,10 @@
   >
     <el-form ref="codeTypeForm" :model="formData" :rules="rules" label-width="100px">
       <el-form-item :label="t('build.codeTypeDialog.type')" prop="type">
-        <el-radio-group v-model="formData.type">
+        <!-- `el-radio-group` 的 `modelValue` 值域是 `string | number | boolean | undefined`（EP 定义），
+             双向绑定的回写会把那个**宽值域**写进本组件的窄字段 ⇒ 改成 `:model-value` + `@change`，
+             在边界上归一回 `string`（这里的取值只有 `'file'` / `'dialog'` 两个字符串）。 -->
+        <el-radio-group :model-value="formData.type" @change="formData.type = String($event)">
           <el-radio-button v-for="item in typeOptions" :key="item.value" :value="item.value">
             {{ item.label }}
           </el-radio-button>
@@ -39,13 +42,21 @@
 
 <script setup lang="ts">
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import type { GenerateConf } from './types'
 const { t } = useI18n()
-const open = defineModel()
+// `defineModel()` 不给类型时得到的是 `ModelRef<unknown>`：`<el-dialog v-model>` 要
+// `boolean | undefined`，而 `useDialogDirtyGuard` 的形参是 `Ref<boolean | undefined>`——
+// 同一个「开关」在两处都必须是布尔，这里显式声明一次，胜过在调用点各处断言。
+// `required: true`：调用点绑的都是真实布尔 ref，取掉它回写载荷会变成 `boolean | undefined`，
+// 父侧那个 `Ref<boolean>` 反而接不住（本轮实测）。
+const open = defineModel<boolean>({ required: true })
 const props = defineProps({
   showFileName: Boolean
 })
-const emit = defineEmits(['confirm'])
-const formData = ref({
+const emit = defineEmits<{ confirm: [data: GenerateConf] }>()
+// 载荷类型就是对外承诺的 `GenerateConf`（此前 `fileName: undefined` 被推断成「只能是 undefined」，
+// 于是自动填文件名那句赋值反而成了类型错误）。
+const formData = ref<GenerateConf>({
   fileName: undefined,
   type: 'file'
 })

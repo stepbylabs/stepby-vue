@@ -5143,7 +5143,7 @@ export function readPartialRunWindow(dir) // full===true / 窗口不可解析 / 
 - 断言文案时用语义片段（`/全量/`），**不要**匹配带 markdown 加粗的整句（`跑一轮**全量** deep-e2e`
   里的 `**` 会让 `/全量 deep-e2e/` 失配——本批两侧自检各红过一次）。
 
-**E. 盘上变异（7 条，脚本 `_scratch/b134_mutate.py`，逐条 `copy2` 还原 + md5/mtime 双校验）**
+**E. 盘上变异（7 条，变异脚本写在 `_scratch/`（一次性、不入库），逐条 `copy2` 还原 + md5/mtime 双校验）**
 
 | 变异 | 刀口                                                               | 期望红                                                                    |
 | ---- | ------------------------------------------------------------------ | ------------------------------------------------------------------------- |
@@ -5489,7 +5489,7 @@ a11y 被 `build-freshness` 的段首预检拦成 **一条 `__setup__` FAIL**、a
 `UDP` 行 PID 在第四列）+ `describeListener` 五态 + 归因四结局（未探测 / 取不到 / 同一枚 / 另一枚）+ `portOf` 三形 + 总闸文案真带 `PID=`
 且探针问的是 `baseUrl` 的端口（接线自证）+ 探针抛错时主判据照常红。
 ⚠ **自检一律注入假探针**：真探针起 `netstat`/`powershell` 子进程，"自检跑得动"就会变成
-"本机有没有那两个命令"（前言 ④），所以真机形状另由一次性只读探针（根仓 `_scratch/`，跑法 `node _scratch/b145_listener_probe.mjs`）
+"本机有没有那两个命令"（前言 ④），所以真机形状另由一次性只读探针取证，**该族后来升成常驻**：现由 `tests/e2e/build-freshness.mjs` 的监听者归因腿承担（`parseNetstatPids` / `describeListener` / `listenerAttributionLine` 四态文案），自检跑 `node tests/e2e/build-freshness.mjs --selftest`
 取证（⑬：锁的输入非空且形状对，与锁的结论对是两件事）。
 
 ### 3.134 重构建之后"产物变了没有"：整树归一化对账，一次命令给结论（b145 固化）
@@ -5505,7 +5505,7 @@ pre-commit 钩子（`eslint --fix` + `prettier --write`）之后必须重构建�
    打进入口 chunk，而本仓的 `__BUILD_TIME__` 消费点在懒加载的 `about-*.js`，所以种子在那里）；
 3. 对两棵树各自的 `.js` / `.css`（不含 `.gz` / `.br` / `.map`）按**归一化后的基名**配对，比归一化内容的多重集。
 
-b145 实测（旧树 = `_scratch/b145_pre_hook_dist/frontend-dist/`，新树 = `stepby-axum/frontend-dist/`）：
+b145 实测（旧树 = 留档到 `_scratch/` 下的一次性目录，新树 = `stepby-axum/frontend-dist/`）：
 
 - 可配对的 js/css **620 / 620 枚，归一化后内容漂移 0 组**；
 - 入口 chunk `index-BehKyewg.js` → `index-C1SvYb2X.js`：**两侧等长 162,183 字节**，
@@ -5517,7 +5517,7 @@ b145 实测（旧树 = `_scratch/b145_pre_hook_dist/frontend-dist/`，新树 = `
 结论的形态是"**这一轮重构建没有改变任何被打包的码**"，因此浏览器腿只需按 ㊲ 补跑一次"跑在最终字节上"的取证，
 而不必把整轮重跑当成对结论的怀疑。做法与注意事项：
 
-- **旧树必须先留档**：`cp -r stepby-axum/frontend-dist _scratch/b145_pre_hook_dist/frontend-dist`
+- **旧树必须先留档**：`cp -r stepby-axum/frontend-dist _scratch/<本批>_pre_hook_dist/frontend-dist`（一次性目录，不入库）
   要在重构建**之前**做（`frontend-dist` 被 `.gitignore` 忽略，git 里没有旧字节可取）。
 - **Windows 路径**：Python 侧读不到 MSYS 的 `/d/...`，一律 `cygpath -w` 换算后再传参（⑯(b) 的同一件事在取证输入上）。
 - **按基名配对时必须带上"多出来的名字不得算漂移"的方向**：本批第一版按 stem 取"第一个匹配文件"，

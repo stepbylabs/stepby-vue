@@ -20,7 +20,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 const hoisted = vi.hoisted(() => ({ getUser: vi.fn() }))
 
 vi.mock('@/api/system/user', () => ({ getUser: (...a: unknown[]) => hoisted.getUser(...a) }))
-vi.mock('@/utils/dict', () => ({ useDict: () => ({ sys_user_sex: { value: [] } }) }))
+vi.mock('@/utils/dict', () => ({ useDict: () => ({ sys_user_sex: computed(() => []) }) }))
 vi.mock('vue-i18n', async (orig) => {
   const actual = await orig<typeof import('vue-i18n')>()
   return { ...actual, useI18n: () => ({ t: (k: string) => k }) }

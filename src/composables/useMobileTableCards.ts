@@ -15,16 +15,21 @@
 import { watch } from 'vue'
 import { useWindowSize } from '@vueuse/core'
 import useSettingsStore from '@/store/modules/settings'
-import useAppStore from '@/store/modules/app'
+import { MOBILE_BREAKPOINT } from '@/composables/useMobileFilter'
 
-const MOBILE_MAX_WIDTH = 768
+// 断点取自单一事实源 `MOBILE_BREAKPOINT`：卡片化的真正开关是 CSS 里的
+// `html.mobile-table-cards-on .app-wrapper.mobile`（**两把**各由一个 composable/布局维护）。
+// 本模块与 `layout/index.vue` 若各写一份 768，一旦漂开就会长出"参数面板打开了、界面毫无变化"
+// 的假开关（AGENTS ㉘：同一句纪律写两遍就有两个严格度）。
 
 let observer: MutationObserver | null = null
 let rafId: number | null = null
 
 /** 表头是否含合并单元格（多级表头无法可靠映射列名 → 跳过卡片化） */
 function hasMergedHeader(table: Element): boolean {
-  return !!table.querySelector('.el-table__header th[colspan]:not([colspan="1"]), .el-table__header th[rowspan]:not([rowspan="1"])')
+  return !!table.querySelector(
+    '.el-table__header th[colspan]:not([colspan="1"]), .el-table__header th[rowspan]:not([rowspan="1"])'
+  )
 }
 
 /** 把表头列名注入同列 td 的 data-label（对单个 .el-table） */
@@ -75,13 +80,12 @@ function stopObserver(): void {
 /** App.vue 调用一次即可；随开关/视口自动启停 */
 export function useMobileTableCards(): void {
   const settingsStore = useSettingsStore()
-  const appStore = useAppStore()
   const { width } = useWindowSize()
 
   watch(
-    [() => settingsStore.userPrefs.mobileTableCards, width, () => appStore.device],
-    ([enabled, w]: [boolean, number]) => {
-      const active = enabled && w < MOBILE_MAX_WIDTH
+    [() => settingsStore.userPrefs.mobileTableCards, width],
+    ([enabled, w]) => {
+      const active = enabled && w < MOBILE_BREAKPOINT
       const html = document.documentElement
       if (active) {
         html.classList.add('mobile-table-cards-on')

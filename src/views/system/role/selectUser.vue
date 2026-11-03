@@ -127,7 +127,9 @@ const queryParams = reactive<UserQueryParams>({
 
 // 显示弹框
 function show() {
-  queryParams.roleId = props.roleId
+  // `roleId` 形参声明成 `[Number, String]`（父组件给数字、深链可能给字符串），而后端要的是数字。
+  // 在写进查询参数这一层归一，避免把 `'12'` 塞进类型标注为 number 的字段（本轮 vue-tsc 报出）。
+  queryParams.roleId = props.roleId === undefined || props.roleId === '' ? undefined : Number(props.roleId)
   // b135：选中集必须随每次打开归零——否则上一次没提交的勾选会被带到另一个角色的
   // "确定"里（页面上一个勾都没有，却给新角色授了上一次选的人）
   userIds.value = []

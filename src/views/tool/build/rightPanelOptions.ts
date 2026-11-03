@@ -3,6 +3,7 @@
  * 集中管理日期/颜色/对齐等下拉选项，避免与组件模板耦合
  */
 import { inputComponents, selectComponents } from '@/utils/generator/config'
+import type { PaletteComponent } from './types'
 
 export interface OptionItem {
   label: string
@@ -61,17 +62,17 @@ export function createJustifyOptions(): OptionItem[] {
   ]
 }
 
-/** 表单组件配置（来自 utils/generator/config.js 的未类型化 JS 数组元素） */
-export interface ComponentConfig {
-  label: string
-  tag: string
-  tagIcon: string
-  [key: string]: unknown
-}
-
 export interface TagGroup {
+  /** 分组标题：`el-option-group` 的表头文案，由下面的 `createTagList` 用 i18n 写入、RightPanel 读 */
   label: string
-  options: ComponentConfig[]
+  /**
+   * 组件模板清单，取构建器面板项的**同一份**声明（types.ts 的 `PaletteComponent`）。
+   *
+   * 此前这里另有一份 `ComponentConfig`（label/tag/tagIcon 必填 + 索引签名），与
+   * `BuildNodeData` 各写一遍同一件事——两份的严格度不同，config.js 一旦播种出
+   * 第三个形状的面板项，两侧谁都不会红（AGENTS ㉘）。
+   */
+  options: PaletteComponent[]
 }
 
 export function createTagList(t: (key: string) => string): TagGroup[] {

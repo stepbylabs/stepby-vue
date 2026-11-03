@@ -1,3 +1,8 @@
+// 画布上的节点必然带 `formId`（这一份默认图手工写了 6，用户加入的由 idGlobal 分配），
+// 而组件模板里的节点还没有它——所以「画布节点」比 `BuildNodeData` 多一条必填键
+//（types.ts 的 `CanvasNodeData`）。写成裸 `[]` 会让这个数组在整个构建链路里是 `any[]`：
+// `activeId` 的初始化、`findIndex(formId === activeId)` 这类定位键比较全部失去类型层约束。
+/** @type {import('@/views/tool/build/types').CanvasNodeData[]} */
 export const drawingDefaultValue = []
 
 export function initDrawingDefaultValue() {

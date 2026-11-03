@@ -25,7 +25,18 @@ export type SortStyle = 'ep' | 'short'
 
 export type SortDirection = 'ascending' | 'descending'
 
-/** 裁定后的结局：`null` 表示"取消排序"（两个参数都该置空） */
+/**
+ * 一组**完整**的排序规格（列 + 方向）。三个用途共用这一个形状，因为它们问的是同一件事
+ * （"当前按哪列、朝哪个方向排"）：
+ * - `resolveSortChange` / `applySortChange` 的裁定结局（`null` = 取消排序）；
+ * - 页面声明的默认排序常量（`defaultSort`）；
+ * - `useSortArrow` 派生出的箭头值，它要直接交给 `<el-table :default-sort>`。
+ *
+ * 为什么两个键都必须必填：EP 把这个 prop 声明成 `Sort`（`prop`/`order` 都必填，
+ * `node_modules/element-plus/es/components/table/src/table/defaults.d.ts:279`），
+ * 而"半个规格"（有列没方向）在 EP 侧什么都画不出来、在后端侧是无效入参。
+ * "没有排序"因此不由 `{}` 表达，而由**缺席**（`undefined` / `null`）表达。
+ */
 export interface SortEffect {
   prop: string
   order: SortDirection
@@ -71,6 +82,21 @@ export function resolveSortChange(
 export interface SortQueryTarget {
   orderByColumn?: string | null
   isAsc?: string | null
+}
+
+/**
+ * **读**侧契约（`useSortArrow` 用它），与上面的写侧刻意不同：
+ *
+ * `restoreQueryFromUrl` 的最后一句是 `target[k] = v`（`useCrudTable.ts:412`），而 `v` 取自
+ * `route.query`——vue-router 对**重复查询键**给的是 `string[]`（`?isAsc=asc&isAsc=desc`）。
+ * 所以查询对象里这两个键在运行时真的可能不是字符串。写侧声明 `string | null` 是对的
+ * （我们自己只会写入这两种），把读侧也声明成同一种就等于把那条 `typeof` 守卫说成"防御性冗余"——
+ * 下一个读者会把它删掉，于是数组形态的 `isAsc` 直接进箭头判定。
+ * 用 `unknown` 是**如实声明**：读侧必须自己裁定（AGENTS：不得凭类型假设事实）。
+ */
+export interface SortQuerySource {
+  orderByColumn?: unknown
+  isAsc?: unknown
 }
 
 export function applySortChange(

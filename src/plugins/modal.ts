@@ -9,16 +9,24 @@ const loadingStack: ReturnType<typeof ElLoading.service>[] = []
 // ElMessage / ElNotification 同时支持 string 和 options 对象作为参数
 // 这里使用联合类型，保留与 ElMessage 原生 API 一致的灵活性
 type MessageContent = Parameters<typeof ElMessage>[0]
+type NotificationContent = Parameters<typeof ElNotification>[0]
 
 // i18n 标题统一获取（避免硬编码中文，支持多语言）
 const t = i18n.global.t
 const tipTitle = () => t('common.tip')
 
-// 将 ElMessage / ElNotification 的内容参数归一化为展示字符串，供 errorHub 记录
-function toString(content: MessageContent): string {
-  if (typeof content === 'string') return content
-  const message = (content as { message?: string } | null)?.message
-  return typeof message === 'string' ? message : ''
+/**
+ * 把内容参数归一化成展示字符串，供 errorHub 记录。
+ *
+ * 三种来源三种形状：字符串原样；options 对象取 `message`；VNode / 工厂函数没有可读的
+ * 纯文本 ⇒ 空串（与改造前逐字相同）。改造前 `notifyError` / `notifyWarning` **各自内联**
+ * 了这同一句规则（`typeof content === 'string' ? content : content?.message || ''`），
+ * 于是同一件事有两个严格度（AGENTS ㉘），而且两处都因为 `NotificationOptions` 的联合里
+ * 含 VNode 而在 `vue-tsc` 下报 TS2339——收进这一份之后，两个调用点只剩一个待判定的表达式。
+ */
+function toDisplayText(content: MessageContent | NotificationContent): string {
+  const text = typeof content === 'string' ? content : (content as { message?: unknown } | null)?.message
+  return typeof text === 'string' ? text : ''
 }
 
 export default {
@@ -32,7 +40,7 @@ export default {
   },
   // 错误消息（统一经 errorHub 聚合弹窗并写入问题监控，避免一屏一串）
   msgError(content: MessageContent) {
-    errorHub.report('error', 'other', toString(content))
+    errorHub.report('error', 'other', toDisplayText(content))
   },
   // 成功消息
   msgSuccess(content: MessageContent) {
@@ -40,7 +48,7 @@ export default {
   },
   // 警告消息（统一经 errorHub 聚合弹窗并写入问题监控）
   msgWarning(content: MessageContent) {
-    errorHub.report('warning', 'other', toString(content))
+    errorHub.report('warning', 'other', toDisplayText(content))
   },
   // 弹出提示
   alert(content: string) {
@@ -59,20 +67,20 @@ export default {
     ElMessageBox.alert(content, tipTitle(), { type: 'warning' })
   },
   // 通知提示
-  notify(content: Parameters<typeof ElNotification>[0]) {
+  notify(content: NotificationContent) {
     ElNotification.info(content)
   },
   // 错误通知（统一经 errorHub 聚合弹窗并写入问题监控）
-  notifyError(content: Parameters<typeof ElNotification>[0]) {
-    errorHub.report('error', 'other', typeof content === 'string' ? content : content?.message || '')
+  notifyError(content: NotificationContent) {
+    errorHub.report('error', 'other', toDisplayText(content))
   },
   // 成功通知
-  notifySuccess(content: Parameters<typeof ElNotification>[0]) {
+  notifySuccess(content: NotificationContent) {
     ElNotification.success(content)
   },
   // 警告通知（统一经 errorHub 聚合弹窗并写入问题监控）
-  notifyWarning(content: Parameters<typeof ElNotification>[0]) {
-    errorHub.report('warning', 'other', typeof content === 'string' ? content : content?.message || '')
+  notifyWarning(content: NotificationContent) {
+    errorHub.report('warning', 'other', toDisplayText(content))
   },
   // 确认窗体
   confirm(content: string) {

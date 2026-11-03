@@ -209,7 +209,7 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import tab from '@/plugins/tab'
 import { download } from '@/utils/request'
 import { addDateRange } from '@/utils/stepby'
-import { applySortChange } from '@/utils/sortDirection'
+import { applySortChange, type SortEffect } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import { toPositiveInt } from '@/utils/validate'
 import type { SysJobLog, JobLogQueryParams } from '@/types/api/monitor/jobLog'
@@ -236,7 +236,7 @@ const total = ref<number>(0)
 const loadError = ref(false)
 const dateRange = ref<string[]>([])
 const route = useRoute()
-const defaultSort = ref({ prop: 'createTime', order: 'descending' })
+const defaultSort = ref<SortEffect>({ prop: 'createTime', order: 'descending' })
 
 const data = reactive({
   form: {} as SysJobLog,

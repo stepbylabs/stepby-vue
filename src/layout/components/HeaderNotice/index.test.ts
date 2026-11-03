@@ -12,7 +12,7 @@
  * ——组件自身逻辑全真实执行。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { nextTick } from 'vue'
+import { defineComponent, nextTick } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { errorHub } from '@/utils/errorHub'
@@ -96,28 +96,25 @@ const mkNotice = (over: Record<string, unknown> = {}) => ({
   ...over
 })
 
+/**
+ * el-popover 桩：需同时渲染 `#reference` 与 `#default`（角标/aria 在 reference、列表在 default）。
+ * 经 `defineComponent` 声明——裸字面量 + 手写上下文注解的形状不是 `Component`，
+ * 于是整张 `stubs` 表在类型上不合法（同 ScrollPane.test.ts 那条注释的理由）。
+ */
+const ElPopoverStub = defineComponent({
+  name: 'ElPopoverStub',
+  props: ['visible'],
+  setup(_p, { slots, expose }) {
+    expose({ popperRef: { contentRef: null } })
+    return () => [slots.reference ? slots.reference() : null, slots.default ? slots.default() : null]
+  }
+})
+
 function factory() {
   return mount(HeaderNotice, {
     global: {
       stubs: {
-        // 需同时渲染 #reference 与 #default：角标/aria 在 reference、列表在 default
-        'el-popover': {
-          name: 'ElPopoverStub',
-          props: ['visible'],
-          setup(
-            _p: unknown,
-            {
-              slots,
-              expose
-            }: {
-              slots: { reference?: () => unknown; default?: () => unknown }
-              expose: (e: unknown) => void
-            }
-          ) {
-            expose({ popperRef: { contentRef: null } })
-            return () => [slots.reference ? slots.reference() : null, slots.default ? slots.default() : null]
-          }
-        },
+        'el-popover': ElPopoverStub,
         'el-tag': { props: ['type'], template: '<span class="tag" :data-type="type"><slot /></span>' },
         'el-scrollbar': { template: '<div><slot /></div>' },
         transition: false,

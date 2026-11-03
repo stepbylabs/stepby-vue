@@ -10,6 +10,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import type { Component } from 'vue'
 
 const hoisted = vi.hoisted(() => ({
   request: vi.fn(),
@@ -55,8 +56,12 @@ vi.mock('vue-i18n', async (orig) => {
 
 import Workbench from './index.vue'
 
-const iconStub = { template: '<i />' }
-const stubs: Record<string, unknown> = {
+const iconStub: Component = { template: '<i />' }
+// 原先写的是 `Record<string, unknown>`：VTU 的 `stubs?: Stubs = Record<string, Stub> | string[]`，
+// 而 `unknown` 不满足 `Stub = boolean | Component | Directive` ⇒ 整份 global 选项在类型上不可用。
+// `Stub` 本身没从 VTU 的公开入口导出（只有复数形式 `Stubs`），所以取它成员里唯一在本文件出现的那一支
+// ——Vue 的 `Component`：这一张表全是选项对象，值域比 `Stub` 更窄也更贴近事实（AGENTS ㉘）。
+const stubs: Record<string, Component> = {
   'el-card': { template: '<section><slot name="header" /><slot /></section>' },
   'el-row': { template: '<div><slot /></div>' },
   'el-col': { template: '<div><slot /></div>' },
@@ -91,7 +96,11 @@ for (const name of [
   stubs[name] = iconStub
 }
 
-const globalOptions = { stubs, directives: { loading: {} } }
+// `ObjectDirective` 全是可选成员 ⇒ 它是 TS 的"弱类型"，字面量 `{}` 因为
+// "no properties in common"被拒；而 Vue 真正支持的无操作指令就是函数形态
+// （`Directive = ObjectDirective | DirectiveHook`，函数式在 mounted/updated 都跑）。
+const noopDirective = () => {}
+const globalOptions = { stubs, directives: { loading: noopDirective } }
 
 beforeEach(() => {
   vi.clearAllMocks()

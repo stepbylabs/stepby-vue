@@ -136,7 +136,7 @@
     </el-col>
 
     <el-col :xs="24" :sm="24" :md="8">
-      <el-card :bordered="false" class="h-[calc(100vh-180px)]">
+      <el-card class="h-[calc(100vh-180px)]">
         <template #header>
           <Document class="align-middle w-[1em] h-[1em]" />
           <span class="align-middle">{{ t('cache.list.contentTitle') }}</span>
@@ -151,12 +151,12 @@
             <el-row :gutter="32">
               <el-col :offset="1" :span="22">
                 <el-form-item :label="t('cache.list.form.name')" prop="cacheName">
-                  <el-input v-model="cacheForm.cacheName" :readOnly="true" :maxlength="100" />
+                  <el-input v-model="cacheForm.cacheName" readonly :maxlength="100" />
                 </el-form-item>
               </el-col>
               <el-col :offset="1" :span="22">
                 <el-form-item :label="t('cache.list.form.key')" prop="cacheKey">
-                  <el-input v-model="cacheForm.cacheKey" :readOnly="true" :maxlength="100" />
+                  <el-input v-model="cacheForm.cacheKey" readonly :maxlength="100" />
                 </el-form-item>
               </el-col>
               <el-col :offset="1" :span="22">
@@ -165,7 +165,7 @@
                     v-model="cacheForm.cacheValue"
                     type="textarea"
                     :rows="8"
-                    :readOnly="true"
+                    readonly
                     :maxlength="500"
                     show-word-limit
                   />

@@ -54,13 +54,57 @@ const i18n = createI18n({
 
 /** 已装载的语言包（zh-CN 随模块静态内置） */
 const loadedLocales = new Set<AppLocale>([DEFAULT_LOCALE])
+
+/**
+ * 语言值域归一：只接受两个已知值，其余（含取不到）一律按默认语言。
+ * 存储侧与 locale 槽侧共用这一份——同一句规则写两遍就有两个严格度（AGENTS ㉘）。
+ * **不改写来源**：非法存档值保持原样留在存储里，由下一次成功切换覆盖
+ * （启动时静默改写用户的存档等于替用户做决定）。
+ */
+function normalizeLocale(raw: string | null | undefined): AppLocale {
+  return raw === 'zh-CN' || raw === 'en-US' ? raw : DEFAULT_LOCALE
+}
+
+/**
+ * `i18n.global.locale` 的**唯一读写出口**（b151 #22）。
+ *
+ * ## 为什么必须有这一层（实测，不是推断）
+ *
+ * vue-i18n 的 locale 槽**宽度由构造期的 `messages` 键集合推断**。b121 把 en-US 改成
+ * 按需 `import()` 之后，构造期只登记了 `'zh-CN'` 一份，于是这个槽在类型层塌成字面量
+ * `'zh-CN'`：
+ *
+ * - 写入 ⇒ `TS2322: Type 'AppLocale' is not assignable to type '"zh-CN"'`（三处）；
+ * - 读取后比较 ⇒ `TS2367: '"zh-CN"' 与 '"en-US"' 没有交集`——**这句是假的**，
+ *   运行时切到英文后它确实等于 `'en-US'`（`setLanguage` 走的是同一个槽）。
+ *
+ * 两条出路都试过，取现在这条的理由：
+ *
+ * 1. **给 `createI18n` 注显式泛型更坏**（b151 一次性 tsc 探针实测，取证形状见台账 b151 §5）：
+ *    `createI18n<LocaleMessages, AppLocale, false>` 的 TS2741 要求**构造期就给出全部
+ *    locale 的 messages**，而延迟加载 en-US 正是本模块的既定语义；注上之后
+ *    `i18n.global` 进一步退化成 `unknown`，等于把整个 i18n 类型面换成了无。
+ * 2. 每个调用点各写一次 cast ⇒ 四处同一条规则、四个严格度（AGENTS ㉘），
+ *    而且下一处新增调用点只会照着"看起来对"的那一处抄。
+ *
+ * 所以 cast 只允许出现在 `writeLocale` 这一行；读侧**故意按 `string` 接**——
+ * vue-i18n 不约束这个值，"我们只写这两个值"是假设不是判据，取值一律先过值域归一
+ * （`normalizeLocale`，与存储读取侧共用同一份，AGENTS ㉘）。
+ */
+function writeLocale(locale: AppLocale): void {
+  ;(i18n.global.locale as { value: AppLocale }).value = locale
+}
+
+/** 当前生效语言（唯一读取通道；非两个已知值一律按默认语言） */
+function readLocale(): AppLocale {
+  return normalizeLocale(i18n.global.locale.value)
+}
 /** 在途加载（并发去重：切语言与启动初始化可能同时触发同一个包） */
 const pendingLoads = new Map<AppLocale, Promise<boolean>>()
 
 /** 读取持久化语言：只接受已知值，其余一律按默认语言处理（不改写存储） */
 function readSavedLocale(): AppLocale {
-  const raw = getItem(LANGUAGE_STORAGE_KEY)
-  return raw === 'zh-CN' || raw === 'en-US' ? raw : DEFAULT_LOCALE
+  return normalizeLocale(getItem(LANGUAGE_STORAGE_KEY))
 }
 
 function applyHtmlLang(locale: AppLocale): void {
@@ -144,7 +188,7 @@ export async function ensureInitialLocale(): Promise<AppLocale> {
   const saved = readSavedLocale()
   const effective = saved !== DEFAULT_LOCALE && (await loadLocaleWithTimeout(saved)) ? saved : DEFAULT_LOCALE
   if (effective !== DEFAULT_LOCALE) {
-    i18n.global.locale.value = effective
+    writeLocale(effective)
   }
   applyHtmlLang(effective)
   if (effective !== saved) {
@@ -194,7 +238,7 @@ export async function setLanguage(locale: AppLocale): Promise<LanguageSwitchResu
   if (!loaded) {
     return { ok: false, applied: false, persisted: false }
   }
-  i18n.global.locale.value = locale
+  writeLocale(locale)
   applyHtmlLang(locale)
   const persisted = setItem(LANGUAGE_STORAGE_KEY, locale)
   // b122：其他标签页跟随。广播写的是另一条键，不会与语言键本身的写入互相回声。
@@ -214,12 +258,12 @@ export async function applyExternalLanguage(locale: AppLocale): Promise<boolean>
   const ticket = externalGuard.begin()
   const loaded = await loadLocaleWithTimeout(locale)
   if (!externalGuard.isCurrent(ticket) || !loaded) return false
-  i18n.global.locale.value = locale
+  writeLocale(locale)
   applyHtmlLang(locale)
   return true
 }
 
 /** 获取当前语言（值域归一：未知值一律按 zh-CN） */
 export function getLanguage(): AppLocale {
-  return i18n.global.locale.value === 'en-US' ? 'en-US' : 'zh-CN'
+  return readLocale()
 }

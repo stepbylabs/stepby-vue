@@ -562,6 +562,7 @@ export default {
     copyCodeFail: '代码复制失败',
     addNodeTargetMissing:
       '没有可承接新字段的容器：请先在结构树中选中目标节点后再添加。本次填写的内容未被写入，可直接重试',
+    activateTargetMissing: '这个组件还没有画布编号，无法选中编辑：请先删除后从左侧重新拖入',
     uploadTip: '只能上传不超过 {size}{unit} 的{type}文件',
     rightPanel: {
       tabField: '组件属性',

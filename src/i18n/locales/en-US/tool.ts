@@ -564,6 +564,7 @@ export default {
     copyCodeFail: 'Code copy failed',
     addNodeTargetMissing:
       'No container can receive the new field: select a target node in the structure tree first. Your input was not written; you can retry directly',
+    activateTargetMissing: 'This component has no canvas id and cannot be selected: delete it and drag it in again',
     uploadTip: 'Only {type} files up to {size}{unit} can be uploaded',
     rightPanel: {
       tabField: 'Field Properties',

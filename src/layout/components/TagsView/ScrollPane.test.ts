@@ -10,7 +10,7 @@
  * ——组件自身滚动算法逻辑全真实执行。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { nextTick } from 'vue'
+import { defineComponent, nextTick } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ScrollPane from './ScrollPane.vue'
@@ -19,22 +19,34 @@ import ScrollPane from './ScrollPane.vue'
 let stubEl: HTMLElement | null = null
 /** rAF spy（模块级，installFrames 需要） */
 let rafSpy: ReturnType<typeof vi.spyOn>
-/** 可编程的 el-scrollbar 桩：wrapRef 直接暴露为 DOM 元素（对齐真实 el-scrollbar 的 expose 契约） */
 const wrapHolder: { el: HTMLElement | null } = { el: null }
-const ElScrollbarStub = {
+/**
+ * 可编程的 el-scrollbar 桩：wrapRef 直接暴露为 DOM 元素（对齐真实 el-scrollbar 的 expose 契约）。
+ *
+ * 用 `defineComponent` 而不是裸字面量：VTU 的 `Stub = boolean | Component | Directive`，
+ * 而手写 `setup(_p: unknown, { slots, expose }: {...})` 的那种"自注上下文"形状**不是** `Component`
+ * （Vue 要求 `setup(props, ctx: SetupContext)`）⇒ `stubs` 那条键在类型上直接不合法。
+ * 这不是"补个断言让它过"：桩本来就是交给 Vue 当组件用的，声明成组件才是它真实的形状（前言 ㉓）。
+ */
+const ElScrollbarStub = defineComponent({
   name: 'ElScrollbarStub',
   props: ['vertical'],
   emits: ['wheel'],
-  setup(_props: unknown, { slots, expose }: { slots: { default?: () => unknown }; expose: (e: unknown) => void }) {
+  setup(_props, { slots, expose }) {
     const el = document.createElement('div')
     stubEl = el
     wrapHolder.el = el
     // 真实 el-scrollbar 的 defineExpose({ wrapRef, $el, ... })——wrapRef 即 DOM 元素本身。
     // 用 getter 暴露，便于测试动态置空以覆盖"无容器"守卫分支。
-    expose({ get wrapRef() { return wrapHolder.el }, $el: el })
+    expose({
+      get wrapRef() {
+        return wrapHolder.el
+      },
+      $el: el
+    })
     return () => slots.default?.()
   }
-}
+})
 
 function factory(storeOverrides = {}) {
   return mount(ScrollPane, {
@@ -133,13 +145,13 @@ describe('layout/components/TagsView/ScrollPane', () => {
 
   it('无 wrapRef 时滚轮早退、updateArrows 不发', async () => {
     // 用"根本不暴露 wrapRef"的桩独立挂载——computed 有缓存，动态置空不可靠
-    const NoWrapStub = {
+    const NoWrapStub = defineComponent({
       name: 'NoWrapStub',
-      setup(_p: unknown, { slots, expose }: { slots: { default?: () => unknown }; expose: (e: unknown) => void }) {
+      setup(_p, { slots, expose }) {
         expose({ wrapRef: null, $el: null })
         return () => slots.default?.()
       }
-    }
+    })
     const vm = mount(ScrollPane, { global: { stubs: { 'el-scrollbar': NoWrapStub } } })
     await nextTick()
     vm.findComponent(NoWrapStub).vm.$emit('wheel', { deltaY: -80, preventDefault: () => {} })
@@ -193,13 +205,13 @@ describe('layout/components/TagsView/ScrollPane', () => {
   })
 
   it('无 wrapRef 时 getScrollState 返回全 false、scrollToEnd 早退', async () => {
-    const NoWrapStub = {
+    const NoWrapStub = defineComponent({
       name: 'NoWrapStub',
-      setup(_p: unknown, { slots, expose }: { slots: { default?: () => unknown }; expose: (e: unknown) => void }) {
+      setup(_p, { slots, expose }) {
         expose({ wrapRef: null, $el: null })
         return () => slots.default?.()
       }
-    }
+    })
     const vm = mount(ScrollPane, { global: { stubs: { 'el-scrollbar': NoWrapStub } } })
     await nextTick()
     expect(api(vm).getScrollState()).toEqual({ canLeft: false, canRight: false })

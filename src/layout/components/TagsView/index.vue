@@ -31,7 +31,7 @@
             dragging: draggingIdx === idx,
             'drag-over': dragOverIdx === idx
           }"
-          :to="{ path: tag.path, query: tag.query, fullPath: tag.fullPath }"
+          :to="{ path: tag.path, query: tag.query }"
           class="tags-view-item"
           :style="tagActiveStyle(tag)"
           :aria-current="isActive(tag) ? 'page' : undefined"

@@ -21,9 +21,16 @@ vi.mock('@/router', () => ({
   }
 }))
 
-vi.mock('@/store/modules/tagsView', () => ({
-  default: () => ({ delCachedView: hoisted.delCachedView, delView: hoisted.delView })
-}))
+vi.mock('@/store/modules/tagsView', async (importOriginal) => {
+  // 保留真实命名导出（b151 起 `refreshPage` 经 `viewKeepAliveName` 取缓存身份），
+  // 只替换 default（store 工厂）——整模块换掉会让命名导出变成 undefined，
+  // 红出来的是"mock 少了一个键"而不是被测行为。
+  const actual = await importOriginal<typeof import('@/store/modules/tagsView')>()
+  return {
+    ...actual,
+    default: () => ({ delCachedView: hoisted.delCachedView, delView: hoisted.delView })
+  }
+})
 
 import tab from './tab'
 

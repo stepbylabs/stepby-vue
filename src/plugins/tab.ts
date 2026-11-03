@@ -1,7 +1,7 @@
-import useTagsViewStore from '@/store/modules/tagsView'
+import useTagsViewStore, { viewKeepAliveName } from '@/store/modules/tagsView'
 import type { View } from '@/store/modules/tagsView'
 import router from '@/router'
-import type { LocationQueryRaw, RouteLocationNormalized, RouteLocationRaw, RouteRecordNormalized } from 'vue-router'
+import type { LocationQueryRaw, RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 
 export default {
   // 刷新当前tab页签
@@ -12,12 +12,18 @@ export default {
       return Promise.resolve()
     }
     if (obj === undefined) {
-      matched.forEach((m: RouteRecordNormalized) => {
-        const defaultComp = m.components?.default as { name?: string } | undefined
-        if (defaultComp?.name && !['Layout', 'ParentView'].includes(defaultComp.name)) {
-          obj = { name: defaultComp.name, path: path, query: query } as View
-        }
-      })
+      // b151：缓存身份改由 `viewKeepAliveName` 单一实现给出（本函数原先自己遍历 matched 复刻
+      // 同一套规则，还把它塞进 `obj.name`——而 `name` 在别处是**路由名**，两种语义共用一个字段
+      // 正是 keep-alive 名单对不上号的源头）。
+      const keepAliveName = viewKeepAliveName({
+        path,
+        query,
+        meta: {},
+        matched
+      } as unknown as View)
+      if (keepAliveName) {
+        obj = { path, query, meta: {}, keepAliveName } as View
+      }
     }
     // P1 修复: matched 未命中时 obj 仍为 undefined，delCachedView 和解构会抛错
     if (!obj || !obj.path) {
@@ -54,9 +60,7 @@ export default {
       // 批六十四修复：与 refreshPage 同源缺陷——`delView` 同为**同步** action
       // （返回 `{visitedViews, cachedViews}` 对象，非 Promise），原 `.then()` 链会同步抛
       // `TypeError: delView(...).then is not a function`。改为同步取结果后构造 Promise。
-      const { visitedViews, cachedViews } = useTagsViewStore().delView(
-        router.currentRoute.value as unknown as View
-      )
+      const { visitedViews, cachedViews } = useTagsViewStore().delView(router.currentRoute.value as unknown as View)
       const latestView = visitedViews.slice(-1)[0]
       if (latestView) {
         router.push(latestView.fullPath || latestView.path)

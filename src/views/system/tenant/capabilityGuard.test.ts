@@ -48,12 +48,30 @@ vi.mock('@/store/modules/user', () => ({ default: () => ({ tenantId: 0 }) }))
 vi.mock('@/utils/permission', () => ({ checkPermi: () => true }))
 vi.mock('@/utils/confirm', () => ({ confirmAction: async () => true }))
 
+/**
+ * `$modal` 走**真实安装通道**（`plugins/index.ts`），桩打在它导入的模块上。
+ *
+ * 原先这里是 `global.config.globalProperties: { $modal: {...} }`，而 Vue 把
+ * `AppConfig.globalProperties` 声明成 `ComponentCustomProperties & Record<string, any>`
+ * ——那份增强里 `$modal: typeof modal` 是**必填且全量**的，于是"只注入三个方法"这种局部注入
+ * 在类型上永远配不上（缺 20 项）。这不是断言能修的事：**运行时 $modal 本来就是插件装上去的**，
+ * 所以把桩挪到被导入的那一侧，夹具形状与生产一致（前言 ㉓），也不用给类型开洞。
+ */
+vi.mock('@/plugins/modal', () => ({
+  default: {
+    msgSuccess: (...a: unknown[]) => hoisted.msgSuccess(...a),
+    msgWarning: (...a: unknown[]) => hoisted.msgWarning(...a),
+    msgError: (...a: unknown[]) => hoisted.msgError(...a)
+  }
+}))
+
 vi.mock('vue-i18n', async (orig) => {
   const actual = await orig<typeof import('vue-i18n')>()
   return { ...actual, useI18n: () => ({ t: (k: string) => k }) }
 })
 
 import TenantPage from './index.vue'
+import installPlugins from '@/plugins'
 
 const EP_TAGS = [
   'el-alert',
@@ -88,16 +106,10 @@ const stubs = Object.fromEntries(EP_TAGS.map((tag) => [tag, true]))
 const globalOptions = {
   shallow: true,
   stubs,
-  directives: { loading: {}, hasPermi: {} },
-  config: {
-    globalProperties: {
-      $modal: {
-        msgSuccess: (...a: unknown[]) => hoisted.msgSuccess(...a),
-        msgWarning: (...a: unknown[]) => hoisted.msgWarning(...a),
-        msgError: (...a: unknown[]) => hoisted.msgError(...a)
-      }
-    }
-  }
+  // 无操作指令的正确形状是函数式（`ObjectDirective` 全成员可选 ⇒ TS 的弱类型，空字面量
+  // 因「no properties in common」被拒），见 workbenchRender.test.ts 同一条注释。
+  directives: { loading: () => {}, hasPermi: () => {} },
+  plugins: [installPlugins]
 }
 
 type Vm = {

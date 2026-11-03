@@ -129,7 +129,7 @@
           <el-input
             v-model="loginForm.totpCode"
             size="large"
-            auto-complete="off"
+            autocomplete="off"
             :placeholder="t('login.totpCode')"
             :aria-label="t('login.totpCode')"
             :maxlength="6"

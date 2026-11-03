@@ -208,3 +208,81 @@ const keyword = ref('')
     expect(messages.filter((m) => m.ruleId === 'vue/no-undef-properties')).toEqual([])
   })
 })
+
+/**
+ * ## 全局忽略面（b151）
+ *
+ * 立的案是本批自己撞上的：`eslint .` 报了 44 条 warning，逐条看**全部**来自 `_scratch/`
+ * （b150 登记的"取证件与盘上变异的备份区"，`.gitignore:105-109`）。那张表按设计存的就是
+ * **被故意改坏**的字节——让它进 lint 面，任何一次盘上变异（还原前跑门禁、或备份留过夜）
+ * 都会把常驻的 `eslint` 那把判红，而红的是尺的输入，不是产品（AGENTS ⑨）。
+ *
+ * 所以这一锁判的是**效果**而不是清单：交付面必须真被 lint、取证件必须真被忽略，
+ * 两个方向各一条，缺一条就证明不了另一条（⑥"反脆弱必须配正控"）。
+ */
+describe('eslint 全局忽略面（b151）', () => {
+  /**
+   * 一次内存 lint，判"这条文件到底被不被 lint"——不落地任何文件。
+   *
+   * 三件事都由盘上探针实测得到，不是推断：
+   * ① `warnIgnored` 必须为 **true**：默认 false 时被忽略的文件**根本不进结果集**（实测 `len=0`），
+   *    于是"被忽略"与"一条都没判"在同一次返回里逐字节同形（AGENTS ⑥"零捕获 ≠ PASS"在结果通道上的形状）；
+   * ② `LintResult.ignored` 在 `lintText` 路径上**是 undefined**（实测），权威的忽略标志是那条
+   *    `ruleId === null` 且以 `File ignored` 开头的警告——拿标志读会恒假，锁就永远红在尺上；
+   * ③ 只用"没有忽略警告"证明"被 lint 了"仍然不够（那可以是"解析失败静默 0 条"），所以夹具本身就是
+   *    一条必被 `vue/no-undef-properties` 命中的 SFC：**两侧恰好命中一侧**（XOR），
+   *    都命中或都不命中都判"尺坏了"，而不是把结论签下去。
+   */
+  const FACE_SFC = `<template><span>{{ nopeB151 }}</span></template>
+<script setup lang="ts">
+const kept = ref(0)
+</script>
+`
+  async function faceVerdict(filePath: string): Promise<'linted' | 'ignored'> {
+    const { ESLint } = await import('eslint')
+    const eslint = new ESLint({ cwd: VUE_ROOT })
+    const results = await eslint.lintText(FACE_SFC, { filePath, warnIgnored: true })
+    expect(results.length, `结果条数必须恰为 1（拿不到条目就无法区分"被忽略"与"没判"）：${filePath}`).toBe(1)
+    const msgs = results[0].messages
+    const ignoredNotice = msgs.some((m) => m.ruleId === null && /File ignored/.test(m.message))
+    const ruleHit = msgs.some((m) => m.ruleId === 'vue/no-undef-properties' && m.message.includes('nopeB151'))
+    expect(
+      Number(ignoredNotice) + Number(ruleHit),
+      `${filePath}：必须恰好命中"被忽略"或"规则真跑了"其中一侧（0 = 一条都没判，2 = 尺自己坏了）`
+    ).toBe(1)
+    return ignoredNotice ? 'ignored' : 'linted'
+  }
+
+  it('交付面必须被 lint、取证件必须被忽略（两条方向相反，缺一即假绿）', async () => {
+    expect(
+      await faceVerdict(resolve(VUE_ROOT, 'src', '__b151_face__.vue')),
+      'src 下的文件没被 lint ⇒ 忽略面吞掉了交付物，规则形同关闭'
+    ).toBe('linted')
+    expect(
+      await faceVerdict(resolve(VUE_ROOT, '_scratch', '__b151_face__.vue')),
+      '_scratch 下的取证件没被忽略 ⇒ 一次盘上变异就能把常驻 eslint 判红（红在尺的输入上）'
+    ).toBe('ignored')
+  })
+
+  it('忽略表逐条在册，且不得出现整块吞掉交付面的通配', async () => {
+    const mod = (await import(ESLINT_CONFIG)) as { default: unknown[] }
+    const ignores = [
+      ...new Set(
+        mod.default.flatMap((b) => {
+          const list = (b as { ignores?: unknown })?.ignores
+          return Array.isArray(list) ? (list as unknown[]) : []
+        })
+      )
+    ].map((g) => String(g))
+    // 交付面上必须被排除的只有构建产物、依赖、静态资源、生成的契约与取证件区
+    for (const must of ['dist/**', 'node_modules/**', 'public/**', 'src/types/api/generated/**', '_scratch/**']) {
+      expect(ignores, `${must} 不在册 ⇒ 该面重新进 lint，噪声会淹掉真信号`).toContain(must)
+    }
+    for (const g of ignores) {
+      expect(g.length, '空忽略串 = 匹配一切，等于关掉整条 lint').toBeGreaterThan(0)
+      expect(g, '裸通配等于关掉整条 lint').not.toBe('*')
+      expect(g, '整棵树的通配（** 或 **/*）等于关掉整条 lint').not.toMatch(/^\*\*\/?\*?$/)
+      expect(g, '不得忽略 src 全树').not.toMatch(/^!?src(\/\*\*(\/\*)?)?$/)
+    }
+  })
+})

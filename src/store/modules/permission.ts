@@ -142,8 +142,16 @@ function filterAsyncRouter(
         route.component = ParentView
       } else if (route.component === 'InnerLink') {
         route.component = InnerLink
-      } else {
-        route.component = loadView(route.component)
+      } else if (typeof route.component === 'string') {
+        // 只给**字符串**这一支配 `loadView`：`AppRouteRecord.component` 的类型是
+        // `string | RouteComponent`，前三条字面量比较并不能把 `string` 收窄掉
+        // （字面量不是它的子类型），直接传进去就是 TS2345。
+        // 已经是组件对象的条目**原样保留**——它本来就无需解析，
+        // 而改造前那条路会走 `loadView(对象)` ⇒ 查不到 ⇒ 落进 404 兜底并误报"组件不存在"。
+        const loader = loadView(route.component)
+        const keepAliveName = typeof route.name === 'string' && route.name ? route.name : undefined
+        // 没有路由名（后端未给 name）就保持原样：宁可这一页不缓存，也不要造一个身份不明的缓存键
+        route.component = keepAliveName ? () => withKeepAliveName(loader(), keepAliveName) : loader
       }
     }
     // 处理 noRedirect 标记：stepby 后端对 M 类型目录设置 redirect='noRedirect'，
@@ -205,6 +213,29 @@ export function filterDynamicRoutes(routes: AppRouteRecord[], auth: RouteAuth): 
 
 // P1 修复: loadView 缓存，避免每次添加路由都遍历所有 views 模块（性能优化）
 const loadViewCache = new Map<string, () => Promise<unknown>>()
+
+/**
+ * 给**没有自己名字的页面组件**补一个缓存身份（b151）。
+ *
+ * `<keep-alive :include>` 比的是**组件自己的 `name`**，不是路由名。本仓 134 个视图里只有 80 个
+ * 写了 `<script setup name="…">`，而运行库里 61 个菜单页中有 **13 个一个名字都没有**
+ * （`tool/build`、`system/tenant`、`report/view`… 见台账 b151 §5）——按名字过滤对它们无从谈起。
+ * 这里在模块解析完成时就地补 `name = route.name`（路由名由后端 `getRouters` 给，按 path 派生、全局唯一），
+ * 于是"有没有缓存身份"这件事不再依赖"当初建页的人记没记得写 name"——新增页面自动有，
+ * 而不是给每个新页面留一条只有踩过才知道的坑。
+ *
+ * 只在 `!comp.name` 时写：**已有名字的组件一个字都不动**（`User`/`Dict` 这些是既有约定，
+ * 且模板里可能按该名递归引用）。`__name`（vite 按**文件名**注入，本仓全是 `index`）保持原样。
+ */
+export function withKeepAliveName(modPromise: Promise<unknown>, keepAliveName: string): Promise<unknown> {
+  return modPromise.then((mod) => {
+    const comp = (mod as { default?: Record<string, unknown> } | undefined)?.default as { name?: unknown } | undefined
+    if (comp && typeof comp === 'object' && typeof comp.name !== 'string') {
+      comp.name = keepAliveName
+    }
+    return mod
+  })
+}
 
 export const loadView = (view: string): (() => Promise<unknown>) => {
   // 命中缓存直接返回

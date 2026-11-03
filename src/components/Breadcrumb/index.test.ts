@@ -4,7 +4,7 @@
  * 末项 no-redirect 渲染、中间项 router-link 渲染、route 变化重算。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { h, nextTick } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 
@@ -36,11 +36,16 @@ vi.mock('vue-router', async (importOriginal) => {
   return {
     ...actual,
     useRoute: () => state.route,
-    RouterLink: {
+    // 经 defineComponent 声明：手写 `{ slots: Record<string, (...a: unknown[]) => unknown> }` 让
+    // `slots.default?.()` 的类型变成 `unknown`，于是 `h('a', …, children)` 那个重载**结构上**永远配不上
+    // （红在 h 的重载上，看起来像 h 的问题，其实坏在夹具自己的注解上）。
+    RouterLink: defineComponent({
+      name: 'RouterLinkStub',
       props: ['to'],
-      setup: (props: Record<string, unknown>, { slots }: { slots: Record<string, (...a: unknown[]) => unknown> }) =>
-        () => h('a', { class: 'router-link-stub', 'data-to': String(props.to) }, slots.default?.())
-    }
+      setup(props, { slots }) {
+        return () => h('a', { class: 'router-link-stub', 'data-to': String(props.to) }, slots.default?.())
+      }
+    })
   }
 })
 

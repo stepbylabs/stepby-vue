@@ -74,7 +74,7 @@
             <el-input
               size="large"
               v-model="registerForm.code"
-              auto-complete="off"
+              autocomplete="off"
               :placeholder="t('register.code')"
               :aria-label="t('register.code')"
               :maxlength="10"

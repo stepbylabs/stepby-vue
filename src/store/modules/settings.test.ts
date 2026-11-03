@@ -191,7 +191,9 @@ describe('store/modules/settings', () => {
     const store = await loadSettingsStore()
     cacheMock.local.set.mockClear()
     store.changeSetting({ key: 'evilProto', value: 'boom' })
-    expect(store.evilProto).toBeUndefined()
+    // 判「这个键根本没被创建」而不是「它的值是 undefined」：后者对
+    // `state.evilProto = undefined` 这种"键存在、值为空"的写法同样成立（前言 ⑧ 的同一族）。
+    expect('evilProto' in store, '未知键不得写进 store').toBe(false)
     expect(layoutWrites(), '未知键不得触发任何落盘').toBe(0)
     expect(warn).toHaveBeenCalled()
     warn.mockRestore()
@@ -207,12 +209,16 @@ describe('store/modules/settings', () => {
     store.persistLayoutSetting()
     const persisted = JSON.parse(cacheMock.local._store['layout-setting'])
 
+    // 现值经 `Object.entries` 取：`store.$state` 与 Pinia 的 `PiniaCustomStateProperties` 是交叉类型，
+    // 断言成 `Record<string, unknown>` 会被 TS 判"两个类型没有足够重叠"（TS2352），
+    // 而 `Object.entries` 本来就是库里对"任意对象"取键值的合法出口 ⇒ 不必写 `as unknown as`。
+    const live = new Map(Object.entries(store.$state))
     // ① 键集 === 表（两侧都少一边就红：少写 = 静默重置，多写 = 没人读的字段的假功能）
     expect(Object.keys(persisted).sort()).toEqual([...LAYOUT_SETTING_KEYS].sort())
     // ② 每一项都带着 store 的真实值，不是 undefined（undefined 会被 JSON.stringify
     //    整个丢掉 ⇒ 与"少写一个字段"同一结局，所以这一条与 ① 不是重复判定）
     for (const key of LAYOUT_SETTING_KEYS) {
-      expect(persisted[key], `${key} 必须落盘`).toEqual((store.$state as Record<string, unknown>)[key])
+      expect(persisted[key], `${key} 必须落盘`).toEqual(live.get(key))
       expect(persisted[key], `${key} 不得是 undefined`).toBeDefined()
     }
     // ③ 正控：表里确实有当年被漏掉的那一项（否则 ①② 可以同时成立于"表本身就少一项"）

@@ -63,6 +63,27 @@ export interface SysDictData extends BaseEntity {
   status?: '0' | '1'
 }
 
+/**
+ * 字典缓存里的**语言中立**条目。
+ *
+ * 缓存只存中英文两列原文，`label` 由消费侧按当前 locale 现算（见 `utils/dict.ts::resolveDictOptions`）。
+ * 此前缓存存的是"取数那一刻算好的 label"，于是 `utils/dict.ts` 注释里那句
+ * 「保留原始中英文标签，locale 切换时无需重新请求后端」**没有任何生效路径**——切语言只能靠
+ * `layout/index.vue` 清空整个字典缓存再重拉（同一个事实因此有两个来源，且其中一个是过期的）。
+ */
+export interface DictRawOption {
+  /** 中文标签（缺失为空串） */
+  labelZh: string
+  /** 英文标签（缺失为空串，展示时回退中文） */
+  labelEn: string
+  /** 字典值 */
+  value: string | number
+  /** Element Plus 标签类型（primary/success/warning/danger/info） */
+  elTagType?: string
+  /** 自定义标签 class */
+  elTagClass?: string
+}
+
 /** 前端使用的字典选项（由 SysDictData 映射而来，供 DictTag、selectDictLabel 等使用） */
 export interface DictOption {
   /** 显示标签（按当前 locale 选择） */

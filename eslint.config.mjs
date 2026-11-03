@@ -73,7 +73,17 @@ const autoImportGlobals = {
 export default [
   // 全局忽略
   {
-    ignores: ['dist/**', 'node_modules/**', 'public/**', 'src/types/api/generated/**', '*.config.{js,ts,mjs,cjs}']
+    // `_scratch/` 是 b150 起登记的"取证件与盘上变异备份区"（.gitignore 第 105-109 行），
+    // 里面的文件**按设计**含被故意改坏的形状——让它进 lint 面，等于让一次变异备份把常驻
+    // 门禁判红（判据读到了不属于交付物的树）。忽略项与 .gitignore 同义，不是放宽任何规则。
+    ignores: [
+      'dist/**',
+      'node_modules/**',
+      'public/**',
+      'src/types/api/generated/**',
+      '_scratch/**',
+      '*.config.{js,ts,mjs,cjs}'
+    ]
   },
 
   // JS 基础规则

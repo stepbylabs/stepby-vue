@@ -1,7 +1,13 @@
-/** 任务进度查询参数 */
-export interface TaskQueryParams {
-  pageNum?: number
-  pageSize?: number
+import type { PageDomain } from '../common'
+
+/**
+ * 任务进度查询参数
+ *
+ * 排序两键（`orderByColumn` / `isAsc`）由 `PageDomain` 提供：后端 `TaskQueryDto` 确实消费它们
+ * （`sys_task_service.rs` 经列白名单映射后才排序），原先这里漏声明会让任务页的排序接线
+ * 在 `vue-tsc` 下报 TS2353——本轮正是那条报错把它暴露出来的。
+ */
+export interface TaskQueryParams extends PageDomain {
   taskType?: string
   status?: string
   operator?: string

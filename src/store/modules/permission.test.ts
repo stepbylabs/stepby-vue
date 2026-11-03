@@ -57,7 +57,7 @@ vi.mock('@/i18n', () => ({ default: h.i18n }))
 vi.mock('@/utils/errorHub', () => ({ errorHub: h.errorHub }))
 vi.mock('element-plus', () => ({ default: {}, ElMessage: { warning: vi.fn() } }))
 
-import usePermissionStore, { filterDynamicRoutes, loadView } from './permission'
+import usePermissionStore, { filterDynamicRoutes, loadView, withKeepAliveName } from './permission'
 import type { AppRouteRecord } from '@/types'
 
 describe('store/modules/permission', () => {
@@ -220,8 +220,11 @@ describe('store/modules/permission', () => {
       })
       const store = usePermissionStore()
       const rewrite = await store.generateRoutes({ permissions: [], roles: [] })
-      const page = rewrite.find((r: AppRouteRecord) => r.path === '/page') as Record<string, unknown>
-      expect(typeof page.component).toBe('function')
+      // 不断言"找到了"就直接读字段，等于让 `find` 返回 undefined 时也照样判过（`page!.component`
+      // 那类断言只是把空指针推迟到运行时）。先判在，再判它的形状。
+      const page = rewrite.find((r: AppRouteRecord) => r.path === '/page')
+      expect(page, 'rewrite 结果里没有 /page 这一条').toBeDefined()
+      expect(typeof page!.component, 'component 字符串必须被换成懒加载函数').toBe('function')
     })
 
     it('re-throws when getRouters rejects (guard classifies by status, §5.35)', async () => {
@@ -239,5 +242,40 @@ describe('store/modules/permission', () => {
       expect(store.sidebarRouters).toEqual(h.constantRoutes)
       expect(store.routes).toEqual(h.constantRoutes)
     })
+  })
+})
+
+/**
+ * b151：给「没有自己名字的页面组件」补 keep-alive 缓存身份。
+ *
+ * 运行库实测 61 个菜单页里有 **13 个** SFC 没写 `<script setup name="…">`
+ * （`tool/build`、`system/tenant`、`report/view`、`tool/recording`…）——即使把
+ * `cachedViews` 的口径改对（组件名而不是路由名），这 13 页仍然匹配不上 include。
+ * 这里在模块解析完成时补名，让"有没有缓存身份"不再依赖"当初建页的人记没记得写 name"。
+ */
+describe('store/modules/permission — withKeepAliveName（b151）', () => {
+  it('无名组件补路由名，__name（文件名 index）原样保留', async () => {
+    // `name?: string` 是**被测行为本身**（补名前后这个键从缺到有），夹具的类型必须容得下它；
+    // `withKeepAliveName` 的返回类型是 `Promise<unknown>`（它不改变模块形状），读 `.default`
+    // 前必须先收窄——裸读会把 TS2571 留在类型面上（棘轮按文件只许降，本批第一次就红在这里）。
+    const comp: { __name: string; render(): void; name?: string } = { __name: 'index', render() {} }
+    const out = (await withKeepAliveName(Promise.resolve({ default: comp }), 'tool-build')) as {
+      default?: typeof comp
+    }
+    expect(out.default).toBe(comp)
+    expect(comp.name).toBe('tool-build')
+    expect(comp.__name).toBe('index')
+  })
+
+  it('已有名字的组件一个字都不动（User/Dict 是既有约定，模板可能按该名递归引用）', async () => {
+    const comp = { name: 'User' }
+    await withKeepAliveName(Promise.resolve({ default: comp }), 'system-user')
+    expect(comp.name).toBe('User')
+  })
+
+  it('模块没有 default / default 不是对象时不得抛（解析失败不该把导航带崩）', async () => {
+    await expect(withKeepAliveName(Promise.resolve(undefined), 'x')).resolves.toBeUndefined()
+    await expect(withKeepAliveName(Promise.resolve({}), 'x')).resolves.toEqual({})
+    await expect(withKeepAliveName(Promise.resolve({ default: 42 }), 'x')).resolves.toEqual({ default: 42 })
   })
 })

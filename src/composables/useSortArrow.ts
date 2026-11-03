@@ -1,10 +1,5 @@
 import { computed, toValue, type Ref } from 'vue'
-import { normalizeSortOrder, type SortDirection, type SortQueryTarget } from '@/utils/sortDirection'
-
-export interface SortArrow {
-  prop?: string
-  order?: SortDirection
-}
+import { normalizeSortOrder, type SortEffect, type SortQuerySource } from '@/utils/sortDirection'
 
 /**
  * 表头箭头应当显示的方向：**由页面真正下发的排序参数派生**，而不是由页面常量猜。
@@ -19,16 +14,24 @@ export interface SortArrow {
  *
  * `fallback` 取**函数**而不是值：页面的"默认按时间倒序"这类常量会被 `resetQuery` 改写，
  * 传值就把一次性快照当成了事实（与"字段存在不等于字段被消费"同族）。
+ *
+ * **为什么"没有排序"返回 `undefined` 而不是 `{}`**（这个值直接交给 `:default-sort`）：
+ * EP 的 `Sort` 两个键都必填，所以 `{}` 在类型上不成立；运行时两侧也刻意等价 ——
+ * `table-header` 挂载时把 `props.defaultSort` 拆成 `{ prop, order }` 交进 store
+ * （`table-header/index.mjs:68`），而 store 的 `sort` 分支整段包在 `if (prop)` 里
+ * （`store/index.mjs:94`），所以缺席、空串、无键三种输入都走到"什么都不做"。
+ * 传 `undefined` 时 Vue 还会应用子组件自己的默认值 `{ prop: '', order: '' }`，
+ * 结局同一支守卫兜住。也就是说：**`undefined` 是同一件事的诚实写法，`{}` 是假装它是一个规格**。
  */
-export function useSortArrow<T extends SortQueryTarget>(
-  query: Ref<T> | T,
-  fallback?: () => SortArrow | undefined
-): Ref<SortArrow> {
-  return computed<SortArrow>(() => {
+export function useSortArrow(
+  query: Ref<SortQuerySource> | SortQuerySource,
+  fallback?: () => SortEffect | undefined
+): Ref<SortEffect | undefined> {
+  return computed<SortEffect | undefined>(() => {
     const current = toValue(query)
     const prop = typeof current.orderByColumn === 'string' ? current.orderByColumn : ''
     const order = normalizeSortOrder(current.isAsc)
     if (prop && order) return { prop, order }
-    return fallback?.() ?? {}
+    return fallback?.()
   })
 }

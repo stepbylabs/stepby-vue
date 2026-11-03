@@ -61,6 +61,7 @@ import { useRecentViews } from '@/composables/useRecentViews'
 import { translateTitle } from '@/composables/useMenuTitle'
 import { useFaviconBadge } from '@/composables/useFaviconBadge'
 import { useSessionTimeout } from '@/composables/useSessionTimeout'
+import { MOBILE_BREAKPOINT } from '@/composables/useMobileFilter'
 import { safeT } from '@/utils/safeI18n'
 import { wsService, type WsMessage } from '@/utils/websocket'
 import { handleSessionExpired } from '@/utils/sessionExpiry'
@@ -68,7 +69,6 @@ import Tour from '@/components/Tour/index.vue'
 import type { TourStep } from '@/components/Tour/index.vue'
 import { errorHub } from '@/utils/errorHub'
 import cache from '@/plugins/cache'
-import useDictStore from '@/store/modules/dict'
 
 const settingsStore = useSettingsStore()
 const appStore = useAppStore()
@@ -153,9 +153,11 @@ watch(locale, () => {
   if (route.meta && route.meta.title) {
     settingsStore.setTitle(translateTitle(route.meta as { title?: string; i18nKey?: string }))
   }
-  // P0-M4 修复：locale 切换时清空字典缓存，下次渲染触发重新拉取对应语言的 label
-  // 原 useDict 在拉取时根据 getLanguage() 一次性计算 label，切换语言后 DictTag 仍显示旧语言
-  useDictStore().cleanDict()
+  // b151：这里原先是 `useDictStore().cleanDict()`（P0-M4 兜底）。
+  // 它存在的唯一理由是"缓存里存的是取数那一刻算好的 label"，而那不是一句可以兑现的承诺——
+  // 语言中立条目进缓存后（`utils/dict.ts::resolveDictOptions`），切语言只需重新求值：
+  // 已挂载页面的下拉与状态标签当场换语言，且不再为每次切换重拉全站字典
+  // （出站密度里 `GET /system/dict/data/type/*` 那一族键此前就是被这句话顶上去的）。
 })
 
 // 新手引导：仅未完成时自动显示
@@ -252,7 +254,10 @@ const classObj = computed(() => ({
 
 const { width } = useWindowSize()
 // S1（UX-RESPONSIVE-PLAN）：三档断点——手机(<768) 抽屉 / 平板(768-991) 折叠图标条 / 桌面(≥992) 常规
-const MOBILE_MAX_WIDTH = 768
+// 手机档阈值取单一事实源 `MOBILE_BREAKPOINT`，与 `useMobileTableCards` 的卡片化条件是同一把尺：
+// 卡片样式是 `html.mobile-table-cards-on .app-wrapper.mobile` 的 AND，两个阈值各写一份、
+// 一旦漂开就长成"管理端把开关打开了而界面毫无变化"的假开关（AGENTS ㉘）。
+const MOBILE_MAX_WIDTH = MOBILE_BREAKPOINT
 const TABLET_MAX_WIDTH = 992
 
 watch(

@@ -104,7 +104,12 @@ describe('composables/useSessionTimeout', () => {
     expect(opts.closeOnClickModal).toBe(false)
     expect(opts.closeOnPressEscape).toBe(false)
     expect(opts.showClose).toBe(false)
-    expect(opts.duration).toBe(0)
+    expect(opts.type).toBe('warning')
+    // `duration` 不是 `ElMessageBox` 的选项（它属于 `ElMessage`），消息框本来就不会自动关闭。
+    // 改造前这里写的是 `expect(opts.duration).toBe(0)` —— 把一个**从不生效**的键签成"已实现"，
+    // 而 `vue-tsc` 正因为这个键报 TS2769。判据换成"这个键不得再出现"，
+    // 于是把它当"兜底"加回来的人会当场红在这里，而不是红在类型检查上。
+    expect('duration' in opts).toBe(false)
   })
 
   it('logs out and redirects to login after full inactivity', async () => {

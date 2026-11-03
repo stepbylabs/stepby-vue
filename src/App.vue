@@ -1,7 +1,15 @@
 <template>
   <!-- BUILD-002：通过 el-config-provider 设置全局 locale 和 size，替代 app.use(ElementPlus, {...}) -->
-  <!-- UX 优化：禁用 Dialog/MessageBox 点击遮罩关闭，防止用户误点遮罩丢失表单输入 -->
-  <el-config-provider :locale="epLocale" :size="size" :dialog="{ closeOnClickModal: false }">
+  <!--
+    UX：对话框不得因误点遮罩丢失表单输入——这件事**不能**在 config-provider 上设。
+    EP 的 `DialogConfigContext` 只有 `alignCenter / draggable / overflow / transition` 四个键
+    （node_modules/element-plus/es/components/dialog/src/dialog.d.ts:168-173），
+    原先这里写的 `:dialog="{ closeOnClickModal: false }"` 被 TS 判为未知属性：属性不存在 ⇒
+    运行时被静默丢弃，是一句"界面以为有、实际没有"的假功能（b151 由恢复的 vue 类型面抓出）。
+    真正的防护是**每个含表单的对话框绑 `:before-close`**（×/遮罩/Esc 三条通道都汇入它，
+    只封 closeOnClickModal 也只封了一条），由 `src/utils/dialogCloseSemantics.guard.test.ts` 逐块判。
+  -->
+  <el-config-provider :locale="epLocale" :size="size">
     <router-view />
     <!-- ROUNDS61-100 #7 / R10-SEC-005：Cookie 同意 Banner，全局显示 -->
     <CookieConsent />
@@ -9,6 +17,8 @@
     <SwUpdateNotice />
     <!-- b122：全局网络状态（离线常驻 / 恢复短暂确认），App 级保证登录页也能看到 -->
     <NetworkStatusBanner />
+    <!-- b151：字典加载失败的全局出口（N-150-A）——把"因为失败而空"与"本来就没有项"分开说 -->
+    <DictFailureNotice />
   </el-config-provider>
 </template>
 
@@ -32,6 +42,8 @@ import CookieConsent from '@/components/CookieConsent/index.vue'
 import SwUpdateNotice from '@/components/SwUpdateNotice/index.vue'
 // b122：网络状态横幅（App 级，登录页也要能看到"已断网"，不能只在登录后的布局里）
 import NetworkStatusBanner from '@/components/NetworkStatusBanner/index.vue'
+// b151：字典加载失败的全局出口（App 级：30 个消费页各自都没有失败态，逐页补就是 30 份实现）
+import DictFailureNotice from '@/components/DictFailureNotice/index.vue'
 
 const router = useRouter()
 const settingsStore = useSettingsStore()

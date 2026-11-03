@@ -257,7 +257,7 @@
 </template>
 
 <script setup lang="ts" name="SysWebHookLog">
-import { applySortChange } from '@/utils/sortDirection'
+import { applySortChange, type SortEffect } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
@@ -288,7 +288,7 @@ const logTableRef = useTemplateRef('logTableRef')
 const { sys_common_status } = useDict('sys_common_status')
 
 const dateRange = ref<string[]>([])
-const defaultSort = ref({ prop: 'createTime', order: 'descending' })
+const defaultSort = ref<SortEffect>({ prop: 'createTime', order: 'descending' })
 
 const queryParams = ref<WebHookLogQueryParams & { pageNum: number; pageSize: number }>({
   pageNum: 1,

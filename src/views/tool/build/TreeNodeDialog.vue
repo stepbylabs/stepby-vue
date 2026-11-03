@@ -65,13 +65,21 @@
 <script setup lang="ts">
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import modal from '@/plugins/modal'
+import type { TreeNodeFormData } from './types'
+import type { TreeNodeData } from './useTreeNode'
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // 表单构建器树节点对话框：节点数据结构由配置决定，类型无法静态约束
 const { t } = useI18n()
-const open = defineModel()
+// 未给类型的 `defineModel()` 得到 `ModelRef<unknown>`，`<el-dialog v-model>` 只接受
+// `boolean | undefined`——对话框的开关本就只有两个状态，类型如实写。
+// `required: true`：调用点（RightPanel 的 `dialogVisible`）绑的是真实布尔 ref。
+const open = defineModel<boolean>({ required: true })
 // P1 修复: emit 声明与实际 emit('commit') 不一致，修正为 'commit'
-const emit = defineEmits(['commit'])
-const formData = ref({
+// b151：数组形 `defineEmits(['commit'])` 让 Volar 只能看到 `update:modelValue`，父组件写
+// `@commit="addNode"` 因此在 `strictTemplates` 下报 TS2353——契约本身是对的，缺的是类型形状；
+// 改成类型形后「提交什么」进了类型层，改名或换载荷会在两侧同时报错而不是静默失配。
+const emit = defineEmits<{ commit: [data: TreeNodeData] }>()
+const formData = ref<TreeNodeFormData>({
   label: undefined,
   value: undefined
 })
@@ -145,8 +153,11 @@ function handleConfirm(): void {
         }
         formData.value.value = Number(raw)
       }
-      formData.value.id = id.value++
-      emit('commit', formData.value)
+      // 提交给树的是**新建的对象**：`id` 由全局计数器在这里给出，同时把表单模型与树上节点解耦
+      // （原实现先把 `id` 写进 `formData`、再把同一个响应式对象交给 el-tree——此后表单若被复用，
+      // 已插入的节点会跟着改写）。
+      const node: TreeNodeData = { ...formData.value, id: id.value++ }
+      emit('commit', node)
       onClose()
     } finally {
       submitLoading.value = false

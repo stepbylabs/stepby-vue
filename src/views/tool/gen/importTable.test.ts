@@ -12,7 +12,7 @@
  * 否则"永远不发请求"也能满足前两条。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { defineComponent, h, type SetupContext } from 'vue'
+import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 
 const h_ = vi.hoisted(() => ({
@@ -47,7 +47,7 @@ const TableStub = defineComponent({
   name: 'ElTableStub',
   props: { data: { type: Array, default: () => [] } },
   emits: ['selection-change', 'row-click'],
-  setup(_p: Record<string, unknown>, { slots }: SetupContext) {
+  setup(_p, { slots }) {
     return () => h('div', { class: 'table-stub' }, [slots.default?.(), slots.empty?.()])
   }
 })
@@ -56,7 +56,7 @@ const ButtonStub = defineComponent({
   name: 'ElButtonStub',
   props: { loading: [Boolean, String], disabled: Boolean },
   emits: ['click'],
-  setup(props: { loading?: boolean | string; disabled?: boolean }, { slots, emit }: SetupContext) {
+  setup(props, { slots, emit }) {
     return () =>
       h(
         'button',

@@ -220,7 +220,7 @@
 </template>
 
 <script setup lang="ts" name="MsgLog">
-import { applySortChange } from '@/utils/sortDirection'
+import { applySortChange, type SortEffect } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import { listSendLog, delSendLog, cleanSendLog, retrySendLog, markPendingSendLog } from '@/api/system/msg'
 import type { SysMsgSendLog, SendLogQueryParams } from '@/types/api/system/msg'
@@ -236,7 +236,7 @@ const queryRefRef = useTemplateRef('queryRef')
 const tableRef = useTemplateRef('tableRef')
 
 const dateRange = ref<string[]>([])
-const defaultSort = ref({ prop: 'sendTime', order: 'descending' })
+const defaultSort = ref<SortEffect>({ prop: 'sendTime', order: 'descending' })
 
 const queryParams = ref<SendLogQueryParams>({
   pageNum: 1,

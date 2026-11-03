@@ -409,6 +409,16 @@ export default {
     recovered: 'Connection restored',
     ariaLabel: 'Network connection status'
   },
+  // b151: the global exit for "this dictionary did not load" (N-150-A).
+  // Before this, a failed dictionary looked pixel-identical to a legitimately empty one
+  // in selects, radio groups and status tags. Wording is defined here only (b125⑤).
+  dictNotice: {
+    summary: 'These dictionaries did not load; related selects and status labels may appear empty',
+    item: '{name} (HTTP {status})',
+    itemUnknown: '{name} (no status code from the server)',
+    retry: 'Reload',
+    ariaLabel: 'Dictionary load failure notice'
+  },
   // b126 ⑤: the single sentence for "the browser refused to persist this" (private mode,
   // site data blocked, quota full). Wording lives here only (`utils/persistResult.ts`);
   // call sites must not add a second synonymous toast.

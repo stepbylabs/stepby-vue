@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type { PwdCharSetRule, PwdFormRules, PwdLengthRule, PwdRequiredRule } from './passwordRule'
 
 // Mock @/i18n：passwordRule 内部 t() 直接取 i18n.global.t
 const { t } = vi.hoisted(() => ({
@@ -153,6 +154,31 @@ describe('utils/passwordRule 密码强度规则', () => {
       expect(rules[2].pattern.test('123456')).toBe(false)
       expect(rules[2].pattern.test('abcdef')).toBe(false)
       expect(rules[2].pattern.test('abc123')).toBe(true)
+    })
+  })
+
+  describe('类型层的位置契约（b151 #22）', () => {
+    // 上面那些 `rule.pattern.test(...)` 在改造前**必须**靠 `as` 或 `!` 才写得出来：
+    // 不写返回类型时，TS 把三条不同形状的字面量归一成"每个属性都可选"的单一对象类型，
+    // 于是 `rules[0].pattern`、`rules[1].required` 都照常编译（实测）。元组之后方向反过来，
+    // 下面这几条编译期断言把两个方向都钉住：键在**该出现的那一条**上一定是 RegExp，
+    // 在**不该出现的那两条**上一定不存在。将来有人放开注解或给某条加多余键 ⇒ 本文件红在编译，
+    // 而不是等到界面上少一条规则没人发现。
+    it('第 3 条的 pattern 在类型上就是 RegExp（不是 RegExp | undefined）', () => {
+      expect<PwdCharSetRule['pattern'] extends RegExp ? true : false>(true)
+      expect(mod.usePasswordRule().pwdValidator.value[2].pattern).toBeInstanceOf(RegExp)
+    })
+
+    it('第 1、2 条在类型上不存在 pattern ⇒ 读它会编译失败（归一化推断时代不会）', () => {
+      expect<'pattern' extends keyof PwdRequiredRule ? true : false>(false)
+      expect<'pattern' extends keyof PwdLengthRule ? true : false>(false)
+      // 反向同理：长度规则上的 min/max 必须存在，必填规则上的 required 必须存在
+      expect<'min' extends keyof PwdLengthRule ? true : false>(true)
+      expect<'required' extends keyof PwdRequiredRule ? true : false>(true)
+    })
+
+    it('元组长度是 3（写成数组就丢了位置契约）', () => {
+      expect<PwdFormRules['length']>(3)
     })
   })
 })

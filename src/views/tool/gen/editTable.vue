@@ -303,7 +303,6 @@ function createSortable(): void {
   const element = (dragTableRef.value?.$el as HTMLElement | undefined)?.querySelector('.el-table__body > tbody')
   if (element) {
     sortableInstance = Sortable.create(element as HTMLElement, {
-      //@ts-expect-error Sortable options type is incomplete
       handle: '.allowDrag',
       animation: 200,
       easing: 'cubic-bezier(0.4, 0, 0.2, 1)',

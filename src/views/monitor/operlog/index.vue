@@ -417,15 +417,21 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination
-        v-model:current-page="archivePage"
-        :page-size="20"
-        :total="archiveTotal"
-        layout="total, prev, pager, next"
-        :total-label="t('operlog.archive.totalLabel')"
-        class="mt-3 justify-end"
-        @current-change="loadArchiveList"
-      />
+      <!-- el-pagination 没有 total-label 这类属性（本轮 vue-tsc 报出后才看清：原先写
+           `:total-label` 是透传进 attrs、界面照旧显示"共 N 条"）。锚点计数改由自己渲染，
+           分页器只留翻页，`layout` 里不再放 `total`，避免同一件事出现两种说法。 -->
+      <div class="mt-3 flex flex-wrap items-center justify-end gap-2">
+        <span class="text-xs text-[var(--el-text-color-secondary)]">
+          {{ t('operlog.archive.totalLabel') }} {{ archiveTotal }}
+        </span>
+        <el-pagination
+          v-model:current-page="archivePage"
+          :page-size="20"
+          :total="archiveTotal"
+          layout="prev, pager, next"
+          @current-change="loadArchiveList"
+        />
+      </div>
       <template #footer>
         <el-button type="primary" @click="archiveVisible = false">{{ t('common.confirm') }}</el-button>
       </template>
@@ -434,7 +440,7 @@
 </template>
 
 <script setup lang="ts" name="Operlog">
-import { applySortChange } from '@/utils/sortDirection'
+import { applySortChange, type SortEffect } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import OperlogDetail from './detail.vue'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
@@ -561,7 +567,7 @@ const detailRow = ref<SysOperLog>({})
 const cleanLoading = ref(false)
 const printLoading = ref(false)
 const dateRange = ref<string[]>([])
-const defaultSort = ref({ prop: 'operTime', order: 'descending' })
+const defaultSort = ref<SortEffect>({ prop: 'operTime', order: 'descending' })
 
 const data = reactive({
   form: {} as SysOperLog,

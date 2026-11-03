@@ -413,7 +413,7 @@ import modal from '@/plugins/modal'
 import { handleTree } from '@/utils/stepby'
 import { useMenuTitle } from '@/composables/useMenuTitle'
 import { useTreeTableSort } from '@/composables/useTreeTableSort'
-import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
+import { resetQueryDefaults, useCrudTable, type CrudPageQuery } from '@/composables/useCrudTable'
 
 const { t } = useI18n()
 const { translateTitle } = useMenuTitle()
@@ -429,12 +429,17 @@ void isMobileFilter
 const menuOptions = ref<SysMenu[]>([])
 const iconSelectRef = useTemplateRef<InstanceType<typeof IconSelect>>('iconSelectRef')
 
+// 分页键是**查询对象的形状**而非菜单接口的契约：树形接口无分页、`listMenu` 忽略这两个键，
+// 但 `handleQuery`/翻页会把 `pageNum` 写进这个对象，所以页面的查询类型必须声明它
+// （`MenuQueryParams` 保持与 `GET /system/menu/list` 的入参一致，不虚报分页能力；与 dept 页同模式）。
+type MenuCrudQueryParams = MenuQueryParams & CrudPageQuery
+
 const data = reactive({
   form: {} as SysMenu,
   queryParams: {
     menuName: undefined,
     visible: undefined
-  } as MenuQueryParams,
+  } as MenuCrudQueryParams,
   rules: {
     menuName: [{ required: true, message: t('menuModule.validate.menuNameRequired'), trigger: 'blur' }],
     orderNum: [{ required: true, message: t('menuModule.validate.orderNumRequired'), trigger: 'blur' }],
@@ -462,7 +467,7 @@ const {
   cancel,
   reset,
   submitForm
-} = useCrudTable<SysMenu, MenuQueryParams>({
+} = useCrudTable<SysMenu, MenuCrudQueryParams>({
   listApi: (params) =>
     listMenu(params).then((response) => {
       const tree = handleTree(response.data!, 'menuId')

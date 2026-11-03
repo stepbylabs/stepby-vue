@@ -13,6 +13,11 @@ export interface UserQueryParams extends PageDomain {
   status?: '0' | '1'
   /** 部门编号 */
   deptId?: number
+  /**
+   * 角色编号：只用于 `GET /system/role/authUser/unallocatedList`（角色"分配用户"页），
+   * 后端按它筛"未分配该角色"的用户；`/system/user/list` 不看这个键。
+   */
+  roleId?: number
   /** 创建时间 */
   params?: {
     beginTime?: string

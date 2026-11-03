@@ -41,6 +41,7 @@ function saveVisitedViews(views: View[]) {
       path: v.path,
       fullPath: v.fullPath,
       name: v.name,
+      keepAliveName: v.keepAliveName,
       title: v.title,
       query: v.query,
       meta: v.meta
@@ -73,7 +74,42 @@ export interface View {
   fullPath?: string
   title?: string
   query?: LocationQueryRaw
+  /** 本视图在 `<keep-alive>` 里的缓存身份（= 组件自己的 name），见 `viewKeepAliveName` */
+  keepAliveName?: string
   [key: string]: unknown
+}
+
+/** 父级容器组件名：它们不是"页面"，把它们的名字当缓存键会让整棵子树共用一个实例 */
+const SHELL_COMPONENT_NAMES = new Set(['Layout', 'ParentView'])
+
+/**
+ * 视图的 keep-alive 身份 = **路由叶子组件自己的 `name`**，不是 `route.name`（b151）。
+ *
+ * 立项是盘上取证：`user → dict → user` 的 SPA 往返后，页面根节点上先前挂的 expando 读不到了
+ * （b151 的一次性真机探针，读数记于台账 b151 §1），而 `cachedViews` 里明明有 `["system-user","system-dict"]`
+ * ⇒ `:include` 里放的是**路由名**（kebab），组件名是 **PascalCase**（`User`/`Dict`），两者从不同源
+ * ⇒ include 永不命中 ⇒ 全站 61 个菜单页（`is_cache` 实测全为 0=要缓存）的 keep-alive 是**假功能**：
+ * 每次切页签整页重建，滚动/筛选/在途状态全丢，且菜单上那个「是否缓存」开关其实什么都没决定。
+ *
+ * 名字从**已解析的路由记录**里读（Vue Router 会把懒加载组件解析结果放回 `components.default`），
+ * 所以这里取到的就是 keep-alive 自己比对的那个值——同一个事实源，不是一处约定第二处复刻。
+ * 读不到就返回 `undefined`（这一页不缓存），不得回落到路由名——那正是把 bug 重新写回去。
+ */
+export function viewKeepAliveName(view: View | undefined): string | undefined {
+  if (!view) return undefined
+  const stored = view.keepAliveName
+  if (typeof stored === 'string' && stored) return stored
+  const matched = (
+    view as unknown as { matched?: Array<{ components?: Record<string, unknown>; component?: unknown }> }
+  ).matched
+  if (!Array.isArray(matched) || matched.length === 0) return undefined
+  for (let i = matched.length - 1; i >= 0; i--) {
+    const rec = matched[i]
+    const comp = (rec?.components?.default ?? rec?.component) as { name?: unknown } | undefined
+    const name = comp && typeof comp.name === 'string' ? comp.name : undefined
+    if (name && !SHELL_COMPONENT_NAMES.has(name)) return name
+  }
+  return undefined
 }
 
 const useTagsViewStore = defineStore('tags-view', {
@@ -88,7 +124,6 @@ const useTagsViewStore = defineStore('tags-view', {
       this.addVisitedView(view)
       this.addCachedView(view)
     },
-
     addIframeView(view: View) {
       if (this.iframeViews.some((v: View) => viewKey(v) === viewKey(view))) return
       this.iframeViews.push(
@@ -99,6 +134,10 @@ const useTagsViewStore = defineStore('tags-view', {
     },
 
     addVisitedView(view: View) {
+      // 缓存身份在**进入时**就解析并写进条目：之后所有回收路径（关标签/关其他/全部关/左右批关）
+      // 都读这一个值。放在这里而不是各自现算，是因为那些入口拿到的常常是持久化回来的普通对象
+      // （`matched` 已经没了），现算会得到 undefined ⇒ 缓存条目留在 cachedViews 里永不回收。
+      const keepAliveName = viewKeepAliveName(view)
       // 同路径只保留一个标签：已存在时把 fullPath/query 更新为**最新状态**
       // （点标签回到的是该页最后一次的筛选，而不是首次进入时的），不再新增条目。
       const existing = this.visitedViews.find((v: View) => viewKey(v) === viewKey(view))
@@ -106,12 +145,14 @@ const useTagsViewStore = defineStore('tags-view', {
         if (view.fullPath) existing.fullPath = view.fullPath
         existing.query = view.query
         if (view.meta?.title) existing.title = view.meta.title as string
+        if (keepAliveName) existing.keepAliveName = keepAliveName
         saveVisitedViews(this.visitedViews)
         return
       }
       this.visitedViews.push(
         Object.assign({}, view, {
-          title: view.meta?.title || 'no-name'
+          title: view.meta?.title || 'no-name',
+          keepAliveName: keepAliveName ?? (view as View).keepAliveName
         })
       )
       saveVisitedViews(this.visitedViews)
@@ -127,17 +168,23 @@ const useTagsViewStore = defineStore('tags-view', {
     },
 
     addCachedView(view: View) {
-      // 跳过未命名视图，避免 undefined 共享同一缓存条目（P0-77）
-      if (!view.name) return
-      if (this.cachedViews.includes(view.name)) return
-      if (!view.meta?.noCache) {
-        this.cachedViews.push(view.name)
-      }
+      const keepAliveName = viewKeepAliveName(view)
+      // 取不到组件名 ⇒ 不登记缓存（这一页就是不进 keep-alive）。
+      // 不得回落到 `view.name`（路由名）：include 比的是组件名，登记一个匹配不上的键
+      // 等于把"缓存实际不生效"重新写回去，而且这次连 cachedViews 里都看着"有登记"。
+      if (!keepAliveName) return
+      if (view.meta?.noCache) return
+      if (this.cachedViews.includes(keepAliveName)) return
+      this.cachedViews.push(keepAliveName)
     },
 
     delView(view: View): { visitedViews: View[]; cachedViews: string[] } {
+      // 必须在删除 visitedViews **之前**解析缓存身份：`delCachedView` 靠条目上登记的
+      // keepAliveName 找回那个键，而条目此时已经没了 ⇒ 晚一步就永远找不回（缓存实例留在内存里，
+      // 且 include 名单与标签集合从此不同步）。
+      const keepAliveName = this.resolveCachedName(view)
       this.delVisitedView(view)
-      this.delCachedView(view)
+      this.delCachedView(view, keepAliveName)
       return {
         visitedViews: [...this.visitedViews],
         cachedViews: [...this.cachedViews]
@@ -163,12 +210,26 @@ const useTagsViewStore = defineStore('tags-view', {
       return [...this.iframeViews]
     },
 
-    delCachedView(view: View) {
-      // 仅当没有其他已访问视图共享同 name 时才移除缓存，避免影响其他标签页（P0-77）
-      if (view.name) {
-        const stillUsed = this.visitedViews.some((v: View) => v.name === view.name && viewKey(v) !== viewKey(view))
+    /**
+     * 解析某视图的缓存键：先看入参自带的（实时路由 / 已登记过的条目），再看同 path 的在册条目。
+     * 两处都取不到就返回 undefined ⇒ 不动 cachedViews（宁可留一份缓存，也不要删错别人的缓存）。
+     */
+    resolveCachedName(view: View): string | undefined {
+      const direct = viewKeepAliveName(view)
+      if (direct) return direct
+      const key = viewKey(view)
+      return this.visitedViews.find((v: View) => viewKey(v) === key)?.keepAliveName
+    },
+
+    delCachedView(view: View, resolvedName?: string) {
+      // 仅当没有其他已访问视图共享同一个组件名时才移除缓存，避免影响其他标签页（P0-77）
+      const keepAliveName = resolvedName ?? this.resolveCachedName(view)
+      if (keepAliveName) {
+        const stillUsed = this.visitedViews.some(
+          (v: View) => v.keepAliveName === keepAliveName && viewKey(v) !== viewKey(view)
+        )
         if (!stillUsed) {
-          const index = this.cachedViews.indexOf(view.name)
+          const index = this.cachedViews.indexOf(keepAliveName)
           if (index > -1) this.cachedViews.splice(index, 1)
         }
       }
@@ -195,10 +256,10 @@ const useTagsViewStore = defineStore('tags-view', {
     },
 
     delOthersCachedViews(_view: View) {
-      // 仅保留当前视图以及其他仍存在的访问视图所共享的 name（P0-77）
+      // 仅保留当前视图以及其他仍存在的访问视图所共享的缓存键（P0-77）
       const usedNames = new Set<string>()
       this.visitedViews.forEach((v: View) => {
-        if (v.name) usedNames.add(v.name)
+        if (v.keepAliveName) usedNames.add(v.keepAliveName)
       })
       this.cachedViews = this.cachedViews.filter((name: string) => usedNames.has(name))
       return [...this.cachedViews]
@@ -222,10 +283,10 @@ const useTagsViewStore = defineStore('tags-view', {
     },
 
     delAllCachedViews(_view?: View) {
-      // 保留仍存在的访问视图（affix 标签）所对应的 name，避免清空后丢失缓存（P0-77）
+      // 保留仍存在的访问视图（affix 标签）所对应的缓存键，避免清空后丢失缓存（P0-77）
       const usedNames = new Set<string>()
       this.visitedViews.forEach((v: View) => {
-        if (v.name) usedNames.add(v.name)
+        if (v.keepAliveName) usedNames.add(v.keepAliveName)
       })
       this.cachedViews = this.cachedViews.filter((name: string) => usedNames.has(name))
       return [...this.cachedViews]
@@ -251,11 +312,13 @@ const useTagsViewStore = defineStore('tags-view', {
         if (idx <= index || (item.meta && item.meta.affix)) {
           return true
         }
-        if (item.name) {
-          // 仅当左侧没有其他同名视图时才移除缓存（P0-77）
-          const stillUsedLeft = this.visitedViews.some((it: View, i: number) => i <= index && it.name === item.name)
+        if (item.keepAliveName) {
+          // 仅当左侧没有其他同缓存键的视图时才移除缓存（P0-77）
+          const stillUsedLeft = this.visitedViews.some(
+            (it: View, i: number) => i <= index && it.keepAliveName === item.keepAliveName
+          )
           if (!stillUsedLeft) {
-            const i = this.cachedViews.indexOf(item.name)
+            const i = this.cachedViews.indexOf(item.keepAliveName)
             if (i > -1) {
               this.cachedViews.splice(i, 1)
             }
@@ -284,11 +347,13 @@ const useTagsViewStore = defineStore('tags-view', {
         if (idx >= index || (item.meta && item.meta.affix)) {
           return true
         }
-        if (item.name) {
-          // 仅当右侧没有其他同名视图时才移除缓存（P0-77）
-          const stillUsedRight = this.visitedViews.some((it: View, i: number) => i >= index && it.name === item.name)
+        if (item.keepAliveName) {
+          // 仅当右侧没有其他同缓存键的视图时才移除缓存（P0-77）
+          const stillUsedRight = this.visitedViews.some(
+            (it: View, i: number) => i >= index && it.keepAliveName === item.keepAliveName
+          )
           if (!stillUsedRight) {
-            const i = this.cachedViews.indexOf(item.name)
+            const i = this.cachedViews.indexOf(item.keepAliveName)
             if (i > -1) {
               this.cachedViews.splice(i, 1)
             }

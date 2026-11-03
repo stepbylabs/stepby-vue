@@ -407,7 +407,7 @@ import {
   type FlowPageQuery
 } from '@/api/flow'
 import { listUser } from '@/api/system/user'
-import type { SysUser } from '@/types'
+import type { DictOption, SysUser } from '@/types'
 import type { FlowActionForm } from '@/api/flow'
 
 const { t } = useI18n()
@@ -473,7 +473,7 @@ const allStale = computed(() => allLoadError.value && allRows.value.length > 0)
 // useDict 按 locale 自动选 dict_label / dict_label_en，字典中心改动即时生效——与 notice/task 页面同惯例）
 const { sys_flow_task_status, sys_flow_leave_type } = useDict('sys_flow_task_status', 'sys_flow_leave_type')
 const leaveTypeLabel = (value: string) =>
-  sys_flow_leave_type.value.find((o: { value: string }) => o.value === value)?.label ?? value
+  sys_flow_leave_type.value.find((o: DictOption) => o.value === value)?.label ?? value
 
 // 引擎四模式标签：待办行的 taskType 与单据的 flowMode 同源（NodeSpec::task_type）
 const flowTypeLabel = (value: string) =>

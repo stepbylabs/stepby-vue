@@ -1630,6 +1630,7 @@ export default {
       currentAvatar: '当前头像，点击修改',
       previewAlt: '头像预览',
       formatError: '文件格式错误，请上传图片类型,如：JPG，PNG后缀的文件。',
+      readError: '图片读取失败，请重新选择文件。',
       modifyTitle: '修改头像',
       zoomIn: '放大',
       zoomOut: '缩小',

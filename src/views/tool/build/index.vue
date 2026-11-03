@@ -26,12 +26,9 @@
           </div>
           <draggable
             class="components-draggable"
+            v-bind="panelSortable"
             :list="inputComponents"
-            :group="{ name: 'componentsGroup', pull: 'clone', put: false }"
             :clone="cloneComponent"
-            draggable=".components-item"
-            :sort="false"
-            @end="onEnd"
             item-key="label"
           >
             <template #item="{ element }">
@@ -58,12 +55,9 @@
           </div>
           <draggable
             class="components-draggable"
+            v-bind="panelSortable"
             :list="selectComponents"
-            :group="{ name: 'componentsGroup', pull: 'clone', put: false }"
             :clone="cloneComponent"
-            draggable=".components-item"
-            :sort="false"
-            @end="onEnd"
             item-key="label"
           >
             <template #item="{ element }">
@@ -90,12 +84,9 @@
           </div>
           <draggable
             class="components-draggable"
+            v-bind="panelSortable"
             :list="layoutComponents"
-            :group="{ name: 'componentsGroup', pull: 'clone', put: false }"
             :clone="cloneComponent"
-            draggable=".components-item"
-            :sort="false"
-            @end="onEnd"
             item-key="label"
           >
             <template #item="{ element }">
@@ -139,20 +130,14 @@
         </el-button>
       </div>
       <el-scrollbar class="center-scrollbar">
-        <el-row class="center-board-row" :gutter="formConf.gutter">
+        <el-row class="center-board-row" :gutter="asNumber(formConf.gutter)">
           <el-form
             :size="formConf.size"
             :label-position="formConf.labelPosition"
             :disabled="formConf.disabled"
-            :label-width="formConf.labelWidth + 'px'"
+            :label-width="asNumber(formConf.labelWidth)"
           >
-            <draggable
-              class="drawing-board"
-              :list="drawingList"
-              :animation="340"
-              group="componentsGroup"
-              item-key="label"
-            >
+            <draggable class="drawing-board" v-bind="canvasSortable" :list="drawingList" item-key="label">
               <template #item="{ element, index }">
                 <draggable-item
                   :key="element.renderKey"
@@ -199,10 +184,10 @@
 const { t } = useI18n()
 import useAppStore from '@/store/modules/app'
 import draggable from 'vuedraggable'
+import type { SortableEvent, SortableOptions } from 'sortablejs'
 
 const appStore = useAppStore()
 const device = computed(() => appStore.device)
-//@ts-expect-error js-beautify 默认导出类型缺失
 import beautifier from 'js-beautify'
 import logo from '@/assets/logo/logo.svg'
 import { inputComponents, selectComponents, layoutComponents, formConf as formConfData } from '@/utils/generator/config'
@@ -222,14 +207,15 @@ import { ElNotification } from 'element-plus'
 import DraggableItem from './DraggableItem.vue'
 import RightPanel from './RightPanel.vue'
 import CodeTypeDialog from './CodeTypeDialog.vue'
-import type { BuildFormConf, BuildNodeData } from './types'
+// `asNumber` 是构建器里「控件载荷 → 配置值」的唯一归一出口（见 activeValue.ts）。
+// 画布这两处原先写成 `formConf.labelWidth + 'px'`：EP 的数字输入框清空后给出的是 null/undefined，
+// 于是模板拼出的是 `"nullpx"` / `"undefinedpx"` —— 一条非法 CSS 长度，标签宽度静默回落到默认值，
+// 而 el-form/el-row 的 label-width / gutter 本来就接受数字（内部 addUnit 会补 px）。
+// 所以这里传归一后的数字，既去掉假拼接，也让类型层看得见「未设置」这一档。
+import { asNumber } from './activeValue'
+import type { BuildFormConf, BuildFormData, BuildNodeData, GenerateConf } from './types'
 
 /** 代码生成配置（CodeTypeDialog confirm 载荷） */
-interface GenerateConf {
-  type?: string
-  fileName?: string
-}
-
 initDrawingDefaultValue()
 
 const drawingList = ref<BuildNodeData[]>(drawingDefaultValue)
@@ -238,16 +224,35 @@ const showFileName = ref<boolean>(false)
 const operationType = ref<string>('')
 const idGlobal = ref<number>(100)
 const activeData = ref<BuildNodeData>(drawingDefaultValue[0])
+// 默认图里那枚节点的 formId 由 drawingDefault.js 写死（见那里的 `formId: number` 声明），
+// 所以这一行取到的是确定的数，不需要断言。
 const activeId = ref<number>(drawingDefaultValue[0].formId)
 const generateConf = ref<GenerateConf | null>(null)
-const formData = ref<FormData>({} as FormData)
+// `formData` 是三个代码生成器（makeUpJs / makeUpHtml / makeUpCss）共同的载荷：表单配置 + 画布字段清单。
+// 原先写成 `ref<FormData>`——那是 **DOM 的 FormData**（浏览器表单对象），与这里的对象字面量毫无关系，
+// 只因为两者同名；它让 `{ fields: … }` 这次赋值报 TS2353，也让三个生成器的入参类型形同虚设。
+const formData = ref<BuildFormData>({ fields: [] })
 const formConf = ref<BuildFormConf>(formConfData)
 let oldActiveId: number | undefined
 let tempActiveData: BuildNodeData | undefined = undefined
 
+/**
+ * 把某个节点设为当前编辑对象。
+ *
+ * `formId` 在 `BuildNodeData` 里是可选的（组件模板还没有它），但**画布上的节点一定已经被
+ * 分配过 id**（addComponent / cloneComponent 各写一次）。这个事实类型层表达不了，只能在这里
+ * 判一次：把 `undefined` 折成 0 或直接写进去，会让 `oldActiveId !== activeId` 这条比较永久
+ * 成立、`findIndex(formId === activeId)` 永远取不到行——表现为「属性面板改了，画布不跟着变」，
+ * 而且没有任何提示（b151 立案的同一族：失败必须当场可见）。
+ */
 function activeFormItem(element: BuildNodeData): void {
+  const id = element.formId
+  if (id === undefined) {
+    modal.msgError(t('build.activateTargetMissing'))
+    return
+  }
   activeData.value = element
-  activeId.value = element.formId
+  activeId.value = id
 }
 function copy(): void {
   dialogVisible.value = true
@@ -275,11 +280,39 @@ function empty(): void {
     })
 }
 
-function onEnd(obj: { from: unknown; to: unknown }): void {
+function onEnd(obj: SortableEvent): void {
+  // from !== to ⇒ 这次投放换了容器（从左侧面板拖进画布），而不是画布内部换位
   if (obj.from !== obj.to) {
     if (tempActiveData) activeData.value = tempActiveData
     activeId.value = idGlobal.value
   }
+}
+
+/**
+ * 拖拽转发项（b151）。
+ *
+ * 这些键**不是** vuedraggable 的 props：库把它们留在 `$attrs` 里，在 `mounted()` 里
+ * `createSortableOption({ $attrs, ... })` 原样交给 `Sortable.create()`。此前给它们提供类型的是
+ * `src/types/global.d.ts` 里那份 `declare module 'vuedraggable'`，而 `global.d.ts` 是**脚本**——
+ * 那句因此是环境模块声明（不合并、整块顶替库自带的 7 个 props 类型），并且抄得不对：
+ * `onEnd` 被写成转发项，实际库在 `emits` 里声明了 `end`，Vue 把它当监听器而不是 `$attrs`。
+ * 遮蔽锁（`src/types/vueGlobals.guard.test.ts`）判脚本文件不得 declare module 一个解析得到类型的包，
+ * 真实树必须 0 处——值域因此只取 `sortablejs` 这一份 `SortableOptions`（同 `AGENTS` ㉘：一件事实两份定义必漂）。
+ *
+ * `onEnd` 与改造前的模板 `@end="onEnd"` 同义：`v-bind` 对象里的 `onXxx` 走的是同一条 emit 通道，
+ * 运行行为一字未变（画布内层 DraggableItem 同理）。
+ */
+const panelSortable: SortableOptions = {
+  group: { name: 'componentsGroup', pull: 'clone', put: false },
+  draggable: '.components-item',
+  sort: false,
+  onEnd
+}
+
+/** 画布：接住三块面板克隆来的件，换位动画 340ms（与 DraggableItem 内层同一档） */
+const canvasSortable: SortableOptions = {
+  animation: 340,
+  group: 'componentsGroup'
 }
 
 function addComponent(item: BuildNodeData): void {
@@ -292,7 +325,7 @@ function addComponent(item: BuildNodeData): void {
 function cloneComponent(origin: BuildNodeData): BuildNodeData | undefined {
   const clone = JSON.parse(JSON.stringify(origin)) as BuildNodeData
   clone.formId = ++idGlobal.value
-  clone.span = formConf.value.span as number | undefined
+  clone.span = asNumber(formConf.value.span)
   clone.renderKey = +new Date() // 改变renderKey后可以实现强制更新组件
   if (!clone.layout) clone.layout = 'colFormItem'
   if (clone.layout === 'colFormItem') {
@@ -304,7 +337,7 @@ function cloneComponent(origin: BuildNodeData): BuildNodeData | undefined {
   } else if (clone.layout === 'rowFormItem') {
     delete clone.label
     clone.componentName = `row${idGlobal.value}`
-    clone.gutter = formConf.value.gutter as number | undefined
+    clone.gutter = asNumber(formConf.value.gutter)
     tempActiveData = clone
   }
   return tempActiveData
@@ -419,9 +452,14 @@ function generateCode(): string {
     return html + script + css
   }
 }
+// 标题改动会同步进占位文案（设计器的既有行为）。`label` 是可选键，所以两侧都可能是
+// undefined：原先把形参写成 `string` 是断言，运行期 `placeholder.replace(undefined, '')`
+// 会把字面量 "undefined" 当成子串去删（占位文案真含这个词时就被吃掉一段），
+// 而末尾再拼上 `undefined` 会把这三个字母写进用户生成的表单里。
 watch(
   () => activeData.value.label,
-  (val: string, oldVal: string) => {
+  (val: string | undefined, oldVal: string | undefined) => {
+    if (val === undefined || oldVal === undefined) return
     if (activeData.value.placeholder === undefined || !activeData.value.tag || oldActiveId !== activeId.value) {
       return
     }

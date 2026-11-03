@@ -204,7 +204,7 @@
 
 <script setup lang="ts" name="Gen">
 const { t } = useI18n()
-import { applySortChange } from '@/utils/sortDirection'
+import { applySortChange, type SortEffect } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { listTable, delTable, genCodeUrl, batchGenCode, synchDb } from '@/api/tool/gen'
@@ -229,7 +229,7 @@ const previewRef = useTemplateRef('previewRef')
 
 const dateRange = ref<string[]>([])
 const uniqueId = ref<string>('')
-const defaultSort = ref({ prop: 'createTime', order: 'descending' })
+const defaultSort = ref<SortEffect>({ prop: 'createTime', order: 'descending' })
 
 const queryParams = ref<GenQueryParams>({
   pageNum: 1,

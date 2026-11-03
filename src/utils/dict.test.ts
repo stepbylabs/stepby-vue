@@ -147,8 +147,12 @@ describe('utils/dict useDict', () => {
     const res = useDict('sys_en_fallback')
     await flush()
 
-    expect(h.getLanguage).toHaveBeenCalled()
+    // b151：`getLanguage()` 由 computed **在读取时**调用，不在 useDict() 里预取——
+    // 这句就是"缓存存语言中立条目、切语言免重拉"这条设计的活性判据。
+    // 断言顺序不可颠倒：先在 useDict 之后断"已调用"会红在惰性求值上（改造前它确实提前算好 label）。
+    expect(h.getLanguage, 'useDict 不得提前解析语言（label 是派生读数）').not.toHaveBeenCalled()
     const items = res['sys_en_fallback'].value
+    expect(h.getLanguage).toHaveBeenCalled()
     expect(items).toHaveLength(4)
     expect(items[0]).toEqual({
       label: 'Male',
@@ -166,6 +170,15 @@ describe('utils/dict useDict', () => {
     expect(items[3]).toEqual({ label: 'Empty', labelZh: '空值项', labelEn: 'Empty', value: '' })
   })
 
+  /**
+   * b151 的一条边界，按实登记而不留假判据：本文件的 `getLanguage` 是 **mock**，
+   * 常量函数不是响应式源 ⇒ `computed` 不会因"语言变了"而重算。
+   * 这里曾写过"切语言后读数换标签"，实测红在 `expected 'Male' to be '男'`——
+   * **红的是夹具的形状，不是产品**（AGENTS ㉓：夹具必须等于生产码真实产出的形状）。
+   * 生产里 `getLanguage()` 读的是 `i18n.global.locale.value` 那枚响应式源，所以
+   * "切语言只重算、不重拉、不清缓存"由 **`dictLocaleSwitch.test.ts` 用真 i18n** 来钉；
+   * 本文件只钉 mock 下也成立的两件事：语言选取规则 + 惰性求值（上面那条 `not.toHaveBeenCalled`）。
+   */
   it('locale=zh-CN：即使有英文标签也取中文', async () => {
     h.getLanguage.mockReturnValue('zh-CN')
     h.getDicts.mockResolvedValue({ data: [{ dictLabel: '男', dictLabelEn: 'Male', dictValue: '0' }] })

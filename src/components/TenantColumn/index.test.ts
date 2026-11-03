@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { h } from 'vue'
+import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 
@@ -21,27 +21,37 @@ const i18n = createI18n({
   messages: { en: { common: { tenantColumn: 'Tenant', platformTenant: 'Platform' } } }
 })
 
+/**
+ * 两个桩都经 `defineComponent` 声明：VTU 的 `Stub = boolean | Component | Directive`，
+ * 而裸字面量 + 手写 `(props, { slots }: {...})` 上下文注解的形状**不是** `Component`
+ * （Vue 要求 `setup(props, ctx: SetupContext)`）⇒ 整张 `stubs` 表在类型上就不合法（前言 ㉓）。
+ */
+const TableColStub = defineComponent({
+  name: 'TableColStub',
+  props: ['prop', 'label', 'width'],
+  setup(props, { slots }) {
+    return () =>
+      h(
+        'div',
+        { class: 'tc', 'data-prop': props.prop, 'data-label': props.label },
+        slots.default?.({ row: { tenantId: state.rowTenantId } })
+      )
+  }
+})
+
+const TagStub = defineComponent({
+  name: 'TagStub',
+  props: ['type'],
+  setup(props, { slots }) {
+    return () => h('span', { class: 'tag', 'data-type': props.type }, slots.default?.())
+  }
+})
+
 function factory() {
   return mount(TenantColumn, {
     global: {
       plugins: [i18n],
-      stubs: {
-        'el-table-column': {
-          props: ['prop', 'label', 'width'],
-          setup: (props: Record<string, unknown>, { slots }: { slots: Record<string, (...a: unknown[]) => unknown> }) =>
-            () =>
-              h(
-                'div',
-                { class: 'tc', 'data-prop': props.prop, 'data-label': props.label },
-                slots.default?.({ row: { tenantId: state.rowTenantId } })
-              )
-        },
-        'el-tag': {
-          props: ['type'],
-          setup: (props: Record<string, unknown>, { slots }: { slots: Record<string, (...a: unknown[]) => unknown> }) =>
-            () => h('span', { class: 'tag', 'data-type': props.type }, slots.default?.())
-        }
-      }
+      stubs: { 'el-table-column': TableColStub, 'el-tag': TagStub }
     }
   })
 }

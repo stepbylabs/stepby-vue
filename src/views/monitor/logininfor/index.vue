@@ -226,7 +226,7 @@
 </template>
 
 <script setup lang="ts" name="Logininfor">
-import { applySortChange } from '@/utils/sortDirection'
+import { applySortChange, type SortEffect } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import TenantColumn from '@/components/TenantColumn/index.vue'
@@ -336,7 +336,7 @@ watch(columnsVisibleSig, () => {
 
 const selectName = ref<string[]>([])
 const dateRange = ref<string[]>([])
-const defaultSort = ref({ prop: 'loginTime', order: 'descending' })
+const defaultSort = ref<SortEffect>({ prop: 'loginTime', order: 'descending' })
 
 // 查询参数
 const queryParams = ref<LogininforQueryParams>({

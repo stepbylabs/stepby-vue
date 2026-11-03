@@ -226,6 +226,7 @@
 
 <script setup lang="ts" name="AuditChange">
 import { useSortArrow } from '@/composables/useSortArrow'
+import type { SortEffect } from '@/utils/sortDirection'
 import TenantColumn from '@/components/TenantColumn/index.vue'
 import { listAuditChange, exportAuditChange } from '@/api/system/auditChange'
 import { addDateRange } from '@/utils/stepby'
@@ -242,7 +243,7 @@ const actionOptions = ['INSERT', 'UPDATE', 'DELETE']
 
 const exportLoading = ref(false)
 const dateRange = ref<string[]>([])
-const defaultSort = ref({ prop: 'operatedAt', order: 'descending' })
+const defaultSort = ref<SortEffect>({ prop: 'operatedAt', order: 'descending' })
 
 const queryParams = ref<AuditChangeQueryParams>({
   pageNum: 1,

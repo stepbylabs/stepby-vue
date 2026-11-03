@@ -242,7 +242,7 @@ export default defineComponent({
     return h(
       resolveTag(this.conf.tag),
       {
-        modelValue: this.$attrs.modelValue,
+        modelValue: this.modelValue,
         ...dataObject.props,
         ...dataObject.attrs,
         style: {
@@ -256,6 +256,15 @@ export default defineComponent({
     conf: {
       type: Object,
       required: true
+    },
+    // 本组件在 render() 里把「当前值」转给真实控件（上一行），但此前**没有声明**这个 prop，
+    // 只从 `$attrs.modelValue` 读：运行时成立，类型层却认为 `:model-value` 是未知属性
+    // （`vue-tsc` 报 TS2353），且 `$attrs` 与 props 两条读取通道并存——一旦将来声明了
+    // 忘记改读点，就是「声明了却仍读 attrs」的第二份事实源。声明与读取同批改，二者只能是同一件事。
+    // 值域取 EP 各控件 modelValue 的并集：文本 / 数字 / 开关 / 多选（数组）/ 日期（Date）/ 级联（数组）。
+    modelValue: {
+      type: [String, Number, Boolean, Array, Object, Date],
+      default: undefined
     }
   }
 })

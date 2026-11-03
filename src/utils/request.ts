@@ -1,5 +1,9 @@
 import axios, {
-  type AxiosError,
+  // `AxiosError` 在这里既当类型也当**值**用（`classifyTransportFailure` 读它的 `ERR_NETWORK` /
+  // `ECONNABORTED` / `ETIMEDOUT` 三个静态码）：写成 `type` 导入会在运行时抛 `AxiosError is not defined`，
+  // 而这条错误只在拦截器内部炸掉，界面症状是"所有失败都变成未分类错误"（b151 #22 落地时由
+  // `request.*.test.ts` 十条同时红抓回——类型检查与运行时通道在这里不互相担保）。
+  AxiosError,
   type AxiosResponse,
   type InternalAxiosRequestConfig,
   type AxiosRequestConfig
@@ -163,6 +167,42 @@ function generateRequestId(): string {
     // ignore
   }
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
+}
+
+/**
+ * 传输层失败分族（b151 #22）。
+ *
+ * 立的案：改造前这一段读的是**显示文本**——
+ * `message == 'Network Error'` / `message.includes('timeout')` /
+ * `message.includes('Request failed with status code')` 决定翻译，而 `canRetry` 又判
+ * "翻译后的那句话是不是 `t('common.backendConnectionError')`"。三件事因此耦合在文案上：
+ * 1. axios 的 fetch 适配器给的是 `'Network ' + e.message`（如 `Network Failed to fetch`），
+ *    旧的字面相等**结构性打不中** ⇒ 屏幕上留下整句英文原文，且重试通道一起消失；
+ * 2. 调用方可设 `timeoutErrorMessage`（axios 允许）⇒ 文案里没有 "timeout" ⇒ 既不翻译也不给重试；
+ * 3. 改文案 = 改判定，而"这次失败能不能重来"与界面用什么词无关（AGENTS ㉘/㉓：判定要读事实）。
+ *
+ * 现在只读 `error.code` 与"有没有 response/status"这些事实，文案匹配降级为**兜底**
+ * （旧 axios 与自定义错误仍能走通），并由 `classifyTransportFailure` 给纯函数出口，
+ * 于是这族判定可以被单测逐条证伪，而不是只能靠拼一条 toast 文本反推。
+ */
+export type TransportFailureKind = 'network' | 'timeout' | 'statusText'
+
+export function classifyTransportFailure(error: {
+  code?: string
+  message?: string
+  response?: { status?: number }
+}): TransportFailureKind | undefined {
+  const text = typeof error.message === 'string' ? error.message : ''
+  const code = error.code
+  // 超时：XHR 适配器默认发 `ECONNABORTED`（`transitional.clarifyTimeoutError` 打开才是 `ETIMEDOUT`），
+  // node http 适配器同样发 `ECONNABORTED`（并带 `errno: 'ETIMEDOUT'`）⇒ 两个都认。
+  if (code === AxiosError.ECONNABORTED || code === AxiosError.ETIMEDOUT || text.includes('timeout')) return 'timeout'
+  // 网络不可达：`ERR_NETWORK` 是事实，`'Network Error'` 只是它最常见的那副文本。
+  if (code === AxiosError.ERR_NETWORK || text === 'Network Error') return 'network'
+  if (typeof error.response?.status === 'number' && text.includes('Request failed with status code')) {
+    return 'statusText'
+  }
+  return undefined
 }
 
 // 创建axios实例
@@ -467,28 +507,44 @@ service.interceptors.response.use(
       errorHub.report('error', 'api', backendMsg || t('common.serviceUnavailable'), traceId)
       return Promise.reject(attachTraceId(error, traceId))
     }
+    // b151 #22：分族读事实（见 `classifyTransportFailure` 的立案说明），文案匹配只作兜底。
+    // `canRetry` 现在判的是"这一族失败能不能重来"，不再判"翻译出来的句子长得对不对"。
+    const transportKind = classifyTransportFailure(error)
     let { message } = error
-    if (message == 'Network Error') {
+    if (transportKind === 'network') {
       message = t('common.backendConnectionError')
-    } else if (message && message.includes('timeout')) {
+    } else if (transportKind === 'timeout') {
       message = t('common.requestTimeout')
-    } else if (message && message.includes('Request failed with status code')) {
-      message = t('common.requestError', { code: message.slice(-3) })
+    } else if (transportKind === 'statusText') {
+      // 状态码取 `error.response.status` 这个事实，而不是 `message.slice(-3)`——
+      // 后者依赖 axios 的措辞恰好把数字放在末尾（只有三位数才成立）
+      message = t('common.requestError', { code: String(httpStatus) })
     }
     // U4 优化：网络错误/超时提供重试按钮，避免用户只能刷新页面
     // 仅对 GET 请求提供重试，避免非幂等请求（POST/PUT/DELETE）重复提交导致数据重复
     const method = (error.config?.method || '').toLowerCase()
-    const canRetry =
-      (message === t('common.backendConnectionError') || message === t('common.requestTimeout')) && method === 'get'
+    const canRetry = (transportKind === 'network' || transportKind === 'timeout') && method === 'get'
     if (canRetry && error.config) {
-      // 可重试的网络错误保留单条交互提示（含重试按钮），其余并入聚合弹窗
-      ElMessage({
+      // 可重试的网络错误保留单条交互提示（含重试通道），其余并入聚合弹窗
+      const retryConfig = error.config
+      // b151 #22：这一族**只进面板、不再弹一条**（`record` 的既定用途就是"已有独立提示的场景复用"）。
+      // 改造前它连 record 都没有 ⇒ 同一句"每一个失败出口都要进 errorHub"的纪律在这一支漏了一个出口：
+      // 网络错误只活在那条 8 秒的 toast 里，前端问题面板与追踪号闭环都看不见它，
+      // 运维收到的症状因此是"有时候接口没数据"，无从归因（b124 的失败可见面在监控面上的断面）。
+      errorHub.record('error', 'api', message, traceId)
+      // 整条消息体就是点击区：`onClick` 走 Element Plus 的**透传通道**（库里没声明但确实消费，
+      // 三条取证写在 `src/types/element-plus-fallthrough.d.ts`）。
+      // `customClass` 负责把"这块能点"说到脸上——文案写着「点击此处重试」却没有任何可点击的样子，
+      // 用户只能靠读字运气发现（㊺"不可观测的成功"在观感面上的形态：这里连失败都不会被看见）。
+      const handler = ElMessage({
         message: t('common.retryHint', { message: message + traceSuffix }),
         type: 'error',
         duration: 8000,
+        customClass: 'cursor-pointer',
         onClick: () => {
-          // 重新发起原请求
-          service(error.config as AxiosRequestConfig).catch(() => {})
+          // 点击即收起：留着一条"可重试"的旧提示，人会以为上一次没生效而反复点
+          handler.close()
+          service(retryConfig).catch(() => {})
         }
       })
     } else {
@@ -535,7 +591,12 @@ service.interceptors.response.use(undefined, (error: unknown) => {
  */
 export function download(
   url: string,
-  params: Record<string, unknown>,
+  // `object` 而不是 `Record<string, unknown>`：TS 不给**接口**类型隐式索引签名，
+  // 所以页面把自己声明的查询对象（`ConfigQueryParams extends PageDomain` 这类接口）交进来时
+  // 会报"不可分配"——那不是页面的错，是这条形参类型表达不了"任何可枚举对象"这件事。
+  // 序列化侧 `transParams` 只走 `Object.keys` + 逐值 `typeof` 分流，对索引签名没有要求；
+  // 改成 `object` 仍然拒绝字符串/数字这类非对象载荷，约束没有放松。
+  params: object,
   filename: string,
   config?: AxiosRequestConfig
 ): Promise<boolean> {

@@ -39,14 +39,27 @@ vi.mock('@/plugins/cache', () => ({
   default: hoisted.cache
 }))
 
-import useTagsViewStore from './tagsView'
+import useTagsViewStore, { viewKeepAliveName } from './tagsView'
 import type { View } from './tagsView'
 
+/**
+ * 夹具形状 = 生产形状（AGENTS ㉓）：真实调用点 `TagsView/index.vue:327` 传的是**实时路由**，
+ * 它带着 `matched`（父级 Layout 记录 + 叶子页面记录，叶子的 `components.default` 已被
+ * Vue Router 换成解析后的 SFC 对象）。keep-alive 的缓存身份只能从这里读出来，
+ * 所以夹具必须造出这一层，而不是把名字直接写在 `view.name` 上——
+ * 后者正是 b151 那个 bug 的形状（路由名与组件名共用一个字段）。
+ */
 function makeView(overrides: Partial<View> & { path: string }): View {
+  const name = (overrides as { name?: string }).name
+  const matched = [
+    { components: { default: { name: 'Layout' } } },
+    ...(name ? [{ components: { default: { name } } }] : [])
+  ]
   return {
     meta: {},
+    matched,
     ...overrides
-  } as View
+  } as unknown as View
 }
 
 describe('store/modules/tagsView', () => {
@@ -350,5 +363,90 @@ describe('store/modules/tagsView', () => {
     store.addView(makeView({ path: '/a', name: 'A', fullPath: '/a', meta: { title: 'Alpha' } }))
     expect(hoisted.cache.local.setJSON).not.toHaveBeenCalled()
     expect(errorHub.issues).toEqual([])
+  })
+})
+
+/**
+ * b151：keep-alive 的缓存身份必须来自**组件自己的 name**，不是路由名。
+ *
+ * 立项证据（盘上，不是推断）：b151 的一次性真机探针在 :8080 上读到（取证件不入库，读数记于台账 b151 §1）
+ * `cachedViews = ["system-user","system-dict"]`（路由名，kebab），而
+ * `route.matched.at(-1).components.default.name = "User"`（SFC 名，PascalCase）；
+ * user → dict → user 的 SPA 往返后，页面根节点上先前挂的 expando 读不到 ⇒ 实例被重建。
+ * 也就是说 `AppMain.vue` 那句 `<keep-alive :include="cachedViews">` 从来一个都没命中过，
+ * 菜单上那个「是否缓存」开关（运行库 61 个菜单页 `is_cache` 实测全为 0=要缓存）其实什么都没决定。
+ */
+describe('store/modules/tagsView — keep-alive 缓存身份（b151）', () => {
+  beforeEach(() => {
+    Pinia.setActivePinia(Pinia.createPinia())
+  })
+
+  it('viewKeepAliveName 取路由叶子的组件名，并跳过 Layout / ParentView', () => {
+    const leaf = makeView({ path: '/system/user', name: 'User', fullPath: '/system/user' })
+    expect(viewKeepAliveName(leaf)).toBe('User')
+    expect(viewKeepAliveName(makeView({ path: '/p', name: 'ParentView', fullPath: '/p' }))).toBe(undefined)
+    // 只有 Layout 一条记录（父级目录路由）⇒ 没有页面身份，不得把壳层名当缓存键
+    expect(viewKeepAliveName(makeView({ path: '/only', fullPath: '/only' }))).toBe(undefined)
+    expect(viewKeepAliveName(undefined)).toBe(undefined)
+  })
+
+  it('登记进 cachedViews 的是组件名，**路由名不得在册**（这条就是原 bug）', () => {
+    const store = useTagsViewStore()
+    // 真实形状：route.name 是 kebab（后端 getRouters 按 path 派生），组件名是 PascalCase
+    const view = {
+      path: '/system/user',
+      name: 'system-user',
+      fullPath: '/system/user',
+      meta: {},
+      matched: [{ components: { default: { name: 'Layout' } } }, { components: { default: { name: 'User' } } }]
+    } as unknown as View
+    store.addView(view)
+    expect(store.cachedViews).toEqual(['User'])
+    expect(store.cachedViews).not.toContain('system-user')
+    expect(store.visitedViews[0].keepAliveName).toBe('User')
+  })
+
+  it('组件名取不到时**不登记**，也不得回落到路由名（回落等于把 bug 写回去）', () => {
+    const store = useTagsViewStore()
+    const view = {
+      path: '/system/orphan',
+      name: 'system-orphan',
+      fullPath: '/system/orphan',
+      meta: {},
+      matched: [{ components: { default: { name: 'Layout' } } }]
+    } as unknown as View
+    store.addView(view)
+    expect(store.cachedViews).toEqual([])
+  })
+
+  it('noCache 的页不得进缓存名单（开关这次真的有效）', () => {
+    const store = useTagsViewStore()
+    store.addView(makeView({ path: '/nc', name: 'Nc', fullPath: '/nc', meta: { noCache: true } }))
+    expect(store.cachedViews).toEqual([])
+    store.addView(makeView({ path: '/c', name: 'C', fullPath: '/c', meta: {} }))
+    expect(store.cachedViews).toEqual(['C'])
+  })
+
+  it('关标签必须回收缓存：解析身份排在删 visitedViews **之前**（顺序锁）', () => {
+    const store = useTagsViewStore()
+    const v = makeView({ path: '/a', name: 'A', fullPath: '/a' })
+    store.addView(v)
+    expect(store.cachedViews).toEqual(['A'])
+    // 传入的是"只剩 path"的普通对象（生产里从持久化恢复或从右键菜单来就是这个形状）：
+    // 若解析排在 delVisitedView 之后，同 path 的条目已经没了 ⇒ 键找不回，缓存永久残留。
+    store.delView({ path: '/a', fullPath: '/a', meta: {} } as View)
+    expect(store.cachedViews).toEqual([])
+  })
+
+  it('持久化后的条目再点一次：同 path 更新而不新增，且身份不丢', () => {
+    const store = useTagsViewStore()
+    store.addVisitedView(makeView({ path: '/r', name: 'R', fullPath: '/r' }))
+    store.addCachedView(makeView({ path: '/r', name: 'R', fullPath: '/r' }))
+    // 从 localStorage 恢复回来的对象没有 matched，只有登记的 keepAliveName
+    const restored = { path: '/r', fullPath: '/r', meta: {}, keepAliveName: 'R' } as View
+    expect(viewKeepAliveName(restored)).toBe('R')
+    store.delView(restored)
+    expect(store.cachedViews).toEqual([])
+    expect(store.visitedViews).toEqual([])
   })
 })

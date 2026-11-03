@@ -2,6 +2,10 @@
   <!-- eslint-disable vue/no-mutating-props -->
   <div class="right-board">
     <el-tabs v-model="currentTab" stretch class="center-tabs">
+      <!-- v-model 留在这里是对的：`currentTab` 只是**本面板的视图状态**，不进生成代码，
+           所以它的值域就取控件自己的 `TabPaneName`（见 script 里的显式声明），
+           不需要像配置项那样做域校验。 -->
+
       <el-tab-pane :label="t('build.rightPanel.tabField')" name="field" />
       <el-tab-pane :label="t('build.rightPanel.tabForm')" name="form" />
     </el-tabs>
@@ -93,7 +97,15 @@
               />
             </el-form-item>
             <el-form-item v-if="activeData.span !== undefined" :label="t('build.rightPanel.label.span')">
-              <el-slider v-model="activeData.span" :max="24" :min="1" :marks="{ 12: '' }" @change="spanChange" />
+              <!-- 滑块载荷声明是 `Arrayable<number>`（拖动中的数组形态也会发出来），
+                   而 span 只能是 1..24 的一个数：读写各走一次归一，数组/空值不写入。 -->
+              <el-slider
+                :model-value="asNumber(activeData.span)"
+                :max="24"
+                :min="1"
+                :marks="{ 12: '' }"
+                @change="onSpanChange"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.layout === 'rowFormItem'" :label="t('build.rightPanel.label.gutter')">
               <el-input-number
@@ -115,7 +127,10 @@
               </el-select>
             </el-form-item>
             <el-form-item v-if="activeData.align !== undefined" :label="t('build.rightPanel.label.align')">
-              <el-radio-group v-model="activeData.align">
+              <el-radio-group
+                :model-value="activeData.align"
+                @update:model-value="assignDomain(activeData, 'align', $event, ALIGN_OPTIONS)"
+              >
                 <el-radio-button value="top">top</el-radio-button>
                 <el-radio-button value="middle">middle</el-radio-button>
                 <el-radio-button value="bottom">bottom</el-radio-button>
@@ -123,7 +138,8 @@
             </el-form-item>
             <el-form-item v-if="activeData.labelWidth !== undefined" :label="t('build.rightPanel.label.labelWidth')">
               <el-input
-                v-model.number="activeData.labelWidth"
+                :model-value="asNumber(activeData.labelWidth)"
+                @input="activeData.labelWidth = asNumber($event)"
                 type="number"
                 :placeholder="t('build.rightPanel.ph.labelWidth')"
                 :aria-label="t('build.rightPanel.ph.labelWidth')"
@@ -142,27 +158,32 @@
             </el-form-item>
             <el-form-item v-if="activeData.vModel !== undefined" :label="t('build.rightPanel.label.defaultValue')">
               <el-input
-                :value="setDefaultValue(activeData.defaultValue)"
+                :model-value="setDefaultValue(activeData.defaultValue)"
                 :placeholder="t('build.rightPanel.ph.defaultValue')"
                 @input="onDefaultValueInput"
                 :aria-label="t('build.rightPanel.ph.defaultValue')"
               />
             </el-form-item>
+            <!-- `activeData` 是带索引签名的 `BuildNodeData`（动态配置项，键与类型由
+                 utils/generator/config.js 的配置表决定），按键取值的静态类型只能是 `unknown`。
+                 这里与下面 format 一处的读写都走 `asNumber` / `asString` 这一对归一，
+                 而不是在模板里写 `as number | undefined`：后者除了是断言，还会被
+                 `vue/no-deprecated-filter` 读成 Vue2 的管道过滤器（实测报 3 条 error）。 -->
             <el-form-item v-if="activeData.tag === 'el-checkbox-group'" :label="t('build.rightPanel.label.minChecked')">
               <el-input-number
-                :value="activeData.min"
+                :model-value="asNumber(activeData.min)"
                 :min="0"
                 :placeholder="t('build.rightPanel.ph.minChecked')"
-                @input="activeData.min = $event ? $event : undefined"
+                @input="activeData.min = asNumber($event)"
                 :aria-label="t('build.rightPanel.ph.minChecked')"
               />
             </el-form-item>
             <el-form-item v-if="activeData.tag === 'el-checkbox-group'" :label="t('build.rightPanel.label.maxChecked')">
               <el-input-number
-                :value="activeData.max"
+                :model-value="asNumber(activeData.max)"
                 :min="0"
                 :placeholder="t('build.rightPanel.ph.maxChecked')"
-                @input="activeData.max = $event ? $event : undefined"
+                @input="activeData.max = asNumber($event)"
                 :aria-label="t('build.rightPanel.ph.maxChecked')"
               />
             </el-form-item>
@@ -269,7 +290,10 @@
               v-if="activeData.tag === 'el-input-number'"
               :label="t('build.rightPanel.label.controlsPosition')"
             >
-              <el-radio-group v-model="activeData['controls-position']">
+              <el-radio-group
+                :model-value="activeData['controls-position']"
+                @update:model-value="assignDomain(activeData, 'controls-position', $event, CONTROLS_POSITION_OPTIONS)"
+              >
                 <el-radio-button value="">
                   {{ t('build.rightPanel.radio.controlsDefault') }}
                 </el-radio-button>
@@ -280,7 +304,8 @@
             </el-form-item>
             <el-form-item v-if="activeData.maxlength !== undefined" :label="t('build.rightPanel.label.maxLength')">
               <el-input
-                v-model="activeData.maxlength"
+                :model-value="asString(activeData.maxlength)"
+                @input="activeData.maxlength = asString($event)"
                 :placeholder="t('build.rightPanel.ph.maxLength')"
                 :aria-label="t('build.rightPanel.ph.maxLength')"
               >
@@ -315,7 +340,7 @@
               :label="t('build.rightPanel.label.activeValue')"
             >
               <el-input
-                :value="setDefaultValue(activeData['active-value'])"
+                :model-value="setDefaultValue(activeData['active-value'])"
                 :placeholder="t('build.rightPanel.ph.activeValue')"
                 @input="onSwitchValueInput($event, 'active-value')"
                 :aria-label="t('build.rightPanel.ph.activeValue')"
@@ -326,7 +351,7 @@
               :label="t('build.rightPanel.label.inactiveValue')"
             >
               <el-input
-                :value="setDefaultValue(activeData['inactive-value'])"
+                :model-value="setDefaultValue(activeData['inactive-value'])"
                 :placeholder="t('build.rightPanel.ph.inactiveValue')"
                 :maxlength="100"
                 @input="onSwitchValueInput($event, 'inactive-value')"
@@ -373,7 +398,8 @@
             </el-form-item>
             <el-form-item v-if="activeData.fileSize !== undefined" :label="t('build.rightPanel.label.fileSize')">
               <el-input
-                v-model.number="activeData.fileSize"
+                :model-value="asNumber(activeData.fileSize)"
+                @input="activeData.fileSize = asNumber($event)"
                 :placeholder="t('build.rightPanel.ph.fileSize')"
                 :aria-label="t('build.rightPanel.ph.fileSize')"
               >
@@ -399,7 +425,11 @@
               />
             </el-form-item>
             <el-form-item v-if="activeData['list-type'] !== undefined" :label="t('build.rightPanel.label.listType')">
-              <el-radio-group v-model="activeData['list-type']" size="small">
+              <el-radio-group
+                :model-value="activeData['list-type']"
+                size="small"
+                @update:model-value="assignDomain(activeData, 'list-type', $event, LIST_TYPE_OPTIONS)"
+              >
                 <el-radio-button value="text">text</el-radio-button>
                 <el-radio-button value="picture">picture</el-radio-button>
                 <el-radio-button value="picture-card">picture-card</el-radio-button>
@@ -437,22 +467,23 @@
             </el-form-item>
             <el-form-item v-if="activeData.format !== undefined" :label="t('build.rightPanel.label.format')">
               <el-input
-                :value="activeData.format"
+                :model-value="asString(activeData.format)"
                 :placeholder="t('build.rightPanel.ph.format')"
                 :maxlength="100"
                 @input="setTimeValue($event)"
                 :aria-label="t('build.rightPanel.ph.format')"
               />
             </el-form-item>
-            <template v-if="['el-checkbox-group', 'el-radio-group', 'el-select'].indexOf(activeData.tag) > -1">
+            <!-- `tag` 在类型层是可选的（布局容器不带它），而 `indexOf` 只接受 string：
+                 先判存在再比，而不是把 `undefined` 塞进去让类型层闭眼。 -->
+            <template
+              v-if="
+                activeData.tag !== undefined &&
+                ['el-checkbox-group', 'el-radio-group', 'el-select'].indexOf(activeData.tag) > -1
+              "
+            >
               <el-divider>{{ t('build.rightPanel.options') }}</el-divider>
-              <draggable
-                :list="activeData.options"
-                :animation="340"
-                group="selectItem"
-                handle=".option-drag"
-                item-key="label"
-              >
+              <draggable v-bind="optionSortable" :list="activeData.options" item-key="label">
                 <template #item="{ element, index }">
                   <div :key="element.label" class="select-item flex border border-dashed box-border">
                     <div
@@ -469,7 +500,7 @@
                     <el-input
                       :placeholder="t('build.rightPanel.ph.optionValue')"
                       size="small"
-                      :value="element.value"
+                      :model-value="element.value"
                       @input="setOptionValue(element, $event)"
                       :aria-label="t('build.rightPanel.ph.optionValue')"
                     />
@@ -479,9 +510,9 @@
                       tabindex="0"
                       :aria-label="t('common.delete')"
                       :title="t('common.delete')"
-                      @click="activeData.options.splice(index, 1)"
-                      @keydown.enter.prevent="activeData.options.splice(index, 1)"
-                      @keydown.space.prevent="activeData.options.splice(index, 1)"
+                      @click="activeData.options?.splice(index, 1)"
+                      @keydown.enter.prevent="activeData.options?.splice(index, 1)"
+                      @keydown.space.prevent="activeData.options?.splice(index, 1)"
                     >
                       <el-icon>
                         <Remove />
@@ -498,10 +529,14 @@
               <el-divider />
             </template>
 
-            <template v-if="['el-cascader'].indexOf(activeData.tag) > -1">
+            <template v-if="activeData.tag !== undefined && ['el-cascader'].indexOf(activeData.tag) > -1">
               <el-divider>{{ t('build.rightPanel.options') }}</el-divider>
               <el-form-item :label="t('build.rightPanel.label.dataType')">
-                <el-radio-group v-model="activeData.dataType" size="small">
+                <el-radio-group
+                  :model-value="activeData.dataType"
+                  size="small"
+                  @update:model-value="assignDomain(activeData, 'dataType', $event, DATA_TYPE_OPTIONS)"
+                >
                   <el-radio-button value="dynamic">
                     {{ t('build.rightPanel.radio.dataTypeDynamic') }}
                   </el-radio-button>
@@ -552,7 +587,10 @@
             </template>
 
             <el-form-item v-if="activeData.optionType !== undefined" :label="t('build.rightPanel.label.optionType')">
-              <el-radio-group v-model="activeData.optionType">
+              <el-radio-group
+                :model-value="activeData.optionType"
+                @update:model-value="assignDomain(activeData, 'optionType', $event, OPTION_TYPE_OPTIONS)"
+              >
                 <el-radio-button value="default">
                   {{ t('build.rightPanel.radio.optionDefault') }}
                 </el-radio-button>
@@ -574,26 +612,50 @@
               <el-color-picker v-model="activeData['inactive-color']" />
             </el-form-item>
 
+            <!-- 开关类配置项一律 `:model-value` + `assignSwitch`（写侧唯一出口，见 activeValue.ts）：
+                 el-switch 声明的载荷是 `boolean | string | number`，`v-model` 会把后两种也写进配置，
+                 而生成器与 `html.js` 只按布尔语义产出 `:allow-half="true"` 这类代码。 -->
             <el-form-item v-if="activeData['allow-half'] !== undefined" :label="t('build.rightPanel.label.allowHalf')">
-              <el-switch v-model="activeData['allow-half']" />
+              <el-switch
+                :model-value="asBoolean(activeData['allow-half'])"
+                @update:model-value="assignSwitch(activeData, 'allow-half', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData['show-text'] !== undefined" :label="t('build.rightPanel.label.showText')">
-              <el-switch v-model="activeData['show-text']" @change="rateTextChange" />
+              <el-switch
+                :model-value="asBoolean(activeData['show-text'])"
+                @update:model-value="assignSwitch(activeData, 'show-text', $event)"
+                @change="rateTextChange"
+              />
             </el-form-item>
             <el-form-item v-if="activeData['show-score'] !== undefined" :label="t('build.rightPanel.label.showScore')">
-              <el-switch v-model="activeData['show-score']" @change="rateScoreChange" />
+              <el-switch
+                :model-value="asBoolean(activeData['show-score'])"
+                @update:model-value="assignSwitch(activeData, 'show-score', $event)"
+                @change="rateScoreChange"
+              />
             </el-form-item>
             <el-form-item v-if="activeData['show-stops'] !== undefined" :label="t('build.rightPanel.label.showStops')">
-              <el-switch v-model="activeData['show-stops']" />
+              <el-switch
+                :model-value="asBoolean(activeData['show-stops'])"
+                @update:model-value="assignSwitch(activeData, 'show-stops', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.range !== undefined" :label="t('build.rightPanel.label.range')">
-              <el-switch v-model="activeData.range" @change="rangeChange" />
+              <el-switch
+                :model-value="asBoolean(activeData.range)"
+                @update:model-value="assignSwitch(activeData, 'range', $event)"
+                @change="rangeChange"
+              />
             </el-form-item>
             <el-form-item
               v-if="activeData.border !== undefined && activeData.optionType === 'default'"
               :label="t('build.rightPanel.label.border')"
             >
-              <el-switch v-model="activeData.border" />
+              <el-switch
+                :model-value="asBoolean(activeData.border)"
+                @update:model-value="assignSwitch(activeData, 'border', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.tag === 'el-color-picker'" :label="t('build.rightPanel.label.colorFormat')">
               <el-select
@@ -618,7 +680,10 @@
               "
               :label="t('build.rightPanel.label.size')"
             >
-              <el-radio-group v-model="activeData.size">
+              <el-radio-group
+                :model-value="activeData.size"
+                @update:model-value="assignDomain(activeData, 'size', $event, NODE_SIZE_OPTIONS)"
+              >
                 <el-radio-button value="large">
                   {{ t('build.rightPanel.radio.sizeLarge') }}
                 </el-radio-button>
@@ -634,49 +699,92 @@
               v-if="activeData['show-word-limit'] !== undefined"
               :label="t('build.rightPanel.label.showWordLimit')"
             >
-              <el-switch v-model="activeData['show-word-limit']" />
+              <el-switch
+                :model-value="asBoolean(activeData['show-word-limit'])"
+                @update:model-value="assignSwitch(activeData, 'show-word-limit', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.tag === 'el-input-number'" :label="t('build.rightPanel.label.stepStrictly')">
-              <el-switch v-model="activeData['step-strictly']" />
+              <el-switch
+                :model-value="asBoolean(activeData['step-strictly'])"
+                @update:model-value="assignSwitch(activeData, 'step-strictly', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.tag === 'el-cascader'" :label="t('build.rightPanel.label.multipleCascade')">
-              <el-switch v-model="activeData.props.props.multiple" />
+              <el-switch
+                :model-value="asBoolean(activeData.props?.props?.multiple)"
+                @update:model-value="onCascadeMultiple"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.tag === 'el-cascader'" :label="t('build.rightPanel.label.showAllLevels')">
-              <el-switch v-model="activeData['show-all-levels']" />
+              <el-switch
+                :model-value="asBoolean(activeData['show-all-levels'])"
+                @update:model-value="assignSwitch(activeData, 'show-all-levels', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.tag === 'el-cascader'" :label="t('build.rightPanel.label.filterable')">
-              <el-switch v-model="activeData.filterable" />
+              <el-switch
+                :model-value="asBoolean(activeData.filterable)"
+                @update:model-value="assignSwitch(activeData, 'filterable', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.clearable !== undefined" :label="t('build.rightPanel.label.clearable')">
-              <el-switch v-model="activeData.clearable" />
+              <el-switch
+                :model-value="asBoolean(activeData.clearable)"
+                @update:model-value="assignSwitch(activeData, 'clearable', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.showTip !== undefined" :label="t('build.rightPanel.label.showTip')">
-              <el-switch v-model="activeData.showTip" />
+              <el-switch
+                :model-value="asBoolean(activeData.showTip)"
+                @update:model-value="assignSwitch(activeData, 'showTip', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.multiple !== undefined" :label="t('build.rightPanel.label.multiple')">
-              <el-switch v-model="activeData.multiple" />
+              <el-switch
+                :model-value="asBoolean(activeData.multiple)"
+                @update:model-value="assignSwitch(activeData, 'multiple', $event)"
+              />
             </el-form-item>
             <el-form-item
               v-if="activeData['auto-upload'] !== undefined"
               :label="t('build.rightPanel.label.autoUpload')"
             >
-              <el-switch v-model="activeData['auto-upload']" />
+              <el-switch
+                :model-value="asBoolean(activeData['auto-upload'])"
+                @update:model-value="assignSwitch(activeData, 'auto-upload', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.readonly !== undefined" :label="t('build.rightPanel.label.readonly')">
-              <el-switch v-model="activeData.readonly" />
+              <el-switch
+                :model-value="asBoolean(activeData.readonly)"
+                @update:model-value="assignSwitch(activeData, 'readonly', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.disabled !== undefined" :label="t('build.rightPanel.label.disabled')">
-              <el-switch v-model="activeData.disabled" />
+              <el-switch
+                :model-value="asBoolean(activeData.disabled)"
+                @update:model-value="assignSwitch(activeData, 'disabled', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.tag === 'el-select'" :label="t('build.rightPanel.label.filterableSelect')">
-              <el-switch v-model="activeData.filterable" />
+              <el-switch
+                :model-value="asBoolean(activeData.filterable)"
+                @update:model-value="assignSwitch(activeData, 'filterable', $event)"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.tag === 'el-select'" :label="t('build.rightPanel.label.multipleSelect')">
-              <el-switch v-model="activeData.multiple" @change="multipleChange" />
+              <el-switch
+                :model-value="asBoolean(activeData.multiple)"
+                @update:model-value="assignSwitch(activeData, 'multiple', $event)"
+                @change="multipleChange"
+              />
             </el-form-item>
             <el-form-item v-if="activeData.required !== undefined" :label="t('build.rightPanel.label.required')">
-              <el-switch v-model="activeData.required" />
+              <el-switch
+                :model-value="asBoolean(activeData.required)"
+                @update:model-value="assignSwitch(activeData, 'required', $event)"
+              />
             </el-form-item>
 
             <template v-if="activeData.layoutTree">
@@ -704,9 +812,9 @@
                   tabindex="0"
                   :aria-label="t('common.delete')"
                   :title="t('common.delete')"
-                  @click="activeData.regList.splice(index, 1)"
-                  @keydown.enter.prevent="activeData.regList.splice(index, 1)"
-                  @keydown.space.prevent="activeData.regList.splice(index, 1)"
+                  @click="activeData.regList?.splice(index, 1)"
+                  @keydown.enter.prevent="activeData.regList?.splice(index, 1)"
+                  @keydown.space.prevent="activeData.regList?.splice(index, 1)"
                 >
                   <el-icon>
                     <Close />
@@ -742,7 +850,7 @@
         </Transition>
       </el-scrollbar>
     </div>
-    <icons-dialog v-model="iconsVisible" :current="activeData[currentIconModel]" @select="setIcon" />
+    <icons-dialog v-model="iconsVisible" :current="currentIconName" @select="setIcon" />
     <treeNode-dialog v-model="dialogVisible" @commit="addNode" />
   </div>
 </template>
@@ -752,6 +860,10 @@
 // 表单构建器属性面板：Vue 2 风格直接修改 props，activeData 用 BuildNodeData 最小约束
 // （动态字段经索引签名放行，就地修改为既有且有意设计，见 types.ts 说明）。
 import draggable from 'vuedraggable'
+// 选项列表的拖拽转发项（`animation` / `group` / `handle` 经 `$attrs` 交给 `Sortable.create()`，
+// 不在库的 props 里）。值域只取 `sortablejs` 的 `SortableOptions` 这一份——为什么不再由
+// `global.d.ts` 里的 `declare module 'vuedraggable'` 提供，见 `tool/build/index.vue::panelSortable` 的注释。
+import type { SortableOptions } from 'sortablejs'
 import { isNumberStr } from '@/utils/index'
 import IconsDialog from './IconsDialog.vue'
 import TreeNodeDialog from './TreeNodeDialog.vue'
@@ -766,6 +878,15 @@ import {
 } from './rightPanelOptions'
 import { inputComponents, selectComponents } from '@/utils/generator/config'
 import { useTreeNode } from './useTreeNode'
+import { asBoolean, asNumber, asString, assignDomain, assignSwitch } from './activeValue'
+import {
+  ALIGN_OPTIONS,
+  CONTROLS_POSITION_OPTIONS,
+  DATA_TYPE_OPTIONS,
+  LIST_TYPE_OPTIONS,
+  NODE_SIZE_OPTIONS,
+  OPTION_TYPE_OPTIONS
+} from './types'
 import type { BuildFormConf, BuildNodeData } from './types'
 
 const { t } = useI18n()
@@ -777,10 +898,22 @@ const props = defineProps<{
   formConf: BuildFormConf
 }>()
 
+/** 选项列表（checkbox/radio/select 的候选项）拖拽排序的转发项，与改造前的模板属性逐字等价 */
+const optionSortable: SortableOptions = {
+  animation: 340,
+  group: 'selectItem',
+  handle: '.option-drag'
+}
+
 const data = reactive({
-  currentTab: 'field',
+  // 页签是**本面板的视图状态**（不进生成代码），所以值域就取控件自己的 `TabPaneName`；
+  // 裸写字面量会被推断成 `'field'`，el-tabs 写侧的 `string | number` 就接不上了。
+  currentTab: 'field' as string | number,
   iconsVisible: false,
-  currentIconModel: null,
+  // 图标对话框当前绑定的字段名（`v-model` 对应的键）。原先写成裸 `null`，`reactive` 把它的类型
+  // 推断成 `null` ⇒ 后面 `currentIconModel.value = model` 与 `activeData[currentIconModel]`
+  // 一条都过不了 `vue-tsc`（本轮报错把它暴露出来）。显式给 `string | null` 才是这里的真实语义。
+  currentIconModel: null as string | null,
   dateTypeOptions: createDateTypeOptions((key) => t(key)),
   dateRangeTypeOptions: createDateRangeTypeOptions((key) => t(key)),
   colorFormatOptions: createColorFormatOptions(),
@@ -810,6 +943,15 @@ const documentLink = computed<string>(
   () => props.activeData.document || 'https://element-plus.org/zh-CN/guide/installation'
 )
 
+// 打开图标对话框时那个字段的**当前值**（用来高亮已选图标）。图标类字段（`prefix-icon` /
+// `suffix-icon` / `active-text`）在配置表里播种为字符串，`setIcon` 也只写字符串；
+// 这里仍走 `asString` 而不是断言：手工导入的配置里那个键可能是任何形状，
+// 断言只骗过编译器，归一函数在"形状不对"时给出可预期的 undefined（选择框显示为空）。
+const currentIconName = computed<string | undefined>(() => {
+  const model = currentIconModel.value
+  return model === null ? undefined : asString(props.activeData[model])
+})
+
 const dateOptions = computed(() => {
   if (props.activeData.type !== undefined && props.activeData.tag === 'el-date-picker') {
     if (props.activeData['start-placeholder'] === undefined) {
@@ -822,7 +964,7 @@ const dateOptions = computed(() => {
 
 const tagList = ref(createTagList((key) => t(key)))
 
-const emit = defineEmits(['tag-change'])
+const emit = defineEmits<{ 'tag-change': [target: BuildNodeData] }>()
 
 function addReg(): void {
   if (!props.activeData.regList) {
@@ -846,7 +988,11 @@ function addSelectItem(): void {
 function addTreeItem(): void {
   idGlobal.value++
   dialogVisible.value = true
-  currentNode.value = props.activeData.options
+  // 必须是 `options` **这一个数组引用**：TreeNodeDialog 提交后 addNode() 往它 push，
+  // 写成 `?? []` 会在缺键时把新节点推进一个临时数组（看着加上了、刷新就没）。
+  // 级联模板始终播种了 options，缺键只可能来自手工导入的配置——此时保持 null，
+  // 由 addNode() 的失败分支给出可见提示（见 useTreeNode.ts）。
+  currentNode.value = props.activeData.options ?? null
 }
 
 function setOptionValue(item: { value: unknown }, val: string): void {
@@ -893,28 +1039,43 @@ function setTimeValue(val: string, type?: string): void {
   props.activeData.format = val
 }
 
-function spanChange(val: number): void {
-  props.formConf.span = val
+function onSpanChange(val: unknown): void {
+  const span = asNumber(val)
+  // 域外载荷（数组 / 空值 / 非数字）一律不写：把"形状不对"折成一个数字，
+  // 配置里就会出现屏幕上没有的栅格宽度。
+  if (span === undefined) return
+  props.activeData.span = span
+  props.formConf.span = span
 }
 
-function multipleChange(val: boolean): void {
-  props.activeData.defaultValue = val ? [] : ''
+function multipleChange(val: unknown): void {
+  const bool = asBoolean(val)
+  if (bool === undefined) return
+  props.activeData.defaultValue = bool ? [] : ''
+}
+
+/** 级联「多选」藏在 `props.props` 两层里：取不到那一层就不写，而不是凭空造一个对象 */
+function onCascadeMultiple(val: unknown): void {
+  const holder = props.activeData.props?.props
+  if (holder) assignSwitch(holder, 'multiple', val)
 }
 
 function dateTypeChange(val: string): void {
   setTimeValue(dateTimeFormat[val], val)
 }
 
-function rangeChange(val: boolean): void {
-  props.activeData.defaultValue = val ? [props.activeData.min, props.activeData.max] : props.activeData.min
+function rangeChange(val: unknown): void {
+  const bool = asBoolean(val)
+  if (bool === undefined) return
+  props.activeData.defaultValue = bool ? [props.activeData.min, props.activeData.max] : props.activeData.min
 }
 
-function rateTextChange(val: boolean): void {
-  if (val) props.activeData['show-score'] = false
+function rateTextChange(val: unknown): void {
+  if (asBoolean(val)) props.activeData['show-score'] = false
 }
 
-function rateScoreChange(val: boolean): void {
-  if (val) props.activeData['show-text'] = false
+function rateScoreChange(val: unknown): void {
+  if (asBoolean(val)) props.activeData['show-text'] = false
 }
 
 function colorFormatChange(val: string): void {

@@ -46,15 +46,13 @@ const values = computed<(string | number)[]>(() => {
 })
 
 const unmatchArray = computed<(string | number)[]>(() => {
-  if (value === null || typeof value === 'undefined' || value === '' || !Array.isArray(options) || options.length === 0)
-    return []
-  const result: (string | number)[] = []
-  values.value.forEach((item: string | number) => {
-    if (!options?.some((v: DictOption) => String(v.value) === String(item))) {
-      result.push(item)
-    }
-  })
-  return result
+  // 「选项为空」与「行里没有值」是两件事（b151）：原先这里对 `options` 非数组/空数组提前
+  // 返回 `[]`，于是字典**没加载出来**（`useDict` 的失败读数正是 `[]`）与"该类型合法零条目"
+  // 都渲染成空白单元格——和"这行本来没值"逐像素同形。空选项时值仍然是事实，必须走下面的
+  // 未匹配回落（由 `showValue` 决定说不说出口），这样"失败/空字典"在单元格里也看得见。
+  if (value === null || typeof value === 'undefined' || value === '') return []
+  const opts = Array.isArray(options) ? options : []
+  return values.value.filter((item: string | number) => !opts.some((v: DictOption) => String(v.value) === String(item)))
 })
 
 const unmatch = computed(() => unmatchArray.value.length > 0)

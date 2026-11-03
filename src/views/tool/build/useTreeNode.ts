@@ -9,19 +9,27 @@ import { useI18n } from 'vue-i18n'
 /** vue h 函数类型（供 render-content 回调签名使用） */
 type HType = typeof h
 
-/** 树节点数据结构（表单构建器组件配置，允许任意扩展字段） */
-export interface TreeNodeData {
-  id: string | number
-  label?: string
-  children?: TreeNodeData[]
-  [key: string]: unknown
-}
+// 树节点/选项的数据形状只有**一处**定义（types.ts 的 `TreeNodeData`）：
+// 级联选项既是「下拉候选列表」又是「可编辑树的节点」，同一份数据在两个面板里被读写，
+// 声明两份就必然漂（b151 之前这里和 types.ts 各有一份节点类型，字段完全不同）。
+// `id` 在这里是可选的：`{label, value}` 形态的普通选项确实没有 id，而带 id 的树节点
+// 由 config.js 的级联模板与 TreeNodeDialog（提交时 `id: id.value++`）共同保证——
+// `remove()` 按 id 匹配，故无 id 的行本来也无法被 `el-tree` 的 `node-key="id"` 定位。
+import type { TreeNodeData } from './types'
 
-/** el-tree 内部节点对象（render-content 回调第二参数中的 node 结构） */
+export type { TreeNodeData }
+
+/**
+ * el-tree 内部节点对象（`render-content` 回调第二参数中的 node 结构）。
+ *
+ * `parent` 的两档都得声明：EP 的 `Node.parent` 是 `Node | null`（根节点的父是 null），
+ * 只写 `?:` 会让 `:render-content="renderContent"` 在 `vue-tsc` 下判类型不符
+ * （b151 实测），而 `remove()` 本来就已经按"取不到父就不动"处理。
+ */
 export interface ElTreeNodeCtx {
   label: string
   data: TreeNodeData
-  parent?: ElTreeNodeCtx
+  parent?: ElTreeNodeCtx | null
 }
 
 export interface UseTreeNodeReturn {

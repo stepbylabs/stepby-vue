@@ -63,7 +63,10 @@ export async function exportElementToPdf(
       // 传字符串 "10mm" 会触发 jsPDF "Invalid margin array" 错误
       margin: opts.margin,
       filename: `${opts.filename}.pdf`,
-      image: { type: 'jpeg', quality: 0.95 },
+      // `as const`：字面量在对象里会被放宽成 `string`，而 html2pdf 自带 .d.ts 把 `type` 收成
+      // `'jpeg' | 'png' | 'webp'`——改造前这一行上方的 `@ts-expect-error` 压住的正是这个放宽
+      // （不是"库不支持"，是我们自己没写 `as const`）。
+      image: { type: 'jpeg' as const, quality: 0.95 },
       html2canvas: {
         scale: 2,
         useCORS: true,
@@ -75,9 +78,12 @@ export async function exportElementToPdf(
         format: opts.format,
         orientation: opts.orientation
       },
+      // `pagebreak` 是 html2pdf 的真实选项，但它随包的 `Html2PdfOptions` 没有声明。
+      // 这里传的是**变量**（不是新建的字面量），TS 的多余属性检查不会命中，因此不需要整行豁免——
+      // `@ts-expect-error` 压在 `.set(...).from(...).save()` 那一行上，会连同链路上任何**真**类型错误
+      // 一起盖掉（本条即 `image.type` 被放宽成 string）。
       pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
     }
-    // @ts-expect-error html2pdf 类型定义不完全
     await html2pdf().set(html2pdfOptions).from(clone).save()
   } finally {
     document.body.removeChild(container)
@@ -119,4 +125,3 @@ export async function exportTableToPdf(
     }
   })
 }
-

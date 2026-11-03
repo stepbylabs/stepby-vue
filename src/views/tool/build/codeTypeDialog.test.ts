@@ -6,7 +6,7 @@
  * 而对话框里只有一个小单选提示、极易漏看。文件名同样跨开窗残留。
  */
 import { describe, it, expect, vi } from 'vitest'
-import { defineComponent, h, type SetupContext } from 'vue'
+import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 
 vi.mock('vue-i18n', async (orig) => {
@@ -16,11 +16,14 @@ vi.mock('vue-i18n', async (orig) => {
 
 import CodeTypeDialog from './CodeTypeDialog.vue'
 
+// 桩件的 `setup` 参数一律交给 Volar 从 `props`/`emits` 声明推断：原先手写
+// `(_p: Record<string, unknown>, { slots }: SetupContext)`，那个 `SetupContext` 默认泛型
+// 与声明的 props/emits 对不上 ⇒ 每条 defineComponent 都在 `vue-tsc` 下报 TS2769（四条）。
 const DialogStub = defineComponent({
   name: 'ElDialogStub',
   props: { modelValue: Boolean },
   emits: ['open', 'close'],
-  setup(_p: Record<string, unknown>, { slots }: SetupContext) {
+  setup(_props, { slots }) {
     return () => h('div', { class: 'dialog-stub' }, [slots.default?.(), slots.footer?.()])
   }
 })
@@ -28,8 +31,10 @@ const DialogStub = defineComponent({
 const RadioGroupStub = defineComponent({
   name: 'ElRadioGroupStub',
   props: { modelValue: String },
-  emits: ['update:modelValue'],
-  setup(_p: Record<string, unknown>, { slots }: SetupContext) {
+  // 对话框现在按 `:model-value` + `@change` 绑定（EP 的 `modelValue` 值域比本组件的
+  // `type: string` 宽，双向回写接不住），桩必须跟着真实事件面走：改发 `change`。
+  emits: ['change'],
+  setup(_props, { slots }) {
     return () => h('div', { class: 'radio-group-stub' }, slots.default?.())
   }
 })
@@ -38,14 +43,14 @@ const InputStub = defineComponent({
   name: 'ElInputStub',
   props: { modelValue: [String, Number] },
   emits: ['update:modelValue'],
-  setup(_p: Record<string, unknown>, { slots }: SetupContext) {
+  setup(_props, { slots }) {
     return () => h('div', { class: 'input-stub' }, slots.default?.())
   }
 })
 
 const FormStub = defineComponent({
   name: 'ElFormStub',
-  setup(_p: Record<string, unknown>, { slots, expose }: SetupContext) {
+  setup(_props, { slots, expose }) {
     expose({ validate: (cb: (valid: boolean) => void) => cb(true) })
     return () => h('div', { class: 'form-stub' }, slots.default?.())
   }
@@ -55,7 +60,7 @@ const ButtonStub = defineComponent({
   name: 'ElButtonStub',
   props: { loading: Boolean },
   emits: ['click'],
-  setup(_p: Record<string, unknown>, { slots, emit }: SetupContext) {
+  setup(_props, { slots, emit }) {
     return () => h('button', { class: 'btn-stub', onClick: () => emit('click') }, slots.default?.())
   }
 })
@@ -80,7 +85,10 @@ function mountDialog(showFileName = false) {
   }
   const confirm = () => wrapper.findAllComponents(ButtonStub).find((b) => b.text().includes('common.confirm'))!
   const pickType = async (t: string) => {
-    wrapper.findComponent(RadioGroupStub).vm.$emit('update:modelValue', t)
+    // 与真实 `el-radio-group` 同事件面：选中项改变发的是 `change`（组件按 `:model-value` + `@change`
+    // 绑定，见 CodeTypeDialog 模板注释），发 `update:modelValue` 会静默不生效——那正是"用例绿但
+    // 测的不是这条通道"的形状。
+    wrapper.findComponent(RadioGroupStub).vm.$emit('change', t)
     await wrapper.vm.$nextTick()
   }
   return { wrapper, open, confirm, pickType }

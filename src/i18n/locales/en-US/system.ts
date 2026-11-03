@@ -1665,6 +1665,7 @@ export default {
       currentAvatar: 'Current avatar, click to change',
       previewAlt: 'Avatar preview',
       formatError: 'Invalid file format, please upload image files like JPG, PNG.',
+      readError: 'Could not read the image. Please choose the file again.',
       modifyTitle: 'Modify Avatar',
       zoomIn: 'Zoom In',
       zoomOut: 'Zoom Out',

@@ -52,7 +52,7 @@ export function clampPageToRowCount(pageNum: number, rowCount: number, pageSize:
  * beforeDialogClose（页面 el-dialog 绑定 :before-close）在脏表单关闭前确认；
  * submitForm 成功后自动刷新基准。
  */
-export interface UseCrudTableOptions<T extends object, Q extends object> {
+export interface UseCrudTableOptions<T extends object, Q extends CrudPageQuery> {
   /** 列表查询 API */
   listApi: (params: Q) => Promise<unknown>
   /** 详情查询 API（可选：只读列表页不传 ⇒ 不暴露 handleUpdate，误调用时报错而非静默） */
@@ -226,8 +226,47 @@ function exportNamePrefix(url: string): string {
   return segs.length >= 2 ? segs[segs.length - 2] : segs[0]
 }
 
+/**
+ * 分页查询对象的最小契约（b151 #22）。
+ *
+ * 立的案：组合子在 `handleQuery` / 翻页 / 排序里**直接写** `queryParams.pageNum`，
+ * 而类型参数原先只约束 `Q extends object` —— 于是这行写入在类型上是未声明的属性
+ * （`vue-tsc` 报 TS2339）。改造前如果把这句改成 `(queryParams.value as any).pageNum = 1`
+ * 就能"消掉报错"，但那等于把契约从类型面搬到注释面。
+ * 这里把它做成**声明**：所有接入页的查询类型都 `extends PageDomain` 或自带这两个键，
+ * 因此约束既不收紧也不放松任何页面的行为，只是把"这个组合子要求分页键"说清楚。
+ */
+export interface CrudPageQuery {
+  pageNum?: number
+  pageSize?: number
+}
+
+/**
+ * 主键取值窄化（b151 #22）。
+ *
+ * `T[keyof T]` 是"整行所有字段类型"的联合，而 `idField` 的契约要求它指向一个 `string | number` 列。
+ * 类型系统表达不了这个筛选（`K extends IdKeys<T>` 之后 `T[K]` 仍是抽象索引访问），
+ * 所以这里用一次**运行时可判定**的窄化而不是 `as string | number`：
+ * 断言只让类型闭嘴——调用方真把 `idField` 指到 `status: boolean` 这类列时，那串垃圾照样出网
+ * （`getApi(true)` / `deleteApi([true])`，用户看到的是一条与操作无关的后端错误）。
+ * 窄化后这种配置拿不到 id ⇒ 不发请求，并在 DEV 留下能指到字段名的告警。
+ * 仓内 30 个接入页的主键列今天全是 `number | string`，因此真实链路行为零变化。
+ *
+ * 做成工厂而不是裸函数：告警要能点名**是哪个键**指错了，而 `idField` 是每个接入页各自的值；
+ * 三个取值点各写一份告警文本就会有三个严格度（AGENTS ㉘），所以只在这里写一份。
+ */
+function makeIdPicker(idField: string | number | symbol): (value: unknown) => string | number | undefined {
+  return (value: unknown): string | number | undefined => {
+    if (typeof value === 'string' || typeof value === 'number') return value
+    if (import.meta.env.DEV) {
+      console.warn(`[useCrudTable] idField=${String(idField)} 的值不是 id 可用类型:`, typeof value)
+    }
+    return undefined
+  }
+}
+
 /** 完整表单模式：三个表单 API 齐备时暴露 handleAdd/handleUpdate/submitForm */
-export function useCrudTable<T extends object, Q extends object = Record<string, unknown>>(
+export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPageQuery>(
   options: UseCrudTableOptions<T, Q> & {
     getApi: (id: number | string) => Promise<unknown>
     addApi: (data: T) => Promise<unknown>
@@ -235,10 +274,10 @@ export function useCrudTable<T extends object, Q extends object = Record<string,
   }
 ): UseCrudTableFormReturn<T>
 /** 只读模式：未注入 getApi/addApi/updateApi 时按原样运行时不暴露新增/修改/提交流程 */
-export function useCrudTable<T extends object, Q extends object = Record<string, unknown>>(
+export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPageQuery>(
   options: UseCrudTableOptions<T, Q>
 ): UseCrudTableReturn<T>
-export function useCrudTable<T extends object, Q extends object = Record<string, unknown>>(
+export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPageQuery>(
   options: UseCrudTableOptions<T, Q>
 ) {
   const { t } = useI18n()
@@ -278,6 +317,9 @@ export function useCrudTable<T extends object, Q extends object = Record<string,
   function reportMissingCapability(): void {
     modal.msgError(t('common.crudCapabilityMissing'))
   }
+
+  // 主键取值窄化（见模块级 `makeIdPicker` 注释）：三个取值点共用这一份实现
+  const pickId = makeIdPicker(idField)
 
   // 路由上下文（单测/无路由环境下降级为空，不影响 CRUD 主流程）
   const router: Router | null = (() => {
@@ -477,7 +519,11 @@ export function useCrudTable<T extends object, Q extends object = Record<string,
 
   /** 多选框选中数据 */
   function handleSelectionChange(selection: T[]): void {
-    ids.value = selection.map((item) => item[idField] as string | number)
+    // `pickId` 而不是 `as string | number`：断言只让类型闭嘴，运行时把 `idField` 指错列时
+    // 那串非 id 的值照样会进 `ids`、再进 DELETE；窄化后这一行不会进集合，并在 DEV 点名是哪个键。
+    ids.value = selection
+      .map((item) => pickId(item[idField]))
+      .filter((key): key is string | number => key !== undefined)
     single.value = selection.length !== 1
     multiple.value = !selection.length
   }
@@ -527,7 +573,9 @@ export function useCrudTable<T extends object, Q extends object = Record<string,
     }
     if (updateBusy) return
     reset()
-    const targetId = row?.[idField] ?? ids.value[0]
+    // 给了 row 就取这一行的 id，取不到（或该行为空）才回落到选中集合首项——与改造前语义一致；
+    // 区别只在 `pickId` 是**运行时判定**，而 `as string | number` 是"我先假定它成立"。
+    const targetId = row ? (pickId(row[idField]) ?? ids.value[0]) : ids.value[0]
     updateBusy = true
     getApi(targetId)
       .then((response) => {
@@ -609,7 +657,9 @@ export function useCrudTable<T extends object, Q extends object = Record<string,
     // （第二次对已删除行返回"不存在"——用户看到"删除成功"紧接着一条报错）
     if (deleteBusy) return
     deleteBusy = true
-    const targetIds = row?.[idField] ?? ids.value
+    // 同 handleUpdate：行内按钮取本行 id，工具栏按钮取选中集合；`pickId` 保证交给 deleteApi 的
+    // 只会是 `string | number`（或它们的数组），而不是 `T[keyof T]` 联合里恰好撞上来的对象/布尔。
+    const targetIds = row ? (pickId(row[idField]) ?? ids.value) : ids.value
     // 删除确认文案插值契约：缺省 = 既有 `{ ids: targetIds }`；
     // 提供 deleteTipParams 时由调用方决定插值参数（支持 {name}/{count} 等契约），
     // 入参统一为待删除 id 数组（单行删除为单元素数组）
