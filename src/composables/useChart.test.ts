@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { defineComponent, nextTick } from 'vue'
+import { defineComponent, nextTick, ref, type Ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import type { ECharts, EChartsOption } from '@/utils/echarts'
 
@@ -490,14 +490,176 @@ describe('composables/useChart', () => {
         document.body.appendChild(el)
         mounted = el
       }, 40)
-      const pending = api
-        .waitForRef(() => mounted, 2000)
-        .then((node) => api.getChart(node))
+      const pending = api.waitForRef(() => mounted, 2000).then((node) => api.getChart(node))
       await vi.advanceTimersByTimeAsync(150)
       const chart = await pending
       expect(chart).toBeTruthy()
       expect(initMock).toHaveBeenCalledWith(el)
       el.remove()
+      wrapper.unmount()
+    })
+  })
+
+  // ---------------------------------------------------------------------------
+  // b155 项2 — KeepAlive 失活轴 × 逐容器防抖。
+  //
+  // 立案是两条互相独立的实测缺陷（取证读数见台账 b155 §2）：
+  //  · 轴缺失：缓存子树被搬进未挂进文档的容器 ⇒ 六个容器各来一条"尺寸变 0×0"的
+  //    ResizeObserver 通知，回调照原样 `resize()` ⇒ 画布缓冲被刷成 0×0，
+  //    用户回到这一页看到一屏空白图，而且没有任何报错；
+  //  · 共享防抖：观察者回调与页级 `resize()` **共用同一个 `resizeTimer`**，而通知体
+  //    只 resize「触发这一条通知的那一个元素」⇒ 同帧六条通知互相取消、只有最后一条执行
+  //    （实测 `roByPhase.back = 6`、通知尺寸逐条正确，回来仍是 5 张 0×0）。
+  // 两条坏法在读数上不同形，所以各有一支用例；而"只有最后一条执行"这一支的正控就是
+  // 下面第 1 条——它在改造前的形状下必然红（c1 一次都不调）。
+  //
+  // 宿主必须套**真 `<KeepAlive>` + 嵌套面板**：真实消费点（`CacheOverview.vue`）是缓存
+  // 页面的子组件而不是路由组件本身，"后代收得到钩子"这一前提由
+  // `useActivatedEvents.test.ts` 的前提腿单独作证（㉓）。
+  // ---------------------------------------------------------------------------
+  describe('失活轴 × 逐容器防抖（b155 项2）', () => {
+    function withChartInKeepAlive() {
+      let api: ReturnType<typeof useChart> | undefined
+      const panel = defineComponent({
+        name: 'chart-panel',
+        setup() {
+          api = useChart()
+          return () => null
+        }
+      })
+      const page = defineComponent({
+        name: 'chart-page',
+        components: { panel },
+        template: '<div class="chart-page"><panel /></div>'
+      })
+      const other = defineComponent({ name: 'other-page', template: '<div class="other-page" />' })
+      const showPage = ref(true)
+      const host = defineComponent({
+        components: { page, other },
+        setup: () => ({ showPage }),
+        template: '<div><KeepAlive><page v-if="showPage" key="page" /><other v-else key="other" /></KeepAlive></div>'
+      })
+      const wrapper = mount(host)
+      return { api: api!, wrapper, showPage }
+    }
+
+    async function settle(showPage: Ref<boolean>, value: boolean): Promise<void> {
+      showPage.value = value
+      await nextTick()
+    }
+
+    /** 观察者 → 防抖 → resize 的整条链（防抖 150ms，给足余量） */
+    function runDebounce(): void {
+      vi.advanceTimersByTime(200)
+    }
+
+    it('两张图同帧各来一条通知时都必须重算（共享防抖定时器的旧形状只算最后一张）', async () => {
+      const { api, wrapper } = withChartInKeepAlive()
+      const el1 = makeReadyEl()
+      const el2 = makeReadyEl()
+      const c1 = await api.getChart(el1)
+      const c2 = await api.getChart(el2)
+      expect(ResizeObserverInstances).toHaveLength(2)
+
+      ResizeObserverInstances[0].trigger()
+      ResizeObserverInstances[1].trigger()
+      runDebounce()
+
+      expect(c1!.resize, '第 1 条通知被第 2 条取消 = 回到这一页时它是 0×0 的那一张').toHaveBeenCalledTimes(1)
+      expect(c2!.resize).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+    })
+
+    it('同一个容器的连续通知仍然只算一次（防抖语义没被逐容器化改掉）', async () => {
+      const { api, wrapper } = withChartInKeepAlive()
+      const el = makeReadyEl()
+      const c = await api.getChart(el)
+
+      ResizeObserverInstances[0].trigger()
+      vi.advanceTimersByTime(80)
+      ResizeObserverInstances[0].trigger()
+      vi.advanceTimersByTime(80)
+      ResizeObserverInstances[0].trigger()
+      runDebounce()
+
+      expect(c!.resize, '逐容器 ≠ 逐通知：抖动一次算一次会把画布重算成刷屏').toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+    })
+
+    it('失活期间的容器通知不得动画布，回到屏上补一轮', async () => {
+      const { api, wrapper, showPage } = withChartInKeepAlive()
+      const el = makeReadyEl()
+      const c = await api.getChart(el)
+
+      await settle(showPage, false)
+      ResizeObserverInstances[0].trigger()
+      runDebounce()
+      expect(c!.resize, '按 0×0 重算就是把画布缓冲刷成 0×0（缺陷本身）').not.toHaveBeenCalled()
+
+      await settle(showPage, true)
+      runDebounce()
+      expect(c!.resize, '回来必须按"此刻的尺寸"重算一次，否则屏上还是那张空白图').toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+    })
+
+    it('resize()（页级全量重算）同样过轴：调用方不止 window resize', async () => {
+      // 缓存概览页把它挂在 `document.visibilitychange` 上，而"标签页重新可见"≠"页面回到屏上"：
+      // 失活期间切回标签页照样会把画布刷成 0×0。轴补在公共入口上，页面就不必各记各的监听通道。
+      const { api, wrapper, showPage } = withChartInKeepAlive()
+      const el = makeReadyEl()
+      const c = await api.getChart(el)
+
+      await settle(showPage, false)
+      api.resize()
+      runDebounce()
+      expect(c!.resize).not.toHaveBeenCalled()
+
+      await settle(showPage, true)
+      runDebounce()
+      expect(c!.resize, '轴要盖住 resize() 这个公共入口，而不是只盖观察者').toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+    })
+
+    it('dispose(el) 取消该容器还没执行的防抖（释放之后不得再碰已销毁实例）', async () => {
+      const { api, wrapper } = withChartInKeepAlive()
+      const el = makeReadyEl()
+      const c = await api.getChart(el)
+
+      ResizeObserverInstances[0].trigger()
+      api.dispose(el)
+      runDebounce()
+      expect(c!.resize, '防抖留在队列里 = 定时器到点时对着已释放的实例算尺寸').not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('卸载取消所有在途的逐容器防抖（与既有"卸载取消 resize 防抖"同一条纪律的另一半）', async () => {
+      const { api, wrapper } = withChartInKeepAlive()
+      const el = makeReadyEl()
+      const c = await api.getChart(el)
+
+      ResizeObserverInstances[0].trigger()
+      wrapper.unmount()
+      runDebounce()
+      expect(c!.resize).not.toHaveBeenCalled()
+    })
+
+    it('同一容器释放后重新挂载：不撞键、且新实例仍会随尺寸重算', async () => {
+      // 挡两种相反退化：① 键写成固定串 ⇒ 第二个容器（这里第二个元素在上一条用例里）就抛
+      // "事件键重复"，`getChart` 直接 reject；② 每次 observe 都新建一个键且不回写
+      // `fitHandlers` ⇒ 同一个元素反复进出时记账翻倍，回来会连打多次尺寸。
+      const { api, wrapper } = withChartInKeepAlive()
+      const el = makeReadyEl()
+      const first = await api.getChart(el)
+      api.dispose(el)
+
+      const second = await api.getChart(el)
+      expect(second).not.toBe(first)
+      expect(ResizeObserverInstances).toHaveLength(2)
+
+      ResizeObserverInstances[1].trigger()
+      runDebounce()
+      expect(second!.resize, '重新挂载的容器必须仍然自适应（键复用不是把回调接到旧实例上）').toHaveBeenCalledTimes(1)
+      expect(first!.resize).not.toHaveBeenCalled()
       wrapper.unmount()
     })
   })

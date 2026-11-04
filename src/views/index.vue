@@ -146,6 +146,7 @@ import { Promotion, ChatDotRound, Money, DataLine, WarningFilled } from '@elemen
 import { changelog } from '@/data/changelog'
 import { type ECharts, type EChartsOption } from '@/utils/echarts'
 import { useChart, readCssVar } from '@/composables/useChart'
+import { useWindowResize } from '@/composables/useWindowResize'
 import useSettingsStore from '@/store/modules/settings'
 import request from '@/utils/request'
 import { formatClockTime } from '@/utils'
@@ -258,12 +259,6 @@ watch(
 
 onMounted(() => {
   loadLoginStats()
-  window.addEventListener('resize', handleResize)
-})
-
-onBeforeUnmount(() => {
-  // 图表实例与 resize 防抖定时器均由 useChart 的 onBeforeUnmount 统一清理
-  window.removeEventListener('resize', handleResize)
 })
 
 // U18 优化：resize 防抖（150ms）与实例复用统一交由 useChart().resize() 处理，
@@ -271,6 +266,9 @@ onBeforeUnmount(() => {
 function handleResize(): void {
   resize()
 }
+// b155 项2：走单一通道——这一页被 `<KeepAlive>` 缓存后，失活期间的 resize 会按
+// 容器 0 尺寸把画布刷没（图表实例与防抖定时器的清理仍归 useChart 的 onBeforeUnmount）。
+useWindowResize(handleResize)
 </script>
 
 <style scoped lang="scss">

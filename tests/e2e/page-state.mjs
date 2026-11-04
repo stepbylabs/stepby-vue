@@ -484,9 +484,22 @@ export async function probeErrorPage(page, options = {}) {
  * 优先点页签（按 `data-path`，路径就是路由身份，不靠标题文案——locale 一改文案就漂），
  * 页签还不存在时点侧栏 `router-link`。返回"到没到"，到达由 `location.pathname` **轮询**实证
  * （不是"点击返回成功"——AGENTS 前端归一规范 §3③）。
+ *
+ * `via`（b155）：`'any'`（默认，保持上面那条次序）| `'tab'` | `'menu'`。
+ * **为什么需要 `'menu'` 这一档，而不是让所有人都走默认**：页签的 `to` 是
+ * `{ path: tag.path, query: tag.query }`，而 `moveToCurrentTag` 在 `fullPath` 变化时会
+ * `updateVisitedView(route)` ⇒ `tag.query` 被刷成**当前**查询串 ⇒ 点页签回来**必然带着**条件，
+ * "URL 什么都没带"这个状态在这条路上结构性不出现。判 `republish` 那一支（切回来不取数、只把
+ * 现状写回地址栏）的判据走页签，就等于把前提设在"永远不会成立"上——摘掉整个通道也不红
+ * （b155 盘上变异 M-E/M-H 实测照常绿，正是这条）。侧栏 `router-link` 只给 path，
+ * 那才是"从菜单再进一次"的原样动作。
  */
-export async function spaNavigateTo(page, path, { arriveBudgetMs = 8000, expandBudgetMs = 4000 } = {}) {
+export async function spaNavigateTo(page, path, { arriveBudgetMs = 8000, expandBudgetMs = 4000, via = 'any' } = {}) {
   const delay = (ms) => new Promise((r) => setTimeout(r, ms))
+  // 档位写错不得静默按默认档跑（"我点名要页签、实际走了侧栏"这件事必须响亮）
+  if (via !== 'any' && via !== 'tab' && via !== 'menu') {
+    throw new Error(`spaNavigateTo: 未知 via 档位 ${JSON.stringify(via)}（合法值 any|tab|menu）`)
+  }
 
   const arrive = async () => {
     const deadline = Date.now() + arriveBudgetMs
@@ -499,13 +512,16 @@ export async function spaNavigateTo(page, path, { arriveBudgetMs = 8000, expandB
   }
 
   const tab = page.locator(`.tags-view-item[data-path="${path}"]`).first()
-  if (await tab.isVisible().catch(() => false)) {
+  if (via !== 'menu' && (await tab.isVisible().catch(() => false))) {
     const clicked = await tab
       .click({ timeout: 5000 })
       .then(() => true)
       .catch(() => false)
     if (clicked && (await arrive())) return true
   }
+  // 点名要页签这条通道时，侧栏与展开回落在结构上都不许碰——
+  // 否则"这条通道坏了"会被读成"换一条路走通了"（与默认档的"页签拒点 ⇒ 回落侧栏"刻意相反）
+  if (via === 'tab') return false
 
   const link = page.locator(`.sidebar-container a[href="${path}"]`).first()
   if (await link.isVisible().catch(() => false)) {

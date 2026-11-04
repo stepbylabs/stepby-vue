@@ -425,8 +425,9 @@ import { applySortChange } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import TreePanel from '@/components/TreePanel/index.vue'
 import { useMobileFilter } from '@/composables/useMobileFilter'
-import { pageAfterEmptyResult } from '@/composables/useCrudTable'
-import { buildUrlQuery } from '@/utils/queryUrl'
+import { pageAfterEmptyResult, captureQueryDefaults, resetQueryDefaults } from '@/composables/useCrudTable'
+import { buildUrlQuery, hasOwnUrlQuery, readUrlQueryInto } from '@/utils/queryUrl'
+import { useQueryUrlAuthority, type QueryUrlAuthorityHandle } from '@/composables/queryUrlAuthority'
 import { createLatestGuard } from '@/composables/latestRequest'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import TenantColumn from '@/components/TenantColumn/index.vue'
@@ -647,22 +648,32 @@ const { savedQuery, saveQuery: persistQuery, clearQuery: clearPersistedQuery } =
 
 // UX-6：恢复查询条件的优先级 —— **URL query 优先**（可分享/刷新/书签保持），
 // 无 URL 参数时才回落到 localStorage 记忆（跨会话）。两者互补而非互相覆盖。
-// L11: setup 顶层 Object.assign 是有意为之 - 必须在 getList() 调用前恢复查询参数，
-// 否则首次加载会用默认分页而非用户上次保存的搜索条件。此处副作用可接受。
+// b155：这段从"setup 顶层一次性副作用"改成**可重入的函数**——组件按 path 建 key、
+// 且 b151 起被 keep-alive 缓存，所以"第二次带新查询串进来"不会再挂载，一次性副作用
+// 从此没有第二次执行（成因与三种结局见 composables/queryUrlAuthority.ts）。
+// 注入口径同时并轨到 `utils/queryUrl::readUrlQueryInto`：此前这一份只判
+// `!Number.isNaN(Number(v))`，而组合子那一份要求「往返无损」——同一件事两个严格度，
+// 宽松的那一份恰好把 IEEE754 折出的 `1.11e+99` 当合法数值注进 deptId（b73 轮 16 的闸门
+// 在自己的第二份实现上被绕过），并轨一律取最严。
 const route = useRoute()
-const urlQuery = route.query as Record<string, unknown>
-const hasUrlQuery = Object.keys(urlQuery).length > 0
-if (hasUrlQuery) {
-  // 仅覆盖查询对象中已存在的键，避免把任意 URL 参数注入查询条件
-  for (const [k, v] of Object.entries(urlQuery)) {
-    if (!(k in queryParams.value) || v === undefined || v === null || v === '') continue
-    const current = (queryParams.value as unknown as Record<string, unknown>)[k]
-    ;(queryParams.value as unknown as Record<string, unknown>)[k] =
-      typeof current === 'number' && !Number.isNaN(Number(v)) ? Number(v) : v
+captureQueryDefaults(queryParams)
+
+/** 以「这一页当前的 URL」为完整描述重读查询条件（挂载时与每次深链第二跳都走这里） */
+function restoreFromLocation(): void {
+  resetQueryDefaults(queryParams)
+  const urlQuery = route.query as Record<string, unknown>
+  const target = queryParams.value as unknown as Record<string, unknown>
+  if (hasOwnUrlQuery(target, urlQuery)) {
+    readUrlQueryInto(target, urlQuery)
+    return
   }
-} else if (savedQuery.value) {
-  Object.assign(queryParams.value, savedQuery.value)
+  if (savedQuery.value) Object.assign(queryParams.value, savedQuery.value)
 }
+
+restoreFromLocation()
+
+/** b155：URL 权威通道的句柄（声明在 syncUrlQuery 之前，赋值在两个函数都就位之后） */
+let authority: QueryUrlAuthorityHandle | null = null
 
 /**
  * 查询条件写入 URL（UX-6，replace 不污染历史栈）
@@ -678,8 +689,22 @@ function syncUrlQuery() {
     route.query as Record<string, unknown>
   )
   if (JSON.stringify(q) === JSON.stringify(route.query as Record<string, string>)) return
+  // b155：先记名再写，否则这次 replace 会被权威通道读成"外部深链到了"（自我循环，
+  // 每跳一次多打一枪——只有请求条数判据能看见它）。
+  authority?.markWritten(q)
   router.replace({ query: q }).catch(() => {})
 }
+
+// b155：接通「这一页的 URL 变了」的权威通道（本页是不走组合子的手写页，与
+// useCrudTable 内的那处接线共用同一份实现与同一份决策）。
+authority = useQueryUrlAuthority({
+  path: () => route.path,
+  urlQuery: () => route.query as Record<string, unknown>,
+  target: () => queryParams.value as unknown as Record<string, unknown>,
+  applyFromUrl: restoreFromLocation,
+  reload: getList,
+  republish: syncUrlQuery
+})
 
 /** 查询用户列表（UX-6：同步查询条件到 URL，刷新/分享不丢失） */
 const listGuard = createLatestGuard()

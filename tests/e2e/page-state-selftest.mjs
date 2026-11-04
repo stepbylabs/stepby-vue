@@ -989,12 +989,87 @@ const navCases = [
     stub: { expand: true, linkVisibleAfterExpand: false },
     want: false,
     wantCalls: { linkClicks: 0 }
+  },
+  // ---- b155：`via` 档位。立案是盘上变异 M-E/M-H 在本批第一轮**照常绿**——页签的 `to` 带着
+  // 当前查询串（moveToCurrentTag 会 updateVisitedView），所以"URL 什么都没带"这一支在默认通道
+  // 下结构性不出现，`republish` 摘掉也不红。判据必须能点名走哪条入口，而"点了页签"不得被
+  // 读成"走了侧栏"（两侧都由下面的 wantCalls 作证）。
+  {
+    name: 'via=menu 且页签开着 ⇒ 只点侧栏，一次都不碰页签（republish 支的前提由这条通道给）',
+    via: 'menu',
+    stub: { tabVisible: true, linkVisible: true },
+    want: true,
+    wantCalls: { tabClicks: 0, linkClicks: 1 }
+  },
+  {
+    name: 'via=menu 且分组折叠 ⇒ 展开后点侧栏（回落链不能被档位切断）',
+    via: 'menu',
+    stub: { expand: true, linkVisibleAfterExpand: true },
+    want: true,
+    wantCalls: { tabClicks: 0, expandCalls: 1, linkClicks: 1 }
+  },
+  {
+    name: 'via=menu 但侧栏锚点取不到 ⇒ false（不得偷偷改用页签把这一支洗成"走通了"）',
+    via: 'menu',
+    stub: { tabVisible: true, expand: false },
+    want: false,
+    wantCalls: { tabClicks: 0, linkClicks: 0 }
+  },
+  {
+    name: 'via=tab 且页签开着 ⇒ 点页签不碰侧栏（与默认档同形）',
+    via: 'tab',
+    stub: { tabVisible: true, linkVisible: true },
+    want: true,
+    wantCalls: { tabClicks: 1, linkClicks: 0 }
+  },
+  {
+    name: 'via=tab 但页签没开 ⇒ false（点名页签时不得回落侧栏）',
+    via: 'tab',
+    stub: { tabVisible: false, linkVisible: true },
+    want: false,
+    wantCalls: { linkClicks: 0 }
+  },
+  {
+    name: 'via=tab 且页签点击被拒 ⇒ false 且不回落（默认档那支"退回侧栏"必须仍成立，见上）',
+    via: 'tab',
+    stub: { tabVisible: true, tabClicksOk: false, linkVisible: true },
+    want: false,
+    wantCalls: { linkClicks: 0 }
+  },
+  {
+    name: 'via 拼错 ⇒ 抛错而不是按默认档静默跑（档位写错必须响亮）',
+    via: 'menue',
+    stub: { tabVisible: true, linkVisible: true },
+    wantThrow: true
   }
 ]
 let spaChecks = 0
 for (const c of navCases) {
   const s = navStub(c.stub)
-  const got = await spaNavigateTo(s.page, SPA_PATH, { arriveBudgetMs: 150, expandBudgetMs: 150 })
+  if (c.wantThrow) {
+    // 必须**抛**才算过：档位写错时按默认档跑，读起来和"走对了通道"一模一样
+    spaChecks++
+    let threw = false
+    try {
+      await spaNavigateTo(s.page, SPA_PATH, {
+        arriveBudgetMs: 150,
+        expandBudgetMs: 150,
+        via: c.via
+      })
+    } catch (e) {
+      threw = true
+      if (!String(e && e.message).includes('via')) {
+        failures.push(`SPA 切页「${c.name}」抛了但没点名档位：${e && e.message}`)
+      }
+    }
+    if (!threw) failures.push(`SPA 切页「${c.name}」：非法 via 未抛 ⇒ 档位校验不承重`)
+    continue
+  }
+  const got = await spaNavigateTo(s.page, SPA_PATH, {
+    arriveBudgetMs: 150,
+    expandBudgetMs: 150,
+    via: c.via ?? 'any'
+  })
   spaChecks++
   if (got !== c.want)
     failures.push(`SPA 切页「${c.name}」：期望 ${c.want}，实际 ${got}（读数 ${s.calls.pathReads} 次）`)
@@ -1226,7 +1301,7 @@ console.log(
     ` + 三套件接线反查与正控 ${wiringChecks} 条` +
     ` + 挂载落定尺 ${mountChecks} 条（判据 ${mountCases.filter((c) => c.want).length} 绿 / ${mountCases.filter((c) => !c.want).length} 红、` +
     `活体对照、三态归因、探针自包含、消费者函数体反查与反证）` +
-    ` + SPA 切页 ${navCases.length} 条双向（${navCases.filter((c) => c.want).length} 绿 / ${navCases.filter((c) => !c.want).length} 红）` +
+    ` + SPA 切页 ${navCases.length} 条双向（${navCases.filter((c) => c.want).length} 绿 / ${navCases.filter((c) => c.want === false).length} 红 / ${navCases.filter((c) => c.wantThrow).length} 必抛）` +
     ` + 实例复用读数 ${reuseCases.length} 条双向（${reuseCases.filter((c) => c.want.settled).length} 绿 / ${reuseCases.filter((c) => !c.want.settled).length} 红）` +
     ` + 两消费点函数体接线、两套件内联复刻反查与正控 = 本组 ${spaChecks} 条` +
     ` = 合计 ${TOTAL} 条`

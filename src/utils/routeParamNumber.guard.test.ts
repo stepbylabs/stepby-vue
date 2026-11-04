@@ -24,29 +24,88 @@
  *   （"为安全把合法值也挡掉"同样是缺陷，见 agents.md《前端外部输入归一规范》第 1 条）。
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { toPositiveInt } from '@/utils/validate'
 
-/** 已接线的深链入口（b73 五处 + b74 F2 两处）：改回裸数值化或删掉闸门都必须转红 */
-const WIRED_SITES = [
-  'src/views/system/user/authRole.vue',
-  'src/views/system/role/authUser.vue',
-  'src/views/system/dict/data.vue',
-  'src/views/tool/gen/index.vue',
-  'src/composables/useCrudTable.ts',
-  'src/views/monitor/job/log.vue',
-  'src/views/tool/gen/editTable.vue'
+/**
+ * 采集根由**本文件位置**反推，不依赖启动目录（⑯(b)）。b155 收口时 `recover` 门禁把
+ * `readFileSync('src/composables/...')` 这种**裸简写**报成代码级悬挂：`src/` 在根仓口径下
+ * 解析不到，只有子仓 cwd 才解析得到，而"跑批时恰好在某个目录"不是判据可以依赖的事实。
+ */
+const VUE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+/** 在册清单用正斜杠的相对身份（断言文案也要读得懂），读文件时才换成绝对路径 */
+function readSrc(rel: string): string {
+  return readFileSync(join(VUE_ROOT, rel), 'utf8')
+}
+
+function relOf(abs: string): string {
+  return relative(VUE_ROOT, abs).split('\\').join('/')
+}
+
+/**
+ * 已接线的深链入口（b73 五处 + b74 F2 两处）：改回裸数值化或删掉闸门都必须转红。
+ *
+ * b155 起 `gate` 不再一律是 `toPositiveInt(`：`useCrudTable` 把「URL query → 查询条件」
+ * 收成 `readUrlQueryInto` 单一实现（同一句纪律写两遍就有两个严格度，㉘），本文件因此
+ * **改为判"闸门在这条链上"**而不是"这个字面量在这个文件里"——委派支由下面那条
+ * 「委派目标必须自己带闸门」接住，摘掉任一环都会点名到具体文件。
+ */
+const WIRED_SITES: Array<{ file: string; gate: string; why: string }> = [
+  { file: 'src/views/system/user/authRole.vue', gate: 'toPositiveInt(', why: '路径段在本文件过闸门' },
+  { file: 'src/views/system/role/authUser.vue', gate: 'toPositiveInt(', why: '路径段在本文件过闸门' },
+  { file: 'src/views/system/dict/data.vue', gate: 'toPositiveInt(', why: '路径段在本文件过闸门' },
+  { file: 'src/views/tool/gen/index.vue', gate: 'toPositiveInt(', why: '路径段在本文件过闸门' },
+  { file: 'src/views/tool/gen/editTable.vue', gate: 'toPositiveInt(', why: '路径段在本文件过闸门' },
+  { file: 'src/views/monitor/job/log.vue', gate: 'toPositiveInt(', why: '跨行别名取值后仍过闸门' },
+  {
+    file: 'src/composables/useCrudTable.ts',
+    gate: 'readUrlQueryInto(',
+    why: '数值闸门收进唯一读侧实现，本文件经它下发'
+  }
 ]
 
-function walk(dir: string, out: string[] = []): string[] {
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name)
-    if (statSync(p).isDirectory()) walk(p, out)
-    else if (/\.(ts|vue)$/.test(name) && !/\.test\.ts$/.test(name)) out.push(p)
+/** 委派支的下游：URL 读侧唯一实现必须自己就是带闸门的那一份 */
+const URL_READ_GATE_FILE = 'src/utils/queryUrl.ts'
+/** 权威重读通道：它只判"URL 与现状是否同一件事"，不得自带解析 */
+const AUTHORITY_FILE = 'src/composables/queryUrlAuthority.ts'
+
+/**
+ * 纯函数：一条接线站点的闸门是否在册。
+ * 真判据与合成反证**共用这一份**（两份实现必漂，㉘），返回 null 表示无缺口。
+ */
+function gateGap(site: { file: string; gate: string; why: string }, texts: Map<string, string>): string | null {
+  const text = texts.get(site.file)
+  if (text === undefined) return `${site.file}: 文件读不到 ⇒ 无法证明闸门在册`
+  if (text.includes(site.gate)) return null
+  return `${site.file}: 缺 ${site.gate}（${site.why}）`
+}
+
+function walkSrc(out: string[] = []): string[] {
+  const dir = join(VUE_ROOT, 'src')
+  const visit = (abs: string) => {
+    for (const name of readdirSync(abs)) {
+      const p = join(abs, name)
+      if (statSync(p).isDirectory()) visit(p)
+      else if (/\.(ts|vue)$/.test(name) && !/\.test\.ts$/.test(name)) out.push(p)
+    }
   }
+  visit(dir)
   return out
 }
+
+/**
+ * 面下限。刻意不取实测值（本轮 557）当下限——合规重构会改变它，这一支只挡"一个都没扫到"
+ * （与 `windowResizeAxis.guard` 的 `MIN_FACE` 同一取向：记关系，不记数字，72(a)）。
+ */
+const MIN_SRC_FILES = 200
+/**
+ * 采集面里"确实存在 route 参数取值点"的文件数下限（本轮实测 16）。缺这一条时，"违规 0 处"
+ * 可以由"污点源根本不在面上"产出——两种状态在报告里逐字节同形（⑥）。
+ */
+const MIN_TAINT_CARRIERS = 5
 
 const IDENT = '[A-Za-z_$][\\w$]*'
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -291,19 +350,65 @@ export function findUngatedRouteNumbers(src: string): RouteTaintReport {
 
 describe('静态守卫：路由数字参数必须经 toPositiveInt', () => {
   it('全 src 不存在未经闸门的 route 参数数值化（污点判据，含跨行别名/解构）', () => {
-    const offenders = walk('src')
+    const files = walkSrc()
+    // 两条面自证，方向都是"挡 vacuous 的 0 违规"（⑥/㉬(b)）：一条都没扫到 ⇒ 这个结论没有内容；
+    // 扫到了但采集面里没有任何 route 参数取值点 ⇒ 污点判据结构上打不中，"0 处"同样是空集算术。
+    expect(files.length, 'src 扫描面（不含 *.test.ts）').toBeGreaterThanOrEqual(MIN_SRC_FILES)
+    const taintCarriers = files.filter((f) => /route\.(?:params|query)/.test(readFileSync(f, 'utf8')))
+    expect(taintCarriers.length, '采集面内含 route.params/query 的文件数').toBeGreaterThanOrEqual(MIN_TAINT_CARRIERS)
+    const offenders = taintCarriers
       .map((f) => {
         const report = findUngatedRouteNumbers(readFileSync(f, 'utf8'))
-        return [f, report] as const
+        return [relOf(f), report] as const
       })
       .filter(([, report]) => report.lines.length > 0)
     expect(offenders, offenders.map(([f, r]) => `${f}\n  ${r.details.join('\n  ')}`).join('\n')).toEqual([])
   })
 
-  it('七处已接线站点确实使用 toPositiveInt（防"改回旧写法且绕过守卫"）', () => {
-    for (const file of WIRED_SITES) {
-      expect(readFileSync(file, 'utf8'), file).toContain('toPositiveInt(')
-    }
+  it('七处已接线站点确实带着闸门（防"改回旧写法且绕过守卫"）', () => {
+    const texts = new Map(WIRED_SITES.map((s) => [s.file, readSrc(s.file)]))
+    const gaps = WIRED_SITES.map((s) => gateGap(s, texts)).filter((g): g is string => g !== null)
+    expect(gaps, gaps.join('\n')).toEqual([])
+  })
+
+  it('委派支：下游实现必须自己带闸门，且消费点集合逐条在册', () => {
+    const delegated = WIRED_SITES.filter((s) => s.gate !== 'toPositiveInt(')
+    // 委派是有意的架构决定，不是随手加的旁路：在册的委派站点必须逐条可数（本批恰一处）。
+    expect(
+      delegated.map((s) => s.file),
+      '委派站点集合'
+    ).toEqual(['src/composables/useCrudTable.ts'])
+    const impl = readFileSync(URL_READ_GATE_FILE, 'utf8')
+    expect(impl, `${URL_READ_GATE_FILE} 必须是带 toPositiveInt 闸门的读侧实现`).toContain('toPositiveInt(')
+    /**
+     * 消费点集合（含实现自己的定义行）：**新增**旁路解析必须先进这张表、逐条说明为什么不走
+     * 唯一实现；**摘掉**某个消费点同样红（只判"≥1 处"的接线锁会在整段删除时保持绿，67(c)）。
+     * 分隔符必须归一：`walkSrc()` 走 `node:path` 的 `join`，Windows 下产出反斜杠，
+     * 拿它和正斜杠清单直接比会得到一次与代码无关的假红（夹具形状 ≠ 产出形状，㉓）。
+     */
+    const consumers = walkSrc()
+      .filter((f) => readFileSync(f, 'utf8').includes('readUrlQueryInto('))
+      .map(relOf)
+      .sort()
+    expect(consumers, 'URL 读侧唯一实现的消费点集合').toEqual(
+      ['src/composables/useCrudTable.ts', 'src/utils/queryUrl.ts', 'src/views/system/user/index.vue'].sort()
+    )
+    // authority 通道只判"URL 与现状是否同一件事"，解析一律交回读侧实现（不得自己拼数值）
+    expect(readSrc(AUTHORITY_FILE)).not.toContain('readUrlQueryInto(')
+  })
+
+  it('控制组 E：接线站点摘掉闸门必须点名到文件（gateGap 的承重腿）', () => {
+    const withGate = new Map([['src/composables/useCrudTable.ts', 'const q = readUrlQueryInto(t, url)']])
+    const withoutGate = new Map([['src/composables/useCrudTable.ts', 'Object.assign(t, urlQuery)']])
+    const site = WIRED_SITES.find((s) => s.file === 'src/composables/useCrudTable.ts')!
+    expect(gateGap(site, withGate), '合规写法必须放行').toBeNull()
+    const gap = gateGap(site, withoutGate)
+    expect(gap, '摘掉闸门必须报缺口').not.toBeNull()
+    // 文案必须能行动：点名文件 + 缺的那个闸门派发点（⑯(a)：红在哪条必须说得出）
+    expect(gap!).toContain('src/composables/useCrudTable.ts')
+    expect(gap!).toContain('readUrlQueryInto(')
+    // 文件读不到同样不得放行（"没扫到"与"扫了且干净"必须可区分，前言 ②）
+    expect(gateGap(site, new Map()), '缺文件必须报缺口').not.toBeNull()
   })
 
   it('控制组 A：三段合成违规（直接式 / 别名式 / 解构式）必须全部转红', () => {

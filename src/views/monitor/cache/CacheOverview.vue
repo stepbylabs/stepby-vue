@@ -112,6 +112,7 @@ import { formatClockTime } from '@/utils'
 // 性能优化：echarts 按需导入（统一从 @/utils/echarts 引入，所有页面共享同一份注册）
 import { type ECharts, type EChartsOption } from '@/utils/echarts'
 import { useChart } from '@/composables/useChart'
+import { useWindowResize } from '@/composables/useWindowResize'
 import { createLatestGuard } from '@/composables/latestRequest'
 import useSettingsStore from '@/store/modules/settings'
 import modal from '@/plugins/modal'
@@ -176,9 +177,8 @@ function runModeLabel(info: Record<string, string> | undefined): string {
 let initResizeTimer: ReturnType<typeof setTimeout> | null = null
 // resize 防抖（150ms）与实例复用统一交由 useChart().resize() 处理，
 // 与 index / dashboard / audit-dashboard 保持一致，避免各页面重复实现防抖与定时器清理。
-const handleResize = () => {
-  resize()
-}
+// b155 项2：监听注册走单一通道（缓存页失活期间不再替看不见的页重排图表）。
+useWindowResize(resize)
 
 const handleVisibilityChange = () => {
   if (document.visibilityState === 'visible') {
@@ -369,17 +369,15 @@ watch(
 )
 
 onMounted(() => {
-  window.addEventListener('resize', handleResize)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   getList()
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleResize)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   commandstatsInstance = null
   usedmemoryInstance = null
-  // resize 防抖定时器由 useChart 的 onBeforeUnmount 统一清理
+  // resize 监听解绑归 useWindowResize 通道；防抖定时器由 useChart 的 onBeforeUnmount 统一清理
   if (initResizeTimer) {
     clearTimeout(initResizeTimer)
     initResizeTimer = null

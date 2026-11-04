@@ -27,7 +27,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { blankHtmlComments, lineNumberAt, muteNonCode } from '@/utils/e2eSuiteScanKit'
+// `topLevelArgs` 自 b155 起是共用扫描原语（与 `windowResizeAxis.guard` 同一份实现）：
+// 括号配平与"读不全即响亮失败"这两件事写两遍就有两个严格度（㉘）。
+import { blankHtmlComments, lineNumberAt, muteNonCode, topLevelArgs } from '@/utils/e2eSuiteScanKit'
 
 const VUE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SRC_DIR = resolve(VUE_ROOT, 'src')
@@ -112,52 +114,6 @@ function guardBindings(masked: string): string[] {
     }
   }
   return [...new Set(out)]
-}
-
-/**
- * 取 `wsService.on(` 的**顶层**实参（跳过字符串与嵌套括号）。
- *
- * 返回 null = 括号没配平（掩码或夹具坏了）⇒ 调用方必须响亮报"输入没读全"，
- * 不得把读不全当成"这一处没有处理器"（前言 ⑥：零捕获 ≠ 干净）。
- */
-function topLevelArgs(masked: string, openParen: number): string[] | null {
-  const args: string[] = []
-  let depth = 0
-  let current = ''
-  let quote = ''
-  for (let i = openParen; i < masked.length; i++) {
-    const ch = masked[i]
-    if (quote) {
-      current += ch
-      if (ch === '\\') {
-        current += masked[++i] ?? ''
-        continue
-      }
-      if (ch === quote) quote = ''
-      continue
-    }
-    if (ch === "'" || ch === '"' || ch === '`') {
-      quote = ch
-      current += ch
-      continue
-    }
-    if (ch === '(' || ch === '[' || ch === '{') {
-      depth++
-      if (depth === 1) continue
-    } else if (ch === ')' || ch === ']' || ch === '}') {
-      depth--
-      if (depth === 0) {
-        args.push(current)
-        return args
-      }
-    } else if (ch === ',' && depth === 1) {
-      args.push(current)
-      current = ''
-      continue
-    }
-    current += ch
-  }
-  return null
 }
 
 /** `const NAME = ...` / `let NAME = ...` 的**声明行**（等号右侧到行尾）；找不到返回 null */

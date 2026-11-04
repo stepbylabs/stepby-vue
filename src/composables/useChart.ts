@@ -8,6 +8,11 @@
  * 4. resize 监听未统一管理
  * 5. 容器尺寸变化（侧边栏折叠等）不自适应（ResizeObserver）
  *
+ * 尺寸类通知一律先过 `useActivatedEvents` 的失活轴（b155 项2）：页面被 `<KeepAlive>` 缓存后，
+ * "离开这一页"不再卸载组件，而缓存子树被搬进未挂进文档的容器 ⇒ 容器尺寸变成 0，
+ * 照原样 resize 会把画布缓冲刷成 0×0（用户回到这一页看到空白图）。
+ * 这里补的是**事件源那一层**（观察者回调）；`window` 上的 resize 监听走 `useWindowResize` 通道。
+ *
  * 使用方式：
  * ```ts
  * const { getChart, resize, dispose, waitForContainerReady } = useChart()
@@ -16,6 +21,7 @@
  * ```
  */
 import { onBeforeUnmount, nextTick } from 'vue'
+import { useActivatedEvents } from './useActivatedEvents'
 import echarts, { type ECharts, type EChartsOption } from '@/utils/echarts'
 
 /** 从 CSS 变量读取颜色值（ECharts 不支持 CSS 变量，需运行时读取计算值） */
@@ -65,10 +71,57 @@ export function useChart() {
   const instances = new Map<HTMLElement, ECharts>()
   /** ResizeObserver 缓存：key 为容器 DOM 元素 */
   const observers = new Map<HTMLElement, ResizeObserver>()
-  /** resize 防抖定时器 */
+  /**
+   * 逐容器的防抖定时器（b155 项2）。
+   *
+   * 立的案是实测：这里**原先与下面的 `resize()` 共用同一个 `resizeTimer`**，而通知体只
+   * resize「触发这一条通知的那一个元素」⇒ 同一帧里到达的六条通知互相取消，只有最后一条真的执行。
+   * 缓存页回到屏上时六个容器各来一条（取证：`roByPhase.back = 6`、通知尺寸逐条正确），
+   * 结局是 6 张图里 5 张的画布停在 `0×0`，只有再改一次视口才恢复。
+   * 防抖的正确粒度是"同一个容器在一段时间内不重复算"，不是"整页只算一个容器"。
+   */
+  const fitTimers = new Map<HTMLElement, ReturnType<typeof setTimeout>>()
+  /** 逐容器的"失活记账 + 回来补一轮"包装层（同一容器复用同一个键，不重复注册） */
+  const fitHandlers = new Map<HTMLElement, () => void>()
+  /** resize 防抖定时器（`resize()` 是"所有实例一起算"，共用一个定时器是它的语义） */
   let resizeTimer: ReturnType<typeof setTimeout> | null = null
   /** fallback 初始化定时器（CSS 未生效时延迟 resize） */
   let fallbackTimer: ReturnType<typeof setTimeout> | null = null
+  /**
+   * 事件**键**的生成器（不是竞态票据）：`events.guard` 要求同一 handle 内键唯一，
+   * 而键的身份只跟"第几个被 observe 的容器"有关。`latestRequest.guard` 的刀口按
+   * `*Seq` 命名抓"手写后发先回票据"，ID 生成器按该锁的口径不计（`notificationId` /
+   * `formId` 同族）——本文件不发起取数请求，因此没有"后发先回"要裁定，刻意不叫 `*Seq`
+   * 是为了不让那把锁把一个键生成器读成一份没走单一实现的票据。
+   */
+  let fitKeySerial = 0
+  // 失活轴与 `useChart` 同生命周期：`useActivatedEvents()` 必须在 setup 同步段调用
+  // （它注册 onActivated/onDeactivated），所以建在这里而不是异步的 getChart 里。
+  const events = useActivatedEvents()
+
+  /** 立刻按当前容器尺寸重算某一张图（实例已释放则什么都不做） */
+  function fitNow(el: HTMLElement): void {
+    fitTimers.delete(el)
+    const c = instances.get(el)
+    if (c && !c.isDisposed()) c.resize()
+  }
+
+  /** 逐容器防抖：同一容器一段时间内只算一次，别的容器不受影响 */
+  function scheduleFit(el: HTMLElement): void {
+    const pending = fitTimers.get(el)
+    if (pending) clearTimeout(pending)
+    fitTimers.set(
+      el,
+      setTimeout(() => fitNow(el), 150)
+    )
+  }
+
+  /** 取消某个容器上还没执行的防抖（释放/卸载时调用，不留悬空的定时器） */
+  function cancelFit(el: HTMLElement): void {
+    const pending = fitTimers.get(el)
+    if (pending) clearTimeout(pending)
+    fitTimers.delete(el)
+  }
 
   /**
    * 等待图表容器**进入 DOM**。
@@ -81,7 +134,10 @@ export function useChart() {
    * @param getEl 取容器（通常是 `() => someRef.value`）
    * @param timeoutMs 上限；超时返回当前值（可能仍是 null，由调用方决定如何提示）
    */
-  async function waitForRef(getEl: () => HTMLElement | null | undefined, timeoutMs = 1500): Promise<HTMLElement | null> {
+  async function waitForRef(
+    getEl: () => HTMLElement | null | undefined,
+    timeoutMs = 1500
+  ): Promise<HTMLElement | null> {
     const start = Date.now()
     for (;;) {
       const el = getEl()
@@ -156,13 +212,16 @@ export function useChart() {
     // 为容器挂载 ResizeObserver（仅挂载一次），监听容器尺寸变化自动 resize
     // 解决侧边栏折叠/展开、布局响应式变化等场景下图表不自适应的问题
     if (!observers.has(el) && typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(() => {
-        if (resizeTimer) clearTimeout(resizeTimer)
-        resizeTimer = setTimeout(() => {
-          const c = instances.get(el)
-          if (c && !c.isDisposed()) c.resize()
-        }, 150)
-      })
+      // 通知先过失活轴（b155 项2）：缓存页被搬进未挂进文档的容器时，六个容器各来一条
+      // "尺寸变成 0×0"的通知，原先这些通知照常执行 ⇒ 画布缓冲被刷成 0×0，
+      // 用户回到这一页看到的是空白图。失活期间记账、回到屏上补一轮（取证见台账 b155 §2）。
+      // 键按容器分配并复用：同一元素重新 observe（dispose 后再进）不会撞出"键重复"。
+      let fit = fitHandlers.get(el)
+      if (!fit) {
+        fit = events.guard(`chart-fit-${fitKeySerial++}`, () => scheduleFit(el))
+        fitHandlers.set(el, fit)
+      }
+      const observer = new ResizeObserver(fit)
       observer.observe(el)
       observers.set(el, observer)
     }
@@ -202,21 +261,34 @@ export function useChart() {
   }
 
   /** resize 所有缓存的图表实例（防抖 150ms） */
-  function resize(): void {
+  const resizeAll = events.guard('chart-resize-all', () => {
     if (resizeTimer) clearTimeout(resizeTimer)
     resizeTimer = setTimeout(() => {
       instances.forEach((c) => {
         if (!c.isDisposed()) c.resize()
       })
     }, 150)
+  })
+
+  /**
+   * 按当前容器尺寸重算所有图表。
+   *
+   * 这里也过失活轴（b155 项2）：调用方不止 window resize（缓存概览页还挂在
+   * `document.visibilitychange` 上），而"标签页重新可见"与"页面回到屏上"是两件事——
+   * 缓存页失活时它的容器尺寸是 0，任何事件源触发的 resize 都会把画布缓冲刷成 0×0。
+   * 轴补在这个公共入口上，就不必要求每个页面都记得用自己的监听通道（漏一处即复现）。
+   */
+  function resize(): void {
+    resizeAll()
   }
 
-  /** 释放指定实例（同时清理对应的 ResizeObserver） */
+  /** 释放指定实例（同时清理对应的 ResizeObserver 与还没执行的逐容器防抖） */
   function dispose(el?: HTMLElement): void {
     if (el) {
       const c = instances.get(el)
       if (c && !c.isDisposed()) c.dispose()
       instances.delete(el)
+      cancelFit(el)
       const obs = observers.get(el)
       if (obs) {
         obs.disconnect()
@@ -232,7 +304,7 @@ export function useChart() {
     }
   }
 
-  /** 组件卸载时自动清理所有实例和 ResizeObserver */
+  /** 组件卸载时自动清理所有实例、ResizeObserver 与逐容器防抖 */
   onBeforeUnmount(() => {
     if (resizeTimer) {
       clearTimeout(resizeTimer)
@@ -242,6 +314,8 @@ export function useChart() {
       clearTimeout(fallbackTimer)
       fallbackTimer = null
     }
+    fitTimers.forEach((t) => clearTimeout(t))
+    fitTimers.clear()
     dispose()
   })
 

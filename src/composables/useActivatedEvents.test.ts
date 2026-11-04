@@ -251,6 +251,51 @@ describe('useActivatedEvents × KeepAlive（b154）', () => {
     expect(() => mount(dup)).toThrow(/same/)
   })
 
+  it('前提腿：缓存子树里的**后代**（非直接子组件）同样收到 activated/deactivated', async () => {
+    // 为什么这条必须存在而不是"顺手假设成立"：b155 项2 的两个消费点都不是路由组件自己——
+    // `useChart()` 由 `views/monitor/cache/CacheOverview.vue` 调、`useWindowResize()` 由页面里的
+    // 子组件调，而 `<KeepAlive>` 包住的是**页面根组件**。Vue 的 `registerKeepAliveHook` 经
+    // `KeepAliveInjectKey` 沿 parent 链上溯，所以后代也该收到；但"源码里这么写"不等于
+    // "本仓这版 Vue 真这么跑"（㉓：夹具的形状必须等于生产码真实产出的形状），
+    // 于是把它做成一条用例而不是注释。它一断，`useChart`/`useWindowResize` 的失活判据
+    // 全部退化成"永远透明"，而那正是本批要消除的缺陷形状。
+    const onResize = vi.fn()
+    const panel = defineComponent({
+      name: 'panel',
+      setup() {
+        const { guard } = useActivatedEvents()
+        return { bound: { resize: guard('window-resize', onResize) } }
+      },
+      template: '<div class="panel" />'
+    })
+    const page = defineComponent({
+      name: 'page',
+      components: { panel },
+      template: '<div class="page"><panel /></div>'
+    })
+    const other = defineComponent({ name: 'other', template: '<div class="other" />' })
+    const showPage = ref(true)
+    const host = defineComponent({
+      components: { page, other },
+      setup: () => ({ showPage }),
+      template: '<div><KeepAlive><page v-if="showPage" key="page" /><other v-else key="other" /></KeepAlive></div>'
+    })
+    const w = mountHost(host)
+    const vm = w.findComponent(panel).vm as unknown as { bound: Record<string, () => void> }
+
+    vm.bound.resize()
+    expect(onResize, '在屏时后代必须立刻处理（前提腿的正控：拿不到句柄时这条先红）').toHaveBeenCalledTimes(1)
+
+    showPage.value = false
+    await nextTick()
+    vm.bound.resize()
+    expect(onResize, '页面切走 ⇒ 后代的钩子也必须进"记账"，否则失活轴只盖住页面根组件').toHaveBeenCalledTimes(1)
+
+    showPage.value = true
+    await nextTick()
+    expect(onResize, '回来补的一轮同样要落到后代上（否则缓存子树里的图表永不重算）').toHaveBeenCalledTimes(2)
+  })
+
   it('对照组：不在缓存子树里的组件完全透明（默认 inTree=true 是承重的）', async () => {
     const onTodo = vi.fn()
     const h = harness({ flowTodo: onTodo }, false)

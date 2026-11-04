@@ -45,6 +45,7 @@ import {
   plantInVueScript,
   plantInVueTemplate,
   scanFunctionRanges,
+  topLevelArgs,
   vueTemplateRegion
 } from '@/utils/e2eSuiteScanKit'
 
@@ -275,5 +276,81 @@ list.forEach((x) => { void x })
       namedFunctionRanges(muteNonCode(broken)).map((r) => r.name),
       '后面的具名函数必须照常进面'
     ).toContain('afterShapeBreak')
+  })
+})
+
+/**
+ * 顶层实参切分器（b155 提升为共用实现）。
+ *
+ * 立项原因与上一条同族：两把守卫（`activatedEvents.guard` 读 `wsService.on(key, handler)`
+ * 的**第二个实参**、`windowResizeAxis.guard` 读 `addEventListener('resize', handler)` 的
+ * 同理）要的是同一把尺，写两份必然漂（㉘）。这一把的坏法同样安静：切点算歪 ⇒ 取到的
+ * "处理器身份"是错的字符串 ⇒ 接线反查把**没接线**读成接了（假绿），或把接了读成没接（假红，
+ * 结局是被放宽）。所以"读不全必须响亮报 `null`"这一支要有自己的用例输入，
+ * 不能只靠调用方间接检验（⑥：`null` 与"实参为空"在下游是两种结论）。
+ */
+describe('e2eSuiteScanKit：顶层实参切分（两把守卫共用的第二把刀）', () => {
+  /** 从"字面文本 + 锚点"取实参：锚点指向 `(`，返回切出来的段 */
+  const argsAt = (src: string, anchor: string): string[] | null => {
+    const at = src.indexOf(anchor)
+    expect(at, `夹具里没有锚点 ${anchor} ⇒ 这条用例的输入坏了（不得读成"没有实参"）`).toBeGreaterThanOrEqual(0)
+    return topLevelArgs(src, at + anchor.length - 1)
+  }
+
+  it('顶层逗号切分：嵌套括号与箭头体里的逗号都不得算切点', () => {
+    const src = "wsService.on('flowTodo', (a, b) => { void obj.set(a, b) }, { once: true })\n"
+    const args = argsAt(src, 'wsService.on(')
+    expect(args, '夹具本身要能切出三段（否则下面的逐段断言恒真）').toHaveLength(3)
+    expect(args![0]).toBe("'flowTodo'")
+    // 第 2 段是**整个**箭头函数体：内部的 `,` 都在更深括号里，不得把这一刀切歪
+    expect(args![1], '箭头体必须完整落在第 2 段').toContain('void obj.set(a, b)')
+    expect(args![2]).toContain('once: true')
+  })
+
+  it('字面量里的括号不得参与配平（keepStrings 视图里字符串还在）', () => {
+    // 真实形状：`on('resize', () => f("("))` —— 若只看字符不看引号状态，第一个 `)` 会被
+    // 当成调用结束，于是"处理器身份"取到半截文本，接线反查当场失真。
+    const src = 'window.addEventListener("resize", () => emit("((") )\n'
+    const args = argsAt(src, 'window.addEventListener(')
+    expect(args, '配平必须走到真正的收尾括号').toHaveLength(2)
+    expect(args![1], '字符串里的 ( 不得改变深度').toContain('emit("((")')
+  })
+
+  it('模板串与转义引号：边界只能由状态机给', () => {
+    const src = 'wsService.on(`chart-fit-${fitSeq++}`, () => scheduleFit(el))\n'
+    const args = argsAt(src, 'wsService.on(')
+    expect(args).toHaveLength(2)
+    expect(args![0], '模板串的 ${} 是代码，但整体仍属第 1 段').toContain('chart-fit-')
+    // 反证：字符串里的 \` 转义不得提前结束字面量（那样后面的逗号会被当成切点）
+    const escaped = 'addEventListener("resize", () => say("a\\",b"))\n'
+    const second = argsAt(escaped, 'addEventListener(')
+    expect(second, '转义引号后的逗号仍在串内 ⇒ 只能切出两段').toHaveLength(2)
+  })
+
+  it('读不全必须报 null，不得切成空集合（null 与"没有实参"是两种结论）', () => {
+    expect(argsAt('wsService.on("k", () => { void 1 }\n', 'wsService.on('), '括号未配平').toBeNull()
+    expect(argsAt('wsService.on("k", "未闭合的串\n', 'wsService.on('), '字符串未闭合').toBeNull()
+    // 正控（方向相反的一支）：同样这两句若被读成 `[]`，调用方会把"没实参"当成合规站点
+    const ok = argsAt('wsService.on("k")', 'wsService.on(')
+    expect(ok, '闭合良好时即使只有一个实参也必须给回数组').not.toBeNull()
+    expect(ok).toHaveLength(1)
+  })
+
+  it('真实载体：守卫要读的那两处调用必须切得出处理器身份（刀口不空转）', () => {
+    // ⚠ 视图是这把尺的一部分：切分器要读"第二个实参是谁"，所以只能喂 keepStrings 视图。
+    // 第一版我就是喂了 `muteNonCode` ⇒ 事件名读成一串空白，而 topLevelArgs **照样返回两段**，
+    // 于是"读了个空"在下游长得像"读了个空字符串实参"（⑯(a)：判据读的必须是全文与事实）。
+    const raw = read('src/composables/useWindowResize.ts')
+    const at = raw.indexOf('window.addEventListener(')
+    expect(at, '通道里必须真有 addEventListener 调用（否则这条正控恒真）').toBeGreaterThan(-1)
+    const open = at + 'window.addEventListener'.length
+    const args = topLevelArgs(muteComments(raw), open)
+    expect(args, '通道自身的注册点必须读得出实参').not.toBeNull()
+    expect(args![0], "事件名必须是 'resize'").toContain('resize')
+    expect(args![1].trim(), '第 2 段必须是 guard() 的返回值变量名').toMatch(/^[A-Za-z_$][\w$]*$/)
+    // 反证：两把视图在这一处**确实不同形**，所以"读事件名"这一维只有 keepStrings 用得对
+    const blanked = topLevelArgs(muteNonCode(raw), open)
+    expect(blanked, '全掩码视图也切得出段数（不是抛错，是静默给空段）').toHaveLength(2)
+    expect(blanked![0].trim(), '全掩码视图读不到事件名 ⇒ 拿它判事件就是恒假判据').toBe('')
   })
 })

@@ -1,12 +1,12 @@
 import { nextTick, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue'
 import modal from '@/plugins/modal'
 import { download } from '@/utils/request'
-import { toPositiveInt } from '@/utils/validate'
-import { buildUrlQuery } from '@/utils/queryUrl'
+import { buildUrlQuery, readUrlQueryInto } from '@/utils/queryUrl'
 import { useI18n } from 'vue-i18n'
 import { useRouter, useRoute, type RouteLocationNormalizedLoaded, type Router } from 'vue-router'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { createLatestGuard, type LatestGuard } from '@/composables/latestRequest'
+import { useQueryUrlAuthority, type QueryUrlAuthorityHandle } from '@/composables/queryUrlAuthority'
 import { focusFirstError } from '@/utils/formValidate'
 import { applySortChange, type SortQueryTarget } from '@/utils/sortDirection'
 import type { FormInstance } from 'element-plus'
@@ -197,6 +197,15 @@ function snapshotQueryDefaults<Q extends object>(queryParams: Ref<Q>): Record<st
 }
 
 /**
+ * 捕获「页面定义的干净默认值」快照（b155 起对外暴露：不走组合子的手写页——
+ * `views/system/user/index.vue`——同样需要"以 URL 为完整描述重读"时的复位基线，
+ * 自己再抄一份默认值就是第二个事实源，改页面初始参数时必然漂）。
+ */
+export function captureQueryDefaults<Q extends object>(queryParams: Ref<Q>): void {
+  QUERY_DEFAULTS.set(queryParams.value, snapshotQueryDefaults(queryParams))
+}
+
+/**
  * 将 queryParams 恢复为页面定义的干净默认值（快照缺失时为保守 no-op）。
  * 导出供本地 shadow resetQuery 的页面（RuoYi 式 `dateRange=[]; resetFields(); handleQuery()` 模式）
  * 在 `resetFields()` 之后调用——EP initialValue 已被污染，单靠它无法真正清空筛选。
@@ -337,6 +346,13 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     }
   })()
 
+  /**
+   * 「这一页所对应的 URL 变了」的权威通道（b155）。在 setup 末尾赋值（要等默认值快照落位），
+   * 但**声明**在这里：`syncUrlQuery` 要读它，而 `getList` 有可能在赋值之前就被页面调用，
+   * `const` 的 TDZ 会把那种调用打成运行时错误——先声明后置值才有"还没接上"这个状态可判。
+   */
+  let authority: QueryUrlAuthorityHandle | null = null
+
   // ====== 响应式状态 ======
   const dataList = shallowRef<T[]>([])
   const open = ref(false)
@@ -386,32 +402,29 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
   /**
    * 从 URL query 恢复查询条件（UX-6）：仅覆盖「当前查询对象已存在该键」且 URL 显式携带的值，
    * 避免把任意 URL 参数注入查询对象。
+   *
+   * b155：注入口径本身抽到 `utils/queryUrl::readUrlQueryInto`（与用户页手写那份共用，
+   * 取两处中最严），本函数只保留"开关与容器"这一层。
    */
   function restoreQueryFromUrl(): void {
     if (!syncQueryToUrl || !route) return
     const q = route.query as Record<string, unknown>
     if (!q || Object.keys(q).length === 0) return
-    const target = queryParams.value as unknown as Record<string, unknown>
-    for (const [k, v] of Object.entries(q)) {
-      if (!(k in target) || v === undefined || v === null || v === '') continue
-      // 批六十四：对象容器键（params 等）不接受字符串注入，防 `[object Object]` 腐化
-      if (typeof target[k] === 'object' && target[k] !== null) continue
-      if (k === 'pageNum' || k === 'pageSize') {
-        const n = toPositiveInt(v)
-        if (n) target[k] = n
-        continue
-      }
-      if (typeof target[k] === 'number') {
-        // 数值键只在「String(Number(v)) === v」即**往返无损**时接受注入：IEEE754 会把
-        // 100 位数字串折成 1.11e+99，那已不是用户输入的值，注入后既被 syncUrlQuery 回写
-        // 污染 URL，又把畸形请求打到后端（b73 轮 16，取证 RUN-RECIPE §3.59）。
-        // 页面自己写出的查询值必然往返无损，故正常深链不受该判据影响。
-        const n = Number(v)
-        if (Number.isFinite(n) && String(n) === String(v).trim()) target[k] = n
-        continue
-      }
-      target[k] = v
-    }
+    readUrlQueryInto(queryParams.value as unknown as Record<string, unknown>, q)
+  }
+
+  /**
+   * 以 URL 为**完整描述**重读查询条件（b155 权威通道的 apply 支）。
+   *
+   * "先恢复干净默认值"这一步不可省：只做注入会得到「URL 条件 ∪ 上次条件」的第三种筛选，
+   * 既不是用户点开的深链、也不是他离开时那一屏——而冷加载同一个 URL 给出的是前者。
+   * 判据（F162）钉的就是"第二跳 === 冷加载"这条等式。
+   */
+  function applyUrlAsAuthority(): void {
+    // 排序键的清空由 resetQueryDefaults 负责：supportsSort 的页面在快照**之前**就把
+    // orderByColumn / isAsc 补进查询对象（见 setup 尾部那段），所以它们本来就在默认快照里。
+    resetQueryDefaults(queryParams)
+    restoreQueryFromUrl()
   }
 
   /** 当前查询条件写入 URL（UX-6，replace 不污染历史栈） */
@@ -425,6 +438,9 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
       route.query as Record<string, unknown>
     )
     if (JSON.stringify(query) === JSON.stringify(route.query as Record<string, string>)) return
+    // b155：先记名再写。权威通道靠这一步把"自己刚写出的那一份"认出来，
+    // 否则每次 syncUrlQuery 的 replace 都会被自己读成一次外部深链 ⇒ 重读 + 再取数 ⇒ 自我循环。
+    authority?.markWritten(query)
     router.replace({ query }).catch(() => {})
   }
 
@@ -738,8 +754,23 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
   }
   // 批六十四：URL 恢复**前**捕获干净默认值（restoreQueryFromUrl 会把 URL 筛选值回填进
   // queryParams，此后 EP form-item 的 initialValue 即被污染——见 QUERY_DEFAULTS 注释）
-  QUERY_DEFAULTS.set(queryParams.value, snapshotQueryDefaults(queryParams))
+  captureQueryDefaults(queryParams)
   restoreQueryFromUrl()
+
+  // b155：接通「这一页的 URL 变了」的权威通道（缓存页深链第二跳的读取路径在这里，
+  // 成因与三种结局见 composables/queryUrlAuthority.ts 的文件头）。
+  // 只有开了 URL 同步、且路由上下文可用的页面才有这一跳——只读页/无路由环境（单测）
+  // 保持 null，syncUrlQuery 里的 markWritten 自动降级为空操作。
+  if (syncQueryToUrl && router && route) {
+    authority = useQueryUrlAuthority({
+      path: () => route.path,
+      urlQuery: () => route.query as Record<string, unknown>,
+      target: () => queryParams.value as unknown as Record<string, unknown>,
+      applyFromUrl: applyUrlAsAuthority,
+      reload: getList,
+      republish: syncUrlQuery
+    })
+  }
 
   // 只读模式（未注入 getApi/addApi/updateApi）不暴露新增/修改/提交流程
   return {

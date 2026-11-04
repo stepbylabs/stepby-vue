@@ -22878,7 +22878,9 @@ async function main() {
       { id: 158, fn: testFeature158 },
       { id: 159, fn: testFeature159 },
       { id: 160, fn: testFeature160 },
-      { id: 161, fn: testFeature161 }
+      { id: 161, fn: testFeature161 },
+      { id: 162, fn: testFeature162 },
+      { id: 163, fn: testFeature163 }
     ]
 
     // 注册表自检（b73 轮 16，无条件执行，不受 --feature 过滤影响）：
@@ -33015,5 +33017,930 @@ async function testFeature117(page) {
     } catch (err) {
       record(117, `③ ${c.name} 合法不存在 ID 照常出网`, false, `异常: ${err.message.slice(0, 100)}`)
     }
+  }
+}
+
+/**
+ * 功能 162：缓存页的深链**第二跳**必须以 URL 为完整描述重读（b155 项1 的浏览器腿）。
+ *
+ * 立的案是两条各自正确的决定叠出来的静默失效：组件按 `route.path` 建 key（b131，因为"每搜一次
+ * 整页重建"是当时的真缺陷）+ 页面被 keep-alive 缓存（b151）⇒ 同一个 path 带**不同查询串**再进来
+ * 时组件不重挂载，而"读 URL 恢复查询条件"只写在 setup 里 ⇒ 这一跳从此没有任何读取路径：屏上是
+ * 旧筛选与旧数据，`getList` 一旦被任何路径调用还会把旧条件写回地址栏，把用户刚点开的那条链接覆盖掉。
+ * 改造前（缓存名单不匹配）这一跳恰好会冷加载、条件读得到 ⇒ 这是 b151 接通缓存之后新长出来的面。
+ *
+ * ⚠ 三条恒绿形状必须用运行时事实堵住（AGENTS ⑭/㉞）：
+ *  ① **整页重载**：`goto` 会连同缓存实例一起重建，"第二跳"当场变成首屏、无条件成立；
+ *  ② **本页根本没被缓存**：`is_cache='1'` 时离开即销毁，同上——③ 把两枚前提一起判，
+ *     读数取命令式哨兵 `__b155SpaAlive` + DOM 展开属性（F160 ⑨⑩ 立的同一条腿）；
+ *  ③ **"这个入口永远不发请求"**：⑥ 若只判"URL 没被改回去"，摘掉整个通道也满足；所以必须同时
+ *     判"确实出网且带的就是 A"，而 ⑦（冷加载对齐）是它的对照组。
+ *
+ * 真实运输通道用**浏览器后退**（popstate）——这是"我按了后退"的原样动作，不是自造的 API；
+ * 三条历史条目全部由真实写入产生：`openPage`(goto) / `spaNavigateTo`(点侧栏 router-link) /
+ * 搜索(`router.replace`)。④ 判的是**相反方向**（从侧栏菜单再进来，URL 什么都没带 ⇒ 只回写现状、
+ * 绝不取数），少了它，"修复"就可以是"每次激活都清空重查"——那正是把 keep-alive 的全部意义抹掉。
+ *
+ * 另三条腿各自堵住一枚"看着像判据的废支"（前言 79(i) 的同一条恒真形状）：
+ *  ⑧ 的畸形分页锚的是**页面自己的默认值** `pageNum==='1'`，不是"URL 里不等于 1e99"——
+ *     `1e99` 一旦通过闸门就成了 IEEE754 的 `1e+99`，任何放行实现都满足后者；
+ *  ⑨ 用**两个不同的键**构造第二跳（深链带 postCode、离开时是 postName）：单键场景下
+ *     "只注入"与"先复位再注入"产出同一条件，浏览器面因此结构性看不见 `resetQueryDefaults`
+ *     那一步——它此前只有静态守卫承重；
+ *  ④ 的入口必须是**侧栏菜单**（`via:'menu'`），⑩ 必须**数请求条数**。这两条都是 b155 盘上
+ *     变异第一轮**照常绿**换来的（不是想出来的）：M-E「整条通道不注册」与 M-H「republish 并进
+ *     apply」当时全绿，根因是页签的 `to` 为 `{path, query: tag.query}` 而 `moveToCurrentTag`
+ *     会把 `tag.query` 刷成当前查询串 ⇒ 点页签回来必然带着条件，"URL 什么都没带"这一支在默认
+ *     通道上**结构性不出现**，判据的前提不成立而结论照打绿（⑯(c) 的又一形态）。现在④把前提
+ *     做成读数：history 记录仪里必须出现"push 到空查询串"，随后必须有"replace 带回 postName="，
+ *     而观察窗内列表请求必须为 0；M-G「摘掉 `markWritten`」也第一轮全绿，因为 ①–⑨ 判的都是
+ *     "带的条件对不对"，**没有一条数过请求条数**，于是"自我循环多打一枪"没有载体（⑮）——
+ *     ⑩ 取"一次搜索后观察窗内带 A 的列表请求恰为 1"，缺失性判据必须给有界窗（与 ④ 共用
+ *     `GROWTH_WINDOW_MS`，两份实现必漂）。
+ *
+ * 六支盘上变异的实测红集合（每支都改在被真正服务的字节上，还原逐字节一致后 FINAL=12/12/0）：
+ *  M-E ⇒ ④⑥⑦⑨、M-F ⇒ ⑥⑦⑨、M-G ⇒ ④⑩、M-H ⇒ ④、M-I ⇒ ⑧、M-J ⇒ ⑨，与读实现推出的期望逐字相同。
+ * 三支落在 ④ 上而**红在不同字段**：M-E `回写A=false 落定=false 期间新增请求=0`（通道不在）、
+ * M-G `回写A=true 落定=true 期间新增请求=1`（状态全对、只多一枪）、M-H `落定=false 输入框= 首行=董事长`
+ * （筛选被清成默认列表）。所以分开它们的是**红集合 + 字段**两把尺，任何一把单独都不够。
+ */
+async function testFeature162(page) {
+  log('=== 功能 162：缓存页深链第二跳以 URL 为完整描述重读（b155） ===')
+
+  const PATH = '/system/post'
+  const AWAY = '/system/dict'
+  const LIST_MARK = '/system/post/list'
+  // 两条**互斥**的单行筛选（种子岗位 2=项目经理、3=人力资源，各命中恰 1 行）
+  const A = '项目经理'
+  const B = '人力资源'
+  // 岗位编码（第 1 个筛选框）：与 postName **不同的键**——⑨ 的"第三种筛选"只能由两个键构造
+  //（同一键的第二跳里"注入"与"复位后注入"产出同一个条件，结构上看不见差异）。
+  const CODE = 'se'
+  const ENCODED_A = encodeURIComponent(A)
+
+  /** 列表请求逐条留痕（判的是"这一次出网带的条件"，不是"有没有出网"） */
+  const listReqs = []
+  let listCount = 0
+  const onRequest = (req) => {
+    const u = req.url()
+    if (!u.includes(LIST_MARK)) return
+    listCount += 1
+    let postName = null
+    let postCode = null
+    let pageNum = null
+    let hasEvil = false
+    try {
+      const p = new URL(u).searchParams
+      postName = p.get('postName')
+      postCode = p.get('postCode')
+      pageNum = p.get('pageNum')
+      hasEvil = p.has('evil')
+    } catch {
+      // URL 解析失败按"取不到"留 null，不得折成空串冒充"没带这个键"
+    }
+    listReqs.push({ at: listCount, postName, postCode, pageNum, hasEvil })
+  }
+  page.on('request', onRequest)
+
+  /** 种入两枚前提哨兵：命令式（证未重载）+ DOM 展开属性（证实例复用），并给页面作用域挂属性 */
+  const markHost = () =>
+    page
+      .evaluate(() => {
+        const host = document.querySelector('.app-main .app-container')
+        if (!host) return false
+        window.__b155SpaAlive = true
+        host.setAttribute('data-b155-post', '')
+        host.__b155SpaInstance = 'post'
+        return true
+      })
+      .catch(() => false)
+
+  /** 作用域限本页容器：`mode="out-in"` 过渡期间上一页仍留在文档里（b131） */
+  const SCOPE = '.app-main .app-container[data-b155-post]'
+
+  /**
+   * 一次 `page.evaluate` 读齐五件事实（地址栏 / 两枚筛选框 / 行数 / 首行）。
+   * 不用 `locator.innerText()`：元素不存在时它会干等满 30s，把"轮询到落定"偷成"轮询到超时"（b88 §9）。
+   * 作用域限本页容器：`mode="out-in"` 过渡期间上一页仍留在文档里（b131）。
+   * 筛选框按 **DOM 序位**取（第 1 个 = 岗位编码、第 2 个 = 岗位名称）而不是按 label 文案——
+   * 文案是本地化的，切语言的轮次里按文案定位会结构性命不中（b123 那条恢复步骤的教训）。
+   * `nameValue` 取**空串而不是 null** 当"没填"：清空后 EP 的 input.value 就是 `''`，
+   *  ⑨ 判的正是"旧键被清掉"，把 null 与 '' 混为一谈会让"元素不存在"读成"已清空"。
+   */
+  const readPost = () =>
+    page
+      .evaluate((sel) => {
+        const host = document.querySelector(sel)
+        const items = host ? [...host.querySelectorAll('.el-form .el-form-item')] : []
+        const pick = (i) => {
+          const it = items[i]
+          const inp = it ? it.querySelector('input') : null
+          return inp ? inp.value : null
+        }
+        const rows = host ? [...host.querySelectorAll('.el-table__body-wrapper tbody tr')] : []
+        return {
+          noHost: !host,
+          url: `${location.pathname}${location.search}`,
+          codeValue: pick(0),
+          inputValue: pick(1),
+          rowCount: rows.length,
+          firstRow: rows.length ? (rows[0].innerText || '').replace(/\s+/g, ' ').trim() : ''
+        }
+      }, SCOPE)
+      .catch(() => ({
+        noHost: true,
+        url: '⟵ 探针 evaluate 失败',
+        codeValue: null,
+        inputValue: null,
+        rowCount: -1,
+        firstRow: ''
+      }))
+
+  /** 落定 = 连续两拍同一读数且满足 until（预算走完仍不足 ⇒ settled:false，调用方照常判红） */
+  const settle = (until, budgetMs = 8000) => pollToSettle(readPost, { until, deadlineMs: budgetMs, stableReads: 2 })
+
+  /**
+   * 种哨兵必须**轮询到容器出现**：一次 `evaluate` 拿不到就返回 false，会把"页面还在渲染"
+   * 记成"前提不成立"（⑭/㉞：落定只能由事实判，不能由"我看了一眼"判）。
+   */
+  const markUntil = async (budgetMs = 6000) => {
+    const r = await pollToSettle(markHost, { until: (v) => v === true, deadlineMs: budgetMs, stableReads: 1 })
+    return { marked: r.value === true, waitedMs: r.waitedMs }
+  }
+
+  /**
+   * URL 写入记录仪（b155）：把"页面自己往地址栏写了什么"变成**回读得到的事实**。
+   *
+   * 为什么必须有它：④ 的前提是"这一次进来 URL 什么都没带"，而 `spaNavigateTo` 的默认通道是页签，
+   * 页签的 `to` 是 `{ path: tag.path, query: tag.query }`，`moveToCurrentTag` 又会把 `tag.query`
+   * 刷成**当前**查询串 ⇒ 点页签回来必然带着条件，`republish` 那一支在这条路上结构性不受力
+   * （b155 盘上变异 M-E「整条通道不注册」/ M-H「republish 并进 apply」首轮都照常绿）。
+   * 记录仪把每次 push/replace 的 path 与 search 按顺序留下，于是"先到空串、再由通道回写"
+   * 是可判的两条读数，而不是我对时序的推断。
+   *
+   * ⚠ 只在**当前文档**里有效：冷加载（⑦⑧）换文档 ⇒ 数组随之为空，跨导航不得取数（⑯(b) 同族）。
+   */
+  const installTrail = () =>
+    page
+      .evaluate(() => {
+        if (window.__b155Trail) return true
+        window.__b155Trail = []
+        const wrap = (kind) => {
+          const orig = history[kind]
+          history[kind] = function (state, unused, url) {
+            try {
+              const u = new URL(url, location.href)
+              window.__b155Trail.push({ kind, path: u.pathname, search: u.search })
+            } catch {
+              // 解析失败按"取不到"留哨兵，不得折成空串冒充"没带查询串"
+              window.__b155Trail.push({ kind, path: '⟵ URL 解析失败', search: null })
+            }
+            return orig.call(this, state, unused, url)
+          }
+        }
+        wrap('pushState')
+        wrap('replaceState')
+        return true
+      })
+      .catch(() => false)
+
+  const trailLen = async () => {
+    const n = await page
+      .evaluate(() => (Array.isArray(window.__b155Trail) ? window.__b155Trail.length : -1))
+      .catch(() => -1)
+    return typeof n === 'number' ? n : -1
+  }
+
+  const trailFrom = async (from) => {
+    const list = await page
+      .evaluate(() => (Array.isArray(window.__b155Trail) ? window.__b155Trail.slice() : null))
+      .catch(() => null)
+    return Array.isArray(list) ? list.slice(from) : null
+  }
+
+  /**
+   * "这段时间里到底有没有多打一次列表请求"只能由**有界观察窗**给：判"有"可以轮询到出现即返回
+   * （`typeAndSearch` 就是这么落的），判"没有"必须先等完一个窗——⑳/㉞ 那条纪律在这一支的**反面**，
+   * 少等一秒就是拿"我读得早"冒充"没有发生"。
+   */
+  const GROWTH_WINDOW_MS = 1500
+
+  /**
+   * 敲筛选值 + 回车，并以"这一次出网确实带了刚敲进去的值"作为**落地**证据（AGENTS ⑭：
+   * 点击返回成功只证明事件派发了）。取不到就如实返回 landed:false，由调用方判红。
+   * `slot='code'` 敲的是**岗位编码**那一格（⑨ 需要与 postName 不同的键，同一键的第二跳
+   * 构造不出"URL ∪ 上次条件"这个第三种筛选）。
+   */
+  const typeAndSearch = async (value, slot = 'name') => {
+    const base = listCount
+    const key = slot === 'code' ? 'postCode' : 'postName'
+    const input = page
+      .locator(`${SCOPE} .el-form .el-form-item`)
+      .nth(slot === 'code' ? 0 : 1)
+      .locator('input')
+      .first()
+    await input.fill(value).catch(() => {})
+    await input.press('Enter').catch(() => {})
+    const startedAt = Date.now()
+    for (;;) {
+      if (listReqs.slice(base).some((r) => r[key] === value)) {
+        return { landed: true, reqs: listCount - base, waitedMs: Date.now() - startedAt }
+      }
+      if (Date.now() - startedAt >= 9000)
+        return { landed: false, reqs: listCount - base, waitedMs: Date.now() - startedAt }
+      await sleep(150)
+    }
+  }
+
+  /** 浏览器历史后退一步，并等到路径真的落到 target（popstate 由 vue-router 消费才算发生） */
+  const goBackTo = async (target) => {
+    const ok = await page
+      .goBack({ waitUntil: 'domcontentloaded' })
+      .then(() => page.waitForFunction((p) => location.pathname === p, target, { timeout: 8000 }))
+      .then(() => true)
+      .catch(() => false)
+    return ok
+  }
+
+  try {
+    const reached = await openPage(page, PATH, PATH)
+    if (!reached) {
+      recordSkip(162, '岗位管理页可达', '深链落到 404 兜底页')
+      return
+    }
+    await assertPageLoaded(page, 162, '① 岗位管理页')
+    const { marked } = await markUntil()
+    const first = await settle((v) => v.rowCount > 0, 9000)
+    record(
+      162,
+      '① 前置：本页行集可读（种子岗位在），实例与未重载两枚哨兵已种入',
+      marked && first.value.rowCount > 0 && !first.value.noHost,
+      `标记=${marked} 行=${first.value.rowCount} 落定=${first.settled}（${first.waitedMs}ms/${first.rounds}拍）`
+    )
+
+    // 记录仪必须在**任何被 judged 的写入之前**装上（装在 ① 之后、② 之前），否则 ④ 的
+    // "先到空串"这一维只能靠推断。装不上就是判据输入坏了 ⇒ 后面的前提腿一律判否，不得静默。
+    const trailOn = await installTrail()
+
+    const baseA = listCount
+    const sA = await typeAndSearch(A)
+    const readA = await settle((v) => v.firstRow.includes(A))
+    const reqsA = listReqs.slice(baseA).filter((r) => r.postName === A).length
+    record(
+      162,
+      '② 搜索 A：出网带 postName=A、URL 写入 A、输入框与首行都是 A',
+      trailOn &&
+        sA.landed &&
+        readA.settled &&
+        readA.value.inputValue === A &&
+        readA.value.url.includes(ENCODED_A) &&
+        readA.value.firstRow.includes(A),
+      `记录仪=${trailOn} 落地=${sA.landed}（等待${sA.waitedMs}ms/请求${sA.reqs}） 输入框=${readA.value.inputValue} URL=${readA.value.url} 首行=${readA.value.firstRow.slice(0, 20)} 行=${readA.value.rowCount}`
+    )
+
+    // ⑩ 一次搜索**只打一枪**：`skip` 那一支（认出自己刚写出去的那一份）在浏览器面唯一的受力点。
+    // 立项是 b155 盘上变异 M-G——摘掉 `syncUrlQuery` 里的 `authority?.markWritten(query)` 之后
+    // ①–⑨ **全部照常绿**：自我循环的代价是"多一次列表请求"，而其余各条判的都是"带没带对的条件"，
+    // 一个都不数请求条数。没有这一条，"记名"这一步就是可以整段删掉的代码（⑮：写了没判=没写）。
+    await sleep(GROWTH_WINDOW_MS)
+    const loopReqs = listCount - baseA
+    const loopDetail = JSON.stringify(listReqs.slice(baseA))
+    record(
+      162,
+      '⑩ 一次搜索只打一枪（观察窗内带 A 的列表请求恰为 1；自己的 URL 写不得被读成外部深链）',
+      loopReqs === 1 && reqsA === 1,
+      `观察窗=${GROWTH_WINDOW_MS}ms 窗内请求总数=${loopReqs} 带A=${reqsA} 明细=${loopDetail}`
+    )
+    // ③ 两条前提腿（离开 → 回来都必须走 SPA，且实例被复用）；不成立时后面全部不可证
+    const toAway = await spaNavigateTo(page, AWAY)
+    const trailBeforeBack = await trailLen()
+    const baseBack = listCount
+    const backOnce = await spaNavigateTo(page, PATH, { via: 'menu' })
+    const reused = await spaMarkedInstanceReused(page, {
+      path: PATH,
+      markKey: '__b155SpaInstance',
+      markValue: 'post',
+      budgetMs: 8000
+    })
+    const notReloaded = await page.evaluate(() => window.__b155SpaAlive === true).catch(() => false)
+    record(
+      162,
+      '③ 前提成立：离开走页签、回来走侧栏菜单，两条都是 SPA 且复用同一页面实例（否则 ④⑥ 由整页重建满足、恒绿）',
+      toAway && backOnce && reused.settled && notReloaded,
+      `到字典=${toAway} 回本页=${backOnce} 复用=${reused.settled}（容器${reused.hosts}/带标记${reused.marked}/在本页=${reused.onPage}） 未重载=${notReloaded}`
+    )
+
+    // ④ 相反方向：从**侧栏菜单**再进一次（URL 什么都没带）⇒ 现状保持 + 只回写地址栏，**不得**取数。
+    // 入口必须点名 `via:'menu'`：页签把当前查询串一起带回来（见 `installTrail` 那段），于是
+    // `republish` 那一支在页签通道上**结构性不受力**——b155 盘上变异 M-E（整条通道不注册）与
+    // M-H（republish 并进 apply）在页签通道上首轮全部照常绿，就是这条给的。
+    // 落定谓词必须含"URL 已回写成 A"：`republish` 走的是 `router.replace`（异步），只等两拍
+    // 空转会在回写落地前就返回，把"通道坏了"读成"URL 不是 A"的假红（⑳：构造该状态而不是看一眼）。
+    const readBack = await settle(
+      (v) => v.inputValue === A && v.firstRow.includes(A) && v.url.includes(ENCODED_A),
+      6000
+    )
+    // "不得取数"是缺失性判据 ⇒ 必须等完观察窗再读数（与 ⑩ 同一条尺，两份实现必漂）
+    await sleep(GROWTH_WINDOW_MS)
+    const backGrowth = listCount - baseBack
+    const trailBack = await trailFrom(trailBeforeBack)
+    // kind 用记录仪写进去的**原样方法名**（`pushState`/`replaceState`）：把这里的比较值写成
+    // `'push'`/`'replace'` 时 ④ 的两支前提恒 false，而"写入序列"打在明细里看着完全正确
+    // ——b155 第一把 ④ 就是这么红的（红在判据自己的输入上，不是产品，⑨ 的那一族）。
+    const arrivedEmpty =
+      !!trailBack && trailBack.some((t) => t.kind === 'pushState' && t.path === PATH && t.search === '')
+    const republishedA =
+      !!trailBack &&
+      trailBack.some((t) => t.kind === 'replaceState' && t.path === PATH && t.search.includes('postName='))
+    record(
+      162,
+      '④ 侧栏菜单再进一次（URL 未带条件）：到达时查询串为空、筛选与行集原样保持、URL 由通道回写为 A，且观察窗内零次列表请求',
+      backOnce && arrivedEmpty && republishedA && readBack.settled && backGrowth === 0,
+      `到达空串=${arrivedEmpty} 回写A=${republishedA} 落定=${readBack.settled}（${readBack.waitedMs}ms/${readBack.rounds}拍） 输入框=${readBack.value.inputValue} URL=${readBack.value.url} 首行=${readBack.value.firstRow.slice(0, 20)} 期间新增请求=${backGrowth} 写入序列=${JSON.stringify(trailBack ?? '⟵ 记录仪不在')}`
+    )
+
+    const sB = await typeAndSearch(B)
+    const readB = await settle((v) => v.firstRow.includes(B))
+    record(
+      162,
+      '⑤ 现条件切到 B（⑥ 的对照基线：第二跳必须从 B 变回 A，而不是"本来就一直是 A"）',
+      sB.landed && readB.value.inputValue === B && readB.value.url.includes(encodeURIComponent(B)),
+      `落地=${sB.landed} 输入框=${readB.value.inputValue} URL=${readB.value.url}`
+    )
+
+    const baseHop = listCount
+    const backToAwayOk = await goBackTo(AWAY)
+    const backToPostOk = await goBackTo(PATH)
+    const readHop = await settle((v) => v.inputValue === A && v.firstRow.includes(A), 9000)
+    const hopReqs = listReqs.slice(baseHop).filter((r) => r.postName === A).length
+    const urlKeptDeepLink = readHop.value.url.includes(ENCODED_A)
+    record(
+      162,
+      '⑥ 浏览器后退到 ?postName=A：以 URL 为完整描述重读（输入框/行集变回 A、旧条件不得覆盖地址栏、且确实出网带 A）',
+      backToPostOk &&
+        readHop.settled &&
+        readHop.value.inputValue === A &&
+        readHop.value.firstRow.includes(A) &&
+        urlKeptDeepLink &&
+        hopReqs >= 1,
+      `两步后退=${backToAwayOk}/${backToPostOk} 落定=${readHop.settled}（${readHop.waitedMs}ms/${readHop.rounds}拍） 输入框=${readHop.value.inputValue} 首行=${readHop.value.firstRow.slice(0, 20)} URL=${readHop.value.url} 带A出网=${hopReqs}`
+    )
+
+    // ⑦ 正确性定义：第二跳 ≡ 冷加载同一个 URL（行集与首行逐字一致）
+    const reachedCold = await openPage(page, `${PATH}?postName=${ENCODED_A}`, PATH)
+    const { marked: coldMarked } = await markUntil()
+    const readCold = await settle((v) => v.firstRow.includes(A), 9000)
+    record(
+      162,
+      '⑦ 第二跳 ≡ 冷加载同一个 URL（行集与首行逐字相同——本通道唯一的正确性定义）',
+      reachedCold &&
+        coldMarked &&
+        readCold.settled &&
+        readCold.value.rowCount === readHop.value.rowCount &&
+        readCold.value.firstRow === readHop.value.firstRow,
+      `可达=${reachedCold} 标记=${coldMarked} 第二跳行=${readHop.value.rowCount}/首行=${readHop.value.firstRow.slice(0, 16)} 冷加载行=${readCold.value.rowCount}/首行=${readCold.value.firstRow.slice(0, 16)}`
+    )
+
+    // ⑧ 深链里的未知键与畸形分页：不得进请求，而合法键必须照常出网（对照组，AGENTS 前端归一规范 §3.①③）
+    const evilBase = listCount
+    const reachedEvil = await openPage(page, `${PATH}?postName=${ENCODED_A}&evil=1&pageNum=1e99`, PATH)
+    const { marked: evilMarked } = await markUntil()
+    const evilRead = await settle((v) => v.firstRow.includes(A), 9000)
+    const evilReqs = listReqs.slice(evilBase)
+    const lastEvilReq = evilReqs.length ? evilReqs[evilReqs.length - 1] : null
+    record(
+      162,
+      '⑧ 深链注入闸门：未知键 evil 与畸形 pageNum=1e99 都不得进请求，而 postName=A 照常出网且页面落确定态',
+      reachedEvil &&
+        evilMarked &&
+        evilRead.settled &&
+        evilRead.value.inputValue === A &&
+        !!lastEvilReq &&
+        lastEvilReq.hasEvil === false &&
+        // 判"闸门拦下了畸形值"只能锚**页面自己的默认值**：`1e99` 一旦被注入查询对象，
+        // 出网的是 IEEE754 折出的 `1e+99`（String(1e99)），所以 `!== '1e99'` 对任何
+        // 放行的实现都恒真——那是枚不报错的废判据（前言 79(i) 的同一条恒真支）。
+        lastEvilReq.pageNum === '1' &&
+        !evilRead.value.url.includes('1e99') &&
+        lastEvilReq.postName === A,
+      `可达=${reachedEvil} 输入框=${evilRead.value.inputValue} URL=${evilRead.value.url} 请求条数=${evilReqs.length} 末条=${JSON.stringify(lastEvilReq)}`
+    )
+
+    // ⑨ 以 URL 为**完整描述**重读：第二跳带的是**另一个键**时，离开时的条件必须被清掉。
+    // ⑥⑦ 的单键场景结构性看不见这一维——"只注入"与"先复位再注入"在同键下产出同一个条件，
+    // 只有两键并存才暴露「URL ∪ 上次条件」这第三种筛选（既不是用户点开的深链，
+    // 也不是他离开时那一屏）。这一条是 applyUrlAsAuthority 里 `resetQueryDefaults` 那一步
+    // 唯一的浏览器面受力证据（单测侧由 queryUrl.test.ts 的两处接线静态守卫承重）。
+    const reachedClean = await openPage(page, PATH, PATH)
+    const { marked: cleanMarked } = await markUntil()
+    const sCode = await typeAndSearch(CODE, 'code')
+    const readCode = await settle((v) => v.codeValue === CODE && v.firstRow.includes(A))
+    // 三条历史条目仍全部由真实写入产生：E1=点编码搜索 → E2=点页签去字典 → E3=点页签回本页
+    const toAway2 = await spaNavigateTo(page, AWAY)
+    const backPost2 = await spaNavigateTo(page, PATH)
+    const sBoth = await typeAndSearch(B)
+    const readBoth = await settle((v) => v.inputValue === B && v.rowCount === 0)
+    const baseHop2 = listCount
+    const back2AwayOk = await goBackTo(AWAY)
+    const back2PostOk = await goBackTo(PATH)
+    const readUnion = await settle((v) => v.codeValue === CODE && v.inputValue === '' && v.firstRow.includes(A), 9000)
+    const unionReqs = listReqs
+      .slice(baseHop2)
+      .filter((r) => r.postCode === CODE && (r.postName === null || r.postName === '')).length
+    record(
+      162,
+      '⑨ 第二跳带的是另一个键：旧条件必须清空（不得得到「URL ∪ 上次」的第三种筛选），出网只带 postCode',
+      reachedClean &&
+        cleanMarked &&
+        sCode.landed &&
+        readCode.settled &&
+        toAway2 &&
+        backPost2 &&
+        sBoth.landed &&
+        readBoth.value.rowCount === 0 &&
+        back2AwayOk &&
+        back2PostOk &&
+        readUnion.settled &&
+        readUnion.value.inputValue === '' &&
+        readUnion.value.firstRow.includes(A) &&
+        unionReqs >= 1 &&
+        !readUnion.value.url.includes(encodeURIComponent(B)),
+      `前置=${reachedClean}/${cleanMarked}/${sCode.landed}/${readCode.settled} 两键并存=${readBoth.value.rowCount}行 两步后退=${back2AwayOk}/${back2PostOk} 落定=${readUnion.settled}（${readUnion.waitedMs}ms/${readUnion.rounds}拍） 编码=${readUnion.value.codeValue} 名称框="${readUnion.value.inputValue}" 首行=${readUnion.value.firstRow.slice(0, 20)} URL=${readUnion.value.url} 只带编码出网=${unionReqs}`
+    )
+  } finally {
+    page.off('request', onRequest)
+  }
+}
+
+/**
+ * 功能 163：缓存页的**尺寸轴**——离开本页之后，容器上的 ResizeObserver 通知与 window `resize`
+ * 监听都还在触发；它们若照常执行，就会按"脱离文档 ⇒ 容器 0×0"把画布缓冲刷成 `0×0`，
+ * 用户回到这一页看到的是空白图（b155 项2）。
+ *
+ * 立案事实是一次性探针的实测读数（`tests/e2e/_tmp/b155_probe_axis.mjs`，台账 b155 §2）：
+ * 在 `/monitor/audit-dashboard` 与 `/system/dict` 之间往返、**离开期间**把视口改小，
+ * 修复前回到本页时六张画布里 **5 张**的缓冲停在 `0×0`（探针同时记到 `roByPhase.back = 6`：
+ * 六个容器各来一条通知，而逐容器防抖原先与"全图一起算"的 `resize()` **共用同一个定时器** ⇒
+ * 同一帧的六条互相取消，只有最后一条真的执行）。
+ *
+ * 为什么这一族必须由浏览器给，单测顶不了：jsdom 没有 ResizeObserver、也没有布局——
+ * "容器宽随视口变化"与"画布缓冲被写回原尺寸"两件事在 jsdom 里都取不到事实，
+ * 只能判"代码有没有走轴"（那是 `windowResizeAxis.guard.test.ts` 的活），判不了"尺寸对不对"。
+ *
+ * 四条结构性要求（少一条就是恒绿形状）：
+ *  ① **读数必须隔着文档边界取**：KeepAlive 失活后子树被搬进一个**从未 append 进 document 的 div**
+ *     （`@vue/runtime-core` 里 `const storageContainer = createElement('div')` 只有创建没有挂载），
+ *     于是 `.app-main .chart-box` 这个选择器在失活期间命中不到本页容器，而 `host.clientWidth` 恒为 0
+ *     ⇒ 拿 `clientWidth` 当尺，"画布没被动"与"整页没了"逐字节同形。
+ *     落法：离开前把成对的 `(canvas, host)` **元素引用**存进 `window.__b163Refs`，之后一律按引用读
+ *     `canvas.width`（元素自己的缓冲属性，与是否在文档内无关）。
+ *     `attached=false` 与 `hostW=0` 同时进凭证，用来证"这一段窗口真的存在过"（AGENTS ⑭：
+ *     判据依赖的前提必须是运行时事实，不是"我们没整页重载"这种写法推断）。
+ *  ② **正控必须按"哪一条通道"分别给**——这一条是盘上变异教我的，不是想到的：
+ *     第一支变异把逐容器防抖改回"与 `resize()` 共用同一个定时器"（正是本批修掉的缺陷形状），
+ *     本功能**照常 10/10 绿**。逐条对因：改视口时本页自己的 window `resize` 处理器会把六张图
+ *     **一起**重排（`useAuditCharts.handleResize` 自带一个"全图一次算"的定时器），
+ *     于是"六条通知只执行最后一条"被另一条通道顶掉了 ⇒ **改视口这条路顶不了逐容器通道**。
+ *     能让六个容器同一帧各来一条通知、而**不发 window resize** 的真实动作是**折叠/展开侧栏**
+ *     （那正是 ResizeObserver 的立项理由）⇒ ②③ 走侧栏，④ 才走视口。
+ *     可推广的形状：**"绿"在有第二条通道兜着时不等于"这条腿受力"**（㉖），
+ *     变异必须造出判据声称要挡的那个形状，造不出来就得换动作面。
+ *  ③ **三条正控各自挡住一种"什么也没做也能满足"**：
+ *     ②③ 侧栏一收一放 ⇒ 逐容器通道走得通；④ 在屏改视口 ⇒ 全图通道走得通
+ *     （否则 ⑨ 的相等可以由"这条路从来不通"满足）；⑨ 还额外要求容器宽与失活前**实测不同**。
+ *  ④ **期望值一律取动作前的实测值**（前言 ③）：②③ 比点击前的容器宽、⑥ 比离开前那一拍的
+ *     逐张缓冲宽、⑨ 比失活前的实测容器宽——都不是硬编码像素，否则换主题、换侧栏宽度、
+ *     换进入前视口就红。汉堡的定位器用稳定 `id`，不用 `aria-label`/`aria-expanded`
+ *     （那正是被这次点击改变的属性，前言 ③）。
+ *  ⑤ **"没被动过"这种缺失性判据必须同时给"事件确实来了"和"它一直没动"**（这一条由变异教给我）：
+ *     摘掉 `useWindowResize` 的失活轴（= 本批修掉的缺陷形状）之后，⑥ **照常绿**，
+ *     凭证写着 `落定=true（131ms/2拍）`——缺陷路径是 150ms 防抖 + 离场 CSS 过渡，
+ *     头两拍相同发生在防抖到点**之前**，`stableReads: 2` 把"还没轮到"读成了终态（㉞ 第③洞）。
+ *     现 ⑥ 要求 `resizes >= 1`（由一枚装在 window 上、**与产品失活轴无关**的计数器给——
+ *     挂在轴上的话，摘掉轴会把自己需要的证据一起摘掉）并以 `stableReads: 6`（≥600ms 持续不变）
+ *     换掉"两拍一样"：600ms 严格大于防抖加过渡，所以这一档说的是"这段时间它一直没动"，
+ *     而不是"我等了 600ms"。
+ *
+ * ⚠ 进入前的视口与侧栏折叠态都是**实测**取的而不是假定默认值：本文件里已有别的功能改过视口
+ *    （F37 的 U18、移动端那条 18888 行改完恢复成 1280×800），拿 `1600×900` 当基线就是拿推断当尺；
+ *    侧栏折叠态存在 Cookie（`sidebarStatus`）里，跨功能、跨轮次都会带着走。
+ *    两者都是本用例改的**全局状态** ⇒ ③ 展开回来并回读、⑩ 恢复视口并回读，
+ *    且 `finally` 里再做一次兜底恢复（54(e)/76(d)：改变全局状态的功能必须自带恢复判据）。
+ *    ②③ 的动作面还有一条前提：折叠侧栏必须真的改变 `.app-main` 宽（桌面档如此；平板/手机档
+ *    侧栏是抽屉、不占主区宽）⇒ 凭证两侧都打容器宽读数，红了能立刻分辨是"逐容器通道断了"
+ *    还是"这一档本来不改宽"（⑯(c)：前提不成立时不得让人去改判据）。
+ *
+ * ⚠ 已知边界（**由盘上变异量出来的**，不是推断）：⑥ 与 ⑨ **分不开"失活期间记的账由哪条通道补"**。
+ *    测量：把 `useActivatedEvents` 的"回来补一轮"整段摘掉（账照记、`clear` 照做、不放）并重建产物，
+ *    F163 **12/12 全绿**（`_scratch/b155_mutF163_E.txt`）——回到屏上时容器尺寸本身就变了，
+ *    ResizeObserver 必然再来一条，所以"补一轮"这件事在这一页有两条独立的满足路径。
+ *    判"记账与补账"这条语义的是 `useActivatedEvents.test.ts` / `useWindowResize.test.ts` /
+ *    `useChart.test.ts`（同一支变异在单测面红 **11 条**、跨四个文件，`_scratch/b155_mutAxisUnit_E.txt`），
+ *    浏览器面在这里判的是**尺寸结局**。两边都记，谁也不顶谁（㉖：一条判据的红不得被另一条的绿替代）。
+ *
+ * 盘上变异矩阵（每支都改在**被真正执行的那份字节**上，改完重建 + 镜像同步再跑；工装
+ * `_scratch/b155_mutF163.mjs`，逐支正文 `_scratch/b155_mutF163_<tag>.txt`）：
+ *   A 逐容器观察者绕过失活轴 ⇒ **只有 ⑥ 红**（`失活中缓冲=[0,0,0,0,0,0]`）
+ *   B 逐容器防抖退回与"全图一起算"共用一个定时器 ⇒ **只有 ② 红**（⑥ 在收紧后仍绿：轴还在，屏外不放）
+ *   C `useWindowResize` 绕过失活轴 ⇒ **只有 ⑥ 红**（收紧之前这一支**全绿**，见上面 ⑤）
+ *   E 摘掉"回来补一轮" ⇒ **全绿**（这就是上面那条边界的测量）
+ * A/C 走同一枚判据但两条通道不同（观察者 / window 监听），B 与 ②③ 一对一——四条腿互不顶班。
+ */
+async function testFeature163(page) {
+  log('=== 功能 163：缓存页失活期间尺寸通知不得刷掉画布、回到本页必须按当前容器重画（b155） ===')
+
+  const PATH = '/monitor/audit-dashboard'
+  const AWAY_PATH = '/system/dict'
+  /** 在屏正控与失活期用的两档视口：两档都要真的改到容器宽（`MIN_REFLOW_PX` 负责证这件事） */
+  const ON_SCREEN_VIEWPORT = { width: 1450, height: 900 }
+  const AWAY_VIEWPORT = { width: 1100, height: 760 }
+  /** 画布 CSS 宽与容器宽的容差：zrender 写 `style.width` 时按亚像素取整 */
+  const FIT_TOLERANCE_PX = 2
+  /** "确实重排了"的最小位移：视口差 350px 时两列栅格每列至少窄几十像素，取 8px 只为止住"没变" */
+  const MIN_REFLOW_PX = 8
+
+  /**
+   * 页面在文档里时按选择器读（一次 `page.evaluate` 读齐，不用 `locator.*` 族：
+   * 元素不存在时它会干等满 30s，把"轮询到落定"偷成"轮询到超时"，b88 §9 的同一条）。
+   *
+   * `doMark=true` 才登记引用与哨兵 —— 登记必须在**离开之前**，脱离文档之后就没有选择器可用了。
+   * ⚠ 第二实参 `doMark` 是这条腿第一次真跑教我的：写成 `.evaluate((mark) => { … })` 而漏掉实参，
+   *    `mark` 恒为 `undefined` ⇒ 登记分支一次都没走，③ 报 `登记引用=0` 而后 ④⑤⑥⑦ 全部级联红。
+   *    "引用登记"这件事本身没有第二条通道可证，所以 ③ 必须判 `registered === items.length`
+   *    而不是判"evaluate 没抛错"（AGENTS ⑭：前提必须是运行时事实）。
+   */
+  const readCharts = (doMark) =>
+    page
+      .evaluate((mark) => {
+        const hosts = Array.from(document.querySelectorAll('.app-main .chart-box'))
+        /** `pairs` 留着元素引用（登记用），`items` 是**序列化得出去**的读数（判据用）——两者不得并成一个 */
+        const pairs = hosts.map((host) => ({ canvas: host.querySelector('canvas'), host })).filter((p) => !!p.canvas)
+        const items = pairs.map((p) => ({
+          buf: p.canvas.width,
+          css: p.canvas.clientWidth,
+          hostW: p.host.clientWidth,
+          attached: document.contains(p.host)
+        }))
+        if (mark && pairs.length >= 2) {
+          window.__b163Refs = pairs.map((p) => [p.canvas, p.host])
+          window.__b163SpaAlive = true
+        }
+        return {
+          items,
+          registered: Array.isArray(window.__b163Refs) ? window.__b163Refs.length : 0,
+          dpr: window.devicePixelRatio
+        }
+      }, doMark)
+      .catch(() => ({ items: [], registered: 0, dpr: 1, probeError: true }))
+
+  /**
+   * 失活期间与回屏之后一律按**引用**读：`canvas.width` 是元素自己的缓冲属性，脱离文档照样可读；
+   * `clientWidth` 在脱离时恒为 0 ⇒ 它只能用来证"确实脱离了"，不能当尺寸尺。
+   *
+   * `resizes` 由 `installResizeCounter` 装在 window 上的**普通监听器**给出（不经失活轴），
+   * 它是 ⑥ 的前提事实：没有它，"缓冲没变"同时被"失活轴生效"与"根本没派发过 resize"两种相反状态满足
+   * （⑭：闸门生效与按钮失灵同形）。取不到时返回 `-1` 而不是 0——"探针没装上"不得读成"事件没发生"
+   * （`NaN > 容差` 恒 false 同族）。
+   *
+   * 取不到引用时返回 `missing:true` 而**不是空数组**——"登记没生效"与"页面本来没有画布"
+   * 在空数组上同形（`NaN > 容差` 恒 false 同族：取不到不得读成没有）。
+   */
+  const readHeld = () =>
+    page
+      .evaluate(() => {
+        const refs = window.__b163Refs
+        const counter = typeof window.__b163Resizes === 'number' ? window.__b163Resizes : -1
+        if (!Array.isArray(refs) || refs.length === 0) {
+          return { missing: true, items: [], dpr: window.devicePixelRatio, resizes: counter }
+        }
+        return {
+          missing: false,
+          resizes: counter,
+          dpr: window.devicePixelRatio,
+          items: refs.map((pair) => ({
+            buf: pair[0].width,
+            css: pair[0].clientWidth,
+            hostW: pair[1].clientWidth,
+            attached: document.contains(pair[1]),
+            sameCanvas: pair[1].querySelector('canvas') === pair[0]
+          })),
+          inDocCanvas: document.querySelectorAll('.app-main .chart-box canvas').length
+        }
+      })
+      .catch(() => ({ missing: true, items: [], dpr: 1, resizes: -1, probeError: true }))
+
+  /**
+   * 装一枚**与失活轴无关**的 resize 计数器：监听器直接写在 window 上，不经过 `useWindowResize`，
+   * 所以"产品侧把轴摘掉"这件事不会同时把 ⑥ 的前提事实摘掉（否则变异会把自己需要的证据一起删掉）。
+   * 计数在离开本页之前清零一次，于是 ⑥ 读到的数只反映**失活窗口内**的派发。
+   */
+  const installResizeCounter = () =>
+    page
+      .evaluate(() => {
+        window.removeEventListener('resize', window.__b163ResizeTick)
+        window.__b163ResizeTick = () => {
+          window.__b163Resizes = (window.__b163Resizes || 0) + 1
+        }
+        window.__b163Resizes = 0
+        window.addEventListener('resize', window.__b163ResizeTick)
+        return window.__b163Resizes
+      })
+      .catch(() => -1)
+
+  /** 摘掉计数器：它挂在 window 上，而 window 会被后续功能继承（54(e)/76(d) 的收尾形状） */
+  const uninstallResizeCounter = () =>
+    page
+      .evaluate(() => {
+        window.removeEventListener('resize', window.__b163ResizeTick)
+        return true
+      })
+      .catch(() => false)
+
+  /**
+   * 侧栏折叠态（逐容器通道的动作面）：读 `.app-wrapper` 上的 `openSidebar` / `hideSidebar` 类，
+   * **不读**汉堡自己的 `aria-expanded`——那个属性正是被这次点击改变的（前言 ③：判据要读的属性
+   * 不得同时当选择器）。取不到 wrapper 时返回 `open:null`，由判据判红而不是当成"已展开"。
+   */
+  const readSidebar = () =>
+    page
+      .evaluate(() => {
+        const wrapper = document.querySelector('.app-wrapper')
+        return { open: wrapper ? wrapper.classList.contains('openSidebar') : null }
+      })
+      .catch(() => ({ open: null, probeError: true }))
+
+  /** 点汉堡：用稳定 `id`（`aria-label` 会随折叠态换"折叠/展开侧栏"两个词，不能当定位器） */
+  const clickHamburger = () =>
+    page
+      .locator('#hamburger-container')
+      .first()
+      .click({ timeout: 5000 })
+      .then(() => true)
+      .catch(() => false)
+
+  /**
+   * 侧栏两个方向共用的跟随判据：`pre` 取**点击前**的实测读数，
+   * 落定条件 = 逐张 attached 且 CSS 宽 == 容器宽（容差内）且缓冲 = CSS×DPR 且容器宽真的变了。
+   */
+  const settleFitAfter = (pre) =>
+    pollToSettle(() => readCharts(false), {
+      until: (v) =>
+        v.items.length === pre.items.length &&
+        v.items.every(
+          (i, idx) =>
+            i.attached &&
+            i.hostW > 0 &&
+            Math.abs(i.css - i.hostW) <= FIT_TOLERANCE_PX &&
+            Math.abs(i.buf - i.css * v.dpr) <= FIT_TOLERANCE_PX &&
+            Math.abs(i.hostW - pre.items[idx].hostW) >= MIN_REFLOW_PX
+        ),
+      deadlineMs: 9000,
+      stableReads: 2
+    })
+
+  /** 进入前的视口（实测取，见文件头那条 ⚠） */
+  const entryViewport = await page
+    .evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+    .catch(() => null)
+  /** 进入前的侧栏折叠态：② 里实测赋值，`finally` 的兜底恢复要用它，故声明在 try 之外 */
+  let sideEntryOpen = null
+
+  try {
+    const reached = await openPage(page, PATH, PATH)
+    if (!reached) {
+      recordSkip(163, '缓存页尺寸轴判据（前置：审计大屏可达）', '深链落到 404 兜底页', false)
+      return
+    }
+    await assertPageLoaded(page, 163, '① 审计日志大屏')
+
+    // ① 前置：至少两张画布**真的画出来了**（缓冲宽 > 0）。判据取轮询落定，不取秒表（㉞）。
+    const charts = await pollToSettle(() => readCharts(false), {
+      until: (v) => v.items.length >= 2 && v.items.every((i) => i.attached && i.buf > 0 && i.hostW > 0),
+      deadlineMs: 9000,
+      stableReads: 2
+    })
+    record(
+      163,
+      '① 前置：大屏在屏且至少两张画布有非零缓冲（落定由轮询给）',
+      charts.settled,
+      `画布=${charts.value.items.length}张 缓冲宽=[${charts.value.items.map((i) => i.buf).join(',')}] ` +
+        `容器宽=[${charts.value.items.map((i) => i.hostW).join(',')}] 落定=${charts.settled}（${charts.waitedMs}ms/${charts.rounds}拍）` +
+        ` 进入前视口=${entryViewport ? `${entryViewport.width}×${entryViewport.height}` : '读不到'}`
+    )
+    if (!charts.settled) {
+      // 分因：统计接口 200 与非 200 是两种动作（"这张图本来没数据"与"取数失败"），
+      // 不得把两者都写成"前置不成立"（⑯(c)：登记一条之前先问这个形状可能成立吗）。
+      const statsRes = await apiWithBackoff('/monitor/operlog/stats')
+      recordSkip(
+        163,
+        '失活尺寸轴后续判据（前置未成立：画布读数未落定）',
+        `① 未落定 ⇒ 没有可比对的画布基准（/monitor/operlog/stats HTTP ${statsRes.status}）`,
+        statsRes.status === 200
+      )
+      return
+    }
+
+    // ② 正控（逐容器通道）：折叠侧栏**不发 window resize**，六个容器同一帧各来一条通知。
+    //    这一条是变异 B（逐容器防抖与全图 resize 共用一个定时器）唯一能红的地方——
+    //    改视口那条路会被本页自己的 `handleResize` 顶掉（文件头 ② 记的就是这次实测）。
+    const sideEntry = await readSidebar()
+    sideEntryOpen = sideEntry.open
+    const preCollapse = await readCharts(false)
+    const clickedCollapse = await clickHamburger()
+    const collapsed = await settleFitAfter(preCollapse)
+    const sideCollapsed = await readSidebar()
+    record(
+      163,
+      `② 正控（逐容器通道）：折叠侧栏不发 window resize，六张画布逐张跟住新容器宽（容器宽实测变 ≥${MIN_REFLOW_PX}px）`,
+      clickedCollapse && collapsed.settled && sideEntry.open !== null && sideCollapsed.open === !sideEntry.open,
+      `点击落地=${clickedCollapse} 侧栏态 ${sideEntry.open}→${sideCollapsed.open} 落定=${collapsed.settled}` +
+        `（${collapsed.waitedMs}ms/${collapsed.rounds}拍） 容器宽：点击前=[${preCollapse.items.map((i) => i.hostW).join(',')}] ` +
+        `点击后=[${collapsed.value.items.map((i) => i.hostW).join(',')}] 画布CSS=[${collapsed.value.items.map((i) => i.css).join(',')}]`
+    )
+
+    // ③ 展开回来：同一通道反方向再判一次，同时把侧栏这条**全局状态**恢复到进入前实测态
+    //    （折叠态存在 Cookie `sidebarStatus` 里，不恢复就是给后续功能留一个错布局，54(e)/76(d)）。
+    const preExpand = collapsed.value
+    const clickedExpand = await clickHamburger()
+    const expanded = await settleFitAfter(preExpand)
+    const sideRestored = await readSidebar()
+    record(
+      163,
+      '③ 展开回来：逐张再次跟住，且侧栏回到进入前实测态（用例改的全局状态必须复原并回读）',
+      clickedExpand && expanded.settled && sideRestored.open === sideEntry.open,
+      `点击落地=${clickedExpand} 侧栏态 ${sideCollapsed.open}→${sideRestored.open}（进入前=${sideEntry.open}） ` +
+        `落定=${expanded.settled}（${expanded.waitedMs}ms/${expanded.rounds}拍） ` +
+        `容器宽：点击前=[${preExpand.items.map((i) => i.hostW).join(',')}] 点击后=[${expanded.value.items.map((i) => i.hostW).join(',')}] ` +
+        `画布CSS=[${expanded.value.items.map((i) => i.css).join(',')}]`
+    )
+
+    // ④ 正控（全图通道）：在屏改视口 ⇒ 画布 CSS 宽跟住容器宽，且容器**确实**重排了。
+    //    这一条不通则 ⑨ 的"相等"毫无价值（⑭：闸门生效与按钮失灵在同一条判据上同形）。
+    await page.setViewportSize(ON_SCREEN_VIEWPORT)
+    const onScreen = await pollToSettle(() => readCharts(false), {
+      until: (v) =>
+        v.items.length === expanded.value.items.length &&
+        v.items.every(
+          (i, idx) =>
+            i.attached &&
+            i.hostW > 0 &&
+            Math.abs(i.css - i.hostW) <= FIT_TOLERANCE_PX &&
+            Math.abs(i.hostW - expanded.value.items[idx].hostW) >= MIN_REFLOW_PX
+        ),
+      deadlineMs: 9000,
+      stableReads: 2
+    })
+    record(
+      163,
+      `④ 正控（全图通道）：在屏改视口后画布 CSS 宽跟随容器（容器宽同时实测变了 ≥${MIN_REFLOW_PX}px）`,
+      onScreen.settled,
+      `视口→${ON_SCREEN_VIEWPORT.width}×${ON_SCREEN_VIEWPORT.height} 落定=${onScreen.settled}（${onScreen.waitedMs}ms/${onScreen.rounds}拍） ` +
+        `画布CSS=[${onScreen.value.items.map((i) => i.css).join(',')}] 容器=[${onScreen.value.items.map((i) => i.hostW).join(',')}] ` +
+        `（改视口前容器=[${expanded.value.items.map((i) => i.hostW).join(',')}]）`
+    )
+
+    // ⑤ 引用登记（必须在离开之前）：登记数与在屏画布数必须相等，否则后面按引用读的是另一批节点。
+    const marked = await readCharts(true)
+    record(
+      163,
+      '⑤ 前提：离开前把成对元素引用登记到 window（数量与在屏画布一致）',
+      marked.registered >= 2 && marked.registered === marked.items.length && !marked.probeError,
+      `在屏画布=${marked.items.length} 登记引用=${marked.registered} 探针异常=${!!marked.probeError}`
+    )
+    /** 离开前的实测基准（⑥ 比缓冲宽、⑨ 比容器宽，两处期望值都来自这一拍） */
+    const preAway = marked.items
+
+    // 计数器排在离开之前装：它必须活过 SPA 导航（同一 window），又要与产品的失活轴完全无关。
+    await installResizeCounter()
+
+    // 离开：必须走 SPA 通道 —— 整页 goto 会重建缓存子树，"失活期间没刷画布"当场由"根本没有这个页面"满足。
+    const awayArrived = await spaNavigateTo(page, AWAY_PATH)
+    // 先等"确实脱离文档"成立再动视口：KeepAlive 的 deactivate 排在离场过渡之后
+    // （`<Transition mode="out-in">` 期间上一页节点仍在文档里，b131）——
+    // 还没脱离时读到的"缓冲没被动过"证不了失活轴，只是证了"页面还在屏上"。
+    const detached = await pollToSettle(readHeld, {
+      until: (v) =>
+        !v.missing && v.items.length === preAway.length && v.items.every((i) => !i.attached && i.hostW === 0),
+      deadlineMs: 8000,
+      stableReads: 2
+    })
+
+    // ⑥ 本案：失活期间改视口 ⇒ 逐张画布缓冲维持**离开前实测值**（既不得被刷成 0，也不得在屏外重排）。
+    // 落定条件有两层，缺一层这一条就被自己骗过去（两层都由盘上变异给出，不是写的时候想到的）：
+    //  · `resizes >= 1`：事件**确实**派发过。第一版没有这一条，"缓冲没变"同时被"轴生效"与"视口没动"满足。
+    //  · `stableReads: 6`（≥5×120ms=600ms 的持续不变）：**"还没轮到"不等于"没被动过"**。
+    //    缺陷路径是 150ms 防抖 + 离场 CSS 过渡，而 MUTATION-B155-C 那一轮 ⑥ 打的是
+    //    `落定=true（131ms/2拍）`——头两拍相同发生在防抖到点之前，`stableReads: 2` 把它认成了终态（㉞ 第③洞）。
+    //    600ms 严格大于"防抖 + 过渡"，所以这一档不再是"我等过 600ms"，而是"600ms 内它一直没动"。
+    await page.setViewportSize(AWAY_VIEWPORT)
+    const away = await pollToSettle(readHeld, {
+      until: (v) =>
+        !v.missing &&
+        v.items.length === preAway.length &&
+        v.resizes >= 1 &&
+        v.items.every((i, idx) => !i.attached && i.buf === preAway[idx].buf && i.buf > 0),
+      deadlineMs: 8000,
+      stableReads: 6
+    })
+    record(
+      163,
+      '⑥ 失活期间改视口：逐张画布缓冲维持离开前实测值（不得被 0×0 通知刷掉）',
+      awayArrived && detached.settled && away.settled,
+      `到达另一页=${awayArrived} 脱离文档=${detached.settled}（${detached.waitedMs}ms/${detached.rounds}拍） ` +
+        `失活中视口→${AWAY_VIEWPORT.width}×${AWAY_VIEWPORT.height} ` +
+        `resize 事件数=${away.value.resizes}（-1=计数器没装上，不得读成"没派发"） ` +
+        `落定=${away.settled}（${away.waitedMs}ms/${away.rounds}拍，需连续 6 拍不变） ` +
+        `离开前缓冲=[${preAway.map((i) => i.buf).join(',')}] 失活中缓冲=[${away.value.items.map((i) => i.buf).join(',')}] ` +
+        `失活中容器宽=[${away.value.items.map((i) => i.hostW).join(',')}]（0=已脱离布局，只能证脱离、不能当尺寸尺）`
+    )
+
+    const backArrived = await spaNavigateTo(page, PATH)
+    // ⑦ 前提：回到本页的是**同一批 DOM 节点**（按引用认同一实例，不是数容器）——
+    //    实例被重建时"回来之后尺寸正好"由新建满足，与被修的失活轴无关（b151 盘上变异 A 立的正是这一条）。
+    const reattached = await pollToSettle(readHeld, {
+      until: (v) =>
+        !v.missing &&
+        v.items.length === preAway.length &&
+        v.items.every((i) => i.attached && i.sameCanvas && i.hostW > 0),
+      deadlineMs: 8000,
+      stableReads: 2
+    })
+    record(
+      163,
+      '⑦ 前提：回到本页的是同一批画布节点（KeepAlive 命中，而非重建）',
+      backArrived && reattached.settled,
+      `返回到达=${backArrived} 落定=${reattached.settled}（${reattached.waitedMs}ms/${reattached.rounds}拍） ` +
+        `登记引用=${preAway.length}个 回到文档且是同一张画布=${reattached.value.items.filter((i) => i.attached && i.sameCanvas).length}个 ` +
+        `文档内画布数=${reattached.value.inDocCanvas}`
+    )
+
+    // ⑧ 前提：没有整页重载（window 上的哨兵与引用都还在）——重载会把 ⑥⑦⑨ 全部由"新页面本来就对"满足。
+    const noReload = await page
+      .evaluate(() => window.__b163SpaAlive === true && Array.isArray(window.__b163Refs))
+      .catch(() => false)
+    record(163, '⑧ 前提：SPA 往返未发生整页重载（window 上的引用与哨兵仍在）', noReload, `哨兵与引用仍在=${noReload}`)
+
+    // ⑨ 本案另一半：回到屏上、**不再改视口** ⇒ 每张画布必须按当前容器宽重画。
+    //    四个条件缺一不可：attach 回来、CSS 宽 == 容器宽、缓冲 == CSS 宽 × DPR（证"缓冲不是残留旧尺寸"）、
+    //    容器宽与失活前实测不同（证"这一次真的重排过"，否则"从未重排"也能满足前三条）。
+    const refit = await pollToSettle(readHeld, {
+      until: (v) =>
+        !v.missing &&
+        v.items.length === preAway.length &&
+        v.items.every(
+          (i, idx) =>
+            i.attached &&
+            i.buf > 0 &&
+            i.hostW > 0 &&
+            Math.abs(i.css - i.hostW) <= FIT_TOLERANCE_PX &&
+            Math.abs(i.buf - i.css * v.dpr) <= FIT_TOLERANCE_PX &&
+            Math.abs(i.hostW - preAway[idx].hostW) >= MIN_REFLOW_PX
+        ),
+      deadlineMs: 8000,
+      stableReads: 2
+    })
+    record(
+      163,
+      `⑨ 回到本页且不再改视口：逐张画布按当前容器宽重画（|CSS-容器|≤${FIT_TOLERANCE_PX}px、缓冲=CSS×DPR、容器宽与失活前差 ≥${MIN_REFLOW_PX}px）`,
+      backArrived && noReload && refit.settled,
+      `落定=${refit.settled}（${refit.waitedMs}ms/${refit.rounds}拍） DPR=${refit.value.dpr} ` +
+        `容器宽：失活前=[${preAway.map((i) => i.hostW).join(',')}] 回屏后=[${refit.value.items.map((i) => i.hostW).join(',')}] ` +
+        `画布CSS=[${refit.value.items.map((i) => i.css).join(',')}] 缓冲=[${refit.value.items.map((i) => i.buf).join(',')}]（失活中=[${away.value.items.map((i) => i.buf).join(',')}]）`
+    )
+
+    // ⑩ 收尾：把视口恢复成进入前实测值并回读（不留一个 1100 宽的窗口给后续功能，54(e)/76(d)）。
+    //    次序是"先恢复、再回读"——第一版反着写（先轮询再 setViewportSize），于是这一条
+    //    恒红在"实测还是失活期那一档"上：红的是判据自己的时序，不是产品（㉞ 第③洞的收尾形状）。
+    //    取不到进入前视口时**不**凭空恢复到一个手抄的默认档：那个数在本文件里是
+    //    `newContext` 的事实（1600×900），抄一份到判据里就有两个事实源（㉘），而这一条已经判红了——
+    //    红的时候需要的是"为什么取不到"，不是"看起来被复原了"。
+    if (entryViewport) await page.setViewportSize(entryViewport).catch(() => {})
+    const restored = entryViewport
+      ? await pollToSettle(() => page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })), {
+          until: (v) => v.width === entryViewport.width,
+          deadlineMs: 6000,
+          stableReads: 2
+        })
+      : { settled: false, value: { width: -1, height: -1 }, waitedMs: 0, rounds: 0 }
+    record(
+      163,
+      '⑩ 收尾：视口恢复到进入前实测值（后续功能不继承被本用例改过的窗口）',
+      !!entryViewport && restored.settled,
+      `期望=${entryViewport ? `${entryViewport.width}×${entryViewport.height}` : '读不到 ⇒ 不凭空恢复到手抄档，本条判红'} ` +
+        `实测=${restored.value.width}×${restored.value.height} 落定=${restored.settled}（${restored.waitedMs}ms/${restored.rounds}拍）`
+    )
+  } finally {
+    // 兜底再恢复一次：中途抛错时 ⑩ 那两条语句都没跑到，而视口是本用例改的全局状态。
+    // "我调用了恢复"不等于"窗口真的回到了原样"（㊹③ 那条同族），所以 ⑩ 自己判回读，这里只保证不留坏窗口。
+    if (entryViewport) await page.setViewportSize(entryViewport).catch(() => {})
+    // 侧栏折叠态同理（存在 Cookie 里，跨功能带着走）：③ 之后中途抛错才会留下错状态，
+    // 这里按"当前态与进入前实测态不同才点一次"收敛——幂等，且已经在 ③ 复原时不会多点。
+    if (sideEntryOpen !== null) {
+      const now = await readSidebar()
+      if (now.open !== null && now.open !== sideEntryOpen) await clickHamburger().catch(() => false)
+    }
+    // 计数器同样挂在 window 上、会被后续功能继承：它只是一个自增数，留着不会改变产品，
+    // 但"本用例加在页面上的监听"属于被改过的环境面，收尾摘掉（㊹③ 同一取向：还原本身也是收场的一部分）。
+    await uninstallResizeCounter()
   }
 }

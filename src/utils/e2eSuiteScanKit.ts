@@ -365,6 +365,57 @@ export function lineNumberAt(text: string, index: number): number {
 }
 
 /**
+ * 取某个 `(` 之后的**顶层实参**（跳过字符串与嵌套括号，按顶层 `,` 切）。
+ *
+ * 返回 `null` = 括号没配平 ⇒ 掩码或输入坏了，调用方必须响亮报"输入没读全"，
+ * 不得把读不全当成"这一处没有实参"（⑥：零捕获 ≠ 干净）。
+ * 在**掩码后的文本**上跑：`keepStrings` 视图里字符串仍在，所以要靠引号状态机
+ * 跳过字面量里的括号，否则 `on('x', () => f("("))` 这种形状会把切点算歪。
+ *
+ * 由两把守卫共用（b154 的 WS 订阅守卫、b155 的 resize 轴守卫都要读"第二个实参是谁"）：
+ * 同一件事写两遍就有两个严格度（㉘），而这两把对"读不全"的取向必须一致。
+ */
+export function topLevelArgs(masked: string, openParen: number): string[] | null {
+  const args: string[] = []
+  let depth = 0
+  let current = ''
+  let quote = ''
+  for (let i = openParen; i < masked.length; i++) {
+    const ch = masked[i]
+    if (quote) {
+      current += ch
+      if (ch === '\\') {
+        current += masked[++i] ?? ''
+        continue
+      }
+      if (ch === quote) quote = ''
+      continue
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch
+      current += ch
+      continue
+    }
+    if (ch === '(' || ch === '[' || ch === '{') {
+      depth++
+      if (depth === 1) continue
+    } else if (ch === ')' || ch === ']' || ch === '}') {
+      depth--
+      if (depth === 0) {
+        args.push(current)
+        return args
+      }
+    } else if (ch === ',' && depth === 1) {
+      args.push(current)
+      current = ''
+      continue
+    }
+    current += ch
+  }
+  return null
+}
+
+/**
  * "点击语义"的属性名判据（`@click` / `@dblclick` / `@mousedown` / `@mouseup` / `@change`，
  * 含 `v-on:` 写法与任意修饰符尾巴）。
  *

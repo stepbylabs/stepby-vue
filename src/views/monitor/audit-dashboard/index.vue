@@ -208,6 +208,7 @@
 <script setup lang="ts" name="AuditDashboard">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useChart, readCssVar } from '@/composables/useChart'
+import { useWindowResize } from '@/composables/useWindowResize'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useMotionPresets } from '@/composables/useMotion'
 import useSettingsStore from '@/store/modules/settings'
@@ -292,6 +293,11 @@ const {
   sysOperType: sys_oper_type,
   onPieClick
 })
+
+// b155 项2：尺寸处理器走单一通道（失活期间不按 0 尺寸重排图表、回到屏上补一轮）。
+// 这一页正是取证页：实测离开后它的 1 个 resize 监听 + 6 个 ResizeObserver 仍在工作，
+// 且回到屏上时 6 张图里 5 张的画布停在 0×0（台账 b155 §2）。
+useWindowResize(handleResize)
 
 const { exporting, lastBusinessTypes, handleExportPdf, handlePieChartClick } = useComplianceReport({
   days,
@@ -474,13 +480,12 @@ watch(
 
 onMounted(async () => {
   await nextTick()
-  window.addEventListener('resize', handleResize)
   await Promise.all([loadStats(), loadAlarm()])
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleResize)
   // 图表实例由 useChart 的 onBeforeUnmount 自动清理，无需手动 dispose
+  // resize 监听的解绑归 useWindowResize 通道
   clearResizeTimer()
 })
 </script>
