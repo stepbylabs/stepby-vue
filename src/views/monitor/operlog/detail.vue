@@ -38,7 +38,7 @@
             <div class="detail-item">
               <span class="detail-label">{{ t('operlog.detail.execStatus') }}</span>
               <Transition mode="out-in" name="fade">
-                <el-tag v-if="form.status === 0" key="success" type="success" size="small">
+                <el-tag v-if="!isFailed" key="success" type="success" size="small">
                   {{ t('operlog.detail.normal') }}
                 </el-tag>
                 <el-tag v-else key="fail" type="danger" size="small">{{ t('operlog.detail.abnormal') }}</el-tag>
@@ -198,7 +198,7 @@
 
       <!-- 异常信息 -->
       <Transition name="expand-fade">
-        <div class="detail-card" v-if="form.status !== 0">
+        <div class="detail-card" v-if="isFailed">
           <div class="detail-card-title error-title">
             <el-icon><Warning /></el-icon>
             {{ t('operlog.detail.errorMsg') }}
@@ -235,6 +235,19 @@ const { sys_oper_type } = useDict('sys_oper_type')
 
 const form = computed<SysOperLog>(() => props.row || {})
 const typeLabel = computed<string>(() => selectDictLabel(sys_oper_type.value, form.value.businessType) || '-')
+
+/**
+ * 这一次操作是否异常。「执行状态」标签与「异常信息」卡片都由这**一枚**谓词驱动，
+ * 免得两处各写一次、日后只改一处又漂回相反的两个分支。
+ *
+ * 此前这两处写的是 `form.status === 0` / `!== 0`：拿**数字**去比**字符串**。
+ * `sys_oper_log.status` 的后端列是 `Option<String>`（写侧只有 `"0"` / `"1"` 两种产出，
+ * `middleware/oper_log.rs:376-380`），所以 `=== 0` **恒假**、`!== 0` **恒真** ——
+ * 每一条日志（包括成功的）都画成红色「异常」，并永远带出一张空的「异常信息」卡。
+ * 列表页同一条事实走的是 `dict-tag`（`sys_common_status`，值同为字符串），
+ * 于是"列表说正常、详情说异常"两屏互相矛盾。
+ */
+const isFailed = computed<boolean>(() => form.value.status !== '0')
 
 function formatJson(str?: string): string {
   if (!str) return t('operlog.detail.noData')

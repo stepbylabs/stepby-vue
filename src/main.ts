@@ -38,7 +38,7 @@ import './permission' // permission control
 
 // 动效库：@vueuse/motion 提供 v-motion 指令（声明式入场动画）
 import { MotionPlugin } from '@vueuse/motion'
-import { parseTime } from '@/utils/stepby'
+import { templateParseTime } from '@/utils/templateGlobals'
 
 // 分页组件
 import Pagination from '@/components/Pagination/index.vue'
@@ -74,10 +74,10 @@ const app = createApp(App)
 //                          偏移后缀（GMT+8）"的展示约定（tz=true，见 stepby.ts）。若改为普通显式
 //                          import（tz 默认 false）会丢失时区后缀、改变展示结果；逐文件包装改造成本/
 //                          风险过大。按优化项"被大量模板以全局名使用可保留并说明"的例外予以保留。
-// 全局时间过滤器：默认追加浏览器本地时区偏移后缀（如 "GMT+8"），标注展示时间所属时区，
-// 消除跨区域协作/排障的时区歧义；纯日期格式（不含 {h}/{i}/{s}）不加后缀。
-app.config.globalProperties.parseTime = (time: unknown, pattern?: string) =>
-  parseTime(time as string | number | Date | null | undefined, pattern, true)
+// 全局时间过滤器：实现见 `utils/templateGlobals.ts`（默认追加浏览器本地时区偏移后缀，如
+// "GMT+8"，标注展示时间所属时区，消除跨区域协作/排障的时区歧义；纯日期格式不加后缀）。
+// 组件级单测经 `src/test/setup.ts` 复用**同一份**实现，不在测试里重写时区口径。
+app.config.globalProperties.parseTime = templateParseTime
 
 // 全局组件挂载
 app.component('DictTag', DictTag)

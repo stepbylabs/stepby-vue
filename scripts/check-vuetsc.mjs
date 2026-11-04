@@ -40,6 +40,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import * as prettier from 'prettier'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const VUE_ROOT = path.resolve(HERE, '..')
@@ -205,7 +206,112 @@ function buildBaselinePayload(byFile, probeRows) {
   }
 }
 
-function main(argv) {
+/** 格式化选项：两处（写出与自检）共用同一份，另写一份就必然漂（㉘） */
+async function prettierJsonOptions() {
+  const config = (await prettier.resolveConfig(BASELINE_PATH)) || {}
+  return { ...config, parser: 'json', filepath: BASELINE_PATH }
+}
+
+/**
+ * 基线文本必须**由格式化器产出**（㉗「生成物的陈旧性只能判语义，不能判字节」的 JS 侧断面）。
+ *
+ * 立的案（b154 实测）：本脚本原先用 `JSON.stringify(payload, null, 2)` 落盘，而提交时
+ * lint-staged 对 staged `.json` 跑 `prettier --write`——prettier 会把放得进 printWidth 的数组
+ * **折成一行**，于是 `livenessProbe` 那两枚条目在"提交后的字节"与"下一次 `--update-baseline`
+ * 写出的字节"之间永远不等：改动文件跑 `prettier --check` 每轮都会红在生成物自己身上，
+ * 而红出来的那一行既不是产品缺陷也不是判据缺陷，把人支使去"再格式化一次"＝按下一次再生成。
+ *
+ * 方向取"生成器走同一条格式化通道"而不是"给这个文件加豁免"或"判据改成比语义"：
+ * 前者让两边**同源**（prettier 自己就是那把尺，本脚本不复制它的规则 ⇒ 不违反 ㉘），
+ * 后者要么把"未格式化"变成永久合法态，要么再写一份比较实现。
+ * 取不到配置或格式化抛错一律外抛——"格式化通道坏了"不得被读成"那就按原样写"。
+ */
+async function serializeBaseline(payload) {
+  const raw = `${JSON.stringify(payload, null, 2)}\n`
+  const formatted = await prettier.format(raw, await prettierJsonOptions())
+  return formatted.endsWith('\n') ? formatted : `${formatted}\n`
+}
+
+/**
+ * "这一轮到底要不要写基线"的**语义**判据（b84 N-32 同一条纪律：结论未变即不写文件）。
+ *
+ * 只比承诺面三件事（total / byFile / livenessProbe），**刻意不比 `generatedAt` 与文本字节**——
+ * 比字节就等于又回到本次事故的形状。方向一律向"写"倾斜：取不到、形状不认识、任一量对不上
+ * 都按"有变化"处理（"没比出来"不得读成"没变化"，与 `NaN > 容差` 恒 false 同族）。
+ */
+function baselineSemanticallyEqual(existing, payload) {
+  if (!existing || typeof existing !== 'object') return false
+  if (existing.total !== payload.total) return false
+  const a = existing.byFile
+  const b = payload.byFile
+  if (!a || typeof a !== 'object' || !b || typeof b !== 'object') return false
+  const ka = Object.keys(a)
+  const kb = Object.keys(b)
+  if (ka.length !== kb.length) return false
+  for (const k of kb) if (a[k] !== b[k]) return false
+  if (!Array.isArray(existing.livenessProbe) || !Array.isArray(payload.livenessProbe)) return false
+  if (existing.livenessProbe.length !== payload.livenessProbe.length) return false
+  // 顺序换了指的是探针行的产出序变了：宁可多写一次，不可把"形状动了"读成"没变"
+  return existing.livenessProbe.every((p, i) => p === payload.livenessProbe[i])
+}
+
+/**
+ * 基线文件的**字节**是否是格式化器认可的那一份。
+ *
+ * `prettier.check` 对**语法坏掉的 JSON 是抛错**而不是返回 false（b154 实测：一次手工改坏的
+ * 基线让 `--selftest` 直接崩在 `BABEL_PARSER_SYNTAX_ERROR`——EXIT 非零是对的，但"红在哪条"丢了，
+ * 这是 ⑩ 那条自曝在本仓的第三个断面）。这里把"读不动"折算成 `false`：方向一律向"重写"倾斜，
+ * 因为"证不了合规"与"合规"是两件事（与 `NaN > 容差` 恒 false 同族）。
+ * 文件不存在（text 不是字符串）⇒ 同样 false，首次建立那一支由 `!current` 判。
+ */
+async function baselineBytesCompliant(text) {
+  if (typeof text !== 'string') return false
+  try {
+    return (await prettier.check(text, await prettierJsonOptions())) === true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 「要不要重写基线」的纯判据（自检直接喂各断面；这条决定只有这一份实现，㉘）。
+ *
+ * 三个方向一律"宁可多写一次"：基线读不到 / 坏了 ⇒ 写；字节不是格式化器认可的形态 ⇒ 写；
+ * 承诺面语义变了 ⇒ 写。只有"字节已合规 **且** 逐字段相同"才不写。
+ *
+ * 为什么必须带"字节"这一条腿（b154 实测）：本次事故的起点正是**字节坏了而语义没变**——
+ * 旧写出用 `JSON.stringify(…, null, 2)`（短数组多行），提交时 lint-staged 把它折成一行。
+ * 只比语义的话，那份坏字节会被永久供着不修（跳过前提在该处成立不了 ⇒ 要补前提，
+ * 不是放宽现有的，⑯(c) 的反面）。
+ */
+function shouldRewriteBaseline(current, payload, bytesOk) {
+  if (!current || current.broken) return true
+  if (bytesOk !== true) return true
+  return !baselineSemanticallyEqual(current, payload)
+}
+
+/**
+ * 唯一的落盘出口（两处调用共用，㉘）。返回一句给人看的结论，调用方只负责打印。
+ */
+async function writeBaseline(payload) {
+  const current = readBaseline()
+  const liveText = fs.existsSync(BASELINE_PATH) ? fs.readFileSync(BASELINE_PATH, 'utf8') : null
+  const bytesOk = await baselineBytesCompliant(liveText)
+  if (!shouldRewriteBaseline(current, payload, bytesOk)) {
+    return `ℹ 承诺面与字节形态都未变（总数 ${payload.total} / ${Object.keys(payload.byFile).length} 个文件）⇒ 基线保持原样，不重写易变字段`
+  }
+  const prev = current && !current.broken ? String(current.total) : null
+  fs.writeFileSync(BASELINE_PATH, await serializeBaseline(payload), 'utf8')
+  // 三种"拿不到上一断面"各有各的动作，写成一句话就把它们洗成一件事（⑨ 的归因粒度）：
+  // 缺文件 = 首次建立；坏了 = 本次修的是判据自己的输入，**不是**产品债变了。
+  if (prev !== null) return `✅ 基线已落盘（总数 ${payload.total}，上一断面 ${prev}）`
+  const why = current
+    ? `上一份基线读不动（${current.broken}）⇒ 本次是按本轮实测重建承诺面，不是债变了`
+    : '上一断面取不到 ⇒ 按首次建立处理'
+  return `✅ 基线已落盘（总数 ${payload.total} / ${Object.keys(payload.byFile).length} 个文件；${why}）`
+}
+
+async function main(argv) {
   const flags = new Set(argv)
   if (flags.has('--selftest')) return selftest()
 
@@ -236,8 +342,7 @@ function main(argv) {
   if (!baseline) {
     // 首次建立断面必须有通道，否则"登记"这件事 100% 打不中（⑮ 的"动作通道是死代码"同族）
     if (flags.has('--update-baseline')) {
-      fs.writeFileSync(BASELINE_PATH, `${JSON.stringify(buildBaselinePayload(byFile, m.probeRows), null, 2)}\n`, 'utf8')
-      process.stdout.write(`✅ 基线首次建立（总数 ${total} / ${Object.keys(byFile).length} 个文件；此前没有承诺面）\n`)
+      process.stdout.write(`${await writeBaseline(buildBaselinePayload(byFile, m.probeRows))}\n`)
       return EXIT_PASS
     }
     process.stdout.write(
@@ -246,7 +351,20 @@ function main(argv) {
     return EXIT_UNRUN
   }
   if (baseline.broken) {
-    process.stdout.write(`[FATAL] 基线坏了：${baseline.broken}\n  ⇒ 修基线文件，不得据此判产品\n`)
+    // 坏了的基线必须有自己的**重建通道**，否则"修基线文件"这句话没有动作可执行（⑮ 的动作通道、
+    // ⑩ 的"只打提示=没判"）：承诺面读不动 ⇒ 本轮无法比对，这不是"有退步"，也不是"通过"。
+    // 落盘的那一句必须写明"上一份承诺面不可读"，否则下一批会把这一轮的断面当成"债突然少了"。
+    if (flags.has('--update-baseline')) {
+      process.stdout.write(
+        `⚠️ 基线坏了（${baseline.broken}）⇒ 无法与上一承诺面对账；本轮按 --update-baseline 重建断面。\n`
+      )
+      process.stdout.write(`${await writeBaseline(buildBaselinePayload(byFile, m.probeRows))}\n`)
+      return EXIT_PASS
+    }
+    process.stdout.write(
+      `[FATAL] 基线坏了：${baseline.broken}\n  ⇒ 修基线文件，不得据此判产品；` +
+        `确认是文件本身坏了（而非产品债）时，用 --update-baseline 按本轮实测重建断面\n`
+    )
     return EXIT_UNRUN
   }
 
@@ -278,8 +396,7 @@ function main(argv) {
       process.stdout.write(`[FATAL] 有退步 ⇒ 拒绝写基线（退出码撤不回已经写出去的文件）\n${regressionDetail(v)}\n`)
       return EXIT_FAIL
     }
-    fs.writeFileSync(BASELINE_PATH, `${JSON.stringify(buildBaselinePayload(byFile, m.probeRows), null, 2)}\n`, 'utf8')
-    process.stdout.write(`✅ 基线已落盘（总数 ${total}，上一断面 ${v.totalCommitted}）\n`)
+    process.stdout.write(`${await writeBaseline(buildBaselinePayload(byFile, m.probeRows))}\n`)
     return EXIT_PASS
   }
   if (worse) {
@@ -305,7 +422,7 @@ function main(argv) {
 
 /* ------------------------------------------------------------------ 自检 */
 
-function selftest() {
+async function selftest() {
   const cases = []
   const eq = (name, got, want) =>
     cases.push({ name, ok: got === want, detail: `实际 ${String(got)} / 期望 ${String(want)}` })
@@ -398,6 +515,119 @@ function selftest() {
   // ⑲ 探针不得带 @ts-expect-error（那会把失明读成 TS2578 计数，见 ⑧）
   trueish('⑲探针不得使用 @ts-expect-error', !PROBE_SOURCE.includes('ts-expect-error'), '指令会让失明读成"有错误"')
 
+  // ⑳ payload 必须能被自己的读回通道原样接受（否则"写出去"与"读回来"是两份实现；
+  //    这个导出此前**没有任何消费者**，本条把它接上——AGENTS「写了没接线＝没写」）
+  const payload = buildBaselinePayload({ 'src/a.vue': 2 }, [
+    { file: PROBE_REL, line: 7, col: 1, code: 'TS2322' },
+    { file: PROBE_REL, line: 8, col: 1, code: 'TS2322' }
+  ])
+  trueish(
+    '⑳产出形状能被 readBaselineObject 读回',
+    readBaselineObject(payload).broken === undefined,
+    JSON.stringify(readBaselineObject(payload).broken)
+  )
+  eq('⑳payload.total 与逐文件求和同源', payload.total, 2)
+
+  // ⑳b 「未变即不写」的正控：同一份承诺面必须判为相等（含 generatedAt 不同——它本来就该被忽略）
+  const shifted = { ...payload, generatedAt: '2000-01-01T00:00:00.000Z' }
+  trueish(
+    '⑳b 同承诺面（易变字段不同）判为未变',
+    baselineSemanticallyEqual(shifted, payload),
+    '被误判为有变化 ⇒ 每轮都重写基线'
+  )
+
+  // ⑳c 三个相反方向都必须判"有变化"（"没比出来"不得读成"没变化"）
+  trueish(
+    '⑳c total 变了必须判有变化',
+    !baselineSemanticallyEqual({ ...payload, total: 3 }, payload),
+    'total 不参与比较 ⇒ 退步会被静默落盘'
+  )
+  trueish(
+    '⑳c 少一个文件必须判有变化',
+    !baselineSemanticallyEqual(buildBaselinePayload({ 'src/a.vue': 2 }, []), payload),
+    '键集合不参与比较'
+  )
+  trueish(
+    '⑳c 探针顺序换了也判有变化（宁可多写一次）',
+    !baselineSemanticallyEqual({ ...payload, livenessProbe: [...payload.livenessProbe].reverse() }, payload),
+    '探针序不参与比较'
+  )
+  trueish('⑳c 基线取不到时不得判"未变"', !baselineSemanticallyEqual(null, payload), 'null 被读成相等 ⇒ 首次建立打不中')
+
+  // ⑳f 「要不要重写」三条腿各自承重（这一支缺任何一条都会让本次的坏字节永久留在库里）
+  const good = { total: payload.total, byFile: payload.byFile, livenessProbe: payload.livenessProbe }
+  trueish(
+    '⑳f 语义未变 + 字节合规 ⇒ 不重写',
+    shouldRewriteBaseline(good, payload, true) === false,
+    '被读成要重写 ⇒ 每轮都动基线'
+  )
+  trueish(
+    '⑳f 语义未变 + 字节不合规 ⇒ 必须重写（本次事故的形状）',
+    shouldRewriteBaseline(good, payload, false) === true,
+    '只看语义 ⇒ 坏字节被永久供着'
+  )
+  trueish(
+    '⑳f 字节合规 + 语义变了 ⇒ 必须重写',
+    shouldRewriteBaseline({ ...good, total: 999 }, payload, true) === true,
+    '退步会被静默落盘'
+  )
+  trueish('⑳f 基线坏了 ⇒ 重写', shouldRewriteBaseline({ broken: 'x' }, payload, true) === true, '坏了的基线不修')
+  trueish(
+    '⑳f 字节合规性取不到（null/undefined）⇒ 按重写处理',
+    shouldRewriteBaseline(good, payload, undefined) === true,
+    '"证不了合规"被读成"合规"'
+  )
+
+  // ⑳d 生成物必须与格式化器同源（b154 立的案：lint-staged 会把短数组折成一行，
+  //    而 JSON.stringify 不会 ⇒ 两边字节永远不等，`prettier --check` 每轮红在生成物身上）
+  const text = await serializeBaseline(payload)
+  trueish(
+    '⑳d 落盘文本必须是格式化器眼里的合规形态',
+    (await prettier.check(text, await prettierJsonOptions())) === true,
+    '生成器与 prettier 不同源 ⇒ 提交钩子与再生成永远互相改写'
+  )
+  // 反证：同一段文本改掉缩进必须被判不合规——证明上一条的"合规"来自格式化通道本身，
+  // 而不是"prettier.check 对这类文件恒真"（⑥：反脆弱必须配一条真能转红的对照）
+  const malformed = text.replace('\n  "note"', '\n    "note"')
+  trueish('⑳d 反证夹具确实改动了文本', malformed !== text, '替换没命中 ⇒ 这条对照什么都没判')
+  trueish(
+    '⑳d 改掉缩进必须被判不合规（上一条不是恒真）',
+    (await prettier.check(malformed, await prettierJsonOptions())) === false,
+    'prettier.check 恒真 ⇒ ⑳d 没有约束力'
+  )
+
+  // ⑳e 真实基线文件的**当前字节**必须已经是同源形态（这条就是本次事故的活体判据：
+  //     生成器改回 JSON.stringify 后，下一轮 --selftest 必红在这里）
+  if (fs.existsSync(BASELINE_PATH)) {
+    const liveText = fs.readFileSync(BASELINE_PATH, 'utf8')
+    trueish(
+      '⑳e 已提交的基线字节必须等于格式化器输出',
+      (await baselineBytesCompliant(liveText)) === true,
+      '基线文件的字节不是格式化器认可的那一份 ⇒ 提交钩子会改写它'
+    )
+  } else {
+    trueish('⑳e 基线文件缺失必须响亮失败', false, `${path.relative(VUE_ROOT, BASELINE_PATH)} 读不到`)
+  }
+
+  // ⑳g 字节合规性判定自己：语法坏的 JSON 必须折算成 false 而**不是抛**（b154 实测——
+  //     一次手工改坏的基线让 `--selftest` 崩在 BABEL_PARSER_SYNTAX_ERROR，
+  //     EXIT 非零是对的，但"红在哪条"丢了，⑩ 那条自曝的第三个断面）。
+  trueish(
+    '⑳g 非法 JSON 文本必须判不合规且不抛',
+    (await baselineBytesCompliant('{"byFile": ,,,}')) === false,
+    '坏文本没被折算成 false（要么抛穿、要么被读成合规）'
+  )
+  trueish(
+    '⑳g 非字符串（文件不存在）必须判不合规',
+    (await baselineBytesCompliant(null)) === false && (await baselineBytesCompliant(undefined)) === false,
+    '取不到被读成合规 ⇒ 首次建立那一支走不到写'
+  )
+  trueish(
+    '⑳g 合规文本必须判合规（上一条不是恒 false）',
+    (await baselineBytesCompliant(text)) === true,
+    '合规被判坏 ⇒ 每轮重写基线'
+  )
+
   const failed = cases.filter((c) => !c.ok)
   for (const c of cases) process.stdout.write(`${c.ok ? '  ✅' : '  ❌'} ${c.name}${c.ok ? '' : ` ⟵ ${c.detail}`}\n`)
   process.stdout.write(`${failed.length === 0 ? 'SYNTH_OK' : 'SYNTH_FAIL'}：${cases.length} 条双向（条数由脚本自打）\n`)
@@ -405,18 +635,11 @@ function selftest() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exit(main(process.argv.slice(2)))
+  // main 是 async（序列化要走 prettier 那条通道）⇒ 退出码只能 await 之后给，
+  // 用 `process.exit(main(...))` 会拿到 Promise，退出码恒 0＝门禁自己把自己洗绿（⑧ 同族）
+  main(process.argv.slice(2)).then((code) => process.exit(code))
 }
 
-export {
-  parseErrors,
-  withoutProbe,
-  countBy,
-  livenessProbeGaps,
-  compareBaseline,
-  regressionDetail,
-  readBaselineObject,
-  buildBaselinePayload,
-  PROBE_REL,
-  PROBE_SOURCE
-}
+// 本模块**不导出**任何东西：全仓对 `check-vuetsc` 的引用只有 `run-gates.py` 的两条 CLI 载体
+// （`vuetsc` / `vuetscsynth`），没有一个 importer——此前那份 export 清单是零消费者的模块面，
+// 按 verify-then-delete 撤掉（判据与内部函数一律由本文件的 `--selftest` 直接调用作证）。

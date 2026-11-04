@@ -8,8 +8,19 @@ export interface OperlogQueryParams extends PageDomain {
   title?: string
   /** 操作人员 */
   operName?: string
-  /** 类型 */
-  businessType?: number
+  /**
+   * 类型（`sys_oper_type` 字典值）
+   *
+   * 声明成 `string` 而不是 `number`，因为**唯一的写入方产出的就是字符串**：
+   * ① 筛选下拉 `:value="dict.value"`，而字典值来自后端 `sys_dict_data.dict_value`（varchar，
+   *    实际取值 `'0'..'9'`）；② URL 回填 `applyRouteQuery()` 里 `String(q.businessType)`。
+   * 早先这里写 `number`，而运行时一直是字符串 ⇒ 两处后果：
+   * `queryParams.businessType !== String(...)` **恒真**（"筛选变了"这件事永远成立，
+   * 于是每次 query 变化都白重置页码并重新取数），且类型层看不出这件事。
+   * 后端 `business_type: Option<i32>` 经 `Query`（serde_urlencoded）解析，字符串形式照常工作，
+   * 与既有 e2e 筛选链路一致。
+   */
+  businessType?: string
   /** 状态 */
   status?: string
   /** 登录时间 */

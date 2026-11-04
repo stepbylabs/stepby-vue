@@ -52,6 +52,24 @@ export function resolveBackendLogDir() {
   return raw ? path.resolve(raw) : DEFAULT_BACKEND_LOG_DIR
 }
 
+/**
+ * 截图/取证现场的**唯一**落盘目录（b154 把 b83 ⑯(b) 那条纪律补齐到最后一个断面）。
+ *
+ * b83 收了判据链上的六处（`main.mjs` 的 `screenshotDir`、本文件的 `shotDir` 默认值、`deep-e2e`
+ * 的 `_tmp` 夹具、`perf-throttle-check`、`validate-phone-redirect`、`diag-pages`），但**诊断脚本**
+ * 这一族留在原地：五个 `diag-*` / `check-login` 直接写 `path: 'screenshots/xxx.png'`——相对字面量
+ * 随 cwd 漂移（RUN-RECIPE §3 教的是 `cd tests/e2e`，而人常从仓根起），两种启动目录都合法时
+ * 现场分居两棵树。本仓实测那棵旧树上还躺着 10-21 的 `main-clickfails.incremental.json`：
+ * 与现行断面**逐字段同形**、只有 mtime 差两周，肉眼看不出读的是哪一份（⑯(b) 的原始症状复刻）。
+ * 消费者一律按 `SHOT_DIR` 读，故写侧也必须按它写。
+ */
+export const SHOT_DIR = path.join(HERE, 'screenshots')
+
+/** 拼一个落在唯一目录里的截图路径（调用方只给文件名，不给目录） */
+export function shotPath(name) {
+  return path.join(SHOT_DIR, name)
+}
+
 /** 响应体截取长度上限（避免报告过大） */
 const BODY_SNIPPET_MAX = 500
 /** 页面文本截取长度上限 */
@@ -556,7 +574,7 @@ export function createCaptureHub(page, options = {}) {
     // 同 DEFAULT_BACKEND_LOG_DIR（b73 轮 10 那条）的镜像面：截图目录也不得随 cwd 漂移，
     // 否则从仓根启动的轮次把截图与失败现场写进 `stepby-vue/screenshots/`，
     // 而消费方按脚本位置读 `tests/e2e/screenshots/`。
-    shotDir = path.join(HERE, 'screenshots'),
+    shotDir = SHOT_DIR,
     slowMs = SLOW_REQUEST_MS
   } = options
 

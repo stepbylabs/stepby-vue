@@ -381,6 +381,7 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import { useRemoteOptions } from '@/composables/useRemoteOptions'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { useActivatedEvents } from '@/composables/useActivatedEvents'
 import { wsService } from '@/utils/websocket'
 import { download } from '@/utils/request'
 import { formatClockTime } from '@/utils'
@@ -775,15 +776,22 @@ function timelineType(action: string) {
 }
 
 // WS 订阅 handler（具名以便 onUnmounted 解绑，防内存泄漏与重复注册）
-const onFlowTodo = () => {
+//
+// b154：这一页是**缓存页**（运行库 `sys_menu` 菜单 3601 `system/flow/index` 的 `is_cache='0'`
+// ＝缓存），离开时组件不卸载，于是 `onMounted` 里注册的订阅会一直活着。帧在没人看的页面上
+// 到达时立刻重取 = 只有消耗、没有观众；但推送不能当轮询那样省掉——红点漏补一次就是
+// "有待办却看不见"。所以包装层的语义是"失活记账、回来各补一轮"（AGENTS：复用可合并、
+// 事件必须补一轮）。
+const { guard: guardPush } = useActivatedEvents()
+const onFlowTodo = guardPush('flowTodo', () => {
   loadPendingCount()
   if (activeTab.value === 'todo') loadTodo()
-}
-const onFlowFinished = () => {
+})
+const onFlowFinished = guardPush('flowFinished', () => {
   if (activeTab.value === 'mine') loadMine()
   if (activeTab.value === 'done') loadDone()
   if (activeTab.value === 'all') loadAll()
-}
+})
 
 onMounted(async () => {
   await loadPendingCount()

@@ -1,10 +1,22 @@
 <template>
-  <el-dialog :title="title" v-model="open" width="min(90%, 600px)" append-to-body destroy-on-close :before-close="beforeClose">
+  <el-dialog
+    :title="title"
+    v-model="open"
+    width="min(90%, 600px)"
+    append-to-body
+    destroy-on-close
+    :before-close="beforeClose"
+  >
     <el-form :model="form" :rules="rules" ref="userRef" label-width="80px">
       <el-row>
         <el-col :span="12">
           <el-form-item :label="t('user.form.nickName')" prop="nickName">
-            <el-input v-model="form.nickName" :placeholder="t('common.form.inputPlaceholder')" maxlength="30" :aria-label="t('user.form.nickName')" />
+            <el-input
+              v-model="form.nickName"
+              :placeholder="t('common.form.inputPlaceholder')"
+              maxlength="30"
+              :aria-label="t('user.form.nickName')"
+            />
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -16,7 +28,9 @@
               value-key="id"
               :placeholder="t('common.form.selectPlaceholder')"
               clearable
-              check-strictly :aria-label="t('user.form.dept')" />
+              check-strictly
+              :aria-label="t('user.form.dept')"
+            />
             <div class="el-form-item__tip">{{ t('user.form.deptPrimaryTip') }}</div>
           </el-form-item>
         </el-col>
@@ -33,16 +47,12 @@
               multiple
               clearable
               check-strictly
-              class="w-full" :aria-label="t('user.form.deptSecondary')" />
+              class="w-full"
+              :aria-label="t('user.form.deptSecondary')"
+            />
             <div v-if="scimDeptTags.length" class="el-form-item__tip">
               {{ t('user.form.scimDeptTags') }}：
-              <el-tag
-                v-for="d in scimDeptTags"
-                :key="d.id"
-                size="small"
-                type="warning"
-                class="mr-1"
-              >
+              <el-tag v-for="d in scimDeptTags" :key="d.id" size="small" type="warning" class="mr-1">
                 {{ d.label }}
               </el-tag>
             </div>
@@ -52,12 +62,22 @@
       <el-row>
         <el-col :span="12">
           <el-form-item :label="t('user.form.phone')" prop="phonenumber">
-            <el-input v-model.trim="form.phonenumber" :placeholder="t('common.form.inputPlaceholder')" maxlength="11" :aria-label="t('user.form.phone')" />
+            <el-input
+              v-model.trim="form.phonenumber"
+              :placeholder="t('common.form.inputPlaceholder')"
+              maxlength="11"
+              :aria-label="t('user.form.phone')"
+            />
           </el-form-item>
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('user.form.email')" prop="email">
-            <el-input v-model.trim="form.email" :placeholder="t('common.form.inputPlaceholder')" maxlength="50" :aria-label="t('user.form.email')" />
+            <el-input
+              v-model.trim="form.email"
+              :placeholder="t('common.form.inputPlaceholder')"
+              maxlength="50"
+              :aria-label="t('user.form.email')"
+            />
           </el-form-item>
         </el-col>
       </el-row>
@@ -65,7 +85,12 @@
         <el-col :span="12">
           <Transition name="expand-fade">
             <el-form-item v-if="form.userId == undefined" :label="t('user.form.username')" prop="userName">
-              <el-input v-model="form.userName" :placeholder="t('common.form.inputPlaceholder')" maxlength="30" :aria-label="t('user.form.username')" />
+              <el-input
+                v-model="form.userName"
+                :placeholder="t('common.form.inputPlaceholder')"
+                maxlength="30"
+                :aria-label="t('user.form.username')"
+              />
             </el-form-item>
           </Transition>
         </el-col>
@@ -82,7 +107,9 @@
                 :placeholder="t('user.form.phPassword')"
                 type="password"
                 maxlength="20"
-                show-password :aria-label="t('user.form.phPassword')" />
+                show-password
+                :aria-label="t('user.form.phPassword')"
+              />
             </el-form-item>
           </Transition>
         </el-col>
@@ -90,7 +117,11 @@
       <el-row>
         <el-col :span="12">
           <el-form-item :label="t('user.form.sex')">
-            <el-select :aria-label="t('user.form.sex')" v-model="form.sex" :placeholder="t('common.form.selectPlaceholder')">
+            <el-select
+              :aria-label="t('user.form.sex')"
+              v-model="form.sex"
+              :placeholder="t('common.form.selectPlaceholder')"
+            >
               <el-option
                 v-for="dict in sys_user_sex"
                 :key="dict.value"
@@ -113,26 +144,40 @@
       <el-row>
         <el-col :span="12">
           <el-form-item :label="t('user.form.post')">
-            <el-select :aria-label="t('user.form.post')" v-model="form.postIds" multiple :placeholder="t('common.form.selectPlaceholder')">
+            <el-select
+              :aria-label="t('user.form.post')"
+              v-model="form.postIds"
+              multiple
+              :placeholder="t('common.form.selectPlaceholder')"
+            >
               <el-option
                 v-for="item in postOptions"
                 :key="item.postId"
                 :label="item.postName"
                 :value="item.postId"
-                :disabled="item.status == 1"
+                :disabled="item.status === '1'"
               ></el-option>
             </el-select>
           </el-form-item>
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('user.form.role')">
-            <el-select :aria-label="t('user.form.role')" v-model="form.roleIds" multiple :placeholder="t('common.form.selectPlaceholder')">
+            <el-select
+              :aria-label="t('user.form.role')"
+              v-model="form.roleIds"
+              multiple
+              :placeholder="t('common.form.selectPlaceholder')"
+            >
               <el-option
                 v-for="item in roleOptions"
                 :key="item.roleId"
-                :label="scimRoleIds.includes(item.roleId) ? item.roleName + '（' + t('user.form.scimRoleSuffix') + '）' : item.roleName"
+                :label="
+                  scimRoleIds.includes(item.roleId)
+                    ? item.roleName + '（' + t('user.form.scimRoleSuffix') + '）'
+                    : item.roleName
+                "
                 :value="item.roleId"
-                :disabled="item.status == 1 || scimRoleIds.includes(item.roleId)"
+                :disabled="item.status === '1' || scimRoleIds.includes(item.roleId)"
               ></el-option>
             </el-select>
           </el-form-item>
@@ -146,7 +191,9 @@
               type="textarea"
               :placeholder="t('common.form.inputPlaceholder')"
               :maxlength="500"
-              show-word-limit :aria-label="t('user.form.remark')"></el-input>
+              show-word-limit
+              :aria-label="t('user.form.remark')"
+            ></el-input>
           </el-form-item>
         </el-col>
       </el-row>

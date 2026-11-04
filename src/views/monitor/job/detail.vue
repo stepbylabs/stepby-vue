@@ -25,22 +25,8 @@
               <el-col :span="12">
                 <div class="detail-item">
                   <span class="detail-label w-20">{{ t('jobLog.detail.execStatus') }}</span>
-                  <el-tag v-if="logForm.status == 0" type="success" size="small">{{ t('job.tip.normal') }}</el-tag>
+                  <el-tag v-if="logForm.status === '0'" type="success" size="small">{{ t('job.tip.normal') }}</el-tag>
                   <el-tag v-else type="danger" size="small">{{ t('job.tip.fail') }}</el-tag>
-                </div>
-              </el-col>
-            </el-row>
-            <el-row class="detail-row">
-              <el-col :span="12">
-                <div class="detail-item">
-                  <span class="detail-label w-20">{{ t('jobLog.detail.startTime') }}</span>
-                  <span class="detail-value">{{ logForm.startTime }}</span>
-                </div>
-              </el-col>
-              <el-col :span="12">
-                <div class="detail-item">
-                  <span class="detail-label w-20">{{ t('jobLog.detail.endTime') }}</span>
-                  <span class="detail-value">{{ logForm.endTime }}</span>
                 </div>
               </el-col>
             </el-row>
@@ -51,10 +37,12 @@
                   <span class="detail-value">{{ logForm.createTime }}</span>
                 </div>
               </el-col>
-              <el-col :span="12" v-if="logForm.status == 0 && logForm.startTime && logForm.endTime">
+              <el-col :span="12" v-if="logForm.durationMs !== undefined && logForm.durationMs !== null">
+                <!-- 耗时取后端 duration_ms（G-09 落列，与 /metrics 的 job 直方图同一计时点）；
+                     sys_job_log 没有开始/结束时刻列，页面不得凭两个不存在的字段算出一个数 -->
                 <div class="detail-item">
                   <span class="detail-label w-20">{{ t('jobLog.detail.costTime') }}</span>
-                  <span class="detail-value">{{ costTime }} {{ t('jobLog.detail.millisecond') }}</span>
+                  <span class="detail-value">{{ logForm.durationMs }} {{ t('jobLog.detail.millisecond') }}</span>
                 </div>
               </el-col>
             </el-row>
@@ -102,7 +90,7 @@
           </div>
           <!-- 异常信息 -->
           <Transition name="expand-fade">
-            <div class="detail-card" v-if="logForm.status == 1">
+            <div class="detail-card" v-if="logForm.status === '1'">
               <div class="detail-card-title error-title">
                 <el-icon><Warning /></el-icon>
                 {{ t('jobLog.detail.exceptionInfo') }}
@@ -145,7 +133,7 @@
               <el-col :span="12">
                 <div class="detail-item">
                   <span class="detail-label w-20">{{ t('jobLog.detail.execStatus') }}</span>
-                  <el-tag v-if="jobForm.status == 0" type="success" size="small">{{ t('job.tip.normal') }}</el-tag>
+                  <el-tag v-if="jobForm.status === '0'" type="success" size="small">{{ t('job.tip.normal') }}</el-tag>
                   <el-tag v-else type="info" size="small">{{ t('job.tip.paused') }}</el-tag>
                 </div>
               </el-col>
@@ -176,16 +164,13 @@
                 <div class="detail-item">
                   <span class="detail-label w-20">{{ t('job.form.misfirePolicy') }}</span>
                   <Transition mode="out-in" name="fade">
-                    <el-tag v-if="jobForm.misfirePolicy == 0" key="m0" type="info" size="small">
-                      {{ t('job.tip.defaultPolicy') }}
-                    </el-tag>
-                    <el-tag v-else-if="jobForm.misfirePolicy == 1" key="m1" type="warning" size="small">
+                    <el-tag v-if="jobForm.misfirePolicy === '1'" key="m1" type="warning" size="small">
                       {{ t('job.tip.executeImmediate') }}
                     </el-tag>
-                    <el-tag v-else-if="jobForm.misfirePolicy == 2" key="m2" type="primary" size="small">
+                    <el-tag v-else-if="jobForm.misfirePolicy === '2'" key="m2" type="primary" size="small">
                       {{ t('job.tip.executeOnce') }}
                     </el-tag>
-                    <el-tag v-else-if="jobForm.misfirePolicy == 3" key="m3" type="danger" size="small">
+                    <el-tag v-else-if="jobForm.misfirePolicy === '3'" key="m3" type="danger" size="small">
                       {{ t('job.tip.abandon') }}
                     </el-tag>
                     <!-- 未知策略兜底 -->
@@ -196,7 +181,7 @@
               <el-col :span="12">
                 <div class="detail-item">
                   <span class="detail-label w-20">{{ t('jobLog.detail.concurrent') }}</span>
-                  <el-tag v-if="jobForm.concurrent == 0" type="success" size="small">
+                  <el-tag v-if="jobForm.concurrent === '0'" type="success" size="small">
                     {{ t('job.tip.allowConcurrent') }}
                   </el-tag>
                   <el-tag v-else type="danger" size="small">{{ t('job.tip.forbidConcurrent') }}</el-tag>
@@ -289,13 +274,6 @@ const { sys_job_group } = useDict('sys_job_group')
 
 const jobForm = computed<SysJob>(() => props.row as SysJob)
 const logForm = computed<SysJobLog>(() => props.row as SysJobLog)
-
-const costTime = computed<number>(() => {
-  const { startTime, endTime } = logForm.value
-  if (!startTime || !endTime) return 0
-  // Math.max 兜底，避免 endTime 早于 startTime 时返回负数
-  return Math.max(0, new Date(endTime).getTime() - new Date(startTime).getTime())
-})
 </script>
 
 <style scoped>

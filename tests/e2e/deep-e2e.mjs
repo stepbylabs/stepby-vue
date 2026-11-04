@@ -96,7 +96,7 @@ import { assertFreshServedApp } from './build-freshness.mjs'
 import { createCaptureHub, markClickLanded } from './capture-kit.mjs'
 import { loadConsoleAllowlist, matchEntry, matchEveryUrl } from './console-allowlist.mjs'
 import { noteEnvironmentAbort } from './e2e-env-abort.mjs'
-import { PAGE_STATE_PROBE, judgePageLoaded, pollToSettle } from './page-state.mjs'
+import { PAGE_STATE_PROBE, judgePageLoaded, pollToSettle, probeErrorPage, spaNavigateTo } from './page-state.mjs'
 import {
   readCaptchaCodeFromRedis,
   capturePageCaptcha,
@@ -1575,38 +1575,21 @@ async function safeGoto(page, url, options = {}) {
     // 关闭可能出现的 Tour 遮罩
     await dismissTour(page)
 
-    // 检测是否被重定向到 404
-    const currentUrl = page.url()
-    if (/\/404(\?|$|#)/.test(currentUrl)) {
+    // 错误页判定走 `page-state.mjs::probeErrorPage` 唯一实现（b154 收 b151 N-150-F）。
+    // 此前这里是**第二份**内联拷贝，且与主套件那份口径不同（文案正则多一条裸 `404` 支、
+    // 多一层 `.wscn-http404-container` 兜底可见性），而两份都把"读不出来"折成"不是 404"：
+    // `innerText().catch(() => '')` 拿到空串 ⇒ 走到 `return true` ⇒ 调用方记 ✅。
+    // `safeGoto` 是几乎每个模块的第一道可达性判据，它假绿一次，后面整条链的结论失去地基（⑥/⑧）。
+    const errPage = await probeErrorPage(page, { timeout: 500 })
+    if (errPage.state === 'unknown') {
+      // 证不了 ≠ 通过：抛给下面的 catch ⇒ 记 `false` 并写出是哪一路读数坏了。
+      throw new Error(`错误页探针读不出来（${errPage.unreadable.join('、')}）——这不是"没有 404"`)
+    }
+    if (errPage.state === 'error') {
       if (!allowFail) {
-        record(moduleName, `页面加载: ${url.replace(CONFIG.frontendUrl, '')}`, false, '重定向到 404')
+        record(moduleName, `页面加载: ${url.replace(CONFIG.frontendUrl, '')}`, false, `错误页：${errPage.detail}`)
       }
       return false
-    }
-
-    // 检测 404 错误组件
-    const errorContainer = page.locator('.el-result, .error-page, .page-404, .wscn-http404-container').first()
-    if (
-      await errorContainer
-        .waitFor({ state: 'visible', timeout: 500 })
-        .then(() => true)
-        .catch(() => false)
-    ) {
-      const text = await errorContainer.innerText().catch(() => '')
-      if (
-        /404.*Not Found|页面不存在|404/i.test(text) ||
-        (await page
-          .locator('.wscn-http404-container')
-          .first()
-          .waitFor({ state: 'visible', timeout: 200 })
-          .then(() => true)
-          .catch(() => false))
-      ) {
-        if (!allowFail) {
-          record(moduleName, `页面加载: ${url.replace(CONFIG.frontendUrl, '')}`, false, '404 错误组件')
-        }
-        return false
-      }
     }
 
     return true
@@ -11777,31 +11760,35 @@ async function testModule36(page, consoleErrors, pageErrors) {
   }
 
   // 36.2 多页面访问生成多个标签
-  // 注意：page.goto() 是全页刷新，会重置 SPA 标签状态
-  // 因此通过点击侧边栏菜单进行 SPA 导航来生成多标签
+  // ⚠ 必须走 SPA 切页的唯一实现（`spaNavigateTo`）。旧写法在这里另写了一份定位器
+  // （`.el-menu a[href=…]` / `.el-menu-item a[href=…]`），而 `AppLink` 把 `<a>` 包在 `<li>` **外面**
+  // ⇒ 那条选择器**结构上永远匹配不到**（b151 探针实测），于是每一页都落到下面的整页 `safeGoto` 兜底：
+  // "多标签生成"这条判据实际数的是"刷新后剩下的那一个标签"，`>= 1` 恒成立——判据测的是自己的兜底，
+  // 不是产品（前言 ⑥"零捕获 ≠ PASS"、⑭"点击返回 ≠ 点击落地"在导航面上的同族）。
   const tagPages = ['/system/user', '/system/role', '/system/post']
+  const spaArrived = []
   for (const p of tagPages) {
-    // 尝试通过侧边栏菜单点击导航（SPA 路由切换，不刷新页面）
-    const menuLink = page.locator(`.el-menu a[href="${p}"], .el-menu-item a[href="${p}"]`).first()
-    const menuVisible = await menuLink
-      .waitFor({ state: 'visible', timeout: 2000 })
-      .then(() => true)
-      .catch(() => false)
-    if (menuVisible) {
-      await menuLink.click({ timeout: 3000 }).catch(() => {})
-      await sleep(1500)
-    } else {
-      // 回退到直接导航
-      await safeGoto(page, `${CONFIG.frontendUrl}${p}`, { moduleName: M, waitMs: 1500 })
-    }
+    spaArrived.push({ p, ok: await spaNavigateTo(page, p) })
   }
+  const arrivedCount = spaArrived.filter((x) => x.ok).length
+  const failedPages = spaArrived.filter((x) => !x.ok).map((x) => x.p)
+  record(
+    M,
+    'TagsView: SPA 切页逐页到达（不靠整页刷新兜底）',
+    arrivedCount === tagPages.length,
+    `到达 ${arrivedCount}/${tagPages.length} 页${failedPages.length ? `（未到达：${failedPages.join('、')}）` : ''}`
+  )
   const multiTagCount = await page
     .locator('.tags-view-item')
     .count()
     .catch(() => 0)
-  // 直接 URL 导航只保留当前页标签（1 个），SPA 导航可生成多标签
-  // 至少应有 1 个标签（当前页）
-  record(M, 'TagsView: 多标签生成', multiTagCount >= 1, `${multiTagCount} 个标签`)
+  // 三页各生成一个标签 ⇒ 标签数必须跟着涨；仍写 `>= 1` 就等于"数到了兜底刷新的那一个"
+  record(
+    M,
+    'TagsView: 多标签生成',
+    multiTagCount >= tagPages.length,
+    `${multiTagCount} 个标签（SPA 切页 ${tagPages.length} 页）`
+  )
 
   // 36.3 标签页右键菜单
   if (multiTagCount > 0) {

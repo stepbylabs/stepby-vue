@@ -16,9 +16,20 @@
  *
  * 1. `src/**` 代码里的 `setInterval(` 只允许出现在 `ALLOWED` 登记的文件里；
  *    每条带自足理由，且**必须仍命中**（失效的豁免要报撤销，同 §㉘）；
- * 2. 四个周期取数站点必须以 `useVisiblePolling` 接线（只删旧 timer、不接新实现 = 轮询直接
+ * 2. 六个周期取数站点必须以 `useVisiblePolling` 接线（只删旧 timer、不接新实现 = 轮询直接
  *    消失，屏幕上的数据永远停在首载——比原来更坏）；
- * 3. 唯一实现里三条纪律必须都在：隐藏检查、可见恢复回调、在途闸。
+ * 3. 唯一实现里四条纪律必须都在：隐藏检查、可见恢复回调、在途闸、**KeepAlive 失活即停**（b154）。
+ *
+ * ## b154 补的第四条轴：`document.hidden` 管不了"人离开了这一页"
+ *
+ * b151 把 keep-alive 的组件身份接通之后，本通道的消费点里有半数落在会被缓存的页面上。
+ * 真机取证（`tests/e2e/_tmp/b154_bg_poll_probe.mjs`）：进 `/monitor/server` 再切到
+ * `/system/user` 停 12 秒 ⇒ **来自 `/monitor/server` 的请求 3 条**（窗口内一共也就这 3 条），
+ * `/tool/reportBoard` 的服务部件同样 3 条 —— 三条纪律全都在位、代码一字没错，
+ * 但"缓存的页面"不在"隐藏"这一条轴的语义里，所以谁都没管它。
+ * 判据形状因此不能只判"实现里有没有 `document.hidden`"（b113 那三条当时全绿），
+ * 而要判**四条轴是否由同一个谓词裁决**、以及 `onActivated`/`onDeactivated` 两支是否成对：
+ * 少 `inTree` 那一轴，实现看起来仍然"有隐藏检查"，坏的是另一件事。
  *
  * ## b152 补的第二条腿：自排期 `setTimeout`
  *
@@ -45,6 +56,13 @@
  *
  * 判据只看**代码**：`blankOutsideVueScripts`（模板不算）+ `muteNonCode`（注释/字符串/正则不算）。
  * 注释里提到 `setInterval(` 是文档，不是调用。
+ *
+ * ## b154 补的第五条：节律值的跨文件镜像对账
+ *
+ * 功能 161 的"离开窗口 = 1.6 个周期"把页面里的 `AUTO_REFRESH_INTERVAL_MS` 抄成了 e2e 侧的
+ * `INTERVAL_MS`——同一句事实的第二份（㉘）。它不会报错，只会变绿：页面把 10s 改成 60s 的那天，
+ * 16 秒的窗口量不到一次触发点，"停得干净"与"还没到点"在读数上逐字节同形。所以这里加一笔
+ * **逐值对账**（取不到值判红，不判"相等"），而不是把 1.6 改成"等满 90 秒"——后者是把尺换成噪声。
  */
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -62,6 +80,8 @@ import {
 
 const VUE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SRC_DIR = resolve(VUE_ROOT, 'src')
+/** 主套件的 e2e 判据文件：功能 161 的周期镜像值住在这里，与页面常量对账（不是"读读文档"，是判据输入） */
+const E2E_MAIN = resolve(VUE_ROOT, 'tests/e2e/main.mjs')
 
 const INTERVAL_RE = /\bsetInterval\s*\(/g
 
@@ -231,6 +251,36 @@ function read(rel: string): string {
   return readFileSync(resolve(SRC_DIR, rel), 'utf8')
 }
 
+/**
+ * 页内节律常量 ↔ e2e 判据镜像值的对账（㉘：同一句事实写两遍就有两个严格度）。
+ *
+ * 立这笔的理由是 f161 的观察窗本身：离开窗口取 **1.6 个周期**，因为短于一整个周期时
+ * "定时器停得干净"与"还没到下一次触发点"在读数上逐字节同形（⑳ 的近零尺同族）。
+ * 这个 1.6 只有在"e2e 里的数字 == 页面里的数字"时才成立——页面把 10_000 改成 60_000 的那天，
+ * 判据会拿 16 秒去量一个 60 秒的周期，于是**恒绿**，且没有任何一处会报错。
+ *
+ * 两侧都取不到值 ⇒ 判红并说明"对账没有输入"，不得读成"相等"（⑥/⑧ 同族：零捕获 ≠ PASS）。
+ * 纯函数 ⇒ 合成坏形状与真实字节变异都能喂进来（㉖：变异必须落在被真正执行的那份文本上）。
+ */
+export function intervalMirrorGaps(pageSource: string, e2eSource: string): string[] {
+  const gaps: string[] = []
+  const pageValue = pageSource.match(/\bconst\s+AUTO_REFRESH_INTERVAL_MS\s*=\s*(\d[\d_]*)/)?.[1]
+  const e2eValue = e2eSource.match(/\bconst\s+INTERVAL_MS\s*=\s*(\d[\d_]*)/)?.[1]
+  if (pageValue === undefined) gaps.push('页面侧取不到 `const AUTO_REFRESH_INTERVAL_MS = <数字>` ⇒ 镜像对账没有输入')
+  if (e2eValue === undefined) gaps.push('e2e 侧取不到 `const INTERVAL_MS = <数字>` ⇒ 镜像对账没有输入')
+  if (pageValue !== undefined && e2eValue !== undefined) {
+    const pageMs = Number(pageValue.replace(/_/g, ''))
+    const e2eMs = Number(e2eValue.replace(/_/g, ''))
+    if (pageMs !== e2eMs)
+      gaps.push(
+        `页内节律 ${pageMs}ms ≠ e2e 判据镜像 ${e2eMs}ms ⇒ 观察窗会短于/长于一整个周期，"停得干净"与"还没到点"不可区分`
+      )
+  }
+  const mirrors = (e2eSource.match(/\bconst\s+INTERVAL_MS\s*=\s*\d/g) ?? []).length
+  if (mirrors > 1) gaps.push(`e2e 侧有 ${mirrors} 份 INTERVAL_MS 镜像值 ⇒ 第二份起必然漂（㉘）`)
+  return gaps
+}
+
 function codeOf(rel: string): string {
   const raw = read(rel)
   return muteNonCode(rel.endsWith('.vue') ? blankOutsideVueScripts(raw) : raw)
@@ -241,6 +291,118 @@ function srcFiles(): string[] {
     .flatMap((ext) => collectByExt(SRC_DIR, '', ext))
     .filter((rel) => !rel.endsWith('.test.ts'))
     .map((rel) => rel.replace(/\\/g, '/'))
+}
+
+/**
+ * 取 `hook(` 调用的实参文本（括号配对，掩码后的代码上跑 ⇒ 注释/字符串里的同名文本不参与）。
+ * 顺序无关：本实现里钩子的排列次序换一下也不会让判据跟着坏，而 `indexOf` 到"下一个钩子名"
+ * 那种切法会（㉘：同一件事写两遍就有两个严格度，切法也是）。
+ */
+function hookBody(code: string, hook: string): string {
+  const at = code.indexOf(`${hook}(`)
+  if (at < 0) return ''
+  const open = at + hook.length
+  let depth = 0
+  for (let i = open; i < code.length; i += 1) {
+    const c = code[i]
+    if (c === '(' || c === '[' || c === '{') depth += 1
+    else if (c === ')' || c === ']' || c === '}') {
+      depth -= 1
+      if (depth === 0) return code.slice(open + 1, i)
+    }
+  }
+  return ''
+}
+
+/**
+ * 唯一实现的四条纪律（b113 三条 + b154「失活即停」），纯函数 ⇒ 可喂合成坏形状。
+ *
+ * 为什么这一把必须判**结构**而不只是判"文件里提过 onDeactivated"：b152 的教训是
+ * `onBeforeUnmount(stop)` 存在而**在途请求回来仍续排**照样是坏的（㉔），
+ * 所以每条纪律都落到"哪个函数体、哪一句"上；而 b154 新增的这一轴最容易被写成
+ * "只在 onDeactivated 里清定时器、shouldPoll 不看 inTree" —— 那时隐藏恢复照样会把
+ * 缓存页叫醒，屏幕上没有的东西又开始取数。
+ */
+export function implementationGaps(code: string): string[] {
+  const gaps: string[] = []
+  const bodies = new Map(namedFunctionRanges(code).map((r) => [r.name, code.slice(r.start, r.end)]))
+
+  const shouldPoll = bodies.get('shouldPoll')
+  if (shouldPoll === undefined) {
+    gaps.push('必须存在具名的 shouldPoll()（四条轴的唯一裁决点）')
+  } else {
+    for (const [axis, re] of [
+      ['调用方开关 active', /\bactive\b/],
+      ['在树里（未被 KeepAlive 缓存）inTree', /\binTree\b/],
+      ['标签页可见 document.hidden', /document\s*\.\s*hidden/],
+      ['间隔 intervalMs', /\bintervalMs\s*\(\s*\)/]
+    ] as [string, RegExp][]) {
+      if (!re.test(shouldPoll)) gaps.push(`shouldPoll() 必须判「${axis}」这一轴`)
+    }
+  }
+
+  const schedule = bodies.get('schedule')
+  if (schedule === undefined) {
+    gaps.push('必须存在具名的 schedule()（唯一的排期入口）')
+  } else {
+    if (!/if\s*\(\s*!\s*shouldPoll\s*\(\s*\)\s*\)\s*return/.test(schedule))
+      gaps.push('schedule() 必须由 shouldPoll() 裁决，不得自己再判一遍条件（两处尺必漂）')
+    if (!/clearTimer\s*\(\s*\)/.test(schedule)) gaps.push('schedule() 必须先撤掉已排的那一发（改间隔为 0 要立刻停）')
+  }
+
+  const runBody = bodies.get('run')
+  if (runBody === undefined) {
+    gaps.push('必须存在具名的 run()（回调的唯一执行通道）')
+  } else {
+    if (!/if\s*\(\s*running\s*\)\s*return/.test(runBody)) gaps.push('run() 必须有在途闸（慢请求不得堆成并发）')
+    if (!/\bschedule\s*\(\s*\)/.test(runBody)) gaps.push('run() 结束后必须续排（否则"轮询"只跑一次）')
+    if (/if\s*\([^)]*\)\s*\bschedule\s*\(\s*\)/.test(runBody))
+      gaps.push('run() 里的续排不得自带第二把尺（条件只能住在 shouldPoll/schedule 里）')
+  }
+
+  const stopBody = bodies.get('stop')
+  if (stopBody === undefined) {
+    gaps.push('必须存在具名的 stop()（卸载与关闭都走它）')
+  } else {
+    if (!/active\s*=\s*false/.test(stopBody)) gaps.push('stop() 必须把 active 置 false（否则在途请求回来照样续排）')
+    if (!/clearTimer\s*\(\s*\)/.test(stopBody)) gaps.push('stop() 必须清掉当前那一发定时器')
+  }
+
+  const resume = hookBody(code, 'onPauseResume')
+  if (resume === '') gaps.push('必须注册可见性回调（onPauseResume）')
+  else {
+    if (!/clearTimer\s*\(\s*\)/.test(resume)) gaps.push('隐藏时必须清定时器')
+    if (!/\brun\s*\(\s*\)/.test(resume)) gaps.push('可见恢复必须立即补采一次')
+    if (/\bschedule\s*\(\s*\)/.test(resume)) gaps.push('可见恢复不得退化成"仅重新排期"（用户还得等满一个周期）')
+  }
+
+  const deactivated = hookBody(code, 'onDeactivated')
+  if (deactivated === '') gaps.push('必须注册 onDeactivated（缓存页离开是与"标签页隐藏"同权的一类事件）')
+  else {
+    if (!/inTree\s*=\s*false/.test(deactivated))
+      gaps.push('onDeactivated 必须把在树状态置 false（否则恢复回调会把缓存页叫醒）')
+    if (!/clearTimer\s*\(\s*\)/.test(deactivated)) gaps.push('onDeactivated 必须清定时器（已排出去的那一发也不能跑）')
+  }
+
+  const activated = hookBody(code, 'onActivated')
+  if (activated === '') gaps.push('必须注册 onActivated（回到缓存页要补采）')
+  else {
+    if (!/inTree\s*=\s*true/.test(activated)) gaps.push('onActivated 必须把在树状态复位')
+    if (!/\brun\s*\(\s*\)/.test(activated)) gaps.push('onActivated 必须立即补采一次')
+    if (!/everDeactivated/.test(activated))
+      gaps.push(
+        'onActivated 的补采必须以"真的失活过"为前提（首次挂载各页已自取一遍，无条件补采会让每条路由的出站密度凭空 +1）'
+      )
+  }
+
+  // 必须取钩子体本身：`onMounted([\s\S]*?schedule())` 这种写法会一路吃到 run() 里的续排，
+  // 于是"删掉 onMounted 里的 schedule"照常 0 缺口——正向 needle 的作用域比被测那一大，等于没测（㉔）。
+  const mounted = hookBody(code, 'onMounted')
+  if (mounted === '') gaps.push('必须注册 onMounted（start 之前的排期入口）')
+  else if (!/\bschedule\s*\(\s*\)/.test(mounted)) gaps.push('onMounted 必须排期（否则 start 之前永远不跑）')
+
+  if (!/onBeforeUnmount\s*\([\s\S]{0,80}?\bstop\s*\(\s*\)/.test(code)) gaps.push('onBeforeUnmount 必须调 stop()')
+  return gaps
 }
 
 describe('周期轮询单一实现（b113）', () => {
@@ -366,40 +528,95 @@ describe('周期轮询单一实现（b113）', () => {
     }
   })
 
-  it('唯一实现必须自带三条纪律：隐藏检查、可见补采、在途闸', () => {
-    const code = codeOf('composables/useVisiblePolling.ts')
-    expect(code, '排期前必须看 document.hidden').toMatch(/document\s*\.\s*hidden/)
-    expect(code, '在途闸：重入时必须直接返回').toMatch(/if\s*\(\s*running\s*\)\s*return/)
-    expect(code, '卸载必须停表').toMatch(/onBeforeUnmount\s*\(/)
+  it('唯一实现自带四条纪律：隐藏检查、可见补采、在途闸、失活即停（b154 加第四条）', () => {
+    const gaps = implementationGaps(codeOf('composables/useVisiblePolling.ts'))
+    expect(gaps, `轮询实现缺口：\n${gaps.join('\n')}`).toEqual([])
+  })
 
-    // b152 补：光有 `onBeforeUnmount(stop)` 不够——**已在途**的那一次回来后仍会续排，
-    // 于是页面早卸载了定时器又活过来（logtail 改造前的第二种坏法正是这一支）。
-    // 判据必须落在**那两个函数体**上：`active = false` 在文件里本来就有合法的另一处
-    // （`let active = false` 的初始化），拿全文匹配等于这条断言恒真——盘上变异
-    // 「把 stop() 里的 active = false 删掉」首跑实测**照常绿**，是变异抓出来的，不是想出来的（㉔）。
-    const bodies = new Map(namedFunctionRanges(code).map((r) => [r.name, code.slice(r.start, r.end)]))
-    const stopBody = bodies.get('stop')
-    expect(stopBody, '必须存在具名的 stop()（卸载与关闭都走它）').not.toBeUndefined()
-    expect(stopBody, 'stop() 必须把 active 置 false（否则在途请求回来照样续排）').toMatch(/active\s*=\s*false/)
-    expect(stopBody, 'stop() 必须清掉当前那一发定时器').toMatch(/clearTimer\s*\(\s*\)/)
-    const runBody = bodies.get('run')
-    expect(runBody, '必须存在具名的 run()（回调的唯一执行通道）').not.toBeUndefined()
-    expect(runBody, '回调结束后只有 active 为真才允许续排').toMatch(/if\s*\(\s*active\b[\s\S]{0,80}?schedule\s*\(\s*\)/)
-    expect(runBody, 'run() 里不得出现无条件续排（卸载后定时器复活）').not.toMatch(
-      /(?<!if\s*\(\s*active[^)]*\)\s*)schedule\s*\(\s*\)/
-    )
-    // `stop()` 的调用点：卸载钩子必须真的调它（只定义不调用 = 没接线，⑮）
-    expect(code, 'onBeforeUnmount 必须调 stop()').toMatch(/onBeforeUnmount\s*\([\s\S]{0,80}?\bstop\s*\(\s*\)/)
+  it('四条纪律的坏形状必须逐条点名（反脆弱：删一条就报那一条，不得互相顶）', () => {
+    const base = codeOf('composables/useVisiblePolling.ts')
+    // 每条腿一个"改回缺陷形状"的局部变异：期望它**报出自己那一条**。
+    // 全部由真实现派生而不是手写假文件 —— 手写的假代码可能根本没经过判据真正读的形态（㉓）。
+    const mutations: { name: string; from: string; to: string; expect: RegExp }[] = [
+      {
+        name: 'shouldPoll 不看 inTree（隐藏恢复会把缓存页叫醒）',
+        from: 'return active && inTree && !document.hidden && intervalMs() > 0',
+        to: 'return active && !document.hidden && intervalMs() > 0',
+        expect: /inTree/
+      },
+      {
+        name: 'schedule 自己再判一遍条件（两处尺）',
+        from: 'if (!shouldPoll()) return',
+        to: 'if (!active || !inTree || intervalMs() <= 0 || document.hidden) return',
+        expect: /schedule\(\) 必须由 shouldPoll/
+      },
+      {
+        name: 'run() 里的续排另开一把尺',
+        from: '      schedule()',
+        to: '      if (active) schedule()',
+        expect: /run\(\) 里的续排不得自带第二把尺/
+      },
+      {
+        name: 'onDeactivated 只置标志不清定时器（已排出去的那一发照跑）',
+        from: '    everDeactivated = true\n    clearTimer()',
+        to: '    everDeactivated = true',
+        expect: /onDeactivated 必须清定时器/
+      },
+      {
+        name: 'onActivated 无条件补采（首次挂载多打一枪，密度键凭空 +1）',
+        from: 'if (everDeactivated && shouldPoll()) void run()',
+        to: 'if (shouldPoll()) void run()',
+        expect: /真的失活过/
+      },
+      {
+        name: '可见恢复退化成仅重新排期',
+        from: '      if (shouldPoll()) void run()\n    }\n  )',
+        to: '      schedule()\n    }\n  )',
+        expect: /可见恢复必须立即补采一次/
+      }
+    ]
+    let caught = 0
+    for (const m of mutations) {
+      expect(base.includes(m.from), `变异「${m.name}」的锚点在当前实现里不存在 ⇒ 这条反脆弱腿从未受力`).toBe(true)
+      const mutated = base.replace(m.from, m.to)
+      expect(mutated, `变异「${m.name}」没有改动任何字节`).not.toBe(base)
+      const gaps = implementationGaps(mutated)
+      if (gaps.some((g) => m.expect.test(g))) caught += 1
+      else throw new Error(`变异「${m.name}」未被点名，实际缺口：${JSON.stringify(gaps)}`)
+    }
+    expect(caught, `六条坏形状只抓住 ${caught} 条`).toBe(6)
+  })
 
-    // 可见恢复那一支必须**立即取一次**，而不是只重启定时器（b113 立的就是这一条）。
-    // 刀口收窄到 onPauseResume 这一段：整份文件里的 `run()` 还出现在 runNow 与 schedule 的
-    // setTimeout 里，拿全文匹配等于这条断言恒真（㊴：锚点不得由别处的字面量供给）。
-    const start = code.indexOf('onPauseResume')
-    const end = start >= 0 ? code.indexOf('onMounted', start) : -1
-    const resumeSeg = start >= 0 && end > start ? code.slice(start, end) : ''
-    expect(resumeSeg, '必须注册可见性回调（onPauseResume）').not.toBe('')
-    expect(resumeSeg, '排期前必须看 document.hidden 或调用 clearTimer 停表').toMatch(/clearTimer\s*\(\s*\)/)
-    expect(resumeSeg, '可见恢复必须立即补采一次').toMatch(/\brun\s*\(\s*\)/)
-    expect(resumeSeg, '可见恢复不得退化成"仅重新排期"（用户还得等满一个周期）').not.toMatch(/schedule\s*\(\s*\)/)
+  it('节律镜像对账：页内 AUTO_REFRESH_INTERVAL_MS 必须等于 e2e 判据的 INTERVAL_MS（b154）', () => {
+    const pageSource = read('views/monitor/logtail/index.vue')
+    const e2eSource = readFileSync(E2E_MAIN, 'utf8')
+    const gaps = intervalMirrorGaps(pageSource, e2eSource)
+    const pageMs = pageSource.match(/\bconst\s+AUTO_REFRESH_INTERVAL_MS\s*=\s*(\d[\d_]*)/)?.[1]
+    const e2eMs = e2eSource.match(/\bconst\s+INTERVAL_MS\s*=\s*(\d[\d_]*)/)?.[1]
+    // 读数自打：文档不抄数（72(a)：记下来的数漂的时候不报错）
+    console.warn(`[visiblePollingGuard] 节律镜像：页内 ${pageMs} ↔ e2e ${e2eMs}（缺口 ${gaps.length} 个）`)
+    expect(gaps, `节律镜像对账：\n${gaps.join('\n')}`).toEqual([])
+
+    // 真实字节改一个数字必须红（㉖：变异落在被执行的那份文本上，同时证"输入非空"，⑬）
+    const mutated = e2eSource.replace(/\bconst INTERVAL_MS = \d[\d_]*/, 'const INTERVAL_MS = 9_999')
+    expect(mutated, '真实 e2e 文本里没找到 INTERVAL_MS ⇒ 这条变异从未受力').not.toBe(e2eSource)
+    expect(intervalMirrorGaps(pageSource, mutated), '改小镜像值后仍判一致 ⇒ 对账是虚锁').toEqual([
+      expect.stringContaining('≠')
+    ])
+
+    // 书写形式（下划线）不得被当成值差异，否则每次格式化都可能被判漂
+    expect(intervalMirrorGaps('const AUTO_REFRESH_INTERVAL_MS = 10_000', 'const INTERVAL_MS = 10000')).toEqual([])
+    // 任一侧取不到 ⇒ 必须点名"没有输入"，不得静默放行（⑥）
+    expect(intervalMirrorGaps('const x = 1', 'const INTERVAL_MS = 10000')).toEqual([expect.stringContaining('页面侧')])
+    expect(intervalMirrorGaps('const AUTO_REFRESH_INTERVAL_MS = 10000', 'const x = 1')).toEqual([
+      expect.stringContaining('e2e 侧')
+    ])
+    // 两份镜像值 ⇒ 点名份数（第三份实现必然漂）
+    expect(
+      intervalMirrorGaps(
+        'const AUTO_REFRESH_INTERVAL_MS = 10000',
+        'const INTERVAL_MS = 10000\nconst INTERVAL_MS = 10000'
+      )
+    ).toEqual([expect.stringContaining('2 份')])
   })
 })

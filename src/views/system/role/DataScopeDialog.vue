@@ -26,7 +26,7 @@
         </el-select>
       </el-form-item>
       <Transition name="expand-fade">
-        <el-form-item :label="t('role.form.deptTree')" v-show="form.dataScope == 2">
+        <el-form-item :label="t('role.form.deptTree')" v-show="form.dataScope === '2'">
           <el-checkbox v-model="deptExpand" @change="handleCheckedTreeExpand($event, 'dept')">
             {{ t('common.expand') }}/{{ t('common.collapse') }}
           </el-checkbox>

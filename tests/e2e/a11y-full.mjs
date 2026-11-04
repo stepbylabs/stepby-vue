@@ -18,6 +18,7 @@ import { TEST_USER, TEST_PASS, BASE_URL } from './test-config.mjs'
 import { capturePageCaptcha, fillCaptchaOnPage } from './e2e/run/auth.mjs'
 import { ROUTES } from './route-list.mjs'
 import { assertFreshServedApp } from './build-freshness.mjs'
+import { ERROR_PAGE_COPY_PROBE, ERROR_PAGE_COPY_SPEC, errorPageCopyHit, waitRenderSettled } from './page-state.mjs'
 
 const require = createRequire(import.meta.url)
 let chromium
@@ -35,7 +36,6 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const SCREENSHOT_DIR = join(HERE, 'screenshots')
 const LOG_PATH = join(HERE, '_a11y_r22.log')
 const FRONTEND_URL = process.env.FRONTEND_URL || process.env.STEPBY_UI_URL || BASE_URL
-const PAGE_SETTLE_MS = 1200
 // 键盘遍历上限：20 在 56 条路由上全部饱和（实际遍历=20/20），无法区分
 // 「页面交互元素恰好≤20」与「被上限截断」。提到 60 以覆盖典型 CRUD 页
 // （工具栏 + 表格行内按钮 + 分页器），同时保留 presses<LIMIT*2 的兜底防死循环。
@@ -161,7 +161,9 @@ async function login(page) {
     .click()
   // 登录判定同样用 pathname 精确匹配，避免 /monitor/logininfor 前缀误判
   await page.waitForURL((url) => !/\/login(?:[/?#]|$)/.test(url.pathname), { timeout: 25000 }).catch(() => {})
-  await page.waitForTimeout(PAGE_SETTLE_MS)
+  // 登录后的这一等同样要由事实判：布局树 + 首屏路由 chunk 都在这一刻加载，"等 1.2 秒"既不保证
+  // 挂载完成，也不保证不多等（与 scanRoute 共用同一条实现，㉘）。
+  await waitRenderSettled(page)
   await dismissTour(page)
   return !/\/login(?:[/?#]|$)/.test(new URL(page.url()).pathname)
 }
@@ -501,17 +503,27 @@ async function scanRoute(page, route) {
     navigationError = error
   })
   await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {})
-  await page.waitForTimeout(PAGE_SETTLE_MS)
+  // 落定由事实判，不由秒表判（㉞ 第③洞；b154 收 ㉘ 的第二断面——主套件已换成落定轮询，
+  // 这一侧仍每条路由固定等 1200ms ⇒ 58 条路由每轮空等约 70 秒，且"等了 1.2 秒"既不证明
+  // 页面到终态（动态表格可能还没渲染，axe 于是漏判该页控件），也不保证不多等）。
+  await waitRenderSettled(page)
   await dismissTour(page)
 
-  const pageState = await page.evaluate(() => ({
-    url: location.href,
-    title: document.title,
-    hasBody: !!document.body,
-    is404:
-      !!document.querySelector('.wscn-http404-container') || /\/(404|not-found)(?:[/?#]|$)/.test(location.pathname),
-    bodyClass: document.body?.className || ''
-  }))
+  // 错误页读数与两套件同源（b154 收 N-150-F 的第三份拷贝）：判定用哪些形状由 `page-state.mjs`
+  // 一处定义（此前这里内联 `.wscn-http404-container` + `(?:[/?#]|$)` 打在 `location.pathname` 上，
+  // 与主套件的 `(\?|$|#)` 打在完整 href 上是两种严格度 —— ㉘）。
+  // 两次 evaluate 而不是合并：回调体只能自包含（引用 Node 侧绑定会在浏览器里抛 ReferenceError），
+  // 而探针 evaluate 本身失败已由 `main()` 的逐路由 catch 记成 FAIL ⇒ "读不出来"不会折成"没有 404"。
+  const [meta, copy] = await Promise.all([
+    page.evaluate(() => ({
+      url: location.href,
+      title: document.title,
+      hasBody: !!document.body,
+      bodyClass: document.body?.className || ''
+    })),
+    page.evaluate(ERROR_PAGE_COPY_PROBE, ERROR_PAGE_COPY_SPEC)
+  ])
+  const pageState = { ...meta, is404: errorPageCopyHit(copy) }
   // 注意：登录页判定必须用 pathname 精确匹配。若用 url.includes('/login')，
   // /monitor/logininfor 这类路由会因前缀撞上 "/login" 子串被误判为未登录。
   const isLoginPage = /\/login(?:[/?#]|$)/.test(new URL(pageState.url).pathname)
@@ -521,7 +533,7 @@ async function scanRoute(page, route) {
     route,
     '页面加载',
     pagePassed,
-    `异常=${pagePassed ? 0 : 1}；证据：body => url=${JSON.stringify(pageState.url)} title=${JSON.stringify(pageState.title)} class=${JSON.stringify(pageState.bodyClass)}${navigationError ? ` navigationError=${JSON.stringify(navigationError.message)}` : ''}`
+    `异常=${pagePassed ? 0 : 1}；证据：body => url=${JSON.stringify(pageState.url)} title=${JSON.stringify(pageState.title)} class=${JSON.stringify(pageState.bodyClass)} 错误页读数=${JSON.stringify(copy)}${navigationError ? ` navigationError=${JSON.stringify(navigationError.message)}` : ''}`
   )
   if (!pagePassed) {
     recordUnavailableChecks(

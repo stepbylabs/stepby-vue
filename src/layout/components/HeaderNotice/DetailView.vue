@@ -96,7 +96,7 @@ let lastId: number | string | null = null
 
 const isStatusNormal = computed<boolean>(() => {
   const status = detail.value && detail.value.status
-  return status === '0' || status === 0
+  return status === '0'
 })
 
 const hasContent = computed<boolean>(() => {

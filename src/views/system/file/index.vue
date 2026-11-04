@@ -184,6 +184,7 @@
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { Document } from '@element-plus/icons-vue'
 import type { UploadRequestOptions } from 'element-plus'
 import download from '@/plugins/download'
@@ -348,26 +349,46 @@ const pdfPreview = reactive<{ open: boolean; loading: boolean; url: string; name
   name: ''
 })
 
+/**
+ * 预览取数的票据（b119 三条义务）。
+ *
+ * 连点两个文件 ⇒ 先发的响应后到，会把**后点那个**的 url 覆盖成前一个文件的 PDF，
+ * 而标题写着后点的名字；同一张 objectURL 还会被后一次赋值抹掉句柄（泄漏整份 blob 字节）。
+ * 声明在 setup 内而不是模块级：模块级计数器会被两个实例共用（页签新开同一张表时互相顶票）。
+ */
+const previewGuard = createLatestGuard()
+
 function isPdf(ext?: string): boolean {
   return (ext || '').toLowerCase() === 'pdf'
 }
 
 async function handlePdfPreview(row: FileInfo): Promise<void> {
+  // 起手先**回收上一枚** objectURL：改造前这里是 `pdfPreview.url = ''`——只丢句柄，Blob 由浏览器
+  // 一直攥到文档卸载。最典型的孤儿来自"在途时用户已经关掉框"（见下面 open=false 那一支）：
+  // `@closed` 那时 url 还是空串，一次 revoke 都没发生，而下一次预览又把句柄抹掉。
+  revokePdfUrl()
+  const ticket = previewGuard.begin()
   pdfPreview.open = true
   pdfPreview.loading = true
   pdfPreview.name = row.fileName
-  pdfPreview.url = ''
   try {
     // 与 download.name 同鉴权链（带 Authorization 的同源代理请求），
     // blob → objectURL 交给 iframe 内嵌渲染，不引入 token 查询参数
     const res = await downloadFileBlob(row.fileName)
+    if (!previewGuard.isCurrent(ticket)) return
+    // 落地时框已被用户关掉 ⇒ 这一份 blob 没有观众，也没有人再为它调 revoke（`@closed` 已经过去了，
+    // 而下一次预览只会把句柄抹成空串）。正确动作是**根本不要造 objectURL**——造出来再回收
+    // 只是把同一个 Blob 多挂一次，res 随本次作用域一起被浏览器回收。
+    if (!pdfPreview.open) return
     pdfPreview.url = URL.createObjectURL(res)
   } catch (err) {
+    if (!previewGuard.isCurrent(ticket)) return
     if (import.meta.env.DEV) console.error('[FileMgr] PDF preview failed:', err)
     modal.msgError(t('file.tip.previewFail'))
     pdfPreview.open = false
   } finally {
-    pdfPreview.loading = false
+    // 关 loading 也必须判票：旧请求把新请求的骨架屏关掉是同一族缺陷的另一半（b119 义务 2）
+    if (previewGuard.isCurrent(ticket)) pdfPreview.loading = false
   }
 }
 
@@ -377,6 +398,11 @@ function revokePdfUrl(): void {
     pdfPreview.url = ''
   }
 }
+
+// 页面被销毁（关页签 / 缓存被回收）时框可能还开着：`@closed` 那条通道一次都不会触发，
+// 整份 PDF 的 blob 就永久挂在 objectURL 表上。失活（deactivated）**不**回收——
+// 用户回来时框还在、url 还得能用（与 b154 项2 同一口径：缓存页的"离开"不是"结束"）。
+onBeforeUnmount(revokePdfUrl)
 
 /** 获取完整 URL（相对路径自动拼接 origin，s3 后端返回的已是绝对 URL） */
 function getFullUrl(url: string): string {

@@ -106,7 +106,19 @@ import {
   probeClickChannel,
   writeClickFailureReport
 } from './capture-kit.mjs'
-import { PAGE_STATE_PROBE, judgePageLoaded, pollToSettle } from './page-state.mjs'
+import {
+  PAGE_STATE_PROBE,
+  judgePageLoaded,
+  pollToSettle,
+  probeErrorPage,
+  ERROR_PAGE_COPY_PROBE,
+  ERROR_PAGE_COPY_SPEC,
+  errorPageCopyHit,
+  waitRenderSettled,
+  unmountedDetail,
+  spaNavigateTo,
+  spaMarkedInstanceReused
+} from './page-state.mjs'
 import { assertFreshServedApp, resolveArtifactDir } from './build-freshness.mjs'
 import { readZipEntries, readZipEntry, zipInspectSelfCheck } from './zip-inspect.mjs'
 import { capturePageCaptcha, fillCaptchaOnPage, fetchCaptchaForApi, readCaptchaCodeFromRedis } from './e2e/run/auth.mjs'
@@ -222,47 +234,44 @@ async function screenshot(page, name) {
 }
 
 /**
- * 检测页面是否为真正的 404 错误页
+ * 检测页面是否为真正的 404 错误页（**三态**，b154 收 b151 N-150-F）。
  *
  * 旧实现 `page.locator('text=404')` 会误匹配备份文件名时间戳中的 "404"（如 144804），
- * 导致 /tool/backup 等正常页面被误判为 404。
+ * 导致 /tool/backup 等正常页面被误判为 404；这一条防误判的规则原样保留在
+ * `page-state.mjs::probeErrorPage`（两套件唯一实现，本套件不再自带一份）。
  *
- * 本实现通过以下条件综合判断：
- * 1. 检查 URL 是否被重定向到 404 路由
- * 2. 检查页面是否存在明显的 404 错误标识（大标题、错误码样式）
- * 3. 检查页面正文是否仅包含 404 错误信息（排除表格数据中的时间戳误匹配）
+ * 本批真正修的是**另一半**：旧实现在两路读数上写 `.catch(() => '')`，把"这一页读不出来"
+ * 折成空串 ⇒ 函数返回 `false` = "这不是 404 页"，而调用点清一色写的是
+ * `record(N, 'x 页面加载', !is404)`（34 处，其中 22 处紧跟 `if (is404) return/continue`）
+ * ⇒ **页面上下文已经销毁时，可达性判据记 ✅**。可达性是其余判据的前提，它假绿一次，
+ * 后面整条链的结论都没有地基（前言 ⑥/⑧ 那一族："取不到"被读成"没有"/"没失败"）。
+ *
+ * 现在的方向：`ok` 只在三路读数**都取得到且都不命中**时返回 `false`；任一路读不出来 ⇒
+ * **抛错**，由功能级 wrapper（`catch (err) { record(f.id, '测试执行', false, ...) }`，
+ * 见 features 循环）把这一条记成红并带上"哪一路读不出来 + 当时的 URL"。
+ * 选择"抛"而不是"逐个调用点改成三态判断"有两条理由：
+ * ① 台账 b150 §N-150-F 立过顺序——先做判据侧、再谈逐站点，反过来会留下
+ *    "34 个调用点里有一个仍把 undefined 当 false"的半截状态；
+ * ② 抛错让**每一个**现有调用点（包括 `openPage` 这条被全站复用的通道）一次性 fail-closed，
+ *    不需要有人"记得"改第 35 处。
  *
  * @param {import('playwright').Page} page
  * @param {object} [options] - 选项
- * @param {number} [options.timeout=1000] - 等待超时（毫秒）
- * @returns {Promise<boolean>} true 表示当前页面是 404 错误页
+ * @param {number} [options.timeout=1000] - 等待容器出现的超时（毫秒）；等不到＝合法读数
+ * @returns {Promise<boolean>} true 表示确证是 404 错误页；false 表示确证不是；读不出来则抛错
  */
 async function is404Page(page, options = {}) {
-  const { timeout = 1000 } = options
-  // 1. URL 检查：被重定向到 /404 或 /not-found 等 404 路由
-  const url = page.url()
-  if (/\/(404|not-found)(\?|$|#)/.test(url)) {
-    return true
-  }
-  // 2. 检查专门的 404 错误组件（el-result 或 .error-page 容器中包含 404 标题）
-  const errorContainer = page.locator('.el-result, .error-page, .page-404, [class*="error-container"]').first()
-  if (
-    await errorContainer
-      .waitFor({ state: 'visible', timeout })
-      .then(() => true)
-      .catch(() => false)
-  ) {
-    const text = await errorContainer.innerText().catch(() => '')
-    if (/^\s*404\s*$/.test(text) || /404.*Not Found|页面不存在|Page Not Found/i.test(text)) {
-      return true
+  const read = await probeErrorPage(page, options)
+  if (read.state === 'unknown') {
+    let url = '未知'
+    try {
+      url = page.url()
+    } catch {
+      // URL 这一路本身也坏了：仍然抛，让 wrapper 记下"证不了"，不得回落成 false
     }
+    throw new Error(`错误页探针读不出来（${read.unreadable.join('、')}）：URL=${url} —— 这不是"没有 404"`)
   }
-  // 3. 检查纯 404 文本（仅在 body 文本非常短且以 404 开头时判定，排除表格数据误匹配）
-  const bodyText = await page.evaluate(() => document.body.innerText.trim().substring(0, 200)).catch(() => '')
-  if (/^404\b/.test(bodyText) && bodyText.length < 100) {
-    return true
-  }
-  return false
+  return read.state === 'error'
 }
 
 /**
@@ -7322,19 +7331,32 @@ async function testFeature32(page) {
 async function testFeature33(page) {
   log('=== 功能 33：未覆盖前端路由页面测试（错误页/隐私页/锁屏页/Dashboard/Profile） ===')
 
-  // 辅助：通过 page.goto 访问页面，等待 JS 渲染后检查内容
+  // 辅助：通过 page.goto 访问页面，**等到挂载落定**后检查内容
   // SPA 模式下 fetch 只返回 index.html 外壳，错误页内容由前端 JS 渲染，必须用 page.goto 才能看到真实内容
+  //
+  // b154 换尺（本批整轮实测立案，独跑 `--feature=33` 17/17 绿、整轮第 9 个功能红）：
+  // 旧实现是 `waitUntil:'load'` + 固定 `waitForTimeout(2500)`。那 2500ms 只证明"我等了 2500ms"，
+  // 不证明页面到了终态（前言 ㉞ 的第③洞在导航面的断面）——前面八个功能把入口 chunk、认证链与
+  // 懒加载路由跑过一遍，机器负载高时冷加载 `/403` 的路由 chunk 就是能超过 2500ms，于是
+  // **门禁绿红由负载决定**；而照着这次红去做的动作必然是"把 2500 调大"，也就是把判据关掉。
+  // 现取一条 DOM 事实当落定信号：`index.html` 把 `#loader-wrapper` 放在 **`#app` 内部**，
+  // Vue `mount('#app')` 替换其子节点 ⇒ "这个元素还在"与"应用已挂载"是同一件事的两种说法，
+  // 且不随 i18n 文案漂移（拿那句中文当尺，改文案那天这条判据恒真）。判定与探针一律住在
+  // `page-state.mjs`（㉘：同一句纪律写两遍就有两个严格度）。
+  // 未落定 ⇒ 判红并写出三态归因，不折成 SKIP：一条"看着像环境慢"的红如果每次都能被 SKIP 消化，
+  // 结局是这条判据被整族放宽（前言 ⑯(c)）。
   async function visitPageRendered(url, expectNotContains = [], expectContains = []) {
     try {
       const resp = await page.goto(url, { waitUntil: 'load', timeout: 15000 })
       const status = resp ? resp.status() : 0
+      const settled = await waitRenderSettled(page, { wants: expectContains })
+      if (!settled.settled) {
+        return { ok: false, detail: `HTTP ${status}, ${unmountedDetail(settled.value, settled, expectContains)}` }
+      }
+      const bodyText = settled.value.text
       const title = await page.title().catch(() => '')
-      // 收尾十：'load' 不含懒加载 chunk/异步组件/i18n/数据请求的渲染完成——探针实证
-      // 2500ms 后 /401 全文齐备而立即采集只见骨架（/401 与 /user/profile 两类失败同因）
-      await page.waitForTimeout(2500)
-      // 收尾十修正：expectContains 必须检查全文——嵌 layout 的页面 body 前 300 字被
+      // expectContains 必须检查全文——嵌 layout 的页面 body 前 300 字被
       // 侧边栏菜单文本占据，主区内容（错误页标题等）在窗口外被截掉（/401 实证）
-      const bodyText = await page.evaluate(() => document.body?.innerText || '').catch(() => '')
       const hitForbidden = expectNotContains.filter((kw) => bodyText.includes(kw))
       const missing = expectContains.filter((kw) => !bodyText.includes(kw))
       const ok = status === 200 && bodyText.length > 0 && hitForbidden.length === 0 && missing.length === 0
@@ -7348,7 +7370,11 @@ async function testFeature33(page) {
         }),
         ...missing.map((kw) => `缺少「${kw}」`)
       ].join('；')
-      const detail = `HTTP ${status}, title=${title.slice(0, 40)}, body前80字=${bodyText.slice(0, 80)}${why ? `（${why}）` : ''}`
+      // 凭证带落定实测：这条尺换了之后，"等了多久"必须能事后引用（㉞ 的取证形态）
+      const detail =
+        `HTTP ${status}, title=${title.slice(0, 40)}, ` +
+        `落定=${settled.waitedMs}ms/${settled.rounds}拍, ` +
+        `body前80字=${bodyText.slice(0, 80)}${why ? `（${why}）` : ''}`
       return { ok, detail }
     } catch (err) {
       return { ok: false, detail: `异常: ${err.message.slice(0, 80)}` }
@@ -7881,15 +7907,17 @@ async function testFeature35(page) {
       const txt = document.body.innerText
       return txt.includes('通知中心') || txt.includes('Notice Center') || txt.includes('未读') || txt.includes('Unread')
     })
-    const noError = await page.evaluate(() => {
-      const txt = document.body.innerText
-      // 仅当出现「独立成行的 404」或明确的 404 错误文案，才视为错误页。
-      // 不能用 includes('404')：数据值（如会话编号/备注/版本号）中可能合法地包含 "404" 子串，
-      // 会造成误报（曾导致在线会话表格因 tokenId 含 404 被判渲染失败）。
-      const is404PageText = /(^|\n)\s*404\s*(\n|$)/.test(txt) || /404\s*Not Found|页面不存在|Page Not Found/i.test(txt)
-      return !is404PageText
-    })
-    record(35, '通知中心页面渲染', hasContent && noError, hasContent ? '页面正常显示' : '未检测到通知中心内容')
+    // "什么算错误页"只有 `page-state.mjs` 一处定义（b154 收 N-150-F 的第二、三份拷贝）。
+    // 原先这里内联 `/(^|\n)\s*404\s*(\n|$)/`——它与专属容器/错误文案那条**不同源**，
+    // 而"独立成行的 404"完全可能是表格单元格里的数据（下方 tokenId 那条实测教训同族）。
+    const copy = await page.evaluate(ERROR_PAGE_COPY_PROBE, ERROR_PAGE_COPY_SPEC)
+    const noError = !errorPageCopyHit(copy)
+    record(
+      35,
+      '通知中心页面渲染',
+      hasContent && noError,
+      !noError ? `命中错误页读数 ${JSON.stringify(copy)}` : hasContent ? '页面正常显示' : '未检测到通知中心内容'
+    )
     await page.screenshot({ path: path.join(CONFIG.screenshotDir, 'feature35-notice-center.png'), fullPage: true })
   } catch (err) {
     record(35, '通知中心页面渲染', false, `异常: ${err.message.slice(0, 80)}`)
@@ -7941,19 +7969,16 @@ async function testFeature35(page) {
         txt.includes('All Online')
       )
     })
-    const noError = await page.evaluate(() => {
-      const txt = document.body.innerText
-      // 同通知中心判定：仅识别「独立成行的 404」或明确 404 文案。
-      // 在线会话表格的会话编号(tokenId)为 40 位十六进制散列，可合法包含 "404" 子串，
-      // 若用 includes('404') 会误判为错误页（本功能曾因此失败）。
-      const is404PageText = /(^|\n)\s*404\s*(\n|$)/.test(txt) || /404\s*Not Found|页面不存在|Page Not Found/i.test(txt)
-      return !is404PageText
-    })
+    // 同上一条通知中心判定：错误页读数只由 `page-state.mjs` 一处定义。
+    // 在线会话表格的会话编号(tokenId)为 40 位十六进制散列，可合法包含 "404" 子串，
+    // 因此判定里既没有 `includes('404')`，也没有"任意一行恰好是 404"这一支。
+    const copy = await page.evaluate(ERROR_PAGE_COPY_PROBE, ERROR_PAGE_COPY_SPEC)
+    const noError = !errorPageCopyHit(copy)
     record(
       35,
       '在线会话页面渲染（含我的会话 Tab）',
       hasContent && noError,
-      hasContent ? '页面正常显示' : '未检测到在线会话内容'
+      !noError ? `命中错误页读数 ${JSON.stringify(copy)}` : hasContent ? '页面正常显示' : '未检测到在线会话内容'
     )
     await page.screenshot({ path: path.join(CONFIG.screenshotDir, 'feature35-online.png'), fullPage: true })
   } catch (err) {
@@ -15877,6 +15902,38 @@ async function testFeature68(page) {
     cards >= 3 && dlgText.includes('调度日志详细'),
     `cards=${cards}`
   )
+  // —— b154：「执行耗时」必须由后端 duration_ms 真实驱动 ——
+  // 改造前这一行的 v-if 读 logForm.startTime / endTime，而 `sys_job_log` 根本没有这两列
+  // ⇒ 结构上永不渲染；同时后端真实落列的 duration_ms 在前端零消费点（前言 67(a) 的反向断面）。
+  // 这里判的是**两端闭合对账**：屏上那个数必须逐位等于后端这一行的 durationMs，而"这一行在不在"
+  // 由 API 的 NULL / 有值决定。第一版写成 `Number.isInteger(durValue) && durValue >= 0`，
+  // 后一支结构上永远为真（assertscan 的 ge-zero 一族，本批由常驻 `assertscan` 当场抓回）——
+  // 它能把"渲染了另一个数"洗成通过，对账之后两种坏形状都红。
+  const durMatch = dlgText.match(/执行耗时[^\d]{0,8}(\d+)|Cost Time[^\d]{0,8}(\d+)/i)
+  const durRendered = durMatch ? (durMatch[1] ?? durMatch[2]) : null
+  const dlgIdMatch = dlgText.match(/日志编号[^\d]{0,8}(\d+)|Log ID[^\d]{0,8}(\d+)/i)
+  const dlgId = dlgIdMatch ? Number(dlgIdMatch[1] ?? dlgIdMatch[2]) : Number.NaN
+  // 取宽页是为"按编号命中同一行"，不是"拉全量"（服务端把 pageSize 钳到 100，这里 50 已在上限内）
+  const wideRows = await fetch(`${CONFIG.backendUrl}/monitor/jobLog/list?pageNum=1&pageSize=50`, { headers: auth })
+    .then((r) => r.json())
+    .then((j) => j.rows ?? [])
+    .catch(() => [])
+  const apiRow = wideRows.find((r) => Number(r.jobLogId) === dlgId)
+  const apiDur = apiRow ? (apiRow.durationMs ?? null) : null
+  record(
+    68,
+    '日志详情「执行耗时」与后端 duration_ms 两端闭合（按编号命中同一行 + 数值逐位相等）',
+    Number.isInteger(dlgId) && !!apiRow && (apiDur === null ? durRendered === null : durRendered === String(apiDur)),
+    `日志编号=${dlgId}, API耗时=${apiRow ? String(apiDur) : '行未命中'}, 屏上=${durRendered ?? '未渲染'}`
+  )
+  const hasStart = /开始时间|Start Time/i.test(dlgText)
+  const hasEnd = /结束时间|End Time/i.test(dlgText)
+  record(
+    68,
+    '日志详情不得再显示后端从不产出的「开始/结束时间」两行',
+    !hasStart && !hasEnd,
+    `含开始=${hasStart}, 含结束=${hasEnd}`
+  )
   await dlg
     .locator('.dialog-footer button')
     .filter({ hasText: /关\s*闭|Close/i })
@@ -22151,118 +22208,22 @@ async function testFeature160(page) {
     const hitsBeforeInvalidate = dictHits
     const optsBeforeInvalidate = await statusOptionCount(2, 4000, USER_SCOPE)
 
-    /**
-     * SPA 切页：优先点页签（按 `data-path`，路径就是路由身份，不靠标题文案——locale 一改文案就漂），
-     * 页签还不存在时点侧栏 `router-link`。返回"到没到"，到达由 `location.pathname` 轮询实证（不是"点击返回成功"）。
-     *
-     * 三条形状约束都是真机探针实测出来的，不是推断（取证形状记于台账 b151 §6）：
-     * ① `AppLink` 把 `<a>` 包在 `el-menu-item` **外面**（`<a><li>…</li></a>`），所以
-     *    `.el-menu-item a[href=…]` 结构上永远匹配不到，只有 `.sidebar-container a[href=…]` 命中；
-     * ② 分组展开状态由 `li.el-sub-menu` 的 `is-opened` 类给出，`aria-expanded` 这个版本根本没写
-     *    ⇒ 判据只能读类名；把"未展开"读反就会点掉一个**已展开**的分组（探针实测：可见 200×44 → 0×0），
-     *    于是导航通道在自己手里被关掉，红出来的是"点不到"而不是"没有这条通道"；
-     * ③ 展开是带过渡的（`el-collapse-transition-*`），点完标题那一刻锚点尺寸仍可能是 0
-     *    ⇒ 必须轮询到可见再点，不能点完就断言。
-     */
-    const spaTo = async (path) => {
-      const arrive = async () => {
-        const deadline = Date.now() + 8000
-        while (Date.now() < deadline) {
-          const here = await page.evaluate(() => location.pathname).catch(() => '')
-          if (here === path) return true
-          await sleep(200)
-        }
-        return false
-      }
-      const tab = page.locator(`.tags-view-item[data-path="${path}"]`).first()
-      if (await tab.isVisible().catch(() => false)) {
-        const clicked = await tab
-          .click({ timeout: 5000 })
-          .then(() => true)
-          .catch(() => false)
-        if (clicked && (await arrive())) return true
-      }
-      const link = page.locator(`.sidebar-container a[href="${path}"]`).first()
-      if (await link.isVisible().catch(() => false)) {
-        const clicked = await link
-          .click({ timeout: 5000 })
-          .then(() => true)
-          .catch(() => false)
-        if (clicked && (await arrive())) return true
-      }
-      // 分组折叠着 ⇒ 只点开**尚未展开**的祖先分组（点开已展开的等于把它关掉）
-      const expanded = await page
-        .evaluate((p) => {
-          const anchor = document.querySelector(`.sidebar-container a[href="${p}"]`)
-          if (!anchor) return false
-          let opened = false
-          let node = anchor.parentElement
-          while (node && node !== document.body) {
-            if (node.classList?.contains('el-sub-menu') && !node.classList.contains('is-opened')) {
-              const title = node.querySelector(':scope > .el-sub-menu__title')
-              if (title) {
-                title.click()
-                opened = true
-              }
-            }
-            node = node.parentElement
-          }
-          return opened
-        }, path)
-        .catch(() => false)
-      if (!expanded) return false
-      const deadline = Date.now() + 4000
-      while (Date.now() < deadline) {
-        if (await link.isVisible().catch(() => false)) break
-        await sleep(150)
-      }
-      const retry = await link
-        .click({ timeout: 5000 })
-        .then(() => true)
-        .catch(() => false)
-      return retry && (await arrive())
-    }
+    // SPA 切页走 page-state.mjs 的唯一实现（b154 抽出）：整页 goto 会连同 keep-alive 实例一起重建，
+    // ⑨–⑭ 那六条分层判据会全部恒绿——纪律与三条形状约束的原文写在 `spaNavigateTo` 的文档块里。
+    const spaTo = (path) => spaNavigateTo(page, path)
     /** 同一枚哨兵的第二支读数：页面若被重载，实例与哨兵一起没了 ⇒ 前提不成立（⑨ 必须红） */
     const spaAlive = () => page.evaluate(() => window.__b151SpaAlive === true).catch(() => false)
     /**
-     * 前提之二「实例被复用」的读数：**只在回到用户页之后读**，且必须**轮询到"当前页那个容器**
-     * 就是带标记的那一个"这一事实成立，不取秒表（AGENTS ㉞）。
-     *
-     * 三条形状约束都是盘上实测出来的，不是推断：
-     * ① 字典页的根节点同样叫 `.app-container`，在字典页上读必然读不到这枚标记
-     *    ——那会把"复用正常"报成"前提不成立"（AGENTS ⑯(a)：判据读的是哪个节点）；
-     * ② `AppMain` 的 `<Transition mode="out-in">` 让**离场的上一页节点在过渡期间仍留在文档里**
-     *    （b131 立过这条：看得见、命中得到、但已失效），且 `location.pathname` 在导航那一刻就变了
-     *    ⇒ "路径已是本页"完全不等于"读到的是本页的 DOM"；
-     * ③ 由此，"文档里只剩一个容器"也**还不是**落定条件——本批 ⑫⑬ 首跑正是采到
-     *    `容器1/标记0`（那一个是正在离场的字典页容器），而同样的两拍在 ⑭ 读成 `容器1/标记1`。
-     *    落定必须取「剩下的那一个**就是**带标记的那一个」。
-     *
-     * ⚠ 这一条腿为什么必须存在：keep-alive 名单装的是路由名、组件名是另一个 ⇒ 全站缓存从未命中
-     * ⇒ 切页签等于重建 ⇒ "作废后选项回来了"由重建满足。没有这条腿，摘掉 `useDict` 的自愈 watch，
-     * ⑫⑬ 一条都不红（盘上变异 A 实测）。
+     * 前提之二「实例被复用」的读数走 page-state.mjs 的唯一实现（b154 抽出，功能 161 同一条腿共用）；
+     * 三条形状约束与"为什么这条腿必须存在"的原文写在 `spaMarkedInstanceReused` 的文档块里。
      */
-    const spaInstanceReused = async (budgetMs = 6000) => {
-      const deadline = Date.now() + budgetMs
-      let last = { onPage: false, hosts: -1, marked: -1, settled: false }
-      for (;;) {
-        const read = await page
-          .evaluate(() => {
-            const hosts = [...document.querySelectorAll('.app-main .app-container')]
-            return {
-              onPage: location.pathname === '/system/user',
-              hosts: hosts.length,
-              marked: hosts.filter((h) => h.__b151SpaInstance === 'user').length
-            }
-          })
-          .catch(() => ({ onPage: false, hosts: -1, marked: -1 }))
-        last = { ...read, settled: read.onPage && read.hosts === 1 && read.marked === 1 }
-        if (last.settled) break
-        if (Date.now() >= deadline) break
-        await sleep(200)
-      }
-      return last
-    }
+    const spaInstanceReused = (budgetMs = 6000) =>
+      spaMarkedInstanceReused(page, {
+        path: '/system/user',
+        markKey: '__b151SpaInstance',
+        markValue: 'user',
+        budgetMs
+      })
 
     const toDict = await spaTo('/system/dict')
     const noReloadOnDict = await spaAlive()
@@ -22386,6 +22347,233 @@ async function testFeature160(page) {
     )
   } finally {
     await page.unroute(DICT_ROUTE).catch(() => {})
+    page.off('request', onRequest)
+  }
+}
+
+/**
+ * 功能 161：缓存页失活期间不得继续取数、回到本页必须立刻补采（b154 项1 的浏览器腿）。
+ *
+ * 载体取 `/monitor/logtail`（菜单 135 `is_cache='0'` ⇒ `meta.noCache=false` ⇒ 进 `<keep-alive>` 名单，
+ * `auth_service::menu_to_router` 的那条映射由 `src/router/cacheIdentity.guard.test.ts` 钉着），
+ * 它的自动刷新走 `useVisiblePolling`（节律 10s，由页内开关开合）。
+ *
+ * ⚠ 这一族的**恒绿形状是"整页卸载"**：页面没被缓存时离开即销毁组件，"离开期间 0 请求"当然成立——
+ * 但那是 `onBeforeUnmount` 的功劳，与被修的失活轴无关，摘掉 `onDeactivated` 也照样绿
+ * （b151 盘上变异 A 立的正是这一条）。所以⑥必须**与③④两条前提腿同判**，而前提取的是**运行时事实**
+ * （命令式哨兵 + DOM 展开属性），不是"我们没用 goto"这种写法推断（AGENTS ⑭：交互确实发生必须是事实通道）。
+ * 反过来，⑤（在页时确有周期取数）是⑥的**正控**：没有它，"这个轮询器从来一次都不发请求"同样满足⑥。
+ */
+async function testFeature161(page) {
+  log('=== 功能 161：缓存页失活即停轮询、回到本页立刻补采一轮（b154） ===')
+
+  const PATH = '/monitor/logtail'
+  const AWAY_PATH = '/system/dict'
+  const TAIL_MARK = '/monitor/log/tail'
+  // 页内节律常量（`views/monitor/logtail/index.vue` 的 `AUTO_REFRESH_INTERVAL_MS`）在本文件是**镜像值**，
+  // 会漂——由 `src/composables/visiblePolling.guard.test.ts` 的镜像腿逐值对账（㉘：同一事实写两遍必须有锁）。
+  const INTERVAL_MS = 10_000
+  /** 观察窗取 1.6 个周期：少于一整个周期时"没触发"与"没停"不可区分（⑳ 的近零尺同族） */
+  const AWAY_WINDOW_MS = Math.round(INTERVAL_MS * 1.6)
+
+  let tailHits = 0
+  const onRequest = (req) => {
+    if (req.url().includes(TAIL_MARK)) tailHits++
+  }
+  page.on('request', onRequest)
+
+  /**
+   * DOM 事实一次读齐（开关态 / 空态 / 标记）：不用 `locator.innerText()`，元素不存在时它会干等满 30s
+   * 把"轮询"偷成"超时"（b88 §9 的同一条）。取不到时返回**假形状**而不是抛穿，调用方照常判红。
+   *
+   * 读的是 `.app-main .app-container.log-tail` 这个**页面作用域**：`mode="out-in"` 过渡期间上一页
+   * 节点还留在文档里（b131），不限定就可能替另一页作答。`.log-tail` 只有本页有，故可当页面身份。
+   */
+  const readTailDom = (doMark) =>
+    page
+      .evaluate((mark) => {
+        const host = document.querySelector('.app-main .app-container.log-tail')
+        const sw = document.querySelector('.log-tail .el-switch')
+        if (mark && host) {
+          // 两枚前提哨兵：DOM 展开属性证"还是同一个实例"，window 上的量证"页面没被整页重载"
+          host.__b154TailInstance = 'logtail'
+          window.__b154SpaAlive = true
+        }
+        return {
+          hasHost: !!host,
+          hasSwitch: !!sw,
+          checked: !!sw && sw.classList.contains('is-checked'),
+          noFile: !!document.querySelector('.log-tail .no-file')
+        }
+      }, doMark)
+      .catch(() => ({ hasHost: false, hasSwitch: false, checked: false, noFile: false, probeError: true }))
+
+  /**
+   * 轮询到"相对**调用方给的基准**增长 ≥ atLeast"，返回增长数与耗时；预算走完仍不足 ⇒ 如实返回当前
+   * 增长（不洗成"没有"）。
+   *
+   * 基准与起点**必须由调用方在被测动作之前**取（前言 ③/㉞：期望值取动作前的实测值）。这一条是
+   * 本判据上线第一轮自己教我的：② 与 ⑦ 当时都红 0 次，而产品没问题——首屏那次取数发生在页面加载
+   * 期间、补采那次发生在 `onActivated` 那一刻，两者都早于"加载完/轮询到实例复用后再取基准"，
+   * 于是被算进了基准里。**"取完基准再等它增长"对这两条判据是恒不成立的形状。**
+   */
+  const waitGrowthFrom = async (base, atLeast, budgetMs, startedAt = Date.now()) => {
+    for (;;) {
+      const growth = tailHits - base
+      if (growth >= atLeast) return { growth, elapsedMs: Date.now() - startedAt }
+      if (Date.now() - startedAt >= budgetMs) return { growth, elapsedMs: Date.now() - startedAt }
+      await sleep(200)
+    }
+  }
+
+  /**
+   * 离开期间的窗口观察：**一看到取数就返回**（缺陷形状不必等满窗口），等满仍为 0 才算"停得干净"。
+   * 这不是固定 sleep 后看一眼——落定由"计数没再动 + 窗口走满"两个事实共同给出（AGENTS ㉞/75(a)）。
+   */
+  const watchAwayWindow = async (windowMs) => {
+    const base = tailHits
+    const started = Date.now()
+    for (;;) {
+      const growth = tailHits - base
+      if (growth > 0) return { growth, elapsedMs: Date.now() - started }
+      if (Date.now() - started >= windowMs) return { growth: 0, elapsedMs: Date.now() - started }
+      await sleep(200)
+    }
+  }
+
+  /**
+   * 开合自动刷新开关：先读**实测**的当前态（期望值不硬编码终态，前言 ③），点击后轮询到该态落定。
+   * `checked` 取 EP 根节点的 `is-checked` 类（`switch.vue` 里 `ns.is('checked', …)`），语言无关——
+   * 按 `active-text` 文案定位会在切语言的轮次里结构性命不中（b123 那条恢复步骤的教训）。
+   */
+  const setAutoRefresh = async (want) => {
+    const before = await readTailDom(false)
+    if (before.checked === want) return { ok: true, from: before.checked, to: want, via: '已是目标态' }
+    if (!before.hasSwitch) return { ok: false, from: before.checked, to: before.checked, via: '开关不可定位' }
+    const clicked = await page
+      .locator('.log-tail .el-switch')
+      .first()
+      .click({ timeout: 5000 })
+      .then(() => true)
+      .catch(() => false)
+    let to = before.checked
+    const deadline = Date.now() + 4000
+    for (;;) {
+      to = (await readTailDom(false)).checked
+      if (to === want) break
+      if (Date.now() >= deadline) break
+      await sleep(150)
+    }
+    return { ok: clicked && to === want, from: before.checked, to, via: clicked ? 'click' : '点击未落地' }
+  }
+
+  try {
+    // ② 的基准必须在导航**之前**取：首屏那次尾部取数发生在页面加载期间（`onMounted → loadFiles →
+    // 自动选中最新文件 → loadTail`），加载完再取基准就把它算进基准里了。
+    const baseAtEntry = tailHits
+    const entryStartedAt = Date.now()
+    const reached = await openPage(page, PATH, PATH)
+    if (!reached) {
+      recordSkip(161, '实时日志页可达', '深链落到 404 兜底页')
+      return
+    }
+    await assertPageLoaded(page, 161, '① 实时日志页')
+
+    const entryDom = await readTailDom(false)
+    if (entryDom.noFile || !entryDom.hasHost) {
+      // 兜底 API 判据：页面空态是因为"真没有日志文件"还是"接口失败"，两者动作完全不同（⑯(c)）
+      const filesRes = await apiWithBackoff('/monitor/log/files')
+      recordSkip(
+        161,
+        '缓存页失活轮询判据（前置：本页有可选日志文件）',
+        `页面落在"未选择日志文件"空态或容器不可定位（hasHost=${entryDom.hasHost} noFile=${entryDom.noFile}）`,
+        filesRes.status === 200
+      )
+      return
+    }
+
+    // ② 正控的前置：进入本页首屏就应有一次尾部取数（onMounted 里 loadFiles ⇒ 自动选中 ⇒ loadTail）
+    const firstScreen = await waitGrowthFrom(baseAtEntry, 1, 8000, entryStartedAt)
+    record(
+      161,
+      '② 前置：本页首屏即有一次尾部取数（文件已自动选中，轮询器有可取的对象）',
+      firstScreen.growth >= 1,
+      `首屏出网=${firstScreen.growth} 次（观察 ${firstScreen.elapsedMs}ms，开关初始态=${entryDom.checked}）`
+    )
+
+    const initialChecked = entryDom.checked
+    // 打上两枚前提哨兵（必须在离开之前）：取不到容器就什么都不标，④ 会照常判前提不成立
+    await readTailDom(true)
+    const onSwitch = await setAutoRefresh(true)
+
+    // ⑤ 正控：在页时自动刷新必须真的在取数——否则⑥的"离开期间 0 次"由"从来就没取过"满足（⑭ 的同一条）。
+    // 基准取在"开关已打开"之后是对的：打开开关本身不取数（`watch(autoRefresh)` 只 `start()`），
+    // 所以这里等的是**一个周期的排期**，与②⑦那两条"动作自身就产一次"的判据不同型。
+    const onPage = await waitGrowthFrom(tailHits, 1, INTERVAL_MS + 5000)
+    record(
+      161,
+      '⑤ 正控：在页开启自动刷新后确有周期取数（一个周期 + 余量内 ≥1 次）',
+      onSwitch.ok && onPage.growth >= 1,
+      `开关=${onSwitch.from}→${onSwitch.to}（落地方式=${onSwitch.via}）在页新增出网=${onPage.growth} 次` +
+        `（观察 ${onPage.elapsedMs}ms，周期 ${INTERVAL_MS}ms）`
+    )
+
+    // 离开：整页 goto 会把实例连同缓存一起重建 ⇒ 必须走 SPA 通道，并由返回值实证"确实到了另一页"
+    const awayArrived = await spaNavigateTo(page, AWAY_PATH)
+    const away = await watchAwayWindow(AWAY_WINDOW_MS)
+    // ⑦ 的基准与起点必须在"返回"这个动作**之前**取：补采发生在 `onActivated` 那一刻，
+    // 等轮询到实例复用之后再取基准，那一次已经计入基准（本轮实测 ⑦ 恒 0 次的成因）。
+    const baseAtReturn = tailHits
+    const returnStartedAt = Date.now()
+    const backArrived = await spaNavigateTo(page, PATH)
+    const back = await waitGrowthFrom(baseAtReturn, 1, 5000, returnStartedAt)
+    // 两条前提腿只在回到本页之后读，且必须轮询到"当前页那个容器就是带标记那一个"（不取秒表）
+    const noReload = await page.evaluate(() => window.__b154SpaAlive === true).catch(() => false)
+    const reused = await spaMarkedInstanceReused(page, {
+      path: PATH,
+      markKey: '__b154TailInstance',
+      markValue: 'logtail'
+    })
+
+    record(
+      161,
+      '③ 前提：SPA 往返后页面未被整页重载（命令式哨兵仍在）',
+      awayArrived && backArrived && noReload,
+      `离开到达=${awayArrived} 返回到达=${backArrived} 哨兵仍在=${noReload}`
+    )
+    record(
+      161,
+      '④ 前提：回到本页的是同一个组件实例（KeepAlive 命中，而非重建）',
+      reused.settled,
+      `落定=${reused.settled}（容器 ${reused.hosts} 个 / 带标记 ${reused.marked} 个 / 路径是本页=${reused.onPage}）`
+    )
+    record(
+      161,
+      '⑥ 离开本页 1.6 个周期期间尾部取数 = 0（失活即停；与③④同判，否则由整页卸载满足）',
+      awayArrived && noReload && reused.settled && away.growth === 0,
+      `窗口内新增出网=${away.growth} 次（观察 ${away.elapsedMs}ms ≥ ${AWAY_WINDOW_MS}ms 才算走完窗口）` +
+        ` 未到另一页=${!awayArrived} 未重载=${noReload} 实例复用=${reused.settled}`
+    )
+
+    // ⑦ 回来立刻补采：屏幕上的行不能还是离开那一刻的（与"隐藏恢复立即取一次"同一条纪律）。
+    // 读数已在返回导航处取（`back`）——那时基准还是"离开窗口结束时"的值。
+    record(
+      161,
+      '⑦ 回到本页 ≤5s 内补采一次（不重等一整个周期）',
+      backArrived && reused.settled && back.growth >= 1,
+      `返回后新增出网=${back.growth} 次（自发起返回导航观察 ${back.elapsedMs}ms，周期 ${INTERVAL_MS}ms ⇒ 不靠等满周期）`
+    )
+
+    // ⑧ 收尾：开关恢复进入前状态——不留一个还在跑的全局轮询给后续功能（b151 §7 的子集污染同族）
+    const restore = await setAutoRefresh(initialChecked)
+    const finalDom = await readTailDom(false)
+    record(
+      161,
+      '⑧ 收尾：自动刷新恢复到进入前状态（后续功能不继承一个在飞的轮询）',
+      restore.ok && finalDom.checked === initialChecked,
+      `恢复=${restore.from}→${finalDom.checked}（期望=${initialChecked}，落地方式=${restore.via}）`
+    )
+  } finally {
     page.off('request', onRequest)
   }
 }
@@ -22689,7 +22877,8 @@ async function main() {
       { id: 157, fn: testFeature157 },
       { id: 158, fn: testFeature158 },
       { id: 159, fn: testFeature159 },
-      { id: 160, fn: testFeature160 }
+      { id: 160, fn: testFeature160 },
+      { id: 161, fn: testFeature161 }
     ]
 
     // 注册表自检（b73 轮 16，无条件执行，不受 --feature 过滤影响）：
