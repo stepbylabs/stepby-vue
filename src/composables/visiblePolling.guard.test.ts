@@ -120,10 +120,6 @@ const ALLOWED: AllowEntry[] = [
   {
     file: 'views/lock.vue',
     why: '锁屏页时钟每秒走字，纯本地显示；锁屏状态下本来就没有后台取数'
-  },
-  {
-    file: 'views/monitor/health/index.vue',
-    why: '运行时长每秒本地自增（刷新间隔内的近似值，数据源为 /metrics）；该页取数走 useAutoRefresh'
   }
 ]
 
@@ -135,9 +131,17 @@ const ALLOWED: AllowEntry[] = [
  */
 const SELF_TIMERS: AllowEntry[] = []
 
-/** 必须经由 useVisiblePolling 的周期取数站点（接线反查的承诺面）。 */
+/**
+ * 必须经由 useVisiblePolling 的**周期性站点**（接线反查的承诺面）。
+ *
+ * 这一面不只收"定时去后端取数"，也收"定时推进一个显示量"——判据问的是"这件事会不会在
+ * 页面看不见 / 已失活时继续跑"，而不是它有没有出网。`composables/useUptimeClock.ts`
+ * 就是后一种：它每秒推一次墙钟差，隐藏标签页被节流会让读数停在半路，所以它和取数站点
+ * 受同一条约束（b156）。
+ */
 const WIRED = [
   'composables/useAutoRefresh.ts',
+  'composables/useUptimeClock.ts',
   'views/monitor/server/index.vue',
   'views/report/view/index.vue',
   'views/system/task/index.vue',
@@ -519,7 +523,7 @@ describe('周期轮询单一实现（b113）', () => {
     expect(missed, `插入自排期站点后仍未被抓住的文件：\n${missed.join('\n')}`).toEqual([])
   })
 
-  it('接线反查：全部周期取数站点必须走统一实现（只删旧 timer = 轮询消失）', () => {
+  it('接线反查：全部周期性站点必须走统一实现（只删旧 timer = 轮询消失）', () => {
     for (const rel of WIRED) {
       const code = codeOf(rel)
       expect(code, `${rel} 必须经由 useVisiblePolling 轮询`).toMatch(/useVisiblePolling\s*\(/)

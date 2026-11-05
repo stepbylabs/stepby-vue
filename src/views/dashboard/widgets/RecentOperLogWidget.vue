@@ -42,6 +42,7 @@ import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import request from '@/utils/request'
+import { requireField } from '@/utils/apiField'
 import { formatClockTime } from '@/utils'
 import { formatModuleTitle } from '@/utils/operModuleTitle'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
@@ -64,12 +65,14 @@ function moduleTitle(title: string): string {
 }
 
 // 失败不再显示成"一张空表"：空表与"取数失败"必须可区分（b107）
+// b156：后端把这一项读失败时交的是 `recentOperLogs: null`（不是缺字段也不是空数组），
+// 这里必须把它当**取数失败**交给通道的 loadError，而不是 `|| []` 折成"今天没有操作日志"。
 const { data, loading, loaded, loadError, lastSuccessAt, load } = useWidgetLoad<RecentOperLog[]>(async () => {
   const res: { data?: { recentOperLogs?: RecentOperLog[] } } = await request({
     url: '/dashboard/stats',
     method: 'get'
   })
-  return (res.data?.recentOperLogs || []).map((r) => ({
+  return requireField(res.data?.recentOperLogs, 'recentOperLogs').map((r) => ({
     title: r.title,
     operName: r.operName,
     status: typeof r.status === 'string' ? (r.status === '0' ? 0 : 1) : r.status,

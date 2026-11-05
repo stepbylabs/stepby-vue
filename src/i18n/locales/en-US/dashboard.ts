@@ -18,6 +18,7 @@ export default {
     loginStatSummary: 'Success {success} / Failed {fail}',
     chartLoadFail: 'Chart load failed, please retry',
     statsLoadFail: 'Failed to load statistics',
+    statsPartialMissing: '{count} metric(s) could not be read this time (shown as -)',
     recentOperLogLoadFail: 'Failed to load recent operation logs',
     flowTodoLoadFail: 'Failed to load pending approvals',
     loginTrendLoadFail: 'Login trend load failed',

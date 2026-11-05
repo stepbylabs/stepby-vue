@@ -18,6 +18,7 @@ export default {
     loginStatSummary: '成功 {success} / 失败 {fail}',
     chartLoadFail: '图表加载失败，请重试',
     statsLoadFail: '统计数据加载失败',
+    statsPartialMissing: '有 {count} 项指标本次没取到（显示为 -）',
     recentOperLogLoadFail: '最近操作日志加载失败',
     flowTodoLoadFail: '待办数量加载失败',
     loginTrendLoadFail: '登录趋势加载失败',

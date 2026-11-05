@@ -231,7 +231,8 @@
           <el-descriptions v-if="metricsData.available" :column="1" border>
             <el-descriptions-item :label="t('health.dbBackend')">
               <el-tag v-if="metricsData.dbBackend" size="small">{{ metricsData.dbBackend }}</el-tag>
-              <span v-else>-</span>
+              <!-- 取不到必须显形：旧形状这里什么都不渲染，"后端没说"与"这一格本来没有内容"同形 -->
+              <span v-else>{{ UNKNOWN_METRIC }}</span>
             </el-descriptions-item>
             <el-descriptions-item :label="t('health.dbConnected')">
               <el-tag v-if="metricsData.dbConnected === true" type="success" size="small">
@@ -240,13 +241,13 @@
               <el-tag v-else-if="metricsData.dbConnected === false" type="danger" size="small">
                 {{ t('health.dbConnectedFail') }}
               </el-tag>
-              <span v-else>-</span>
+              <span v-else>{{ UNKNOWN_METRIC }}</span>
             </el-descriptions-item>
             <el-descriptions-item :label="t('health.processRss')">
-              {{ metricsData.rssBytes != null ? formatBytes(metricsData.rssBytes) : '-' }}
+              {{ metricsData.rssBytes != null ? formatBytes(metricsData.rssBytes) : UNKNOWN_METRIC }}
             </el-descriptions-item>
             <el-descriptions-item :label="t('health.processVms')">
-              {{ metricsData.vmsBytes != null ? formatBytes(metricsData.vmsBytes) : '-' }}
+              {{ metricsData.vmsBytes != null ? formatBytes(metricsData.vmsBytes) : UNKNOWN_METRIC }}
             </el-descriptions-item>
           </el-descriptions>
           <el-empty v-else :description="t('health.metricsUnavailable')" :image-size="72" />
@@ -290,16 +291,16 @@
           <template v-if="dbPool">
             <el-descriptions :column="2" border class="mb-4">
               <el-descriptions-item :label="t('health.dbPool.dbKind')">
-                <el-tag size="small">{{ dbPool.dbKind || '-' }}</el-tag>
+                <el-tag size="small">{{ dbPool.dbKind }}</el-tag>
               </el-descriptions-item>
               <el-descriptions-item :label="t('health.dbPool.poolSize')">
-                {{ dbPool.poolSize ?? '-' }}
+                {{ dbPool.poolSize }}
               </el-descriptions-item>
               <el-descriptions-item :label="t('health.dbPool.maxConn')">
-                {{ dbPool.maxConn ?? '-' }}
+                {{ dbPool.maxConn }}
               </el-descriptions-item>
               <el-descriptions-item :label="t('health.dbPool.connections')">
-                {{ t('health.dbPool.busyIdle', { busy: dbPool.busy ?? 0, idle: dbPool.numIdle ?? 0 }) }}
+                {{ t('health.dbPool.busyIdle', { busy: dbPool.busy, idle: dbPool.numIdle }) }}
               </el-descriptions-item>
             </el-descriptions>
             <!-- 忙/闲占比：以连接池总大小为分母 -->
@@ -348,9 +349,11 @@ import {
   WarningFilled
 } from '@element-plus/icons-vue'
 import request from '@/utils/request'
+import { UNKNOWN_METRIC } from '@/utils/apiField'
 import { getDbPool, getMetricsSummary, type DbPoolInfo } from '@/api/monitor/server'
 import { useMotionPresets } from '@/composables/useMotion'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
+import { useUptimeClock } from '@/composables/useUptimeClock'
 import type { AjaxResult } from '@/types/api/common'
 
 const { t } = useI18n()
@@ -400,7 +403,8 @@ interface DiskItem {
 /** `GET /monitor/metrics-summary` 的取值（b138：不再在前端解析 Prometheus 文本） */
 interface MetricsSnapshot {
   available: boolean
-  dbBackend: string
+  /** `null` = 这一次没读到后端说的方言名；`''` 不是合法值——空串与"没取到"必须只有一种写法 */
+  dbBackend: string | null
   dbConnected: boolean | null
   uptimeSeconds: number | null
   rssBytes: number | null
@@ -425,7 +429,7 @@ const runtimeData = ref<RuntimeInfo>({})
 const diskList = ref<DiskItem[]>([])
 const metricsData = ref<MetricsSnapshot>({
   available: false,
-  dbBackend: '',
+  dbBackend: null,
   dbConnected: null,
   uptimeSeconds: null,
   rssBytes: null,
@@ -433,7 +437,12 @@ const metricsData = ref<MetricsSnapshot>({
 })
 const autoRefresh = ref(false)
 const lastUpdate = ref('')
-const uptimeSeconds = ref(0)
+/**
+ * 运行时长读数（b156）：由「/metrics 采样值 + 墙钟差」算出，不再本地数 tick。
+ * 原先每秒 +1 的页内定时器在两个方向上都偏——隐藏标签页被浏览器节流 ⇒ 偏小；
+ * keep-alive 切走不卸载 ⇒ 全速自增而没人看（偏大的读数）。见 `useUptimeClock` 文件头。
+ */
+const { uptimeSeconds, calibrated, calibrate: calibrateUptime } = useUptimeClock()
 // 数据库连接池状态（GET /monitor/db-pool；拉取失败置 null 展示空态）
 const dbPool = ref<DbPoolInfo | null>(null)
 const busyPercent = computed(() => {
@@ -454,9 +463,7 @@ const poolProgressColor = computed(() => {
   if (busyPercent.value > 60) return 'var(--el-color-warning)'
   return 'var(--el-color-primary)'
 })
-// uptimeTimer 为每秒展示型定时器（运行时长自增），不适合接入用户偏好的
-// autoRefreshInterval 机制，故保留手写 setInterval，并在卸载时成对清理
-let uptimeTimer: ReturnType<typeof setInterval> | null = null
+// 运行时长不再由页内定时器数 tick：读数通道见上方 `useUptimeClock`（b156）。
 
 const statusClass = computed(() => ({
   'status-up': healthData.value.status === 'UP',
@@ -506,8 +513,11 @@ const progressColor = computed(() => {
 })
 
 const formattedUptime = computed(() => {
+  // 占位只能由「有没有取到过采样」决定，不能由 `uptimeSeconds <= 0` 决定：
+  // 服务端刚起来不到一秒时那个数**真的是 0**，把它显示成 `-` 等于把一次成功采样说成没取到
+  // （㊷① 的反方向——那里防的是"失败"被显示成"没有"，这里防的是"有"被显示成"没有"）。
+  if (!calibrated.value) return '-'
   const s = uptimeSeconds.value
-  if (s <= 0) return '-'
   const days = Math.floor(s / 86400)
   const hours = Math.floor((s % 86400) / 3600)
   const minutes = Math.floor((s % 3600) / 60)
@@ -533,7 +543,7 @@ async function loadMetrics(): Promise<boolean> {
     if (!d) throw new Error('empty metrics summary')
     metricsData.value = {
       available: true,
-      dbBackend: typeof d.dbBackend === 'string' ? d.dbBackend : '',
+      dbBackend: typeof d.dbBackend === 'string' && d.dbBackend ? d.dbBackend : null,
       dbConnected: typeof d.dbConnected === 'boolean' ? d.dbConnected : null,
       uptimeSeconds: typeof d.uptimeSeconds === 'number' ? d.uptimeSeconds : null,
       rssBytes: typeof d.rssBytes === 'number' ? d.rssBytes : null,
@@ -561,12 +571,12 @@ function formatBytes(bytes: number): string {
   return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${units[i]}`
 }
 
-/** 拉取数据库连接池状态（best-effort：失败置 null 展示空态，不打断主流程） */
+/** 拉取数据库连接池状态（失败/无载荷都算没读到，不得让"200 但没有 data"记成成功） */
 async function loadDbPool(): Promise<boolean> {
   try {
     const res = await getDbPool()
     dbPool.value = res.data ?? null
-    return true
+    return !!res.data
   } catch {
     dbPool.value = null
     return false
@@ -631,11 +641,20 @@ async function loadHealth(): Promise<void> {
     // 不能让"指标区空白/连接池 0"冒充真实采集结果
     const [metricsOk, dbPoolOk] = await Promise.all([metricsPromise, dbPoolPromise])
     if (!metricsOk || !dbPoolOk) loadError.value = true
-    // 用 /metrics 的 stepby_uptime_seconds 校准运行时长（页面本地自增仅作刷新间隔内的近似值）
-    if (metricsData.value.uptimeSeconds != null) {
-      uptimeSeconds.value = Math.max(0, Math.round(metricsData.value.uptimeSeconds))
+    // 用 /metrics 的 `stepby_uptime_seconds` 重新校准：存下「秒数 + 采样时刻」，之后按墙钟推进。
+    // 旧写法这里刻意"不重置 uptimeSeconds"，因为本地是按 tick 计数的、重置就会把运行时长
+    // 永远压在刷新间隔以内；换成墙钟差之后，**每一次成功的采样都必须覆盖基准**，否则读数
+    // 会停在第一次采样那一刻。
+    //
+    // `metricsOk` 这一维不可省：`loadMetrics` 失败时只把 `available` 置假，
+    // `uptimeSeconds` 留着**上一次成功**的数（㊷①"失败且已有旧值"要保留旧值）。此时若照旧
+    // 校准，等于把那条旧样本配上**新的采样时刻**重新钉一次——每失败一轮就往后钉一次，
+    // 屏上的数就停在故障前那一刻，而页面看起来"还在往前走"：这是把"没采到"显示成
+    // "还在跑"，正是本项要消除的形状。不校准才是对的：读数继续按墙钟从**最后一次真采样**
+    // 推进，它数的仍然是服务端的运行时长，只是少了新的锚点。
+    if (metricsOk && metricsData.value.uptimeSeconds != null) {
+      calibrateUptime(metricsData.value.uptimeSeconds)
     }
-    // 不重置 uptimeSeconds：uptimeTimer 每秒自增，重置会导致运行时长永远不超过刷新间隔
   } catch (err) {
     loadError.value = true
     if (import.meta.env.DEV) console.error('[HealthDashboard] Failed to load:', err)
@@ -653,16 +672,6 @@ useAutoRefresh(async () => {
 
 onMounted(() => {
   loadHealth()
-  uptimeTimer = setInterval(() => {
-    uptimeSeconds.value += 1
-  }, 1000)
-})
-
-onBeforeUnmount(() => {
-  if (uptimeTimer) {
-    clearInterval(uptimeTimer)
-    uptimeTimer = null
-  }
 })
 </script>
 

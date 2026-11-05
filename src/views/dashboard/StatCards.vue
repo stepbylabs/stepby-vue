@@ -8,15 +8,15 @@
         </div>
         <div class="stat-info flex-1 min-w-0">
           <div class="stat-value text-2xl font-semibold text-text-primary leading-[1.2]">
-            {{ stats.totalUsers }}
+            {{ fmt(stats.totalUsers) }}
           </div>
           <div class="stat-label text-xs text-text-secondary mt-0.5">{{ t('dashboard.totalUsers') }}</div>
           <div
             class="stat-trend text-[12px] text-text-secondary mt-1 flex items-center gap-0.5"
-            :class="stats.newUsers > 0 ? 'up' : ''"
+            :class="positive(stats.newUsers) ? 'up' : ''"
           >
-            <el-icon v-if="stats.newUsers > 0"><Top /></el-icon>
-            {{ t('dashboard.weekNew') }} {{ stats.newUsers }}
+            <el-icon v-if="positive(stats.newUsers)"><Top /></el-icon>
+            {{ t('dashboard.weekNew') }} {{ fmt(stats.newUsers) }}
           </div>
         </div>
       </div>
@@ -30,11 +30,11 @@
         </div>
         <div class="stat-info flex-1 min-w-0">
           <div class="stat-value text-2xl font-semibold text-text-primary leading-[1.2]">
-            {{ stats.totalRoles }}
+            {{ fmt(stats.totalRoles) }}
           </div>
           <div class="stat-label text-xs text-text-secondary mt-0.5">{{ t('dashboard.activeRoles') }}</div>
           <div class="stat-trend text-[12px] text-text-secondary mt-1 flex items-center gap-0.5">
-            {{ stats.activeRoles }} {{ t('dashboard.activeRolesSuffix') }}
+            {{ fmt(stats.activeRoles) }} {{ t('dashboard.activeRolesSuffix') }}
           </div>
         </div>
       </div>
@@ -48,14 +48,14 @@
         </div>
         <div class="stat-info flex-1 min-w-0">
           <div class="stat-value text-2xl font-semibold text-text-primary leading-[1.2]">
-            {{ stats.todayLogins }}
+            {{ fmt(stats.todayLogins) }}
           </div>
           <div class="stat-label text-xs text-text-secondary mt-0.5">{{ t('dashboard.todayLogin') }}</div>
           <div
             class="stat-trend text-[12px] text-text-secondary mt-1 flex items-center gap-0.5"
-            :class="stats.loginFail > 0 ? 'down' : ''"
+            :class="positive(stats.loginFail) ? 'down' : ''"
           >
-            {{ t('dashboard.buttonFail') }} {{ stats.loginFail }}
+            {{ t('dashboard.buttonFail') }} {{ fmt(stats.loginFail) }}
           </div>
         </div>
       </div>
@@ -69,7 +69,7 @@
         </div>
         <div class="stat-info flex-1 min-w-0">
           <div class="stat-value text-2xl font-semibold text-text-primary leading-[1.2]">
-            {{ stats.onlineCount }}
+            {{ fmt(stats.onlineCount) }}
           </div>
           <div class="stat-label text-xs text-text-secondary mt-0.5">{{ t('dashboard.onlineUsers') }}</div>
           <div class="stat-trend up text-[12px] text-text-secondary mt-1 flex items-center gap-0.5">
@@ -87,12 +87,12 @@
         </div>
         <div class="stat-info flex-1 min-w-0">
           <div class="stat-value text-2xl font-semibold text-text-primary leading-[1.2]">
-            {{ stats.todayAnomalyIps }}
+            {{ fmt(stats.todayAnomalyIps) }}
           </div>
           <div class="stat-label text-xs text-text-secondary mt-0.5">{{ t('dashboard.todayAnomaly') }}</div>
           <div
             class="stat-trend text-[12px] text-text-secondary mt-1 flex items-center gap-0.5"
-            :class="stats.todayAnomalyIps > 0 ? 'down' : ''"
+            :class="positive(stats.todayAnomalyIps) ? 'down' : ''"
           >
             {{ t('dashboard.failIpCount') }}
           </div>
@@ -105,21 +105,32 @@
 <script setup lang="ts">
 import { User, UserFilled, Monitor, Connection, Warning, Top } from '@element-plus/icons-vue'
 import { useMotionPresets } from '@/composables/useMotion'
+import { formatMetric } from '@/utils/apiField'
 
+/**
+ * 八项指标逐字段可空（b156）：`null` ⇔ 后端这一项没读到。
+ *
+ * 类型上写成 `number` 就等于把"取不到"从组件的词汇表里删掉——调用方只能拿 `0` 顶替，
+ * 而 `0` 是一个业务结论（今天零次登录 / 一个用户都没有）。父级（StatCardsWidget）
+ * 交出 `null` 时会同时给一条"有 N 项没取到"的告警，`-` 因此不是无人解释的符号。
+ */
 interface StatCardStats {
-  totalUsers: number
-  newUsers: number
-  totalRoles: number
-  activeRoles: number
-  todayLogins: number
-  loginFail: number
-  onlineCount: number
-  todayAnomalyIps: number
+  totalUsers: number | null
+  newUsers: number | null
+  totalRoles: number | null
+  activeRoles: number | null
+  todayLogins: number | null
+  loginFail: number | null
+  onlineCount: number | null
+  todayAnomalyIps: number | null
 }
 
 defineProps<{ stats: StatCardStats }>()
 
 const { t } = useI18n()
+const fmt = formatMetric
+/** 取不到的项不得被读成"没有增长/没有失败"：涨跌色与箭头只在真值 > 0 时出现 */
+const positive = (value: number | null): boolean => value !== null && value > 0
 // P0 动效：统计卡片错峰入场
 const { staggerChildren } = useMotionPresets()
 </script>

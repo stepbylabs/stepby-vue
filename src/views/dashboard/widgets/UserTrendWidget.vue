@@ -40,26 +40,37 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Download } from '@element-plus/icons-vue'
 import { formatClockTime } from '@/utils'
+import { requireField } from '@/utils/apiField'
 import request from '@/utils/request'
 import { readCssVar } from '@/composables/useChart'
 import { useEchartsWidget } from '@/composables/useEchartsWidget'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import WidgetCard from '../WidgetCard.vue'
 
-interface UserStats {
-  newUsersThisWeek?: number
-  createTrend?: Array<{ date: string; count: number }>
+interface UserTrendPoint {
+  date: string
+  count: number
 }
 
 const { t } = useI18n()
 
-const { el, loading, error, empty, loaded, lastSuccessAt, refresh, download } = useEchartsWidget<UserStats>({
+// b156：`createTrend: null` 是"这一项后端没读到"，不是"这 30 天没人注册"。
+// 原先的 `.data || {}` + `(d.createTrend || []).length > 0` 把前者显示成"暂无数据"，
+// 而"暂无数据"在趋势卡上的读法是"业务没有增长"——比缺一张图更坏的方向。
+// 缺席即抛，交回组合子的失败通道；空数组仍走 hasData ⇒「暂无数据」（那是事实）。
+const { el, loading, error, empty, loaded, lastSuccessAt, refresh, download } = useEchartsWidget<{
+  createTrend: UserTrendPoint[]
+}>({
   name: 'userTrend',
-  fetchData: async () =>
-    ((await request({ url: '/dashboard/user-stats', method: 'get' })) as { data?: UserStats }).data || {},
-  hasData: (d) => (d.createTrend || []).length > 0,
+  fetchData: async () => {
+    const res = (await request({ url: '/dashboard/user-stats', method: 'get' })) as {
+      data?: { createTrend?: UserTrendPoint[] | null }
+    }
+    return { createTrend: requireField(res.data?.createTrend, 'createTrend') }
+  },
+  hasData: (d) => d.createTrend.length > 0,
   buildOption: (d) => {
-    const trend = d.createTrend || []
+    const trend = d.createTrend
     return {
       tooltip: { trigger: 'axis' },
       grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },

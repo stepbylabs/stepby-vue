@@ -141,4 +141,30 @@ describe('图表小组件：失败不得把旧图抹掉', () => {
     expect(w.find('.alert-stub').exists()).toBe(false)
     expect(chartHidden(w)).toBe(true)
   })
+
+  // b156：后端把这一路读失败时交 `createTrend: null`。空数组是"这 30 天真没人注册"，
+  // null 是"这句话我说不了"——两者在屏幕上的读法完全相反，必须由两种界面承担。
+  it('createTrend 为 null ⇒ 失败态而不是「暂无数据」（后者会被读成"没有增长"）', async () => {
+    hoisted.request.mockResolvedValueOnce({ data: { newUsersThisWeek: 3, createTrend: null } })
+    const w = mount(UserTrendWidget, { global: globalOptions })
+    await flushPromises()
+    expect(w.find('.empty-stub').text()).toContain('dashboard.userTrendLoadFail')
+    expect(w.find('.empty-stub').text()).not.toContain('common.noData')
+    expect(w.find('.empty-stub .btn-stub').exists()).toBe(true)
+    expect(hoisted.setOption).not.toHaveBeenCalled()
+
+    // 对照组：重试拿到真实趋势后必须画出来（证明上一条不是"永远失败"的假修复）
+    hoisted.request.mockResolvedValueOnce({ data: { createTrend: [{ date: '2026-10-28', count: 4 }] } })
+    await w.find('.empty-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.find('.empty-stub').exists()).toBe(false)
+    expect(hoisted.setOption).toHaveBeenCalledTimes(1)
+  })
+
+  it('载荷里根本没有 createTrend 这一项 ⇒ 同样走失败通道（契约缺席不是空数据）', async () => {
+    hoisted.request.mockResolvedValueOnce({ data: { newUsersThisWeek: 3 } })
+    const w = mount(UserTrendWidget, { global: globalOptions })
+    await flushPromises()
+    expect(w.find('.empty-stub').text()).toContain('dashboard.userTrendLoadFail')
+  })
 })

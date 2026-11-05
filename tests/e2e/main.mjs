@@ -10680,14 +10680,103 @@ async function testFeature42(page) {
     record(42, 'U19 isRelogin 并发 401 Promise 队列（加强验证）', false, `异常: ${err.message.slice(0, 80)}`)
   }
 
-  // ---------- 7. U18 ECharts resize 防抖验证（4 页面） ----------
+  // ---------- 7. U18 ECharts resize 防抖验证（消费页由 echartsConsumers 派生，不抄条数） ----------
   try {
     // U18：resize 防抖(150ms) + 卸载清理。真实实现集中于图表 composable
-    // （useChart / useAuditCharts），页面负责绑定/解绑 window resize。
+    // （useChart / useAuditCharts），页面负责把尺寸轴接上。
     // 仪表盘卡片化后，各图表实例复用 useChart（内部 resize 防抖 + ResizeObserver + onBeforeUnmount 清理），
     // 故不再需要 useDashboardCharts.ts；useEchartsWidget.ts 仅委托 useChart，不重复持有防抖定时器。
     // 校验两层：(a) 每个防抖 composable 有 resizeTimer + 150ms + clearTimeout(resizeTimer)；
-    //          (b) 每个页面 addEventListener('resize') 且 onBeforeUnmount removeEventListener('resize')（无监听泄漏）。
+    //          (b) 每个消费页有可用的尺寸轴——走通道 useWindowResize(，或手写但 add/remove **成对**。
+    // 两条 leg 一律读"剔掉注释后的文本"：本批盘上变异把 `useWindowResize(handleResize)` 改成
+    // 同行注释后旧判据**照常绿**（needle 直接吃原文 ⇒ 注释里提一句就算接线，AGENTS ㉔/68(g)/㊴②）。
+    // 剔注释的取向是"拿不准就当注释"⇒ 只会把合规读成缺失（假红、响亮），不会反向洗绿。
+    // 唯一承重的载体是 src/composables/windowResizeAxis.guard.test.ts（带掩码的注册站点分析 +
+    // EXEMPT 未命中必须撤销 + WIRED must-hit）；这一条是浏览器套件侧的同题快读，不是第二把尺的
+    // 定义处——规则改了以守卫为准。
+    /** 把 `//`、`/* *\/`、`<!-- -->` 注释段替换成等长空白；字符串内容原样保留（见下面的已知局限） */
+    const codeOnly = (raw) => {
+      let out = ''
+      let mode = 'code'
+      let quote = ''
+      let i = 0
+      const blank = (k) => {
+        out += ' '.repeat(k)
+        i += k
+      }
+      while (i < raw.length) {
+        const two = raw.slice(i, i + 2)
+        const three = raw.slice(i, i + 3)
+        if (mode === 'code') {
+          if (two === '//') {
+            blank(2)
+            mode = 'line'
+            continue
+          }
+          if (two === '/*') {
+            blank(2)
+            mode = 'block'
+            continue
+          }
+          if (three === '<!--') {
+            blank(4)
+            mode = 'tpl'
+            continue
+          }
+          const ch = raw[i]
+          if (ch === '"' || ch === "'" || ch === '`') {
+            quote = ch
+            out += ch
+            i += 1
+            mode = 'string'
+            continue
+          }
+          out += ch
+          i += 1
+          continue
+        }
+        if (mode === 'string') {
+          if (raw[i] === '\\') {
+            out += raw.slice(i, i + 2)
+            i += 2
+            continue
+          }
+          if (raw[i] === quote) mode = 'code'
+          out += raw[i]
+          i += 1
+          continue
+        }
+        if (mode === 'line') {
+          if (raw[i] === '\n') {
+            mode = 'code'
+            out += '\n'
+            i += 1
+            continue
+          }
+          i += 1
+          out += ' '
+          continue
+        }
+        if (mode === 'block') {
+          if (two === '*/') {
+            blank(2)
+            mode = 'code'
+            continue
+          }
+          out += raw[i] === '\n' ? '\n' : ' '
+          i += 1
+          continue
+        }
+        if (three === '-->') {
+          blank(3)
+          mode = 'code'
+          continue
+        }
+        out += raw[i] === '\n' ? '\n' : ' '
+        i += 1
+      }
+      return out
+    }
     const echartsConsumers = [
       'src/views/dashboard/index.vue',
       'src/views/index.vue',
@@ -10703,40 +10792,82 @@ async function testFeature42(page) {
     for (const relPath of chartComposables) {
       const fullPath = path.join(uiRoot, relPath)
       if (!fs.existsSync(fullPath)) {
-        compDetails.push(`${relPath.split('/').pop()}=missing`)
+        compDetails.push(`${relPath}=missing`)
         continue
       }
-      const c = fs.readFileSync(fullPath, 'utf-8')
+      const c = codeOnly(fs.readFileSync(fullPath, 'utf-8'))
       const debounced = /resizeTimer\s*[:=]/.test(c) && /,\s*150\s*\)/.test(c) && /setTimeout\(/.test(c)
       const cleaned = /clearTimeout\(resizeTimer\)/.test(c)
       if (debounced && cleaned) composablesOk++
-      compDetails.push(`${relPath.split('/').pop()}=${debounced ? 'debounce' : 'no'}/${cleaned ? 'clean' : 'no'}`)
+      compDetails.push(`${relPath}=${debounced ? 'debounce' : 'no'}/${cleaned ? 'clean' : 'no'}`)
     }
 
-    const pagesOk = []
+    // b156：页面级 leg 的采集锚迁移。原先只认字面 addEventListener('resize')，而 b155 项2
+    // 把**读自身容器**的尺寸轴收进单一通道 useWindowResize()（解绑归通道）⇒ 三个消费页
+    // "改了位置、没改数量"，判据读的是被搬走之前的那一行（AGENTS ㉘/69(b)：收口会搬家构造点）。
+    // 迁移后两条合规路径各自仍要求可证伪的形态：
+    //   (a) 走通道 = 有 useWindowResize( 调用；
+    //   (b) 逐页手写 = add 与 remove **成对**（不成对即监听泄漏，正是 U18 立的那一半）。
+    const pageAxes = []
     for (const relPath of echartsConsumers) {
       const fullPath = path.join(uiRoot, relPath)
+      // 归因用相对路径而不是文件名：这一面里有三枚都叫 index.vue，
+      // 只打 basename 时红出来的那一条说不出是哪一页（AGENTS 68(j)①）
+      const name = relPath
       if (!fs.existsSync(fullPath)) {
-        pagesOk.push(false)
+        pageAxes.push(`${name}=missing`)
         continue
       }
-      const c = fs.readFileSync(fullPath, 'utf-8')
-      const bound = /addEventListener\(\s*['"]resize['"]/.test(c)
-      const unbound = /removeEventListener\(\s*['"]resize['"]/.test(c)
-      pagesOk.push(bound && unbound)
+      const c = codeOnly(fs.readFileSync(fullPath, 'utf-8'))
+      const viaChannel = /useWindowResize\(/.test(c)
+      const paired = /addEventListener\(\s*['"]resize['"]/.test(c) && /removeEventListener\(\s*['"]resize['"]/.test(c)
+      pageAxes.push(viaChannel ? `${name}=channel` : paired ? `${name}=paired` : `${name}=NONE`)
     }
-
-    const passed = composablesOk === 2 && pagesOk.every(Boolean)
+    // 采集面自证：面缩小到认不出消费者 = 判据读不到东西，不得读成"全部合规"（AGENTS ⑥）
+    const axisSurfaceOk = echartsConsumers.length >= 4
+    const axisAllBound = pageAxes.every((s) => !s.endsWith('=NONE') && !s.endsWith('=missing'))
+    // 这一条**不**再判"必须有人在用通道"：那份承诺的唯一载体是
+    // src/composables/windowResizeAxis.guard.test.ts 的 WIRED 表（单测面）。
+    // 在这里抄第二份 = 同一件事写两遍必然漂（AGENTS ㉘），且当前树上它被 axisAllBound
+    // 顶住——三个通道页都没有手写监听，删掉调用就同时落进 NONE，
+    // 一条结构上不可能独立转红的 leg 是每轮产出假安全感的负资产（AGENTS ⑯(c)）。
+    const passed = composablesOk === 2 && axisSurfaceOk && axisAllBound
     record(
       42,
-      'U18 ECharts resize 防抖 150ms（composable 防抖+清理 & 页面绑定/解绑）',
+      'U18 ECharts resize 防抖 150ms（composable 防抖+清理 & 页面轴接线）',
       passed,
-      `composables=${composablesOk}/2 [${compDetails.join(', ')}], pagesBound=${pagesOk.filter(Boolean).length}/4`
+      `composables=${composablesOk}/${chartComposables.length} [${compDetails.join(', ')}], ` +
+        `页面轴=${pageAxes.filter((s) => !s.endsWith('=NONE') && !s.endsWith('=missing')).length}/${pageAxes.length} [${pageAxes.join(', ')}]`
+    )
+
+    // 掩码自身必须被证明在剔东西——恒等返回（写坏了但不报错）会把"注释里提一句就算接线"
+    // 这一支静默放回去，而这正是本批盘上变异抓到的洞（AGENTS ⑥/㉘ 的掩码面）。
+    // 四个方向各有断言：行注释剔 / 块注释剔 / 代码留 / 长度不变；第五项是**已知局限**，
+    // 按"局限也必须被看见"签成断言而不是留在一句注释里：字符串内容不参与掩码
+    // （addEventListener('resize') 的事件名本身就是字符串），所以写在字符串里的调用文本
+    // 仍会被算作接线——承重的注册站点分析在守卫侧（它按顶层实参解析，不看这段文本）。
+    const maskSample =
+      "// useWindowResize(x)\n/* useWindowResize(y) */\nconst t = 'useWindowResize(z)'\nuseWindowResize(w)\n"
+    const maskedSample = codeOnly(maskSample)
+    const maskGaps = [
+      maskedSample.includes('useWindowResize(x)') ? '行注释里的调用没被剔掉' : '',
+      maskedSample.includes('useWindowResize(y)') ? '块注释里的调用没被剔掉' : '',
+      !maskedSample.includes('useWindowResize(w)') ? '代码里的调用被误剔（掩码吃穿了真码）' : '',
+      maskedSample.length !== maskSample.length ? `长度不守恒：${maskedSample.length} vs ${maskSample.length}` : '',
+      !maskedSample.includes('useWindowResize(z)') ? '字符串内容被剔（与声明的局限相反）' : ''
+    ].filter(Boolean)
+    record(
+      42,
+      'U18 尺寸轴判据的掩码自证（注释里的调用不得算接线，字符串是已声明局限）',
+      maskGaps.length === 0,
+      maskGaps.length === 0
+        ? '五向对账通过：行注释剔 / 块注释剔 / 代码留 / 长度守恒 / 字符串留'
+        : `掩码坏了：${maskGaps.join('；')}`
     )
   } catch (err) {
     record(
       42,
-      'U18 ECharts resize 防抖 150ms（4 页面 + onBeforeUnmount 清理）',
+      'U18 ECharts resize 防抖 150ms（composable 防抖+清理 & 页面轴接线）',
       false,
       `异常: ${err.message.slice(0, 80)}`
     )
