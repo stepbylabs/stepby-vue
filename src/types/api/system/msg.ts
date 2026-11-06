@@ -45,12 +45,18 @@ export interface SysMsgTemplate extends BaseEntity {
   templateName?: string
   /** 模板编码 */
   templateCode?: string
-  /** 渠道编码（默认 email） */
+  /** 渠道编码（sys_msg_channel.channel_code，必须是已存在的渠道） */
   channelCode?: string
-  /** 模板主题（支持 {{var}} 变量） */
+  /** 模板主题（支持 {{var}} 占位） */
   templateSubject?: string
-  /** 模板内容（支持 {{var}} 变量） */
+  /** 模板内容（支持 {{var}} 占位） */
   templateContent?: string
+  /**
+   * 云厂商短信模板编号（阿里云 / 腾讯云控制台里的 TemplateCode）。
+   * b157：这一列与投递内核自 G-07 就在，但新增/修改 DTO 从不带它 ⇒ 云厂商模板制短信在
+   * 管理端永远配不出来（后端只会回 400「缺少云端模板编号」）。写侧补齐后此处必须可选。
+   */
+  smsTemplateCode?: string | null
   /** 状态（0正常 1停用） */
   status?: '0' | '1'
 }

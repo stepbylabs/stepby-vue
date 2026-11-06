@@ -52,10 +52,13 @@
  * `if (x.value) return` 这种"读而不写"的早退仍会被报成违规——写占位才是可证的承诺面。
  * 对象/类里的**方法简写**不进函数区间（`e2eSuiteScanKit` 的既有局限），那里的在途约束由
  * `busyGateOrder.guard.test.ts`（占闸必须早于任何 `await`）与 `useRowActionGuard` 的接线反查兜住。
- * 一次性取证尺（`_scratch/b152_dialog_family_probe.py`）自打 34 处、本把尺自打 35 处：两把尺的
+ * 一次性取证尺（`_scratch/b152_dialog_family_probe.py`）自打 34 处、本把尺当时自打 35 处：两把尺的
  * **函数区间取法与掩码器都不同**（取证尺只认 `function NAME` / `const NAME = (` 两形、自带一份
- * 粗略 mask），本批**没有**把这 1 处的差逐文件对账到名——它不影响结论（两把尺的"违规集"分别只有一条
+ * 粗略 mask），当时**没有**把这 1 处的差逐文件对账到名——它不影响结论（两把尺的"违规集"分别只有一条
  * `createTable:422` 与零条，承重的是本把尺与它的四支盘上变异），但也不得写成"两把尺一致"。
+ * ⚠ **这两个数都是 b152 那一轮的断面，现行值只由上面「面自证」那行 `console.warn` 给**（72(a)：
+ * 记下来的数漂的时候不报错）。b157 项 8 把采集面从"同一行的点号"放宽到"点号两侧允许空白"之后，
+ * 这一面从 35 涨到 67——涨的不是缺陷数，是**原本隐身的 33 处**第一次被看见（见 `DIALOG` 注释）。
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -70,8 +73,19 @@ const SRC_DIR = resolve(VUE_ROOT, 'src')
  * 弹框语义：确认框与输入框两种 × `ElMessageBox` 直调与站内 `modal` 封装两种来源。
  * 两条正则由这一份模板拼出（两处各写一个字面量必漂，㉘）。不带 `g` 的那条只做存在性判定，
  * 带 `g` 的那条只交给 `matchAll`（`matchAll` 会自己复制并复位 lastIndex）。
+ *
+ * **点号两侧必须允许空白**（b157 项 8）。第一版写的是 `(?:ElMessageBox|modal)\.(?:confirm|prompt)`，
+ * 只认同一行的点；而 prettier 在接收者较长时会把成员调用折成
+ *
+ *     await modal
+ *       .confirm(`…`)
+ *
+ * ——本批实测真实树因此**整片隐身 33 处**（紧凑形态 43 处 / 换行形态额外 33 处，取证
+ * `D:/tmp/b157_dialog_newline_probe.mjs`，面 433 个文件）。这不是"新发现的缺陷数"，是
+ * **判据的采集面缺口**：那 33 处里有闸没闸都看不见。按 ⑬「锁的输入必须实测」，采集面缺口只能
+ * 由放宽**采集**补，不得由豁免补（豁免是把看不见的东西签成合法，这里是把看不见的东西**变成看得见**）。
  */
-const DIALOG = '(?:ElMessageBox|modal)\\.(?:confirm|prompt)'
+const DIALOG = '(?:ElMessageBox|modal)\\s*\\.\\s*(?:confirm|prompt)'
 const DIALOG_RE = new RegExp(`\\b${DIALOG}\\s*\\(`)
 const DIALOG_SCAN_RE = new RegExp(`\\b${DIALOG}\\s*\\(`, 'g')
 /** 具名导入与默认导入都算（默认导入的命名空间形态 `api.x()` 由同一条正则取绑定名） */
@@ -81,8 +95,9 @@ const GUARD_DESTRUCTURE_RE = /const\s*\{([^}]*)\}\s*=\s*useRowActionGuard/g
  * 刻意**不带 g**：带 g 的 `.test()` 会推进 lastIndex，同一把尺两次调用结果不同（用例会假红）。 */
 const CLAIM_RE = /[\w$]+\.value\s*=(?!=)/
 
-/** 面下限：本把尺在真实树上自打 35 处，下限取 20——低于它说明采集通道坏了（"扫不到"与"干净"不得同形）。
- *  刻意不取"实测值"当下限：那样任何一次合规重构都会把它判成故障，而它要挡的只是"一个都没扫到"。 */
+/** 面下限：真实树上的现行值由「面自证」那行自打，下限只挡"一个都没扫到"（"扫不到"与"干净"不得同形）。
+ *  b152 建这把尺时自打 35 处、b157 放宽采集后自打 67 处，而下限始终是 20——
+ *  刻意不取"实测值"当下限：那样任何一次合规重构都会把它判成故障，而它要挡的只是采集通道坏了。 */
 const MIN_FACE = 20
 
 function escapeRe(s: string): string {
@@ -417,6 +432,16 @@ async function handleReset(id: number): Promise<void> {
   const { value } = await ElMessageBox.prompt('新密码', '标题')
   await resetPwd(id, value)
 }
+</script>`,
+      // b157 项 8 的第三种形态：prettier 把成员调用折成换行。这一支是"放宽采集"的正控——
+      // 摘掉 `\s*\.\s*` 里的空白容忍，本条必须立刻回到 0 处（即"看不见"）。
+      `<script setup>
+import { delThing } from '@/api/system/thing'
+async function handleDel(id: number): Promise<void> {
+  await modal
+    .confirm('确认删除？')
+  await delThing(id)
+}
 </script>`
     ]
     for (const src of shaped) {
@@ -425,6 +450,15 @@ async function handleReset(id: number): Promise<void> {
       // 抓到了 ≠ 抓对了：文案必须点名那一次出网，否则"1 处"可能来自无关判定
       expect(hits[0]).toMatch(/delThing|resetPwd/)
     }
+    // 反证：同一份换行夹具把弹框摘掉（只留普通成员调用）⇒ 不得凭空产出一处
+    const noDialog = shaped[2].replace("  await modal\n    .confirm('确认删除？')\n", '')
+    expect(auditConfirmGates('synthetic/family-none.vue', noDialog)).toEqual([])
+    // 反证：换行形态同样只在注释里出现 ⇒ 掩码必须仍然生效（放宽不得把盲区从"少扫"变成"多报"）
+    const commentedOut = shaped[2].replace('  await modal', '  // await modal')
+    expect(auditConfirmGates('synthetic/family-comment.vue', commentedOut)).toEqual([])
+    // 面计数也必须认这一形态：judgeDialogSites 直接喂三个字符，紧凑与换行两种写法各 1 处
+    expect(judgeDialogSites(`function a(){ modal\n  .confirm('?'); delThing(1) }`, ['delThing'], [])).toHaveLength(1)
+    expect(judgeDialogSites(`function a(){ modal.confirm('?'); delThing(1) }`, ['delThing'], [])).toHaveLength(1)
   })
 
   it('⑩ 分层形状：外层先占闸、出网藏在被调用的本地函数里 ⇒ 不得报；摘掉外层占位必须重新报', () => {

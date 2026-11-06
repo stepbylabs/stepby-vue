@@ -287,6 +287,10 @@ export default {
       phDept: 'Enter dept name',
       createTime: 'Created Time'
     },
+    fieldPerm: {
+      hiddenLoadFailed:
+        'Failed to load field permission settings. The list is hidden to avoid exposing restricted fields. Please retry, or check the permission service with your administrator.'
+    },
     column: {
       id: 'User ID',
       username: 'Username',
@@ -1106,6 +1110,12 @@ export default {
         status: 'Status',
         statusNormal: 'Normal',
         statusDisabled: 'Disabled',
+        smsTemplateCode: 'Cloud Template ID',
+        phSmsTemplateCode: 'e.g. Aliyun SMS_12345678, Tencent 100001',
+        smsTemplateCodeTip:
+          'Only takes effect when the selected channel is of type SMS and its config declares Aliyun or Tencent Cloud: delivery calls the vendor template by this ID and fills its variables from the template body. Leave it empty for any other channel; clearing it while editing removes the ID.',
+        channelLoadFailed:
+          'Channel list failed to load: the dropdown currently offers no channel, but that does not mean the platform has none. Retry before saving.',
         templateSubject: 'Template Subject',
         phTemplateSubject: 'Enter template subject',
         templateContent: 'Template Content',
@@ -1430,6 +1440,10 @@ export default {
       subscribedEvents: 'Subscribed Events',
       phSubscribedEvents: 'Select events to subscribe',
       subscribedEventsTip: 'Options come from the event catalog; leave empty to subscribe to all events',
+      subscribedDirty:
+        'The saved subscription cannot be read as an event list, so the server currently dispatches no events to this URL. Saving will not silently turn it into "subscribe to everything": pick the events you want, or check the box below to opt into it explicitly.',
+      subscribedDirtyConfirm:
+        'Explicitly switch to subscribing to all events (delivery resumes for every catalog event)',
       targetUrl: 'Target URL',
       phTargetUrl: 'Enter outbound target URL, e.g. https://example.com/hook',
       secret: 'Signing Secret',
@@ -1842,6 +1856,16 @@ export default {
     condValue: 'Value',
     graphInvalid: 'Graph validation failed — fix items in the error list',
     codeNameRequired: 'Code and name are required',
+    graphUnreadable:
+      'The stored graph of this version cannot be parsed: the canvas is empty, but empty does not mean the stored graph is an empty flow',
+    graphUnreadableConfirm:
+      'Rebuild the canvas from the standard skeleton (start → approve → end); saving then replaces the unreadable stored graph',
+    graphUnreadableSeeded:
+      'The canvas was rebuilt from the standard skeleton: add approvers and edges before saving — the original graph cannot be recovered',
+    graphUnreadableBlocked:
+      'Stored graph is unreadable, saving is blocked; tick the confirmation above to rebuild this version',
+    diffGraphUnreadable:
+      'Cannot compare: the stored graph of version(s) {ids} cannot be parsed — that does not mean the versions match. Repair its stored content, or confirm and redraw that version in the designer',
     // Flow graph validation messages: flowGraph.ts is a pure module (no i18n context),
     // it emits key + params only and the render site translates with t()
     validate: {

@@ -236,6 +236,7 @@ import type { FormInstance } from 'element-plus'
 import modal from '@/plugins/modal'
 import { addDateRange } from '@/utils/stepby'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useExport } from '@/composables/useExport'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
@@ -422,18 +423,26 @@ function handleSortChange(column: { prop: string | null; order: string | null })
   getList()
 }
 
+/**
+ * 清空 / 解锁的同步互斥（b157 项 8）
+ *
+ * 改造前两个处理器都写成 `modal\n  .confirm(...).then(() => 出网)`，确认之前界面上一个在途标志
+ * 都没有 ⇒ 连点两次弹两个框、各做一遍：清空第二次只是重复删（0 行），**解锁第二次会把刚解锁的
+ * 账号再走一遍锁定计数流程**，而用户看到的是"这句话失败了"。
+ */
+const { guarded: guardLockAction } = useRowActionGuard<string>()
+
 /** 清空按钮操作 */
 function handleClean() {
-  modal
-    .confirm(t('logininfor.tip.confirmClear'))
-    .then(function () {
-      return cleanLogininfor()
-    })
-    .then(() => {
+  void guardLockAction(
+    'clean',
+    () => modal.confirm(t('logininfor.tip.confirmClear')),
+    async () => {
+      await cleanLogininfor()
       getList()
       modal.msgSuccess(t('common.clearSuccess'))
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 /** 解锁按钮操作 */
@@ -444,15 +453,14 @@ function handleUnlock() {
     return
   }
   const username = selectName.value
-  modal
-    .confirm(t('logininfor.tip.confirmUnlock', { name: username }))
-    .then(function () {
-      return unlockLogininfor(username)
-    })
-    .then(() => {
+  void guardLockAction(
+    `unlock:${username}`,
+    () => modal.confirm(t('logininfor.tip.confirmUnlock', { name: username })),
+    async () => {
+      await unlockLogininfor(username)
       modal.msgSuccess(t('logininfor.tip.unlockSuccess', { name: username }))
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 /** 导出按钮操作（由 useExport 提供） */

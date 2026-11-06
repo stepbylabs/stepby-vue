@@ -206,6 +206,7 @@ import type { TreeSelect } from '@/types/api/common'
 import modal from '@/plugins/modal'
 import { handleTree } from '@/utils/stepby'
 import { useTreeTableSort } from '@/composables/useTreeTableSort'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 
 const { t } = useI18n()
 const deptRefRef = useTemplateRef('deptRef')
@@ -351,20 +352,26 @@ async function handleUpdate(row: SysDept) {
 /**
  * 删除按钮操作：保留页面级实现——确认文案按部门名（{name}）而非 ids 插值，
  * 且树形页无批量删除；删除后失效部门下拉树缓存（V-1）
+ *
+ * 同步互斥走 useRowActionGuard 单一实现（b157 项 8）：改造前 `modal\n  .confirm(...)`
+ * 之后才 `delDept`，确认框在途时页面没有任何在途标志 ⇒ 连点两次弹两个框、各删一遍，
+ * 第二次落在服务端 4xx/404（用户在一件已经成功的删除后面看到一条错误），
+ * 而且 `refreshDeptTreeSelect()` 会被白跑两次。
  */
+const { guarded: guardDeptDelete } = useRowActionGuard<string>()
+
 function handleDelete(row: SysDept) {
-  modal
-    .confirm(t('dept.tip.confirmDelete', { name: row.deptName }))
-    .then(function () {
-      return delDept(row.deptId!)
-    })
-    .then(() => {
+  void guardDeptDelete(
+    `del:${row.deptId}`,
+    () => modal.confirm(t('dept.tip.confirmDelete', { name: row.deptName })),
+    async () => {
+      await delDept(row.deptId!)
       getList()
       modal.msgSuccess(t('common.deleteSuccess'))
       // V-1 修复: 部门删除后失效下拉树缓存
       refreshDeptTreeSelect()
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 /** recordOriginalOrders / toggleExpandAll / handleSaveSort 由 useTreeTableSort 提供 */

@@ -54,8 +54,10 @@ export function validateGraph(graph: FlowGraph): GraphValidationResult {
   const errors: GraphValidationMessage[] = []
   // 1. 规模上界
   if (graph.nodes.length === 0) errors.push({ key: 'flowDef.validate.nodesEmpty' })
-  if (graph.nodes.length > MAX_NODES) errors.push({ key: 'flowDef.validate.nodesOverLimit', params: { max: MAX_NODES } })
-  if (graph.edges.length > MAX_EDGES) errors.push({ key: 'flowDef.validate.edgesOverLimit', params: { max: MAX_EDGES } })
+  if (graph.nodes.length > MAX_NODES)
+    errors.push({ key: 'flowDef.validate.nodesOverLimit', params: { max: MAX_NODES } })
+  if (graph.edges.length > MAX_EDGES)
+    errors.push({ key: 'flowDef.validate.edgesOverLimit', params: { max: MAX_EDGES } })
   // 2. 节点逐一校验
   const ids = new Set<string>()
   const starts: FlowGraphNode[] = []
@@ -103,7 +105,8 @@ export function validateGraph(graph: FlowGraph): GraphValidationResult {
     if (n.type === 'start') starts.push(n)
     if (n.type === 'end') ends.push(n)
   }
-  if (starts.length !== 1) errors.push({ key: 'flowDef.validate.startCountMustBeOne', params: { count: starts.length } })
+  if (starts.length !== 1)
+    errors.push({ key: 'flowDef.validate.startCountMustBeOne', params: { count: starts.length } })
   if (ends.length !== 1) errors.push({ key: 'flowDef.validate.endCountMustBeOne', params: { count: ends.length } })
   if (errors.length > 0 || starts.length !== 1 || ends.length !== 1) {
     return { ok: false, errors: dedupeMessages(errors) }
@@ -188,15 +191,58 @@ function dedupeMessages(list: GraphValidationMessage[]): GraphValidationMessage[
   return out
 }
 
-/** 解析 graph_json 字符串（非法 JSON/结构不符 → null，由调用方给空图） */
-export function parseGraphJson(raw: string | undefined): FlowGraph {
-  if (!raw) return { nodes: [], edges: [] }
+/**
+ * `graph_json` 的解析事实（b157）。
+ *
+ * 立的案与 `utils/webhookSubscription.ts` 是同一条纪律在**流程图存储面**的断面：改造前这一句
+ * 把「库里存的值读不出来」折成空图，而空图在设计器里是**一个可编辑、可保存的合法状态**
+ * （节点/边全空 + 一次「保存」= 用空图覆盖原存储）。于是一次只想改流程名的编辑，
+ * 会把一串无法解析（但也许只是被截断、可人工救回）的 `graph_json` 静默替换成空流程，
+ * 而界面上"本来就没有节点"与"读不出来"逐像素同形。
+ */
+export interface GraphFacts {
+  /**
+   * 可直接渲染的图。`dirty` 为真时它是**空图占位**，只用于"画布上什么都不画"，
+   * 不得被消费方当成"库里就是这个"——包括当成保存的基线、或当成版本对比的一侧。
+   */
+  graph: FlowGraph
+  /**
+   * 库里有内容，但读不出图结构（非法 JSON、整体不是对象、`nodes` / `edges` 不是数组）。
+   * 这一档既不等于「空流程」也不等于任何图：它只知道"这里有一个值，我不认识"。
+   */
+  dirty: boolean
+}
+
+/**
+ * 三态解析：缺省 / 空串 ⇒ 空图且**不脏**（那是"这一版还没存过图"的合法形态，新建流程即此形状）；
+ * 合法 JSON 且 `nodes` / `edges` 都是数组 ⇒ 图（`{"nodes":[],"edges":[]}` 是真·空流程，也不脏）；
+ * 其余一切 ⇒ `dirty`。
+ *
+ * 最后一条方向刻意"向报错倾斜"：`"[]"`、`"123"`、`'{"nodes":"x"}'` 在改造前都落进同一个空图。
+ * 后端 `common/flow_graph.rs` 的校验器对这三种形态一律拒绝落库，所以它们只可能来自
+ * 历史数据或被截断的写入——正是最不该被"用空图覆盖"的那一类。
+ */
+export function parseGraphJson(raw: string | null | undefined): GraphFacts {
+  const empty = { nodes: [], edges: [] } as FlowGraph
+  if (raw == null) return { graph: empty, dirty: false }
+  const text = raw.trim()
+  if (!text) return { graph: empty, dirty: false }
+  let parsed: unknown
   try {
-    const v = JSON.parse(raw) as Partial<FlowGraph>
-    if (!Array.isArray(v.nodes) || !Array.isArray(v.edges)) return { nodes: [], edges: [] }
-    return { nodes: v.nodes as FlowGraphNode[], edges: v.edges as FlowGraphEdge[] }
+    parsed = JSON.parse(text)
   } catch {
-    return { nodes: [], edges: [] }
+    return { graph: empty, dirty: true }
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { graph: empty, dirty: true }
+  }
+  const v = parsed as Partial<FlowGraph>
+  if (!Array.isArray(v.nodes) || !Array.isArray(v.edges)) {
+    return { graph: empty, dirty: true }
+  }
+  return {
+    graph: { nodes: v.nodes as FlowGraphNode[], edges: v.edges as FlowGraphEdge[] },
+    dirty: false
   }
 }
 
@@ -215,7 +261,14 @@ function edgeKey(e: FlowGraphEdge): string {
 }
 
 function nodeFingerprint(n: FlowGraphNode): string {
-  return JSON.stringify({ t: n.type, n: n.name ?? '', a: n.assignees ?? [], m: n.multi ?? 'single', th: n.threshold, ac: n.actions ?? [] })
+  return JSON.stringify({
+    t: n.type,
+    n: n.name ?? '',
+    a: n.assignees ?? [],
+    m: n.multi ?? 'single',
+    th: n.threshold,
+    ac: n.actions ?? []
+  })
 }
 
 function edgeFingerprint(e: FlowGraphEdge): string {
@@ -229,8 +282,12 @@ export function diffGraphs(oldG: FlowGraph, newG: FlowGraph): GraphDiff {
   const oldEdges = new Map(oldG.edges.map((e) => [edgeKey(e), e]))
   const newEdges = new Map(newG.edges.map((e) => [edgeKey(e), e]))
   const diff: GraphDiff = {
-    addedNodes: [], removedNodes: [], changedNodes: [],
-    addedEdges: [], removedEdges: [], changedEdges: []
+    addedNodes: [],
+    removedNodes: [],
+    changedNodes: [],
+    addedEdges: [],
+    removedEdges: [],
+    changedEdges: []
   }
   for (const [id, n] of newNodes) {
     if (!oldNodes.has(id)) diff.addedNodes.push(id)

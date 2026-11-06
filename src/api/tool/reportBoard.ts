@@ -43,11 +43,18 @@ export interface ReportBoardConfig {
   cards: ReportCard[]
 }
 
-/** 看板出参（与后端 BoardVo 对齐） */
+/**
+ * 看板出参（与后端 BoardVo 对齐）
+ *
+ * `config` 为 `null` 表示**库里那一列读不出来**（改库 / schema 演进 / 历史脏行），
+ * 不是"这个看板没有卡片"——`{ cards: [] }` 才是真的没有卡片。消费页必须把这两件事
+ * 显示成两种界面，并在读不出来时禁止保存：此时工作副本只能是空的，一次保存会把
+ * 原本还能救的配置覆盖成空布局（后端 `board_vo_tolerant` 的同一口径）。
+ */
 export interface BoardVo {
   id: number
   name: string
-  config: ReportBoardConfig
+  config: ReportBoardConfig | null
   enabled: string
   createTime?: string
   updateTime?: string

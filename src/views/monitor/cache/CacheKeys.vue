@@ -192,6 +192,7 @@
 import { Collection, Key, Document } from '@element-plus/icons-vue'
 import { listCacheName, listCacheKey, getCacheValue, clearCacheName, clearCacheKey } from '@/api/monitor/cache'
 import { createLatestGuard } from '@/composables/latestRequest'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import type { SysCache } from '@/types/api/monitor/cache'
 import modal from '@/plugins/modal'
 
@@ -283,17 +284,25 @@ async function refreshCacheNames(): Promise<void> {
   }
 }
 
+/**
+ * 清理类动作的同步互斥（b157 项 8）。
+ *
+ * 改造前这两个处理器是 `modal.confirm(...).then(() => clearXxx(...))`：弹框之前没有任何占位，
+ * 连点会弹两个确认框、各清一遍，第二次的结局是一条与"已经成功"无关的失败提示。
+ * 键取真正被清理的对象（不同缓存名/缓存键互不阻塞），取消确认由守卫自己释放、不落动作。
+ */
+const { guarded: guardClear } = useRowActionGuard<string>()
+
 function handleClearCacheName(row: SysCache): void {
-  modal
-    .confirm(t('cache.list.tip.confirmClearName', { name: row.cacheName }))
-    .then(() => {
-      return clearCacheName(row.cacheName as string)
-    })
-    .then(() => {
+  void guardClear(
+    `name:${row.cacheName}`,
+    () => modal.confirm(t('cache.list.tip.confirmClearName', { name: row.cacheName })),
+    async () => {
+      await clearCacheName(row.cacheName as string)
       modal.msgSuccess(t('cache.list.tip.clearNameSuccess', { name: row.cacheName }))
       getCacheKeys()
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 function getCacheKeys(row?: SysCache): Promise<boolean> {
@@ -338,16 +347,15 @@ async function refreshCacheKeys(): Promise<void> {
 }
 
 function handleClearCacheKey(cacheKey: string): void {
-  modal
-    .confirm(t('cache.list.tip.confirmClearKey', { key: cacheKey }))
-    .then(() => {
-      return clearCacheKey(cacheKey)
-    })
-    .then(() => {
+  void guardClear(
+    `key:${cacheKey}`,
+    () => modal.confirm(t('cache.list.tip.confirmClearKey', { key: cacheKey })),
+    async () => {
+      await clearCacheKey(cacheKey)
       modal.msgSuccess(t('cache.list.tip.clearKeySuccess', { key: cacheKey }))
       getCacheKeys()
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 function handleCacheValue(cacheKey: string): void {

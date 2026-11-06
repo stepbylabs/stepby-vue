@@ -413,6 +413,7 @@ import modal from '@/plugins/modal'
 import { handleTree } from '@/utils/stepby'
 import { useMenuTitle } from '@/composables/useMenuTitle'
 import { useTreeTableSort } from '@/composables/useTreeTableSort'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { resetQueryDefaults, useCrudTable, type CrudPageQuery } from '@/composables/useCrudTable'
 
 const { t } = useI18n()
@@ -614,20 +615,27 @@ async function handleUpdate(row: SysMenu) {
 
 /** recordOriginalOrders / handleSaveSort 由 useTreeTableSort 提供 */
 
-/** 删除按钮操作（确认文案按菜单名称插值，故不走 composable 通用删除流程） */
+/**
+ * 删除按钮操作（确认文案按菜单名称插值，故不走 composable 通用删除流程）
+ *
+ * 同步互斥走 useRowActionGuard 单一实现（b157 项 8）：改造前确认之后才出网，
+ * 连点两次 ⇒ 两个确认框、两遍删除；第二次落在服务端 404，且 `refreshMenuTreeselect()`
+ * 被白跑一次（它会把刚失效的下拉树缓存再刷一遍，界面看不出来但请求照常出网）。
+ */
+const { guarded: guardMenuDelete } = useRowActionGuard<string>()
+
 function handleDelete(row: SysMenu) {
-  modal
-    .confirm(t('menuModule.tip.confirmDelete', { name: row.menuName }))
-    .then(function () {
-      return delMenu(row.menuId!)
-    })
-    .then(() => {
+  void guardMenuDelete(
+    `del:${row.menuId}`,
+    () => modal.confirm(t('menuModule.tip.confirmDelete', { name: row.menuName })),
+    async () => {
+      await delMenu(row.menuId!)
       getList()
       modal.msgSuccess(t('common.deleteSuccess'))
       // V-1 修复: 菜单删除后失效下拉树缓存
       refreshMenuTreeselect()
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 getList()

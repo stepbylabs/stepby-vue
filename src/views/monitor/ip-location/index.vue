@@ -12,7 +12,7 @@
           type="success"
           plain
           icon="RefreshRight"
-          :loading="reloading"
+          :loading="reloadRunning.includes('lib')"
           :disabled="!status?.mmdbLoaded"
           @click="handleReload"
           v-hasPermi="['monitor:iplocation:edit']"
@@ -25,7 +25,7 @@
           type="success"
           plain
           icon="RefreshRight"
-          :loading="reloadingXdb"
+          :loading="reloadRunning.includes('xdb')"
           :disabled="!status?.xdbLoaded"
           @click="handleReloadXdb"
           v-hasPermi="['monitor:iplocation:edit']"
@@ -320,6 +320,7 @@ import {
 } from '@/api/monitor/ipLocation'
 import modal from '@/plugins/modal'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { credentialTagState, type CredentialTagState } from '@/utils/ipCredentialState'
 
 const { t } = useI18n()
@@ -341,8 +342,6 @@ const config = ref<IpLocationConfigVo>({
 // 加载状态
 const loading = ref(false)
 const refreshing = ref(false)
-const reloading = ref(false)
-const reloadingXdb = ref(false)
 const updating = ref(false)
 const saving = ref(false)
 /** 任一取数失败即置位：页面不得在"状态/配置有一路没读到"时提示刷新成功。 */
@@ -503,41 +502,43 @@ async function handleRefresh() {
 }
 
 // ==================== 热加载 ====================
+//
+// 两个 reload 动作走 useRowActionGuard 的**同步**互斥（b157 项 8）：改造前处理器写成
+// `modal.confirm(...).then(() => { reloading.value = true; ... })`，闸位排在确认之后 ⇒
+// 确认框在途时界面上没有任何在途标志，连点两次会弹两个框、热加载做两遍；
+// 而 `:loading` 也挡不住——第一次点击时 `reloading` 还是 false。
+// 键取两条通道各自的名字，互不阻塞。
+//
+// **在途标志只有 `runningIds` 这一份**（b157 项 8 收口）：页面再持一个 `reloading` ref
+// 就是"同一件事的第二个事实源"，而它必然要靠 `try/finally` 复位——那正是
+// `asyncApiRejection.guard` 判红的形状（失败时拒绝逸出）。守卫的 `finally` 已经无条件
+// 摘键，页面只消费它。
+const { runningIds: reloadRunning, guarded: guardReload } = useRowActionGuard<'lib' | 'xdb'>()
 
-async function handleReload() {
-  modal
-    .confirm(t('ipLocation.tip.confirmReload'))
-    .then(() => {
-      reloading.value = true
-      return reloadIpLocation()
-    })
-    .then(() => {
+function handleReload() {
+  void guardReload(
+    'lib',
+    () => modal.confirm(t('ipLocation.tip.confirmReload')),
+    async () => {
+      await reloadIpLocation()
       modal.msgSuccess(t('ipLocation.tip.reloadSuccess'))
-      return loadStatus()
-    })
-    .catch(() => {})
-    .finally(() => {
-      reloading.value = false
-    })
+      await loadStatus()
+    }
+  )
 }
 
 // ==================== xdb 热加载 ====================
 
-async function handleReloadXdb() {
-  modal
-    .confirm(t('ipLocation.tip.confirmReloadXdb'))
-    .then(() => {
-      reloadingXdb.value = true
-      return reloadIpXdb()
-    })
-    .then(() => {
+function handleReloadXdb() {
+  void guardReload(
+    'xdb',
+    () => modal.confirm(t('ipLocation.tip.confirmReloadXdb')),
+    async () => {
+      await reloadIpXdb()
       modal.msgSuccess(t('ipLocation.tip.reloadXdbSuccess'))
-      return loadStatus()
-    })
-    .catch(() => {})
-    .finally(() => {
-      reloadingXdb.value = false
-    })
+      await loadStatus()
+    }
+  )
 }
 
 // ==================== 立即更新 ====================

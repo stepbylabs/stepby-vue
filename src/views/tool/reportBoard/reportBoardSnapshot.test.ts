@@ -95,6 +95,7 @@ type Vm = {
   chartEls: Map<string, HTMLElement>
   boards: { id: number }[]
   pageLoadError: boolean
+  configUnreadable: boolean
   refreshData: () => Promise<void>
   onBoardChange: () => Promise<void>
   onRangeChange: () => void
@@ -298,5 +299,68 @@ describe('报表看板：首载失败与创建/保存的结局（b141）', () =>
     hoisted.updateBoard.mockRejectedValueOnce(new Error('down'))
     await expect(vmOf(w).saveBoard()).resolves.toBeUndefined()
     expect(w.text()).toContain('reportBoard.title')
+  })
+})
+
+/**
+ * b157：后端把"这一行的 config 列读不出来"做成 `config: null`，而不是折叠成空配置。
+ *
+ * 折叠在这里之所以最贵，是因为 PUT 的语义是"提供 config 即全量覆盖"：一次保存把库里
+ * 原本还能救的内容永久换成空布局，而界面上写着"保存成功"。
+ * 三个用例方向刻意不同：①② 判"读不出来必须占一个可见状态且写被挡住"（函数是安全边界，
+ * 不只靠 `:disabled`），且两者各走一条读取腿（后端 `null` / 客户端形状解析）；
+ * ③ 是**对照组**——换到配置正常的看板必须照常取数与保存，
+ * 否则"永远禁用"这一种实现同样满足前两条。
+ */
+describe('报表看板：配置读不出来不得被读成「看板是空的」（b157）', () => {
+  it('config = null ⇒ 失败条可见、不得显示空态或"没有看板"，且保存被函数层挡住', async () => {
+    hoisted.listBoards.mockResolvedValue({ data: [{ id: 1, name: '脏行看板', config: null }] })
+    const w = await mountReady()
+    const vm = vmOf(w)
+
+    expect(vm.configUnreadable).toBe(true)
+    expect(w.text()).toContain('reportBoard.configUnreadable')
+    // 「看板还是空的」这一族的两个键都不能出现（emptyHint 与 empty 同源，一条断言盖住两支）
+    expect(w.text()).not.toContain('reportBoard.empty')
+    expect(w.text()).not.toContain('reportBoard.noBoard')
+    expect(w.text()).not.toContain('common.loadFailed')
+
+    // 绕过 `:disabled` 直接调用：函数必须自己挡住这次全量覆盖
+    await vm.saveBoard()
+    expect(hoisted.updateBoard).not.toHaveBeenCalled()
+  })
+
+  it('config 形状不合法（cards 不是数组）⇒ 同一状态，客户端解析也不得折叠成空看板', async () => {
+    hoisted.listBoards.mockResolvedValue({ data: [{ id: 7, name: '形状脏行', config: { cards: 'x' } }] })
+    const w = await mountReady()
+
+    expect(vmOf(w).configUnreadable).toBe(true)
+    expect(w.text()).toContain('reportBoard.configUnreadable')
+    expect(w.text()).not.toContain('reportBoard.empty')
+    await vmOf(w).saveBoard()
+    expect(hoisted.updateBoard).not.toHaveBeenCalled()
+  })
+
+  it('对照组：换到配置正常的看板 ⇒ 状态复位，取数与保存照常发生（防"永远禁用"的假修复）', async () => {
+    hoisted.listBoards.mockResolvedValue({
+      data: [
+        { id: 1, name: '脏行看板', config: null },
+        { id: 2, name: '正常看板', config: { cards: [card('c2', '订单量', 'orders')] } }
+      ]
+    })
+    const w = await mountReady()
+    const vm = vmOf(w)
+    expect(vm.configUnreadable).toBe(true)
+
+    vm.activeId = 2
+    await vm.onBoardChange()
+    await flushPromises()
+
+    expect(vm.configUnreadable).toBe(false)
+    expect(w.text()).not.toContain('reportBoard.configUnreadable')
+    expect(hoisted.getSourceData).toHaveBeenCalled()
+    await vm.saveBoard()
+    expect(hoisted.updateBoard).toHaveBeenCalledTimes(1)
+    expect(hoisted.updateBoard.mock.calls[0][0]).toBe(2)
   })
 })

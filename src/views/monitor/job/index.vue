@@ -442,17 +442,27 @@ async function handleStatusChange(row: SysJob): Promise<void> {
   if (!executed) row.status = oldVal
 }
 
+/**
+ * 立即执行 / 删除的同步互斥（b157 项 8）
+ *
+ * 改造前这两个处理器是 `modal\n  .confirm(...).then(() => runJob(...))` —— 闸位**一个都没有**
+ * （确认之前没有任何在途标志），连点两次会弹两个确认框、各做一遍：`runJob` 会真的并发跑两次
+ * 同一个任务，`delJob` 第二次的结局是服务端 4xx（用户在一件已经成功的事情后面看到一条错误）。
+ * `:loading` 挡不住第一次点击之后的那一次，因为那时行级标志还没置起来。
+ * 键按"动作 + 目标"命名，因此同一行的执行与删除互不影响，不同行也互不阻塞。
+ */
+const { guarded: guardOneOffAction } = useRowActionGuard<string>()
+
 /* 立即执行一次 */
 function handleRun(row: SysJob) {
-  modal
-    .confirm(t('job.tip.confirmRunOnce', { name: row.jobName }))
-    .then(function () {
-      return runJob(row.jobId!, row.jobGroup!)
-    })
-    .then(() => {
+  void guardOneOffAction(
+    `run:${row.jobId}`,
+    () => modal.confirm(t('job.tip.confirmRunOnce', { name: row.jobName })),
+    async () => {
+      await runJob(row.jobId!, row.jobGroup!)
       modal.msgSuccess(t('job.tip.runOnceSuccess'))
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 /** 任务详细信息 */
@@ -575,16 +585,15 @@ function submitForm() {
 /** 删除按钮操作 */
 function handleDelete(row?: SysJob) {
   const jobIds = row?.jobId || ids.value
-  modal
-    .confirm(t('job.tip.confirmDelete', { ids: jobIds }))
-    .then(function () {
-      return delJob(jobIds)
-    })
-    .then(() => {
+  void guardOneOffAction(
+    `del:${jobIds}`,
+    () => modal.confirm(t('job.tip.confirmDelete', { ids: jobIds })),
+    async () => {
+      await delJob(jobIds)
       getList()
       modal.msgSuccess(t('common.deleteSuccess'))
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 getList()

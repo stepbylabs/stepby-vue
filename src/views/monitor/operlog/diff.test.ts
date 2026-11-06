@@ -20,44 +20,51 @@ describe('formatDiffValue', () => {
   })
 })
 
-describe('parseOperDiff（服务端权威 diff）', () => {
-  it('空/非法/非数组 → []', () => {
-    expect(parseOperDiff(undefined)).toEqual([])
-    expect(parseOperDiff('')).toEqual([])
-    expect(parseOperDiff(null)).toEqual([])
-    expect(parseOperDiff('not json')).toEqual([])
-    expect(parseOperDiff('{"field":"x"}')).toEqual([])
+describe('parseOperDiff（服务端权威 diff 的三态结局）', () => {
+  it('字段缺失 → absent（这才是允许回退启发式的那一态）', () => {
+    expect(parseOperDiff(undefined)).toEqual({ outcome: 'absent', items: [] })
+    expect(parseOperDiff('')).toEqual({ outcome: 'absent', items: [] })
+    expect(parseOperDiff(null)).toEqual({ outcome: 'absent', items: [] })
   })
-  it('正常数组 → DiffItem[]，old/new 格式化', () => {
+  it('坏 JSON / 非数组 → unreadable，不得读成"没有差异"', () => {
+    expect(parseOperDiff('not json')).toEqual({ outcome: 'unreadable', items: [] })
+    expect(parseOperDiff('{"field":"x"}')).toEqual({ outcome: 'unreadable', items: [] })
+  })
+  it('空数组 → authoritative（服务端的正向结论：确认无字段变化）', () => {
+    expect(parseOperDiff('[]')).toEqual({ outcome: 'authoritative', items: [] })
+  })
+  it('数组非空却一条都读不出来 → unreadable（后端写坏了形状）', () => {
+    expect(parseOperDiff('[{"old":"a","new":"b"}]').outcome).toBe('unreadable')
+    expect(parseOperDiff('[1,2,3]').outcome).toBe('unreadable')
+  })
+  it('正常数组 → authoritative，old/new 格式化', () => {
     const raw = JSON.stringify([
       { field: 'noticeTitle', old: '旧标题', new: '新标题' },
       { field: 'status', old: '0', new: '1' },
       { field: 'orderNum', old: 1, new: 2 }
     ])
-    const list = parseOperDiff(raw)
-    expect(list).toHaveLength(3)
-    expect(list[0]).toEqual({
+    const result = parseOperDiff(raw)
+    expect(result.outcome).toBe('authoritative')
+    expect(result.items).toHaveLength(3)
+    expect(result.items[0]).toEqual({
       field: 'noticeTitle',
       oldVal: '旧标题',
       newVal: '新标题',
       changed: true
     })
-    expect(list[2].oldVal).toBe('1')
-    expect(list[2].newVal).toBe('2')
+    expect(result.items[2].oldVal).toBe('1')
+    expect(result.items[2].newVal).toBe('2')
   })
-  it('空数组 → []', () => {
-    expect(parseOperDiff('[]')).toEqual([])
-  })
-  it('跳过缺失 field 的条目', () => {
+  it('跳过缺失 field 的条目（只要还剩一条就是 authoritative）', () => {
     const raw = JSON.stringify([
       { old: 'a', new: 'b' },
       { field: 'x', old: 'a', new: 'b' }
     ])
-    expect(parseOperDiff(raw)).toHaveLength(1)
+    expect(parseOperDiff(raw).items).toHaveLength(1)
   })
   it('敏感字段脱敏值原样展示', () => {
     const raw = JSON.stringify([{ field: 'password', old: '***', new: '***' }])
-    const list = parseOperDiff(raw)
+    const list = parseOperDiff(raw).items
     expect(list[0].oldVal).toBe('***')
     expect(list[0].newVal).toBe('***')
     expect(list[0].changed).toBe(false)

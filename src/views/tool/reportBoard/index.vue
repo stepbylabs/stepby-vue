@@ -53,10 +53,10 @@
         />
 
         <template v-if="editing">
-          <el-button type="primary" icon="Plus" @click="openAddDialog">
+          <el-button type="primary" icon="Plus" :disabled="configUnreadable" @click="openAddDialog">
             {{ t('reportBoard.addCard') }}
           </el-button>
-          <el-button type="success" icon="Check" :disabled="!activeBoard" @click="saveBoard">
+          <el-button type="success" icon="Check" :disabled="!activeBoard || configUnreadable" @click="saveBoard">
             {{ t('reportBoard.save') }}
           </el-button>
         </template>
@@ -79,6 +79,24 @@
     <el-card v-else-if="!activeBoard" shadow="never">
       <el-empty :description="t('reportBoard.noBoard')" />
     </el-card>
+
+    <!--
+      配置「读不出来」是第三种状态（b157）：后端这一行的 config 列不是本服务写得出的内容
+      （改库 / schema 演进 / 历史脏行）。它既不是"没有看板"也不是"看板没有卡片"——
+      后两者的工作副本恰好也是空的，而这里的空是"没读出来"的空。
+      此时保存会把库里原本还能救的配置覆盖成空布局（不可逆），所以只给重试与删除出口。
+    -->
+    <el-alert
+      v-else-if="configUnreadable"
+      type="error"
+      :closable="false"
+      show-icon
+      class="mb-2"
+      :title="t('reportBoard.configUnreadable')"
+    >
+      <p class="mb-2 text-sm">{{ t('reportBoard.configUnreadableHint') }}</p>
+      <el-button link type="primary" @click="loadPage">{{ t('common.retry') }}</el-button>
+    </el-alert>
 
     <!-- 卡片网格（Tailwind 2 列网格，尺寸由 config.size 控制 1x1/2x1/2x2） -->
     <div v-else-if="config.cards.length" class="grid grid-cols-2 gap-4 auto-rows-[240px]">
@@ -232,6 +250,19 @@ const boards = ref<BoardVo[]>([])
 const activeId = ref<number | null>(null)
 /** 当前看板（选中项） */
 const activeBoard = computed(() => boards.value.find((b: BoardVo) => b.id === activeId.value) ?? null)
+/**
+ * 当前看板的 config 列**读不出来**（b157）：后端给出 `null`，或客户端解析出的形状不是配置。
+ *
+ * 与 `config.cards.length === 0`（真的没有卡片）必须分开：前者的工作副本是"没读出来"的空，
+ * 保存它等于把库里原本还能救的配置覆盖成空布局——那是默认值成为下一次不可逆写入的输入。
+ * 取 computed 而不是 ref：这一件事**只由库里那一行的内容决定**，与工作副本、与切换看板的
+ * 时机都无关；手写的标志位必然在某条路径上留下上一块看板的值（b109 的同一条纪律）。
+ */
+const configUnreadable = computed(() => {
+  const board = activeBoard.value
+  if (!board) return false
+  return board.config === null || parseConfig(board.config) === null
+})
 /** 工作副本配置（编辑后需保存才持久化） */
 const config = ref<ReportBoardConfig>({ cards: [] })
 /** 数据源白名单（来自后端 /sources） */
@@ -316,7 +347,9 @@ async function onBoardChange(): Promise<void> {
   const board = activeBoard.value
   if (!board) return
   // 清单数据已含 config，直接取用（避免多一次详情请求）
+  // 读不出来时工作副本只能是空的——`configUnreadable` 由同一行内容派生，页面在那里给出失败态（b157）
   config.value = parseConfig(board.config) ?? { cards: [] }
+  if (configUnreadable.value) return
   await refreshData()
 }
 
@@ -488,7 +521,9 @@ function reasonToI18n(reason: string): string {
 
 /** 保存看板（PUT config 全量覆盖；保存前做与后端一致的强校验） */
 async function saveBoard(): Promise<void> {
-  if (!activeId.value) return
+  // 按钮的 `:disabled` 只是 UI 约定，函数才是安全边界（b133①）：配置读不出来时工作副本必然是
+  // 空的，PUT 又刻意做成"提供 config 即全量覆盖"——放行一次点击就永久改掉库里还能救的那一列。
+  if (!activeId.value || configUnreadable.value) return
   const reason = validateConfig(config.value, allowedKeys())
   if (reason) {
     ElMessage.warning(t(reasonToI18n(reason)))

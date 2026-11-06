@@ -281,6 +281,9 @@ export default {
       phDept: '请输入部门名称',
       createTime: '创建时间'
     },
+    fieldPerm: {
+      hiddenLoadFailed: '字段权限配置读取失败，为避免显示受限字段，列表暂不展示。请重试，或联系管理员确认权限服务状态。'
+    },
     column: {
       id: '用户编号',
       username: '用户名称',
@@ -1075,6 +1078,11 @@ export default {
         status: '状态',
         statusNormal: '正常',
         statusDisabled: '停用',
+        smsTemplateCode: '云端模板编号',
+        phSmsTemplateCode: '如阿里云 SMS_12345678、腾讯云 100001',
+        smsTemplateCodeTip:
+          '仅当所选渠道的类型为短信、且渠道配置里声明了阿里云或腾讯云时生效：发送时用该编号调用云厂商模板，参数由模板正文里的变量占位组装。其他渠道留空即可；编辑时清空表示显式取消该编号。',
+        channelLoadFailed: '渠道列表加载失败：下拉里现在没有任何渠道，但这不代表平台没有渠道。请先重试再保存。',
         templateSubject: '模板主题',
         phTemplateSubject: '请输入模板主题',
         templateContent: '模板内容',
@@ -1395,6 +1403,9 @@ export default {
       subscribedEvents: '订阅事件',
       phSubscribedEvents: '请选择要订阅的事件',
       subscribedEventsTip: '选项来自事件目录；留空表示订阅全部事件',
+      subscribedDirty:
+        '已保存的订阅配置读不出订阅范围（不是合法的事件数组），服务端今天不会向该地址派发任何事件。本次保存不会替你改成「订阅全部」：选定事件后保存即可修复，或勾选下面一项显式改为订阅全部。',
+      subscribedDirtyConfirm: '显式改为订阅全部（保存后开始接收所有目录事件）',
       targetUrl: '目标 URL',
       phTargetUrl: '请输入出站目标 URL，如 https://example.com/hook',
       secret: '签名密钥',
@@ -1803,6 +1814,12 @@ export default {
     condValue: '值',
     graphInvalid: '流程图校验未通过，请按错误清单修正',
     codeNameRequired: '编码与名称必填',
+    graphUnreadable: '这一版流程的图数据读不出来：画布显示为空，但「空」不代表原存储就是空流程',
+    graphUnreadableConfirm: '确认后用标准骨架（开始 → 审批 → 结束）重建画布，保存将替换库中无法解析的原图',
+    graphUnreadableSeeded: '画布已按标准骨架重建：请补齐审批人与连线后再保存，原图内容无法找回',
+    graphUnreadableBlocked: '图数据读不出来，已禁止保存；如需重建这一版流程，请在上方显式勾选确认',
+    diffGraphUnreadable:
+      '无法对比：版本 {ids} 的图数据读不出来，这不代表两个版本一致。请先修复其存储内容，或在该版本的设计器里确认后重画',
     // 流程图前端校验消息：flowGraph.ts 是纯函数（无 i18n 上下文），只产出 key + 参数，由渲染端 t() 翻译
     validate: {
       nodesEmpty: 'nodes 不能为空',

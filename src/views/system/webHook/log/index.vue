@@ -269,6 +269,7 @@ import { addDateRange } from '@/utils/stepby'
 import type { WebHookLogQueryParams } from '@/types/api/system/webHook'
 import type { FormInstance } from 'element-plus'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 
 const { t, te } = useI18n()
 
@@ -400,16 +401,26 @@ function handleClean() {
     })
 }
 
-/** 重试按钮操作 */
+/**
+ * 重试按钮操作
+ *
+ * 同步互斥走 useRowActionGuard 单一实现（b157 项 8）：`modal\n  .confirm(...)` 之后才出网，
+ * 确认框在途时页面没有闸（同页「清空」有 `cleanLoading`，这一支一个都没有）。
+ * 重试是**向第三方真实投递**的动作，连点两次就是同一个事件投两遍 —— 对端收到两条回调，
+ * 而我们这边第二次通常只落在 `data.failed`，用户完全看不出已经重复投递过。
+ */
+const { guarded: guardRetry } = useRowActionGuard<string>()
+
 function handleRetry() {
-  modal
-    .confirm(t('webHook.log.tip.confirmRetry', { ids: ids.value }))
-    .then(() => retryWebHookLog(ids.value))
-    .then(() => {
+  void guardRetry(
+    `retry:${ids.value}`,
+    () => modal.confirm(t('webHook.log.tip.confirmRetry', { ids: ids.value })),
+    async () => {
+      await retryWebHookLog(ids.value)
       modal.msgSuccess(t('webHook.log.retrySuccess'))
       getList()
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 /** 导出按钮操作 */

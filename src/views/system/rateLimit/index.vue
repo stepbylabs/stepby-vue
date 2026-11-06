@@ -333,21 +333,28 @@ function handleUpdate(row?: SysRateLimit) {
     .catch(() => {})
 }
 
-/** 删除按钮操作（确认文案以 join 后字符串插值，保持原有展示格式） */
+/**
+ * 删除按钮操作（确认文案以 join 后字符串插值，保持原有展示格式）
+ *
+ * 同步互斥走 useRowActionGuard 单一实现（b157 项 8）：改造前占位的只有 `.then` 里的
+ * `multiple.value = true` —— 那既在弹框**之后**、又不是在途标志（它只描述"当前没选中行"），
+ * 连点两次于是弹两个框、各删一遍，第二次落在服务端 4xx。
+ */
+const { guarded: guardRateLimitDelete } = useRowActionGuard<string>()
+
 function handleDelete(row?: SysRateLimit) {
   const delIds = row ? row.id : ids.value.join(',')
-  modal
-    .confirm(t('rateLimit.tip.confirmDelete', { ids: delIds }))
-    .then(function () {
-      return delRateLimit(delIds)
-    })
-    .then(() => {
+  void guardRateLimitDelete(
+    `del:${delIds}`,
+    () => modal.confirm(t('rateLimit.tip.confirmDelete', { ids: delIds })),
+    async () => {
+      await delRateLimit(delIds)
       getList()
       modal.msgSuccess(t('common.deleteSuccess'))
       ids.value = []
       multiple.value = true
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 /** 启用状态变更 */

@@ -208,6 +208,7 @@ import type { SysBackupLog, BackupLogQueryParams } from '@/api/system/backup'
 import { addDateRange } from '@/utils/stepby'
 import { formatFileSize } from '@/utils'
 import modal from '@/plugins/modal'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
@@ -220,14 +221,10 @@ const { t } = useI18n()
 const queryRef = useTemplateRef('queryRef')
 const userStore = useUserStore()
 
-const creating = ref(false)
 const selfExporting = ref(false)
 const downloadingIds = ref<number[]>([])
-// 恢复是分钟级同步操作（后端硬超时 300s）：用单值而不是布尔，既能给被恢复那一行
-// 挂 loading，又能据此禁用全部写操作——恢复期间删掉正在被读的备份文件，
-// 或并发再点一次恢复（服务端会回「恢复进行中」），都是纯自伤。
-const restoringId = ref<number | null>(null)
-const restoring = computed(() => restoringId.value !== null)
+// `creating` / `restoringId` / `restoring` 三者一律由 `useRowActionGuard` 的在途键派生
+// （见下方「备份三条不可逆动作的同步互斥」）——页面不再另持一份"这件事在飞"的真相。
 const dateRange = ref<string[]>([])
 
 const queryParams = ref<BackupLogQueryParams>({
@@ -281,25 +278,48 @@ function resetQuery() {
   handleQuery()
 }
 
+/**
+ * 备份三条不可逆动作的同步互斥（b157 项 8）
+ *
+ * 立项取证：三个处理器原先都在**弹框之后**才占位——
+ * ① `handleCreate` 的 `creating.value = true` 排在 `.then` 里，
+ * ② `handleRestore` 只有 `if (restoring.value) return` 这一句"读而不写"的早退，而
+ * `restoring` 是由 `restoringId` 派生的 computed、`restoringId` 同样排在确认之后才置位，
+ * ③ `handleDelete` 一个标志都没有。
+ * 于是确认框在途的那几秒里，`:disabled="restoring"` 与 `:loading="creating"` 全是 false，
+ * 连点两次 ⇒ 两个框、两遍动作：**两次备份 = 两份文件与两行日志**，
+ * **两次恢复 = 后一次把前一次的结果又覆盖掉**，删除第二次落在服务端 4xx。
+ * 键按"动作 + 目标"命名。**在途状态只有一份**（b157 项 8 收口）：`creating` / `restoringId` /
+ * `restoring` 全部由守卫的 `runningIds` 派生，页面不再自持 ref + `try/finally` 复位——
+ * 那份"第二真相"正是 `asyncApiRejection.guard` 判红的形状（没有 catch 的 `try/finally`
+ * 在失败时会让拒绝逸出），而守卫的 `finally` 本来就在无条件摘键。
+ *
+ * 恢复单独用一个 `<number>` 实例：键就是被恢复那一行的 `backupId`，于是"哪一行在恢复"
+ * 与"有没有恢复在途"由同一个数组派生，不需要把 id 编进字符串再解回来。
+ */
+const logActionFailure = (key: string | number, e: unknown) => {
+  if (import.meta.env.DEV) console.error('[backup] 动作失败:', key, e)
+}
+const { runningIds: backupRunning, guarded: guardBackupAction } = useRowActionGuard<string>(logActionFailure)
+const { runningIds: restoreRunning, guarded: guardRestore } = useRowActionGuard<number>(logActionFailure)
+/** 「创建备份」按钮的在途态（同一实例也管删除，故按键取而不是看长度） */
+const creating = computed(() => backupRunning.value.includes('create'))
+// 恢复是分钟级同步操作（后端硬超时 300s）：用单值而不是布尔，既能给被恢复那一行
+// 挂 loading，又能据此禁用全部写操作——恢复期间删掉正在被读的备份文件，
+// 或并发再点一次恢复（服务端会回「恢复进行中」），都是纯自伤。
+const restoringId = computed(() => restoreRunning.value[0] ?? null)
+const restoring = computed(() => restoreRunning.value.length > 0)
+
 function handleCreate() {
-  modal
-    .confirm(t('backup.tip.confirmCreate'))
-    .then(() => {
-      creating.value = true
-      return createBackup()
-    })
-    .then((_res: unknown) => {
+  void guardBackupAction(
+    'create',
+    () => modal.confirm(t('backup.tip.confirmCreate')),
+    async () => {
+      await createBackup()
       modal.msgSuccess(t('backup.tip.backupSuccess'))
       getList()
-    })
-    .catch((err: unknown) => {
-      if (err !== 'cancel' && err !== 'close') {
-        if (import.meta.env.DEV) console.error('Backup failed:', err)
-      }
-    })
-    .finally(() => {
-      creating.value = false
-    })
+    }
+  )
 }
 
 /**
@@ -343,14 +363,11 @@ async function handleSelfExport() {
  * （点下去才 403/404，或者看到已删除的菜单）。全屏 loading 文案即提示，不需要 sleep。
  */
 function handleRestore(row: SysBackupLog) {
-  if (restoring.value) return
-  modal
-    .confirm(t('backup.tip.confirmRestore', { name: row.fileName }))
-    .then(() => {
-      restoringId.value = row.backupId
-      return restoreBackup(row.backupId)
-    })
-    .then(() => {
+  void guardRestore(
+    row.backupId,
+    () => modal.confirm(t('backup.tip.confirmRestore', { name: row.fileName })),
+    async () => {
+      await restoreBackup(row.backupId)
       modal.msgSuccess(t('backup.tip.restoreSuccess'))
       const loading = ElLoading.service({
         lock: true,
@@ -362,15 +379,8 @@ function handleRestore(row: SysBackupLog) {
         loading.close()
         goLogin()
       })
-    })
-    .catch((err: unknown) => {
-      if (err !== 'cancel' && err !== 'close') {
-        if (import.meta.env.DEV) console.error('Restore failed:', err)
-      }
-    })
-    .finally(() => {
-      restoringId.value = null
-    })
+    }
+  )
 }
 
 /**
@@ -403,16 +413,15 @@ function handleDownload(row: SysBackupLog) {
 function handleDelete(row?: SysBackupLog) {
   const deleteIds = row ? [row.backupId] : ids.value
   if (!deleteIds.length) return
-  modal
-    .confirm(t('backup.tip.confirmDelete', { count: deleteIds.length }))
-    .then(() => {
-      return delBackup(deleteIds.join(',') as unknown as number)
-    })
-    .then(() => {
+  void guardBackupAction(
+    `del:${deleteIds.join(',')}`,
+    () => modal.confirm(t('backup.tip.confirmDelete', { count: deleteIds.length })),
+    async () => {
+      await delBackup(deleteIds.join(',') as unknown as number)
       modal.msgSuccess(t('common.deleteSuccess'))
       getList()
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 getList()

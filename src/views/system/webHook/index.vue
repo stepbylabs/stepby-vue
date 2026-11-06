@@ -269,6 +269,21 @@
             >
               <el-option v-for="opt in eventCatalogOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
             </el-select>
+            <!-- b157：库里存的是"读不出订阅范围"的形态时，不得显示成"订阅全部"（后端今天是一条都不派发），
+                 也不得在下一次保存里替用户把它改成"全部都发"——默认不触碰这一列，要改必须由下面的显式勾选发起 -->
+            <div
+              v-if="subscribedDirty"
+              class="mt-1 text-xs text-[var(--el-color-warning)]"
+              data-test="subscribed-dirty"
+            >
+              <div>{{ t('webHook.form.subscribedDirty') }}</div>
+              <!-- 不走 v-model：EP 把 checkbox 的 modelValue 声明成 CheckboxValueType
+                   （string|number|boolean），v-model 到布尔 ref 上会让 vue-tsc 在写入方向
+                   报 TS2322（本仓已有 12 处同款债，清债属 N-151-B 另批）。新写的站点不再加债。 -->
+              <el-checkbox :model-value="subscribedAllConfirmed" class="mt-1" @change="setSubscribedAllConfirmed">
+                {{ t('webHook.form.subscribedDirtyConfirm') }}
+              </el-checkbox>
+            </div>
             <div v-if="eventCatalogLoadError" class="mt-1 text-xs text-[var(--el-color-danger)]">
               {{ t('webHook.eventCatalog.loadFail') }}
               <el-button link type="primary" size="small" @click="loadEventOptionsFull">
@@ -436,6 +451,7 @@ import { useCrudTable } from '@/composables/useCrudTable'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import EventCatalogSection from './EventCatalogSection.vue'
+import { decideSubscribedPayload, parseSubscribedEvents } from '@/utils/webhookSubscription'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import modal from '@/plugins/modal'
 import { useRouter } from 'vue-router'
@@ -579,30 +595,46 @@ void isMobileFilter
 // 表单内订阅事件目录键（数组；空 = 订阅全部）。
 // 方案 C：旧 eventTypes 表单数组已随输入框移除，订阅只经新字段提交
 const formSubscribedEvents = ref<string[]>([])
+/** 库里的订阅配置"读不出来"（非空但不是字符串数组）——不得显示成"订阅全部" */
+const subscribedDirty = ref(false)
+/** 脏数据下用户显式勾选"就是要改为订阅全部"；没勾选时保存不触碰这一列 */
+const subscribedAllConfirmed = ref(false)
+
+/**
+ * 勾选框写回：EP 给的是 `CheckboxValueType`，这里只认 `true`。
+ *
+ * 方向取"非 true ⇒ 未确认"是刻意的：未确认 = 保存时不触碰 `subscribedEvents` 这一列，
+ * 于是任何没想到的载荷形状都落在**不改数据**那一侧（与决策表的 `keep` 档同向）。
+ */
+function setSubscribedAllConfirmed(value: unknown) {
+  subscribedAllConfirmed.value = value === true
+}
 
 // 打开对话框时同步订阅事件数组，并确保目录下拉可用
 function onFormDialogOpen() {
-  formSubscribedEvents.value = parseSubscribedEvents(form.value.subscribedEvents)
+  const facts = parseSubscribedEvents(form.value.subscribedEvents)
+  formSubscribedEvents.value = facts.values
+  subscribedDirty.value = facts.dirty
+  subscribedAllConfirmed.value = false
   loadEventOptionsFull()
-}
-
-/** 解析后端 subscribed_events（JSON 数组串；数组形态直接用）；失败/为空回退为空数组（= 订阅全部） */
-function parseSubscribedEvents(value: string | string[] | null | undefined): string[] {
-  if (!value) return []
-  if (Array.isArray(value)) return value.map(String)
-  try {
-    const parsed = JSON.parse(value)
-    return Array.isArray(parsed) ? parsed.map(String) : []
-  } catch {
-    return []
-  }
 }
 
 // 提交前处理：订阅事件键以**数组形态**只写新字段 subscribedEvents（空数组 = 订阅全部，
 // 后端归一为 NULL）；旧字段 eventTypes 不再由前端提交（后端保留兼容转换，供存量调用方）。
 // 编辑时 secret 留空表示不改变。
 function submitForm() {
-  form.value.subscribedEvents = formSubscribedEvents.value
+  const decision = decideSubscribedPayload({
+    dirty: subscribedDirty.value,
+    selected: formSubscribedEvents.value,
+    confirmedAll: subscribedAllConfirmed.value
+  })
+  if (decision === 'keep') {
+    // 读不出来、且这次没有表达任何新的订阅意图 ⇒ 不发送这个字段，后端 edit 的 None 分支保持现值。
+    // 发空数组是**扩大**出站面：空数组在本页语义里 = 订阅全部，而库里那条脏值今天是一条都不派发。
+    delete (form.value as { subscribedEvents?: string[] }).subscribedEvents
+  } else {
+    form.value.subscribedEvents = decision
+  }
   const f = form.value as { secret?: string | null }
   if (form.value.id != null && !f.secret) {
     f.secret = undefined

@@ -283,18 +283,28 @@ function resetQuery() {
   baseResetQuery()
 }
 
+/**
+ * 单行强退的同步互斥（b157 项 8）
+ *
+ * 与下面的批量强退同形：改造前是 `modal\n  .confirm(...).then(() => forceLogout(tokenId))`，
+ * 确认框在途时没有任何在途标志，连点两次会弹两个框、各撤一遍。第二次撤销的会话已在第一批
+ * 被吊销 ⇒ 落在 `data.failed` / 4xx，而用户看到的是"这句操作失败了"。
+ */
+const { guarded: guardForceLogout } = useRowActionGuard<string>((key, e) => {
+  if (import.meta.env.DEV) console.error('[online] force logout failed:', key, e)
+})
+
 /** 强退按钮操作 */
 function handleForceLogout(row: SysUserOnline) {
-  modal
-    .confirm(t('online.tip.confirmForceLogout', { name: row.userName }))
-    .then(function () {
-      return forceLogout(row.tokenId!)
-    })
-    .then(() => {
+  void guardForceLogout(
+    row.tokenId!,
+    () => modal.confirm(t('online.tip.confirmForceLogout', { name: row.userName })),
+    async () => {
+      await forceLogout(row.tokenId!)
       getList()
       modal.msgSuccess(t('common.deleteSuccess'))
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 /** 多选变化（批量强退用） */

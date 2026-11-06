@@ -164,8 +164,28 @@
           </div>
           <div class="diff-body py-2">
             <Transition mode="out-in" name="fade">
-              <div v-if="diffList.length === 0" key="empty" class="diff-empty text-center text-text-secondary p-4">
-                {{ t('operlog.detail.noDiff') }}
+              <el-alert
+                v-if="diffUnreadable"
+                key="unreadable"
+                class="mx-4"
+                type="error"
+                show-icon
+                :closable="false"
+                :title="t('operlog.detail.diffUnreadable')"
+              />
+              <div
+                v-else-if="diffList.length === 0 && diffResult.outcome === 'authoritative'"
+                key="emptyConfirmed"
+                class="diff-empty text-center text-text-secondary p-4"
+              >
+                {{ t('operlog.detail.noDiffConfirmed') }}
+              </div>
+              <div
+                v-else-if="diffList.length === 0"
+                key="emptyHeuristic"
+                class="diff-empty text-center text-text-secondary p-4"
+              >
+                {{ t('operlog.detail.noDiffHeuristic') }}
               </div>
               <div v-else key="diff" class="diff-list flex flex-col gap-2">
                 <div
@@ -273,14 +293,17 @@ const showDiff = computed(() => {
 })
 
 // 优先使用服务端权威的字段级差异（oper_diff）；无该字段的历史日志回退到启发式对比
+const diffResult = computed(() => parseOperDiff(form.value.operDiff))
 const diffList = computed<DiffItem[]>(() => {
   if (!showDiff.value) return []
-  const serverDiff = parseOperDiff(form.value.operDiff)
-  if (serverDiff.length > 0) return serverDiff
-  // oper_diff 存在但为空数组：说明服务端已确认无字段变化，直接返回空，不再回退启发式
-  if (form.value.operDiff) return []
+  const { outcome, items } = diffResult.value
+  if (outcome === 'authoritative') return items
+  // 读不出来时**不得**回退启发式：启发式比的是 operParam 与 jsonResult，
+  // 拿它冒充"权威差异"会把"数据坏了"显示成"大概改了这些"——两句话都是假的
+  if (outcome === 'unreadable') return []
   return heuristicDiff(form.value.operParam, form.value.jsonResult)
 })
+const diffUnreadable = computed(() => showDiff.value && diffResult.value.outcome === 'unreadable')
 </script>
 
 <style scoped>

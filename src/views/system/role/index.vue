@@ -815,8 +815,15 @@ const fieldPermTableKey = FIELD_PERM_TABLE_KEY
 const openFieldPerm = ref<boolean>(false)
 /** 矩阵加载态 */
 const fieldPermLoading = ref<boolean>(false)
-/** 保存按钮独立 loading，防重复提交 */
-const fieldPermSaving = ref<boolean>(false)
+/**
+ * 保存按钮的在途态：**只有 `fieldPermRunning` 这一份**（b157 项 8 收口）。
+ *
+ * 页面再自持一个 ref 就必须靠 `try { await api() } finally { flag = false }` 复位，而那正是
+ * `asyncApiRejection.guard` 判红的形状——没有 catch 的 `try/finally` 在失败时让拒绝逸出，
+ * 结局是「点了确定，对话框没了、什么都没保存」。守卫的 `finally` 本来就无条件摘键，这里只消费它。
+ */
+const { runningIds: fieldPermRunning, guarded: guardFieldPermSave } = useRowActionGuard<number>()
+const fieldPermSaving = computed<boolean>(() => fieldPermRunning.value.length > 0)
 /** 当前操作的目标角色（矩阵标题 + 保存参数） */
 const fieldPermRole = ref<SysRole | undefined>(undefined)
 /** 勾选状态映射（fieldKey → 是否勾选隐藏），来自后端 hidden 态初始化 */
@@ -870,7 +877,15 @@ function handleFieldPermCheck(fieldKey: string, val: unknown) {
   fieldPermChecked.value[fieldKey] = val === true
 }
 
-/** 保存字段权限：全量覆盖，二次确认影响范围（该角色所有用户的列表可见性） */
+/**
+ * 保存字段权限：全量覆盖，二次确认影响范围（该角色所有用户的列表可见性）
+ *
+ * 同步互斥走 useRowActionGuard 单一实现（b157 项 8）：改造前 `fieldPermSaving.value = true`
+ * 排在 `modal\n  .confirm(...)` 的 `.then` 里 ⇒ 确认框在途那几秒按钮既不 loading 也没闸，
+ * 连点两次弹两个框。这一族是**全量覆盖**写（`hiddenFields` 整组替换），两次提交的载荷
+ * 来自同一张矩阵所以结果看着"一样"，但第二次会把第一次刚生效的配置再写一遍并再刷一次
+ * 服务端字段权限缓存 —— 而界面上只有一句"保存成功"。失败仍然保持对话框打开可重试。
+ */
 function submitFieldPerm() {
   const roleId = fieldPermRole.value?.roleId
   if (roleId == undefined) return
@@ -878,21 +893,17 @@ function submitFieldPerm() {
     fieldPermFields.value.map((f: FieldPermFieldDef) => f.fieldKey),
     fieldPermChecked.value
   )
-  modal
-    .confirm(t('role.fieldPerm.confirmSave'))
-    .then(() => {
-      fieldPermSaving.value = true
-      saveFieldPerm(roleId, fieldPermTableKey, { hiddenFields })
-        .then(() => {
-          modal.msgSuccess(t('role.fieldPerm.saveSuccess'))
-          openFieldPerm.value = false
-        })
-        .catch(() => {}) // 保存失败由全局拦截器提示，保持对话框打开可重试
-        .finally(() => {
-          fieldPermSaving.value = false
-        })
-    })
-    .catch(() => {}) // 用户取消二次确认
+  void guardFieldPermSave(
+    roleId,
+    () => modal.confirm(t('role.fieldPerm.confirmSave')),
+    async () => {
+      // 保存失败由全局拦截器提示，对话框保持打开可重试（b133：失败态不得静默关窗）；
+      // 在途标志由守卫的 runningIds 派生，失败时守卫的 finally 照样摘键，无需页面复位。
+      await saveFieldPerm(roleId, fieldPermTableKey, { hiddenFields })
+      modal.msgSuccess(t('role.fieldPerm.saveSuccess'))
+      openFieldPerm.value = false
+    }
+  )
 }
 
 getList()

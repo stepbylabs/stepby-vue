@@ -369,15 +369,24 @@ function submitSubForm() {
   })
 }
 
+/**
+ * 子报表删除的同步互斥（b157 项 8）
+ *
+ * 改造前 `modal\n  .confirm(...)` 之后才 `delSub`，确认框在途时页面没有在途标志 ⇒ 连点两次
+ * 弹两个框、各删一遍，第二次落在服务端 4xx（用户在一件已经成功的删除后面看到一条错误）。
+ */
+const { guarded: guardSubDelete } = useRowActionGuard<string>()
+
 function handleSubDelete(row: SysReportSub) {
-  modal
-    .confirm(t('report.sub.tip.confirmDelete', { name: row.subName }))
-    .then(() => delSub(row.subId!))
-    .then(() => {
+  void guardSubDelete(
+    `del:${row.subId}`,
+    () => modal.confirm(t('report.sub.tip.confirmDelete', { name: row.subName })),
+    async () => {
+      await delSub(row.subId!)
       modal.msgSuccess(t('common.deleteSuccess'))
       getSubList()
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 /**

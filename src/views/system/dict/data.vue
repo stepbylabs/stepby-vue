@@ -247,6 +247,7 @@ import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { createLatestGuard } from '@/composables/latestRequest'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import useDictStore from '@/store/modules/dict'
 import { optionselect as getDictOptionselect, getType } from '@/api/system/dict/type'
 import { listData, getData, delData, addData, updateData } from '@/api/system/dict/data'
@@ -491,20 +492,28 @@ function submitForm() {
   })
 }
 
-/** 删除按钮操作 */
+/**
+ * 删除按钮操作
+ *
+ * 同步互斥走 useRowActionGuard 单一实现（b157 项 8）：改造前 `modal\n  .confirm(...)`
+ * 之后才 `delData`，确认框在途时界面上没有在途标志 ⇒ 连点两次弹两个框、各删一遍，
+ * 第二次落在服务端 4xx；而 `removeDict()` 也会被多跑一次（字典缓存二次失效 = 下一屏
+ * 每个用到该字典的页面各多打一次取数请求）。
+ */
+const { guarded: guardDictDataDelete } = useRowActionGuard<string>()
+
 function handleDelete(row?: SysDictData) {
   const dictCodes = row?.dictCode || ids.value
-  modal
-    .confirm(t('common.confirmDelete', { ids: dictCodes }))
-    .then(function () {
-      return delData(dictCodes)
-    })
-    .then(() => {
+  void guardDictDataDelete(
+    `del:${dictCodes}`,
+    () => modal.confirm(t('common.confirmDelete', { ids: dictCodes })),
+    async () => {
+      await delData(dictCodes)
       getList()
       modal.msgSuccess(t('common.deleteSuccess'))
       useDictStore().removeDict(queryParams.value.dictType!)
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 /** 导出按钮操作（由 useExport 提供） */

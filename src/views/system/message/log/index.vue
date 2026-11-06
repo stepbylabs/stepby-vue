@@ -224,12 +224,12 @@ import { applySortChange, type SortEffect } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import { listSendLog, delSendLog, cleanSendLog, retrySendLog, markPendingSendLog } from '@/api/system/msg'
 import type { SysMsgSendLog, SendLogQueryParams } from '@/types/api/system/msg'
-import type { AjaxResult } from '@/types'
 import type { FormInstance } from 'element-plus'
 import modal from '@/plugins/modal'
 import { addDateRange } from '@/utils/stepby'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 
 const { t } = useI18n()
 const queryRefRef = useTemplateRef('queryRef')
@@ -320,33 +320,43 @@ function handleSortChange(column: { prop: string | null; order: string | null })
   getList()
 }
 
+/**
+ * 清空 / 单条重试 / 批量标记待重试的同步互斥（b157 项 8）
+ *
+ * 立项取证：三个处理器原先都写成 `modal\n  .confirm(...).then(() => 出网)`，确认框在途时
+ * 页面**一个在途标志都没有** ⇒ 连点两次弹两个框、各做一遍。这里的代价比"第二次报 4xx"更重：
+ * **重试会把同一条消息真的再投递一次**（收件人收到两封），批量标记第二次的 `data`
+ * 会变成 0 而弹一句"已交回 0 条"。键取"动作 + 目标"，不同行互不阻塞。
+ */
+const { guarded: guardMsgLogAction } = useRowActionGuard<string>((key, e) => {
+  if (import.meta.env.DEV) console.error('[MsgLog] 动作失败:', key, e)
+})
+
 /** 清空 */
 function handleClean(): void {
-  modal
-    .confirm(t('msg.log.tip.confirmClean'))
-    .then(() => cleanSendLog())
-    .then(() => {
+  void guardMsgLogAction(
+    'clean',
+    () => modal.confirm(t('msg.log.tip.confirmClean')),
+    async () => {
+      await cleanSendLog()
       getList()
       modal.msgSuccess(t('msg.log.cleanSuccess'))
-    })
-    .catch((e: unknown) => {
-      if (import.meta.env.DEV && e instanceof Error) console.error('[MsgLog] clean:', e)
-    })
+    }
+  )
 }
 
 /** 单条重试（仅状态 待重试/失败） */
 function handleRetry(row: SysMsgSendLog): void {
   if (row.status === '0' || !row.logId) return
-  modal
-    .confirm(t('msg.log.tip.confirmRetry', { logId: row.logId }))
-    .then(() => retrySendLog(row.logId as number))
-    .then(() => {
+  void guardMsgLogAction(
+    `retry:${row.logId}`,
+    () => modal.confirm(t('msg.log.tip.confirmRetry', { logId: row.logId })),
+    async () => {
+      await retrySendLog(row.logId as number)
       modal.msgSuccess(t('msg.log.retrySuccess'))
       getList()
-    })
-    .catch((e: unknown) => {
-      if (import.meta.env.DEV && e instanceof Error) console.error('[MsgLog] retry:', e)
-    })
+    }
+  )
 }
 
 /** 批量标记待重试：把选中记录交回重试队列（后端仅改判 status='1' 的失败终态行） */
@@ -355,17 +365,16 @@ function handleMarkPending(): void {
     (x: string | number) => x !== '' && x !== null && x !== undefined
   )
   if (!selected.length) return
-  modal
-    .confirm(t('msg.log.tip.confirmMarkPending', { count: selected.length }))
-    .then(() => markPendingSendLog(selected.join(',')))
-    .then((res: AjaxResult<number>) => {
+  void guardMsgLogAction(
+    `pending:${selected.join(',')}`,
+    () => modal.confirm(t('msg.log.tip.confirmMarkPending', { count: selected.length })),
+    async () => {
+      const res = await markPendingSendLog(selected.join(','))
       // data = 真正交回队列的条数：混选成功记录时该值小于选中数，必须如实提示
       modal.msgSuccess(t('msg.log.markPendingSuccess', { count: Number(res?.data ?? 0) }))
       getList()
-    })
-    .catch((e: unknown) => {
-      if (import.meta.env.DEV && e instanceof Error) console.error('[MsgLog] markPending:', e)
-    })
+    }
+  )
 }
 
 getList()

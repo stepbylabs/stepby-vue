@@ -503,8 +503,11 @@ export default {
       oldValue: 'Old Value',
       newValue: 'New Value',
       errorMsg: 'Error Message',
-      noDiff:
-        'No field-level changes detected for this edit (data unchanged), or the historical log lacks field-level diff data',
+      noDiffConfirmed: 'Confirmed by the server: this edit changed no fields',
+      noDiffHeuristic:
+        'This historical log has no field-level diff record, and no matching field differs between request and response params',
+      diffUnreadable:
+        'The server-side field-level diff could not be parsed, so no diff is shown (compare the params above)',
       empty: '(Empty)',
       noData: '(No data)',
       millisecond: 'ms'

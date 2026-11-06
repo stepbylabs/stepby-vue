@@ -21,11 +21,7 @@ const node = (over: Partial<FlowGraphNode> & { id: string }): FlowGraphNode => (
 
 /** 合法基线图：start → a1 → end */
 const validGraph = (): FlowGraph => ({
-  nodes: [
-    { id: 'start', type: 'start' },
-    node({ id: 'a1' }),
-    { id: 'end', type: 'end' }
-  ],
+  nodes: [{ id: 'start', type: 'start' }, node({ id: 'a1' }), { id: 'end', type: 'end' }],
   edges: [
     { from: 'start', to: 'a1' },
     { from: 'a1', to: 'end' }
@@ -80,7 +76,7 @@ function collectAllBranchKeys(): Set<string> {
   noThreshold.nodes[1] = { ...noThreshold.nodes[1], multi: 'weighted' }
   push(noThreshold)
   const badAction = validGraph()
-  badAction.nodes[1] = { ...badAction.nodes[1], actions: (['delegate', 'hack'] as unknown) as FlowNodeAction[] }
+  badAction.nodes[1] = { ...badAction.nodes[1], actions: ['delegate', 'hack'] as unknown as FlowNodeAction[] }
   push(badAction)
   const ghostEdge = validGraph()
   ghostEdge.edges.push({ from: 'a1', to: 'ghost' })
@@ -155,10 +151,12 @@ describe('validateGraph（对齐后端 flow_graph.rs 白名单）', () => {
     expect(keysOf(validateGraph(noAssignee).errors)).toContain('approveNodeMissingAssignees')
     const badAssignee = validGraph()
     badAssignee.nodes[1] = { ...badAssignee.nodes[1], assignees: ['javascript:alert(1)'] }
-    expect(validateGraph(badAssignee).errors.find((e) => e.key === 'flowDef.validate.assigneeInvalid')?.params).toEqual({
-      id: 'a1',
-      assignee: 'javascript:alert(1)'
-    })
+    expect(validateGraph(badAssignee).errors.find((e) => e.key === 'flowDef.validate.assigneeInvalid')?.params).toEqual(
+      {
+        id: 'a1',
+        assignee: 'javascript:alert(1)'
+      }
+    )
     const noThreshold = validGraph()
     noThreshold.nodes[1] = { ...noThreshold.nodes[1], multi: 'weighted' }
     expect(keysOf(validateGraph(noThreshold).errors)).toContain('weightedMissingThreshold')
@@ -181,7 +179,7 @@ describe('validateGraph（对齐后端 flow_graph.rs 白名单）', () => {
 
   it('动作白名单', () => {
     const g = validGraph()
-    g.nodes[1] = { ...g.nodes[1], actions: (['delegate', 'hack'] as unknown) as FlowNodeAction[] }
+    g.nodes[1] = { ...g.nodes[1], actions: ['delegate', 'hack'] as unknown as FlowNodeAction[] }
     expect(validateGraph(g).errors.find((e) => e.key === 'flowDef.validate.actionNotAllowed')?.params).toEqual({
       id: 'a1',
       action: 'hack'
@@ -223,9 +221,9 @@ describe('validateGraph（对齐后端 flow_graph.rs 白名单）', () => {
     expect(keysOf(validateGraph(noExit).errors)).toContain('endUnreachable')
     const orphan = validGraph()
     orphan.nodes.push(node({ id: 'orphan' }))
-    expect(validateGraph(orphan).errors.find((e) => e.key === 'flowDef.validate.approveNodeUnreachable')?.params).toEqual(
-      { id: 'orphan' }
-    )
+    expect(
+      validateGraph(orphan).errors.find((e) => e.key === 'flowDef.validate.approveNodeUnreachable')?.params
+    ).toEqual({ id: 'orphan' })
   })
 
   it('环检测：DFS 三色（允许汇聚，拒绝环）', () => {
@@ -279,9 +277,9 @@ describe('validateGraph 消息 key 与语言包对账（b71 i18n 治理）', () 
   })
 
   it('语言包 validate.* 里没有 flowGraph.ts 从未产出的死消息', () => {
-    const declared = Object.keys(
-      (pickLocale(zhCN, 'flowDef.validate') ?? {}) as Record<string, unknown>
-    ).map((k) => `flowDef.validate.${k}`)
+    const declared = Object.keys((pickLocale(zhCN, 'flowDef.validate') ?? {}) as Record<string, unknown>).map(
+      (k) => `flowDef.validate.${k}`
+    )
     expect(declared.length).toBeGreaterThan(20)
     const dead = declared.filter((k) => !produced.has(k))
     expect(dead, `未被任何校验分支产出：${dead.join(', ')}`).toEqual([])
@@ -300,10 +298,7 @@ describe('validateGraph 消息 key 与语言包对账（b71 i18n 治理）', () 
     const fs = await import('node:fs')
     const path = await import('node:path')
     const { fileURLToPath } = await import('node:url')
-    const src = fs.readFileSync(
-      path.join(path.dirname(fileURLToPath(import.meta.url)), 'flowGraph.ts'),
-      'utf8'
-    )
+    const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'flowGraph.ts'), 'utf8')
     const chineseLiterals = src
       .split('\n')
       .filter((l) => /errors\.push\(/.test(l) || /push\(`/.test(l))
@@ -313,11 +308,55 @@ describe('validateGraph 消息 key 与语言包对账（b71 i18n 治理）', () 
 })
 
 describe('parseGraphJson / diffGraphs', () => {
-  it('parseGraphJson：非法输入回退空图', () => {
-    expect(parseGraphJson(undefined).nodes).toHaveLength(0)
-    expect(parseGraphJson('not-json').nodes).toHaveLength(0)
-    expect(parseGraphJson('{"nodes":"x"}').nodes).toHaveLength(0)
-    expect(parseGraphJson('{"nodes":[],"edges":[]}').nodes).toHaveLength(0)
+  // 改造前这四支形状（缺值 / 空串 / 非法 JSON / 结构不符 / 真·空流程）在同一个断言里
+  // 全部回退成空图，于是"读不出来"与"这个流程本来就没有节点"在类型层被签成同一件事；
+  // 设计器据此把空画布当现状，一次保存就把原存储覆盖成空流程（b157）。
+  const EMPTY = { graph: { nodes: [], edges: [] }, dirty: false }
+
+  it('parseGraphJson：没存过图是合法的缺省，不得标成读不出来', () => {
+    expect(parseGraphJson(undefined)).toEqual(EMPTY)
+    expect(parseGraphJson(null)).toEqual(EMPTY)
+    expect(parseGraphJson('')).toEqual(EMPTY)
+    expect(parseGraphJson('   ')).toEqual(EMPTY)
+    // 真·空流程（后端校验器会拒绝，但库里可能有历史行）同样是"读得出来且就是空"
+    expect(parseGraphJson('{"nodes":[],"edges":[]}')).toEqual(EMPTY)
+  })
+
+  it('parseGraphJson：有内容而读不出图结构 ⇒ dirty（向报错倾斜，不替它编一个空流程）', () => {
+    for (const raw of [
+      'not-json',
+      '[]',
+      '123',
+      'null',
+      '"abc"',
+      '{}',
+      '{"nodes":"x"}',
+      '{"nodes":[]}',
+      '{"nodes":[],"edges":{}}',
+      '{"nodes":[],"edges":null}'
+    ]) {
+      const facts = parseGraphJson(raw)
+      expect(facts.dirty, `读不出结构的形态必须标 dirty：${raw}`).toBe(true)
+      expect(facts.graph.nodes, `脏档交出的只是空占位：${raw}`).toHaveLength(0)
+    }
+  })
+
+  it('parseGraphJson：合法图照常取出（对照组——上面两支不是"什么都判脏"）', () => {
+    const facts = parseGraphJson('{"nodes":[{"id":"start","type":"start"}],"edges":[{"from":"start","to":"start"}]}')
+    expect(facts.dirty).toBe(false)
+    expect(facts.graph.nodes).toHaveLength(1)
+    expect(facts.graph.edges).toHaveLength(1)
+  })
+
+  it('parseGraphJson：每次调用交出各自独立的数组（脏档不得显示上一条的内容）', () => {
+    const raw = '{"nodes":[{"id":"start","type":"start"}],"edges":[]}'
+    const first = parseGraphJson(raw)
+    first.graph.nodes.push({ id: 'evil', type: 'approve' })
+    first.graph.edges.push({ from: 'start', to: 'evil' })
+    const second = parseGraphJson(raw)
+    expect(second.graph.nodes).toHaveLength(1)
+    expect(second.graph.edges).toHaveLength(0)
+    expect(second.graph.nodes).not.toBe(first.graph.nodes)
   })
 
   it('diffGraphs：节点/边增删改', () => {

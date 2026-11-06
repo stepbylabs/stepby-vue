@@ -502,7 +502,9 @@ export default {
       oldValue: '原值',
       newValue: '新值',
       errorMsg: '异常信息',
-      noDiff: '本次修改未检测到字段级差异（数据未变化），或历史日志缺少字段级差异记录',
+      noDiffConfirmed: '服务端已确认：本次修改没有字段级差异',
+      noDiffHeuristic: '本条历史日志没有字段级差异记录，且请求参数与返回结果之间未检出同名差异字段',
+      diffUnreadable: '服务端的字段级差异数据无法解析，故未展示差异（请对照上方请求参数与返回参数）',
       empty: '（空）',
       noData: '（无数据）',
       millisecond: '毫秒'

@@ -206,6 +206,7 @@ import { listJobLog, delJobLog, cleanJobLog } from '@/api/monitor/jobLog'
 import modal from '@/plugins/modal'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { createLatestGuard } from '@/composables/latestRequest'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import tab from '@/plugins/tab'
 import { download } from '@/utils/request'
 import { addDateRange } from '@/utils/stepby'
@@ -325,18 +326,26 @@ function handleView(row: SysJobLog) {
   form.value = { ...row }
 }
 
+/**
+ * 批量删除的同步互斥（b157 项 8）
+ *
+ * 改造前是 `modal\n  .confirm(...).then(() => delJobLog(ids))`，确认之前界面上没有任何在途标志
+ * （同页的「清空」有 `cleanLoading`，这一支却一个都没有），连点两次会弹两个框、各删一遍，
+ * 第二次通常落在服务端 4xx —— 用户看到的是一条挂在已经成功的删除后面的错误。
+ */
+const { guarded: guardDelete } = useRowActionGuard<string>()
+
 /** 删除按钮操作 */
 function handleDelete() {
-  modal
-    .confirm(t('jobLog.tip.confirmDelete', { ids: ids.value }))
-    .then(function () {
-      return delJobLog(ids.value)
-    })
-    .then(() => {
+  void guardDelete(
+    `del:${ids.value}`,
+    () => modal.confirm(t('jobLog.tip.confirmDelete', { ids: ids.value })),
+    async () => {
+      await delJobLog(ids.value)
       getList()
       modal.msgSuccess(t('common.deleteSuccess'))
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 /** 清空按钮操作 */

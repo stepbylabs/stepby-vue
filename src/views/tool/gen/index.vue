@@ -219,6 +219,7 @@ import { toPositiveInt } from '@/utils/validate'
 import type { GenTable, GenQueryParams } from '@/types/api/tool/gen'
 import type { FormInstance } from 'element-plus'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 
 const route = useRoute()
 const queryRef = useTemplateRef('queryRef')
@@ -350,19 +351,27 @@ function handleGenTable(row?: GenTable) {
   }
 }
 
-/** 同步数据库操作 */
+/**
+ * 同步数据库操作（弹框前同步占闸，b157）
+ *
+ * `synchDb` 会按当前库里的表结构**重写** `gen_table` / `gen_table_column` 的元数据行：
+ * 连点两次就是两次方向相同但彼此覆盖的重写，而第一次的结局（含"表已被别人改过"的后端理由）
+ * 会被第二次的提示顶掉。占闸必须排在弹框**之前**——`:loading` 挡不住，因为第一次点击时
+ * 那个标志还是 `false`。
+ */
+const { guarded: guardSynchDb } = useRowActionGuard<string>()
+
 function handleSynchDb(row: GenTable) {
   const tableName = row.tableName
-  modal
-    .confirm(t('gen.msg.syncConfirm', { name: tableName }))
-    .then(function () {
-      return synchDb(tableName!)
-    })
-    .then(() => {
+  void guardSynchDb(
+    `synch:${tableName}`,
+    () => modal.confirm(t('gen.msg.syncConfirm', { name: tableName })),
+    async () => {
+      await synchDb(tableName!)
       modal.msgSuccess(t('gen.msg.syncSuccess'))
       getList() // R12：同步后刷新列表，确保展示最新表元数据
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 /** 打开导入表弹窗 */

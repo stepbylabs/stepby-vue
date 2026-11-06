@@ -124,7 +124,20 @@
         </el-row>
 
         <Transition name="fade" mode="out-in">
-          <SkeletonTable v-if="loading || !fieldHiddenReady" :columns="9" :rows="8" />
+          <SkeletonTable v-if="!fieldHiddenFailed && (loading || !fieldHiddenReady)" :columns="9" :rows="8" />
+          <!-- 隐藏集读不出来 ⇒ 不画这张表（画出来就是替管理员决定"这次不隐藏"），
+               并把结局写成可重试的失败条：可见、点得动、能重试，三件都成立才叫闭环 -->
+          <el-alert
+            v-else-if="fieldHiddenFailed"
+            class="mb-2"
+            type="error"
+            :closable="false"
+            show-icon
+            :title="t('user.fieldPerm.hiddenLoadFailed')"
+            data-test="field-hidden-failed"
+          >
+            <el-button link type="primary" @click="retryFieldHidden">{{ t('common.retry') }}</el-button>
+          </el-alert>
           <el-table
             v-else
             ref="userTableRef"
@@ -594,24 +607,56 @@ watch(columnsVisibleSig, () => {
 // ===== M3 字段级权限：当前操作者生效的隐藏字段（动态隐藏列） =====
 // 首期 tableKey 固定 sys_user；后端按当前用户的角色配置聚合算好下发（如 ["phonenumber","email"]）
 const FIELD_HIDDEN_TABLE_KEY = 'sys_user'
-/** 隐藏字段数组（空数组 = 无隐藏）；请求失败时回落为空，不阻塞列表 */
+/** 隐藏字段数组；只在**读成功**时被写入，失败一律清空并由 `fieldHiddenFailed` 说明原因 */
 const fieldHidden = ref<string[]>([])
 /** 隐藏集是否已就绪：就绪前列表继续展示骨架屏，避免隐藏列闪现 */
 const fieldHiddenReady = ref<boolean>(false)
+/**
+ * 隐藏集是否**读失败**（b157 项 7）。
+ *
+ * 立的案：改造前 `catch` 把失败折成"无隐藏"，而空数组在本页**有语义**（= 这个操作者没有被
+ * 限制任何列），于是"因为失败而不隐藏"与"管理员没配限制"在界面上逐像素同形——受保护列
+ * （手机号等）就这样显示出来。这一族的分界不是"这一列重不重要"，而是
+ * **读不出时界面上留下的那个状态**：这里唯一诚实的默认是"不画这张表"，并给出重试。
+ */
+const fieldHiddenFailed = ref<boolean>(false)
 
 /** 加载当前操作者的字段隐藏集（页面加载时与列表请求并行） */
 function loadFieldHidden() {
   getFieldHidden(FIELD_HIDDEN_TABLE_KEY)
     .then((res) => {
-      fieldHidden.value = res.data ?? []
+      const list = res.data
+      if (!Array.isArray(list)) {
+        // 200 但没有载荷同样是"没读到"（b140 项 6(f) 同条）：后端关闭态恒回**空数组**，
+        // 缺载荷只可能是响应坏了，不得由它代答"无隐藏"。
+        fieldHidden.value = []
+        fieldHiddenReady.value = false
+        fieldHiddenFailed.value = true
+        return
+      }
+      fieldHidden.value = list
+      fieldHiddenReady.value = true
+      fieldHiddenFailed.value = false
     })
     .catch(() => {
-      // 失败回落为不隐藏（如开关未开启/无权限），错误提示由全局拦截器完成
+      // 失败不猜答案：清空是允许的，但必须同时标记「未就绪 + 已失败」，
+      // 由模板换成可重试的失败条（b133 三条纪律：写侧首行判就绪、失败可见、可重试）。
       fieldHidden.value = []
+      fieldHiddenReady.value = false
+      fieldHiddenFailed.value = true
     })
-    .finally(() => {
-      fieldHiddenReady.value = true
-    })
+}
+
+/**
+ * 重试读取隐藏集：先回到"未就绪"，只有读成功才允许画表。
+ * 不清 `failed` 就直接重试会让失败条在请求在途时继续占位（用户看不见"正在重试"），
+ * 不清 `ready` 则旧的一次成功值会被当成"这次已确认无隐藏"（b109 ②「换查询身份先丢快照」）。
+ */
+function retryFieldHidden() {
+  fieldHiddenFailed.value = false
+  fieldHiddenReady.value = false
+  fieldHidden.value = []
+  loadFieldHidden()
 }
 
 const data = reactive({
@@ -818,30 +863,33 @@ function handleSortChange(column: { prop: string | null; order: string | null })
   getList()
 }
 
-/** 删除按钮操作 */
+/**
+ * 删除按钮操作
+ *
+ * 同步互斥走 useRowActionGuard 单一实现（b157 项 8）：改造前确认之后才 `delUser`，
+ * 而删除是**匿名化之外本页第二不可逆**的动作 —— 连点两次会弹两个框、各删一遍，
+ * 第二次通常落在服务端 4xx（用户在一件已经成功的删除后面看到一条错误），
+ * 且 `clearSelection()` 与两次 `getList()` 会互相覆盖列表视图。
+ */
+const { guarded: guardUserDelete } = useRowActionGuard<string>()
+
 function handleDelete(row?: SysUser) {
   const userIds = row?.userId != null ? [row.userId] : ids.value
   if (!userIds || userIds.length === 0) {
     modal.msgWarning(t('common.selectToDelete'))
     return
   }
-  modal
-    .confirm(t('common.confirmDelete', { ids: userIds }))
-    .then(function () {
-      return delUser(userIds)
-    })
-    .then(() => {
+  void guardUserDelete(
+    `del:${userIds}`,
+    () => modal.confirm(t('common.confirmDelete', { ids: userIds })),
+    async () => {
+      await delUser(userIds)
       getList()
       // 清除选中状态：避免删除后按钮 disabled 状态与已删除数据不一致
       clearSelection()
       modal.msgSuccess(t('common.deleteSuccess'))
-    })
-    // M4: 用户取消确认对话框（e 为 'cancel' 字符串）时不记录；删除失败由 request 拦截器提示，此处记录日志
-    .catch((e: unknown) => {
-      if (e instanceof Error) {
-        if (import.meta.env.DEV) console.error('Failed to delete user:', e)
-      }
-    })
+    }
+  )
 }
 
 /** 导出按钮操作 */

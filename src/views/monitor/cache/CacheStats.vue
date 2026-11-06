@@ -119,6 +119,7 @@
 import { Histogram, Warning, WarningFilled } from '@element-plus/icons-vue'
 import { getHotKeys, getPrefixStats, clearCacheKey } from '@/api/monitor/cache'
 import { createLatestGuard } from '@/composables/latestRequest'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import type { HotKey, CachePrefixStat } from '@/types/api/monitor/cache'
 import modal from '@/plugins/modal'
 
@@ -220,19 +221,22 @@ function loadStats(): void {
 }
 
 // 清理热 Key：业务缓存，二次确认后调用 clearCacheKey
+// 同步互斥走 useRowActionGuard 单一实现（b157 项 8）：改造前弹框之前没有任何占位，
+// 连点会弹两个确认框、各清一遍，第二次通常撞"键已不存在"的失败提示。
+const { guarded: guardClearHotKey } = useRowActionGuard<string>()
+
 function handleClearHotKey(row: HotKey): void {
-  modal
-    .confirm(t('cache.hot.tip.confirmClearKey', { key: row.key }))
-    .then(() => {
-      return clearCacheKey(row.key)
-    })
-    .then(() => {
+  void guardClearHotKey(
+    row.key,
+    () => modal.confirm(t('cache.hot.tip.confirmClearKey', { key: row.key })),
+    async () => {
+      await clearCacheKey(row.key)
       modal.msgSuccess(t('cache.hot.tip.clearKeySuccess', { key: row.key }))
       // 清理后同步刷新热 Key 列表与统计（失败也要落到失败态，不得留着旧数据冒充新结果）
       void loadHotKeys(false)
       void loadPrefixStats(false)
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 // 切换到统计 / 热 Key Tab 时首次加载

@@ -161,6 +161,18 @@
       append-to-body
       destroy-on-close
     >
+      <el-alert
+        v-if="channelLoadError"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="mb-2"
+        :title="t('msg.template.form.channelLoadFailed')"
+      >
+        <el-button link type="primary" size="small" @click="retryChannels">
+          {{ t('common.retry') }}
+        </el-button>
+      </el-alert>
       <el-form ref="templateRef" :model="form" :rules="rules" label-width="80px" class="template-form">
         <el-row :gutter="16">
           <el-col :span="12">
@@ -183,19 +195,36 @@
           </el-col>
           <el-col :span="12">
             <el-form-item :label="t('msg.template.form.channelCode')" prop="channelCode">
+              <!--
+                b157：这里原先列的是**渠道类型**（email/sms/site 三个写死的值），而后端
+                validate_channel_exists 按 **channel_code** 查渠道 ⇒ 用户新建的渠道（编码由用户
+                自定，如 sms_prod）在模板上永远选不到，只能把渠道编码恰好取名成 email/sms/site。
+                下拉标签写「渠道编码」却给类型选项，属于界面在撒谎。改成按真实渠道取候选。
+              -->
               <el-select
                 :aria-label="t('msg.template.form.channelCode')"
                 v-model="form.channelCode"
                 :placeholder="t('common.form.selectPlaceholder')"
-                clearable
+                :loading="channelLoading"
+                filterable
+                remote
+                :remote-method="searchChannels"
+                class="w-full"
               >
                 <el-option
-                  v-for="dict in channelTypeOptions"
-                  :key="dict.value"
-                  :label="dict.label"
-                  :value="dict.value"
+                  v-for="ch in channelList"
+                  :key="ch.channelId"
+                  :label="`${ch.channelName ?? ''}（${ch.channelCode ?? ''}）`"
+                  :value="ch.channelCode ?? ''"
                 />
               </el-select>
+              <div
+                v-if="channelTruncated"
+                class="w-full mt-1 text-xs leading-snug text-text-secondary"
+                data-test="channel-truncated"
+              >
+                {{ t('common.optionsTruncated', { count: channelList.length, total: channelTotal }) }}
+              </div>
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -207,6 +236,19 @@
                 :active-text="t('msg.template.form.statusNormal')"
                 :inactive-text="t('msg.template.form.statusDisabled')"
               />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item :label="t('msg.template.form.smsTemplateCode')" prop="smsTemplateCode">
+              <el-input
+                v-model.trim="form.smsTemplateCode"
+                :placeholder="t('msg.template.form.phSmsTemplateCode')"
+                :maxlength="64"
+                clearable
+              />
+              <div class="w-full mt-1 text-xs leading-snug text-text-secondary" data-test="sms-template-code-tip">
+                {{ t('msg.template.form.smsTemplateCodeTip') }}
+              </div>
             </el-form-item>
           </el-col>
         </el-row>
@@ -282,22 +324,36 @@
 </template>
 
 <script setup lang="ts" name="MsgTemplate">
-import { listTemplate, getTemplate, delTemplate, addTemplate, updateTemplate } from '@/api/system/msg'
-import type { SysMsgTemplate, TemplateQueryParams } from '@/types/api/system/msg'
+import { listTemplate, getTemplate, delTemplate, addTemplate, updateTemplate, listChannel } from '@/api/system/msg'
+import type { SysMsgChannel, SysMsgTemplate, TemplateQueryParams } from '@/types/api/system/msg'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
+import { useRemoteOptions } from '@/composables/useRemoteOptions'
 
 const { t } = useI18n()
 const templateRefRef = useTemplateRef('templateRef')
 const queryRefRef = useTemplateRef('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
-// 渠道类型选项（email/sms/site）
+// 渠道类型 → 标签（列表列用；编码是用户自定的，命中不了类型时 DictTag 回显原值）
 const channelTypeOptions = [
   { value: 'email', label: t('msg.channel.type.email') },
   { value: 'sms', label: t('msg.channel.type.sms') },
   { value: 'site', label: t('msg.channel.type.site') }
 ]
+
+// 渠道候选按真实渠道取（上限/截断/失败可见/后发先回四条义务由 useRemoteOptions 提供，b134）
+const {
+  options: channelList,
+  loading: channelLoading,
+  loadError: channelLoadError,
+  total: channelTotal,
+  truncated: channelTruncated,
+  search: searchChannels,
+  retry: retryChannels
+} = useRemoteOptions<SysMsgChannel>((keyword, pageNum, pageSize) =>
+  listChannel({ pageNum, pageSize, status: '0', channelName: keyword || undefined })
+)
 
 // 常用可插入变量
 const varList = ['userName', 'nickName', 'email', 'phone', 'code', 'content']
@@ -358,8 +414,8 @@ const {
   handleQuery,
   resetQuery,
   handleSelectionChange,
-  handleAdd,
-  handleUpdate,
+  handleAdd: crudHandleAdd,
+  handleUpdate: crudHandleUpdate,
   submitForm,
   handleDelete
 } = useCrudTable<SysMsgTemplate, TemplateQueryParams>({
@@ -376,6 +432,7 @@ const {
     channelCode: 'email',
     templateSubject: undefined,
     templateContent: undefined,
+    smsTemplateCode: undefined,
     status: '0',
     remark: undefined
   }),
@@ -390,6 +447,17 @@ const {
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
+
+/** 打开弹窗前先取渠道候选（取不到时对话框内有告警与重试，不显示成"没有渠道"） */
+function handleAdd(): void {
+  void searchChannels('')
+  crudHandleAdd()
+}
+
+function handleUpdate(row?: SysMsgTemplate): void {
+  void searchChannels('')
+  crudHandleUpdate(row)
+}
 
 /** 点击变量标签插入占位到内容末尾 */
 function insertVar(v: string) {

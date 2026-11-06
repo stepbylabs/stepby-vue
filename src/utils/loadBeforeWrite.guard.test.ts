@@ -266,12 +266,20 @@ export function extractCatchBodies(masked: string): { body: string; index: numbe
   return out.sort((a, b) => a.index - b.index)
 }
 
-/** 授权族数据名：被清空即等于"该角色没有任何授权/该用户没有偏好" */
+/**
+ * 「清空即等于取消了限制」这一族数据名：授权集合（该角色没有任何授权/该用户没有偏好）
+ * 与字段隐藏集合（b157 项 7 补：`fieldHidden` 空 = 不隐藏任何列，读失败折成空值
+ * 就是把受保护列显示出来）同属一类——被清空后照常提交/照常渲染，界面与真值就分家了。
+ */
 const AUTH_DATA =
-  /(menuOptions|deptOptions|menuIds|deptIds|checkedKeys|menuTree|deptTree|treeData|treeOptions|^menus$|^depts$)/i
-/** 合规标记：catch 里必须同时写下"没读到"这一事实 */
+  /(menuOptions|deptOptions|menuIds|deptIds|checkedKeys|menuTree|deptTree|treeData|treeOptions|fieldHidden|^menus$|^depts$)/i
+/**
+ * 合规标记：catch 里必须同时写下"没读到"这一事实。两种说法都算（同一事实的两个方向，
+ * 与 `hidden_fields` 后端三态同源）：置「未就绪」`*Ready.value = false`、置「已失败」
+ * `*Failed.value = true`，以及既有的 `*Loaded.value = false` / `loadError`。
+ */
 const FAILURE_MARK =
-  /(Loaded|loaded)\s*\.value\s*=\s*false|loadError\s*\.value\s*=\s*true|loadFailed\s*\.value\s*=\s*true/
+  /((Loaded|loaded|Ready|ready)\s*\.value\s*=\s*false|loadError\s*\.value\s*=\s*true|loadFailed\s*\.value\s*=\s*true|[A-Za-z_$][\w$]*Failed\s*\.value\s*=\s*true)/
 
 /** 取 catch 体所属函数名（`function foo(` / `const foo = (...) =>`） */
 export function enclosingFunctionName(masked: string, index: number): string | null {
@@ -406,7 +414,12 @@ describe('读失败不得被当成空数据写回去（b133）', () => {
       // 失败交回调用方但没有任何调用点闸住它 ⇒ 照样是"照常打开表单"
       'function loadA() { return a().catch(() => { menuOptions.value = []; return false }) }\nloadA()',
       // 有调用方闸门、但 catch 声称成功 ⇒ 闸门恒不生效
-      'function loadA() { return a().catch(() => { menuOptions.value = []; return true }) }\nasync function c() { if (!(await loadA())) return }'
+      'function loadA() { return a().catch(() => { menuOptions.value = []; return true }) }\nasync function c() { if (!(await loadA())) return }',
+      // b157 项 7：字段隐藏集空 = "不隐藏任何列"，读失败折成空值就是把受保护列显示出来。
+      // 放宽 AUTH_DATA 必须由这一族自己的形状作证，否则"加了名字"与"加了约束"无法区分。
+      'getFieldHidden("sys_user").catch(() => { fieldHidden.value = [] })',
+      'try { const r = await getFieldHidden(key) } catch { fieldHidden.value = [] }',
+      'getFieldHidden(key).catch(() => ({ fieldHidden: [] }))'
     ]
     for (const src of bad) {
       expect(auditCatchClears('synthetic.vue', src), `未抓到：${src}`).toHaveLength(1)
@@ -421,6 +434,10 @@ describe('读失败不得被当成空数据写回去（b133）', () => {
       'const loadB = async () => a().catch(() => { deptOptions.value = null; return false })\nasync function c() { if (!(await loadB(1))) { return } }',
       // 非授权族的数据清空不属于本族（下拉/缓存键等没有"写回空授权"的后果）
       'a().catch(() => { keys.value = []; eventOptionsFull.value = [] })',
+      // b157 放宽后的合规形状：两种"把失败写下"的说法各判一次（只认其一就等于把另一种合法修法判红）
+      'a().catch(() => { fieldHidden.value = []; fieldHiddenReady.value = false })',
+      'a().catch(() => { fieldHidden.value = []; fieldHiddenFailed.value = true })',
+      'a().catch(() => { fieldHidden.value = []; fieldHiddenReady.value = false; fieldHiddenFailed.value = true })',
       // 注释与字符串里的坏形状不算代码
       '// a().catch(() => { menuOptions.value = [] })',
       'const doc = "a().catch(() => { menuOptions.value = [] })"',
@@ -446,11 +463,13 @@ describe('读失败不得被当成空数据写回去（b133）', () => {
     ).toHaveLength(1)
   })
 
-  it('R1 差异法活性：每个真实文件末尾插入两条合成违规（.catch 与 try/catch 各一）都必须被抓到', () => {
+  it('R1 差异法活性：每个真实文件末尾插入三条合成违规（.catch / try-catch / 隐藏集）都必须被抓到', () => {
     for (const f of FILES) {
       const before = auditCatchClears(f.rel, f.code).length
-      const mutated = `${f.code}\nmenuTreemenu().catch(() => { menuOptions.value = [] })\ntry { await x() } catch { deptOptions.value = [] }\n`
-      expect(auditCatchClears(f.rel, mutated).length, `${f.rel} 的合成违规没有被抓到`).toBe(before + 2)
+      // 第三条专门落在 b157 新加进 AUTH_DATA 的名字上：放宽若只写进文档而判据不生效，
+      // 这一支不会红——活性必须由"插入即被抓"给，而不是由我说了这句给。
+      const mutated = `${f.code}\nmenuTreemenu().catch(() => { menuOptions.value = [] })\ntry { await x() } catch { deptOptions.value = [] }\ngetFieldHidden(k).catch(() => { fieldHidden.value = [] })\n`
+      expect(auditCatchClears(f.rel, mutated).length, `${f.rel} 的合成违规没有被抓到`).toBe(before + 3)
     }
   })
 
@@ -537,6 +556,24 @@ describe('读失败不得被当成空数据写回去（b133）', () => {
     expect(p.code).toMatch(/v-if="loadError"/)
     expect(p.code).toMatch(/@click="getUser"/)
     expect(p.code).toMatch(/v-else-if="!loading && !loadError"/)
+  })
+
+  it('R3 用户列表：隐藏集读不出来时不画这张表，且失败可见可重试', () => {
+    const p = find(FILES, 'views/system/user/index.vue')
+    // 失败态必须有自己的出口（不是"暂无数据"，也不是"照常画一张不隐藏任何列的表"）
+    expect(p.code).toMatch(/data-test="field-hidden-failed"/)
+    expect(p.code).toMatch(/v-else-if="fieldHiddenFailed"/)
+    expect(p.code).toMatch(/@click="retryFieldHidden"/)
+    // 骨架屏不得在失败时继续亮着（否则"读不出来"又显示成"还在加载"）
+    expect(p.code).toMatch(/v-if="!fieldHiddenFailed && \(loading \|\| !fieldHiddenReady\)"/)
+    // 「200 但没有载荷」同样算没读到（b140 项 F）：数组守卫 + 未就绪 + 已失败三件同时落下
+    expect(p.code).toMatch(/if\s*\(\s*!\s*Array\.isArray\(list\)\s*\)/)
+    expect(p.code).toMatch(/fieldHiddenReady\.value\s*=\s*false/)
+    expect(p.code).toMatch(/fieldHiddenFailed\.value\s*=\s*true/)
+    // 文案键必须双语都在册（缺一侧时页面会显示原始键名）
+    for (const loc of ['zh-CN', 'en-US']) {
+      expect(readSrc(`i18n/locales/${loc}/system.ts`).code).toMatch(/hiddenLoadFailed/)
+    }
   })
 
   it('R3 告警表单参考数据：远程搜索接线、截断可见、既有失败态保留', () => {

@@ -109,6 +109,7 @@
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import selectUser from './selectUser.vue'
 import { allocatedUserList, authUserCancel, authUserCancelAll } from '@/api/system/role'
 import type { SysUser, AuthUserQueryParams } from '@/types/api/system/user'
@@ -202,34 +203,44 @@ function openSelectUser() {
   selectRefRef.value?.show()
 }
 
+/**
+ * 取消授权（单条与批量）的同步互斥（b157 项 8）
+ *
+ * 改造前两个处理器都是 `modal\n  .confirm(...).then(() => 出网)`，确认框在途时页面没有
+ * 任何在途标志 ⇒ 连点两次弹两个框、各做一遍。**这里的第二次不是"报个 4xx"那么轻**：
+ * 批量取消授权走 `DELETE /system/role/authUser/deleteAll`，第一批已经撤销的映射
+ * 第二批只是重复删（0 行），界面却照常弹一句"取消授权成功" —— 用户以为撤销了两次，
+ * 实际第二次什么都没做，而这句话本身没错，错的是它掩盖了"第二次点击根本没有落地"。
+ * 与 b127 的整批原子性同取向：被闸掉的第二次**一次请求都不发**，而不是发了再吞掉。
+ */
+const { guarded: guardCancelAuth } = useRowActionGuard<string>()
+
 /** 取消授权按钮操作 */
 function cancelAuthUser(row: SysUser) {
-  modal
-    .confirm(t('role.authUser.confirmCancelAuth', { name: row.userName }))
-    .then(function () {
-      return authUserCancel({ userId: row.userId!, roleId: queryParams.roleId })
-    })
-    .then(() => {
+  void guardCancelAuth(
+    `one:${row.userId}:${queryParams.roleId}`,
+    () => modal.confirm(t('role.authUser.confirmCancelAuth', { name: row.userName })),
+    async () => {
+      await authUserCancel({ userId: row.userId!, roleId: queryParams.roleId })
       getList()
       modal.msgSuccess(t('role.authUser.cancelAuthSuccess'))
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 /** 批量取消授权按钮操作 */
 function cancelAuthUserAll() {
   const roleId = queryParams.roleId
   const uIds = userIds.value.join(',')
-  modal
-    .confirm(t('role.authUser.confirmBatchCancel'))
-    .then(function () {
-      return authUserCancelAll({ roleId: roleId, userIds: uIds })
-    })
-    .then(() => {
+  void guardCancelAuth(
+    `all:${roleId}:${uIds}`,
+    () => modal.confirm(t('role.authUser.confirmBatchCancel')),
+    async () => {
+      await authUserCancelAll({ roleId: roleId, userIds: uIds })
       getList()
       modal.msgSuccess(t('role.authUser.cancelAuthSuccess'))
-    })
-    .catch(() => {})
+    }
+  )
 }
 
 // 深链 roleId 非法（缺失/畸形/越界）时不发注定 400 的请求，表格直接落空态

@@ -834,6 +834,12 @@ export default {
     nameRequired: 'Board name is required',
     createUnknown: 'Creation result unknown: the server returned no board info; refresh to confirm',
     noBoard: 'Create or select a board first',
+    // "Config unreadable" is neither "no board" nor "empty board" (b157): the working copy can only
+    // be empty here, so one save would overwrite a still-recoverable stored config with an empty layout.
+    configUnreadable:
+      'The stored config of this board could not be read (the row is not in a format this service writes)',
+    configUnreadableHint:
+      'Saving is disabled so the stored config is not overwritten. Delete this board, or create a new one and configure it again.',
     errCount: 'Reached the max number of cards ({max})',
     errId: 'Card id is invalid or duplicated',
     errTitle: 'Card title must be 1-64 characters',

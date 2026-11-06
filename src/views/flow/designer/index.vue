@@ -106,6 +106,16 @@
               <el-button link type="primary" @click="retryDiff">{{ t('common.retry') }}</el-button>
             </template>
           </el-alert>
+          <el-alert
+            v-if="diffUnreadableIds.length > 0"
+            type="error"
+            :closable="false"
+            show-icon
+            class="mb-3"
+            data-test="flow-diff-unreadable"
+          >
+            {{ t('flowDef.diffGraphUnreadable', { ids: diffUnreadableIds.join(', ') }) }}
+          </el-alert>
           <div v-if="diff">
             <h4 class="mb-2 font-medium">{{ t('flowDef.diffNodes') }}</h4>
             <ul class="mb-4 list-inside text-sm">
@@ -139,11 +149,38 @@
           v-hasPermi="['flow:definition:add', 'flow:definition:edit']"
           type="success"
           :loading="saving"
+          :disabled="graphDirty && !graphOverwriteConfirmed"
           @click="handleSave"
         >
           {{ t('common.save') }}
         </el-button>
       </div>
+
+      <!-- 图数据读不出来必须**单独成一档**（b133 ③）：它既不是"这个流程没有节点"，也不是取数失败，
+           三档各有各的动作。这里的出口是"看得见 + 显式确认才允许覆盖"，保存默认禁用。 -->
+      <el-alert
+        v-if="graphDirty"
+        type="error"
+        :closable="false"
+        show-icon
+        class="mb-3"
+        data-test="flow-graph-unreadable"
+      >
+        <p>{{ t('flowDef.graphUnreadable') }}</p>
+        <el-checkbox
+          :model-value="graphOverwriteConfirmed"
+          class="mt-1"
+          data-test="flow-graph-overwrite"
+          @change="onGraphOverwrite(Boolean($event))"
+        >
+          {{ t('flowDef.graphUnreadableConfirm') }}
+        </el-checkbox>
+        <!-- 勾选之后画布里的内容**从哪来**必须说清楚：不勾是"原图读不出来"，勾了是"骨架重建"，
+             两档都不得让屏上的空看起来像流程本身的样子 -->
+        <p v-if="graphOverwriteConfirmed" class="mt-1" data-test="flow-graph-rebuilt">
+          {{ t('flowDef.graphUnreadableSeeded') }}
+        </p>
+      </el-alert>
 
       <!-- 校验错误清单（保存前前端先拦，与后端白名单校验器双份对齐；文案在 i18n flowDef.validate.*） -->
       <el-alert v-if="validationErrors.length > 0" type="error" :closable="false" class="mb-3">
@@ -388,6 +425,13 @@ const formNodes = ref<FlowGraphNode[]>([])
 const formEdges = ref<EdgeFormRow[]>([])
 const saving = ref(false)
 const validationErrors = ref<GraphValidationMessage[]>([])
+/**
+ * 库里的 `graph_json` 读不出来（b157）。真时画布是**空图占位**而不是"这个流程没有节点"，
+ * 且保存默认禁用——空画布 + 一次保存 = 把无法解析的原存储覆盖成空流程（不可逆）。
+ */
+const graphDirty = ref(false)
+/** 用户显式勾选"知道原图读不出来，仍要用画布内容覆盖"（能力保留，默认安全） */
+const graphOverwriteConfirmed = ref(false)
 
 // 页面级未保存保护（b135）：设计器全部是内存态（节点/边/条件只在前端点「保存」时才落库），
 // 改造前点侧栏、刷新、关标签、切回列表四条路径都会静默丢弃。基准在进入编辑态时拍，
@@ -419,6 +463,11 @@ const diff = ref<GraphDiff>()
 const diffLoading = ref(false)
 const diffError = ref(false)
 const diffBaseFlowId = ref<number | null>(null)
+/**
+ * 版本对比里**读不出图结构**的那一侧的 flowId（b157）。
+ * 非空时抽屉给"无法对比"而不是空清单——后者与「两个版本没有差异」逐像素同形。
+ */
+const diffUnreadableIds = ref<number[]>([])
 const diffGuard = createLatestGuard()
 
 interface FlowDefUpsertFormLike {
@@ -501,16 +550,25 @@ async function openEdit(row?: FlowDefinition): Promise<void> {
         graphJson: d?.graphJson ?? '',
         remark: d?.remark
       }
-      const g = parseGraphJson(d?.graphJson)
-      formNodes.value = g.nodes.map((n: FlowGraphNode) => ({ ...n }))
-      formEdges.value = g.edges.map((e: FlowGraphEdge) => ({
-        from: e.from,
-        to: e.to,
-        hasCondition: !!e.condition,
-        condField: e.condition?.field ?? '',
-        condOp: e.condition?.op ?? '=',
-        condValue: e.condition?.value !== undefined ? String(e.condition.value) : ''
-      }))
+      const facts = parseGraphJson(d?.graphJson)
+      graphDirty.value = facts.dirty
+      graphOverwriteConfirmed.value = false
+      if (facts.dirty) {
+        // 读不出来时只清空画布并挂出可见原因（b133 ②：catch 清空是允许的，但必须同时标记未就绪）。
+        // 不得把它显示成"这个流程没有节点"，也不得让它成为一个可以直接保存的状态。
+        formNodes.value = []
+        formEdges.value = []
+      } else {
+        formNodes.value = facts.graph.nodes.map((n: FlowGraphNode) => ({ ...n }))
+        formEdges.value = facts.graph.edges.map((e: FlowGraphEdge) => ({
+          from: e.from,
+          to: e.to,
+          hasCondition: !!e.condition,
+          condField: e.condition?.field ?? '',
+          condOp: e.condition?.op ?? '=',
+          condValue: e.condition?.value !== undefined ? String(e.condition.value) : ''
+        }))
+      }
     } catch (e) {
       // 拒绝不得逸出：此前点「编辑」撞上 5xx 会让整页被 ErrorBoundary 接管，用户看到的是
       // 「页面加载失败」而后端理由早已由拦截器提示过（b125 ⑤：同一次失败只许一条声音）。
@@ -521,17 +579,18 @@ async function openEdit(row?: FlowDefinition): Promise<void> {
   } else {
     // 新建同样是"换查询身份"：此刻若有详情在飞，它带回来的节点必须不得盖进这张空画布
     detailGuard.invalidate()
+    // 脏标记属于**上一次读**，不得跨身份残留（否则新建也会被误禁用保存，㉗ 的"换身份先丢快照"）
+    graphDirty.value = false
+    graphOverwriteConfirmed.value = false
     // 新建：缺省三节点骨架（start → 审批 → end）
     form.value = {
       flowCode: `flow_${Date.now()}`,
       flowName: t('flowDef.newDefinitionDefaultName'),
       graphJson: ''
     }
-    formNodes.value = [{ id: 'start', type: 'start' }, nodeSkeleton('a1'), { id: 'end', type: 'end' }]
-    formEdges.value = [
-      { from: 'start', to: 'a1', hasCondition: false, condField: '', condOp: '=', condValue: '' },
-      { from: 'a1', to: 'end', hasCondition: false, condField: '', condOp: '=', condValue: '' }
-    ]
+    const skeleton = defaultSkeleton()
+    formNodes.value = skeleton.nodes
+    formEdges.value = skeleton.edges
   }
   validationErrors.value = []
   mode.value = 'edit'
@@ -547,6 +606,36 @@ async function handleBack(): Promise<void> {
 
 function nodeSkeleton(id: string): FlowGraphNode {
   return { id, type: 'approve', name: id, assignees: ['dept_leader'], multi: 'single' }
+}
+
+/** 边的骨架行（无连线条件） */
+function edgeSkeletonRow(from: string, to: string): EdgeFormRow {
+  return { from, to, hasCondition: false, condField: '', condOp: '=', condValue: '' }
+}
+
+/**
+ * 标准骨架：新建与「原图读不出来 + 用户确认重建」共用这一份实现。
+ * 写两遍必然漂（㉘），而这里漂的后果是"重建出来的流程"与"新建的流程"校验行为不一致。
+ */
+function defaultSkeleton(): { nodes: FlowGraphNode[]; edges: EdgeFormRow[] } {
+  return {
+    nodes: [{ id: 'start', type: 'start' }, nodeSkeleton('a1'), { id: 'end', type: 'end' }],
+    edges: [edgeSkeletonRow('start', 'a1'), edgeSkeletonRow('a1', 'end')]
+  }
+}
+
+/**
+ * 「确认重建」勾选（b157）：勾选必须**有可达的效果**，否则它只是一个看着像出口的控件（⑯(c)）。
+ * 原图读不出来时画布是空的，而工具栏没有"加开始节点"——空画布永远过不了
+ * `validateGraph`（`startCountMustBeOne`），所以"确认后保存"这条路在只解除禁用是不够的：
+ * 这里直接把标准骨架铺进画布，让用户接着补审批人与连线，真正把这一版流程重建出来。
+ */
+function onGraphOverwrite(confirmed: boolean): void {
+  graphOverwriteConfirmed.value = confirmed
+  if (!confirmed || !graphDirty.value || formNodes.value.length > 0) return
+  const skeleton = defaultSkeleton()
+  formNodes.value = skeleton.nodes
+  formEdges.value = skeleton.edges
 }
 
 function addNode(type: FlowNodeType): void {
@@ -604,6 +693,12 @@ function buildGraphJson(): string {
 }
 
 async function handleSave(): Promise<void> {
+  // 写侧的安全边界（b133 ①：按钮的 `:disabled` 是 UI 约定，函数首行这一判才是边界；两处都要有）：
+  // 画布内容是"读不出来的原图 + 空占位"时，保存等于把原存储覆盖成空流程，不可逆。
+  if (graphDirty.value && !graphOverwriteConfirmed.value) {
+    ElMessage.error(t('flowDef.graphUnreadableBlocked'))
+    return
+  }
   const graph: { nodes: FlowGraphNode[]; edges: FlowGraphEdge[] } = JSON.parse(buildGraphJson())
   const result = validateGraph(graph)
   validationErrors.value = result.errors
@@ -736,12 +831,22 @@ async function openDiff(row: FlowDefinition): Promise<void> {
   diffBaseFlowId.value = row.flowId
   diff.value = undefined
   diffError.value = false
+  diffUnreadableIds.value = []
   diffOpen.value = true
   diffLoading.value = true
   try {
     const [oldRes, newRes] = await Promise.all([getFlowDefinition(row.flowId), getFlowDefinition(latest.flowId)])
     if (!diffGuard.isCurrent(ticket)) return
-    diff.value = diffGraphs(parseGraphJson(oldRes.data?.graphJson), parseGraphJson(newRes.data?.graphJson))
+    const oldFacts = parseGraphJson(oldRes.data?.graphJson)
+    const newFacts = parseGraphJson(newRes.data?.graphJson)
+    // 有一侧读不出来 ⇒ 对比**没有做**，不是"做了且没有差异"（b133 ③ / ㉗：把"证不了"写成"相同"
+    // 就是界面在撒谎，而这句话的代价是用户据此认定两个版本一致）。脏侧的 flowId 点名出来，
+    // 让运维知道该去查哪一行，而不是只说一句"对比失败"。
+    if (oldFacts.dirty || newFacts.dirty) {
+      diffUnreadableIds.value = [...(oldFacts.dirty ? [row.flowId] : []), ...(newFacts.dirty ? [latest.flowId] : [])]
+    } else {
+      diff.value = diffGraphs(oldFacts.graph, newFacts.graph)
+    }
   } catch (e) {
     // 拒绝必须落在这里：`openDiff` 是行内点击处理器，逸出的拒绝会交给 ErrorBoundary
     // 把整页换成交底（b90 ④ / b126 ⑤ 的同一条）
