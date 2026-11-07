@@ -109,6 +109,40 @@ const COUNT_RATCHETS = [
   { key: 'totalBacklog', label: '补测队列 backlog', tol: 2 },
   { key: 'totalStateLocked', label: '扫描态点不动 stateLocked', tol: 2 }
 ]
+/**
+ * b160：两个数量棘轮按**基线页范围**合计后比较——新增页面不计入。
+ *
+ * 成因：b160 一次补入 10 页，其中 3 页各带 1 个结构性禁用的「上一页」（单页数据 ⇒
+ * 翻页钮禁用），stateLocked 23 → 26 超容差被拒。这正是本栏注释里的**成因①（数据态）**，
+ * 而且与逐页补测队列比较式的既有豁免同一条原则（"新增页面：基线无从比对，只打印"，
+ * 否则每加一页都必红）。数量棘轮没跟上这条豁免是工具的缺口——b158 加一页只 +1、
+ * 落在容差内是运气，不是判据成立。新增页面的看守职责由两处承担：共享清单对账面
+ * （清单增长本身）+ 逐页 bl 比较式（该页补测队列逐条登记）；本棘轮继续看守
+ * **基线内页面**的数据态漂移与白赚覆盖率（成因②）。
+ */
+/** 按基线页范围合计两个数量棘轮的现值；新页单独返回，由调用方打 ℹ（纯函数，自检直驱） */
+function scopeCountsToBaseline(base, pages) {
+  const known = new Set(Object.keys(base?.perRoute || {}))
+  if (!known.size) {
+    return {
+      backlog: pages.reduce((s, p) => s + p.backlogCount, 0),
+      stateLocked: pages.reduce((s, p) => s + p.stateLockedCount, 0),
+      newPages: []
+    }
+  }
+  let backlog = 0
+  let stateLocked = 0
+  const newPages = []
+  for (const p of pages) {
+    if (!known.has(p.path)) {
+      newPages.push(p.path)
+      continue
+    }
+    backlog += p.backlogCount
+    stateLocked += p.stateLockedCount
+  }
+  return { backlog, stateLocked, newPages }
+}
 /** 基线里缺这两栏 ⇒ 判据不可比（旧格式基线），不得默默跳过 */
 function baseMissingCountKeys(base) {
   return COUNT_RATCHETS.filter((r) => typeof base?.[r.key] !== 'number').map((r) => r.key)
@@ -224,12 +258,15 @@ const ROW_SURFACE_MIN_LOST_ACTIONS = 3
  * 于是 `totalBacklog` 从 46 涨到 50。那**不是退步，是旧尺量不出新面**：
  * 让这种"内容退步"拒绝落盘，等于把一份被瞬时读数污染的旧基线永久钉成天花板。
  */
-const INVENTORY_SAMPLING = 'backlog-face-v5'
+const INVENTORY_SAMPLING = 'backlog-face-v6'
 // v1→v2（b88）：落定判据把"可见 el-table 的数量"也变成比较项，并为"整页没采到表"开出
 // tableMissing ⇒ UNRUN 通道。
 // v2→v3（b88 收口）：接受的依据从**秒表**换成**请求静默**（`acceptSettled` 的 net 通道）。
 // v3→v4（b89 收口）：采集作用域从"整份文档"改成**路由页面容器 `.app-main`**（成因见下面 v4 段）。
 // v4→**v5（b153 项 3，收台账 b152 N-152-E）**：基线补 `perRoute[path].bl`——**逐页补测队列的动作名集合**。
+// v5→**v6（b160）**：基线补 `perRoute[path].sl`（逐页"扫描态点不动"数）；totalBacklog / totalStateLocked
+// 两个数量棘轮改为**按基线页范围合计**后比较——新增页面不计入（与逐页 bl 比较式的"新增页面只打印"
+// 同一条豁免；成因见 scopeCountsToBaseline 的注释）。换尺 ⇒ 旧基线数字不作比对基准，须同批重生成。
 // 立案事实不是"数字漂了"而是"数字漂了却说不出为什么漂"：b152 那轮 `backlog 44 → 42`，
 // 而基线只有聚合 `totalBacklog` 一栏（逐页存的是 `a/c/i/k` 与 `rowPerRoute`，**没有** backlog 集合），
 // 生成的 `action-inventory.json` 每轮被覆盖且不入库 ⇒ 少了两条待办**看得见、归不了因**（㉙）。
@@ -2559,6 +2596,83 @@ function runSelftest() {
     process.exit(1)
   }
 
+  // —— 数量棘轮的基线页范围（b160）：新页不计入 / 基线页增长照红 / 无基线回落全量 / 缺席页不计 ——
+  const cntScopeCases = [
+    {
+      title: '新增页面不计入数量棘轮（sl/bl 都不算，只进 ℹ 名单）',
+      run: () => {
+        const r = scopeCountsToBaseline({ perRoute: { '/a': { bl: [], sl: 1 } } }, [
+          { path: '/a', backlogCount: 1, stateLockedCount: 1 },
+          { path: '/new', backlogCount: 5, stateLockedCount: 2 }
+        ])
+        return { b: r.backlog, s: r.stateLocked, n: r.newPages }
+      },
+      want: { b: 1, s: 1, n: ['/new'] }
+    },
+    {
+      title: '基线页自己的增长照常计入（配合 ratchetRegressions 必须红）',
+      run: () => {
+        const scoped = scopeCountsToBaseline({ perRoute: { '/a': { bl: [], sl: 1 } } }, [
+          { path: '/a', backlogCount: 1, stateLockedCount: 4 }
+        ])
+        return ratchetRegressions(
+          { routes: 56, coverage: 1, totalBacklog: 1, totalStateLocked: 1 },
+          { routes: 56, coverage: 1, totalBacklog: scoped.backlog, totalStateLocked: scoped.stateLocked }
+        ).length
+      },
+      want: 1
+    },
+    {
+      title: '无基线（首次 --update-baseline）回落全量、newPages 为空（没有可豁免的对象）',
+      run: () => {
+        const r = scopeCountsToBaseline(null, [
+          { path: '/a', backlogCount: 2, stateLockedCount: 3 },
+          { path: '/b', backlogCount: 1, stateLockedCount: 1 }
+        ])
+        return { b: r.backlog, s: r.stateLocked, n: r.newPages.length }
+      },
+      want: { b: 3, s: 4, n: 0 }
+    },
+    {
+      title: '本轮未采到的基线页不计入合计（它的 sl/bl 不得凭空延续）',
+      run: () => {
+        const r = scopeCountsToBaseline({ perRoute: { '/a': { bl: [], sl: 1 }, '/gone': { bl: [], sl: 9 } } }, [
+          { path: '/a', backlogCount: 2, stateLockedCount: 1 }
+        ])
+        return { b: r.backlog, s: r.stateLocked, n: r.newPages.length }
+      },
+      want: { b: 2, s: 1, n: 0 }
+    },
+    {
+      title: '正控：基线页范围内数量持平 ⇒ 棘轮零退步（scoped 与全局等价时不得有差异）',
+      run: () => {
+        const scoped = scopeCountsToBaseline({ perRoute: { '/a': { bl: [], sl: 1 } } }, [
+          { path: '/a', backlogCount: 1, stateLockedCount: 1 }
+        ])
+        return ratchetRegressions(
+          { routes: 56, coverage: 1, totalBacklog: 1, totalStateLocked: 1 },
+          { routes: 56, coverage: 1, totalBacklog: scoped.backlog, totalStateLocked: scoped.stateLocked }
+        ).length
+      },
+      want: 0
+    }
+  ]
+  let cntScopeBad = 0
+  for (const c of cntScopeCases) {
+    const got = c.run()
+    const ok = JSON.stringify(got) === JSON.stringify(c.want)
+    if (!ok) {
+      cntScopeBad++
+      console.error(`❌ 数量棘轮基线页范围：${c.title}（实际 ${JSON.stringify(got)}，期望 ${JSON.stringify(c.want)}）`)
+    } else {
+      console.log(`  ✅ [OK] ${c.title}`)
+    }
+  }
+  if (cntScopeBad) {
+    console.error(`❌ 数量棘轮基线页范围自检失败 ${scopeBad}/${cntScopeCases.length} 条`)
+    process.exit(1)
+  }
+
   if (deferredFails.length) {
     for (const m of deferredFails) console.error(`❌ ${m}`)
     console.error(
@@ -2582,7 +2696,8 @@ function runSelftest() {
       ` + 逐页补测队列集合 ${blCases.length} 条双向 + 退步文案/留痕/行数缺失/缺栏 4 条（b153 项 3，收 N-152-E）` +
       ` + 生效路径反查 ${revChecks.length} 条（读的是掩码后的正文，清单自己不算证据）` +
       ` + 采集作用域 ${scopeCases.length} 条双向（b89：作用域取不到≠这页没动作）+ 作用域反查/反证 2 条（正文必须以 .app-main 为根、不得回到 || document.body）` +
-      ` + 共享清单对账 ${covCases.length} 条双向（b159 收 N-158-A：新增即红 / 结清 ℹ / 豁免必须带理由）`
+      ` + 共享清单对账 ${covCases.length} 条双向（b159 收 N-158-A：新增即红 / 结清 ℹ / 豁免必须带理由）` +
+      ` + 数量棘轮基线页范围 ${cntScopeCases.length} 条双向（b160：新页不计入 / 基线页增长照红 / 无基线回落全量 / 缺席页不计）`
   )
   process.exit(0)
 }
@@ -3263,6 +3378,24 @@ function main() {
       totalBacklog: report.totalBacklog,
       totalStateLocked: report.totalStateLocked
     }
+    // b160：数量棘轮取**基线页范围**的合计（新增页面不计入，见 scopeCountsToBaseline 的注释）；
+    // 新页的 stateLocked / backlog 逐页打 ℹ 留痕——不计入判定不等于静默。
+    const scoped = scopeCountsToBaseline(base, pages)
+    const curScoped = {
+      routes: cur.routes,
+      coverage: cur.coverage,
+      totalBacklog: scoped.backlog,
+      totalStateLocked: scoped.stateLocked
+    }
+    if (scoped.newPages.length) {
+      const np = pages.filter((p) => scoped.newPages.includes(p.path))
+      const npSl = np.reduce((s, p) => s + p.stateLockedCount, 0)
+      const npBl = np.reduce((s, p) => s + p.backlogCount, 0)
+      console.warn(
+        `[inventory] ℹ 新增页面 ${np.length} 页不计入数量棘轮（stateLocked=${npSl} / backlog=${npBl}，` +
+          `逐页：${np.map((p) => `${p.path}(sl=${p.stateLockedCount},bl=${p.backlogCount})`).join(' ')}）`
+      )
+    }
     // `base` 已在写产物之前读出（sameCaliber 那两条闸要用），此处不再重复声明
     // 本轮的行内动作面：t=行内动作数 / c=其中已覆盖 / r=该页本轮行数 / e=空态文案。
     // r、e 进快照只为了**失败文案能说出原因**（0 行 ⇒ 按钮在 DOM 里根本不存在），
@@ -3318,7 +3451,7 @@ function main() {
         const bad = caliberChanged
           ? []
           : [
-              ...ratchetRegressions(base, cur),
+              ...ratchetRegressions(base, curScoped),
               ...rowRatchetRegressions(base, curRows).regressions,
               ...controlSurfaceRegressions(base, curControls).regressions,
               ...backlogSurface(base, curBacklog).regressions
@@ -3384,7 +3517,10 @@ function main() {
                   // Σ_p bl.length 恰等于 totalBacklog，由自检的真实基线正控钉住）。
                   // 保留重复而不是去重：去重会让"同一页工具栏与行内各有一条同名"被算成一条，
                   // 于是集合之和与聚合数从此不等——那正是⑧"标签与计数同源"要防的形状。
-                  bl: [...p.backlogNames].sort()
+                  bl: [...p.backlogNames].sort(),
+                  // b160：该页"扫描态点不动"的数量。数量棘轮按基线页范围合计时逐页取它——
+                  // 没有这一栏，"基线页范围"就只能停留在口号上（新页入册后无法分辨 +3 来自谁）。
+                  sl: p.stateLockedCount
                 }
               ])
             ),
@@ -3396,7 +3532,7 @@ function main() {
             // 参数进基线并由代码常量逐条核（前言 ⑱）：换判据必须与重生成基线同批，
             // 旧基线缺这一项一律拒绝比对（UNRUN），不能拿更松的尺去量旧数字
             rowSurfaceMinLostActions: ROW_SURFACE_MIN_LOST_ACTIONS,
-            note: '逐页动作清单基线：--gate 时覆盖率不得低于本值（容差 1pp），路由数不得减少，totalBacklog / totalStateLocked 只许降（各自容差 2）；clicked 仅记录趋势；行内动作面覆盖率（rowSurfaceCoverage）以 rowPerRoute 的 t 之和为固定分母，本轮 0 行 ⇒ 该栏下降；退步必须同时超相对容差与绝对下限 rowSurfaceMinLostActions（低于下限只留痕不判红，前言 ⑱）；perRoute.k 是非行内控件面的按钮名集合（b96）：基线里出现过的按钮本轮必须在场，少了即判红（数据驱动的按行数分因）；perRoute.bl 是该页补测队列的动作名集合（b153 项 3，收 N-152-E）：工具栏侧新增即判红（新增按钮没配用例，或原用例的点击证据被摘掉），行内侧新增只登记（行内动作随数据行出现，判红=每轮必红），结清永不判红；旧格式基线缺这些栏或参数与本常量不一致 ⇒ --gate 判 UNRUN（不可比），须同批 --update-baseline 重生成'
+            note: '逐页动作清单基线：--gate 时覆盖率不得低于本值（容差 1pp），路由数不得减少，totalBacklog / totalStateLocked 只许降（各自容差 2；b160 起按基线页范围合计，新增页面不计入数量棘轮——由共享清单对账面与逐页 bl 登记看守，perRoute.sl 为逐页 stateLocked 数）；clicked 仅记录趋势；行内动作面覆盖率（rowSurfaceCoverage）以 rowPerRoute 的 t 之和为固定分母，本轮 0 行 ⇒ 该栏下降；退步必须同时超相对容差与绝对下限 rowSurfaceMinLostActions（低于下限只留痕不判红，前言 ⑱）；perRoute.k 是非行内控件面的按钮名集合（b96）：基线里出现过的按钮本轮必须在场，少了即判红（数据驱动的按行数分因）；perRoute.bl 是该页补测队列的动作名集合（b153 项 3，收 N-152-E）：工具栏侧新增即判红（新增按钮没配用例，或原用例的点击证据被摘掉），行内侧新增只登记（行内动作随数据行出现，判红=每轮必红），结清永不判红；旧格式基线缺这些栏或参数与本常量不一致 ⇒ --gate 判 UNRUN（不可比），须同批 --update-baseline 重生成'
           },
           null,
           2
@@ -3424,7 +3560,12 @@ function main() {
     const rowNow = rowRatchetRegressions(base, curRows)
     const ctlNow = controlSurfaceRegressions(base, curControls)
     const blNow = backlogSurface(base, curBacklog)
-    const bad = [...ratchetRegressions(base, cur), ...rowNow.regressions, ...ctlNow.regressions, ...blNow.regressions]
+    const bad = [
+      ...ratchetRegressions(base, curScoped),
+      ...rowNow.regressions,
+      ...ctlNow.regressions,
+      ...blNow.regressions
+    ]
     // 留痕必须照打——判红与判绿两条路都要（低于绝对下限的缩水若不打印，就是"静默消化"，
     // 与 request-storm 的 below-floor 同一族纪律）
     for (const n of rowNow.notices) console.warn(`[inventory] ${n}`)
@@ -3440,8 +3581,11 @@ function main() {
     log(
       `✅ 覆盖率棘轮通过：${(report.coverage * 100).toFixed(1)}% ≥ 基线 ` +
         `${(base.coverage * 100).toFixed(1)}%（容差 ${(COVERAGE_TOLERANCE * 100).toFixed(0)}pp）` +
-        `；backlog ${base.totalBacklog} → ${totalBacklog}、stateLocked ${base.totalStateLocked} → ${totalStateLocked}` +
-        `（各自只许降，容差 ${COUNT_RATCHETS[0].tol}）`
+        // ⑧ 标签与计数同源：这一行打的必须是**参与判定的那个值**（curScoped=基线页范围），
+        // 不是全局合计——两者在"有新增页面"的轮次会分叉，打全局会让"判的是 23、打的是 26"。
+        `；backlog ${base.totalBacklog} → ${curScoped.totalBacklog}、` +
+        `stateLocked ${base.totalStateLocked} → ${curScoped.totalStateLocked}` +
+        `（基线页范围，各自只许降，容差 ${COUNT_RATCHETS[0].tol}；新增页面不计入，本轮已逐页留痕）`
     )
     // 行内动作面单独打印：本轮看到的行内动作数与基线分母可能不同，只打一个数会被读成"和 coverage 一样"
     log(

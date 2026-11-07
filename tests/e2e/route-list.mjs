@@ -67,6 +67,18 @@ export const ROUTES = [
   // N-157-A 的常驻判据（main.mjs 功能 164）与这条路由同批落地——只补功能面不补清单，
   // 常驻覆盖仍然只有一页；只补清单不补功能面，这条链路的失败态仍然没有判据。
   '/system/flowDefinition',
+  // —— b160 结清 N-159-B：b158 实测「从未被三套采集面扫过」的 10 页全部补入，
+  // 对账面 knownMissing 同批清空（此后清单外页面由对账面直接判红，不再有"已登记缺口"缓冲）——
+  '/system/tenant',
+  '/system/log/auditChange',
+  '/system/aiConfig',
+  '/system/uploadConfig',
+  '/system/dataRule',
+  '/system/oauth/scimGroup',
+  '/system/reportDataset',
+  '/system/reportDashboard',
+  '/monitor/aiHistory',
+  '/monitor/alert',
   // 系统工具
   '/tool/build',
   '/tool/gen',
@@ -148,21 +160,12 @@ export const ROUTE_COVERAGE_BASELINE = {
     '/tenant-space/my-nav': '租户侧页面：同上'
   },
   /**
-   * 已知缺口的**上界**：这些页面确实没进清单（b158 实测），允许它们继续缺席，
-   * 但**多出任何一张新脸都红**。某页补进清单后此处的条目变为"结清"，ℹ 提示移除。
+   * 已知缺口的**上界**：b160 结清 N-159-B——原 10 页（tenant / auditChange / aiConfig /
+   * uploadConfig / dataRule / scimGroup / reportDataset / reportDashboard / aiHistory / alert）
+   * 已全部补进本清单，此数组**清空**。此后任何清单外页面都是"新增缺口"，由对账面直接判红；
+   * 未来若再出现有意暂缓的页面，必须在这里逐条带理由登记，不得静默。
    */
-  knownMissing: [
-    '/system/tenant',
-    '/system/log/auditChange',
-    '/system/aiConfig',
-    '/system/uploadConfig',
-    '/system/dataRule',
-    '/system/oauth/scimGroup',
-    '/system/reportDataset',
-    '/system/reportDashboard',
-    '/monitor/aiHistory',
-    '/monitor/alert'
-  ],
+  knownMissing: [],
   /** 清单有、后端菜单没有：全部是刻意保留的"隐藏但可直达/带参/别名"条目，逐条带理由 */
   exemptExtra: {
     '/index': '隐藏但可直达的首页（本文件头注"隐藏但可直达，保留"）',

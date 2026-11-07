@@ -77,6 +77,7 @@ const DOTTED_EXTS = new Set([
   'xml',
   'yml',
   'yaml',
+  'toml',
   'sql',
   'csv',
   'xlsx',
