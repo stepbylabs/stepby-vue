@@ -1,16 +1,16 @@
 {
-  "generatedAt": "2026-11-03T12:00:32.337Z",
+  "generatedAt": "2026-11-07T14:34:58.910Z",
   "sampling": "backlog-face-v5",
-  "routes": 58,
-  "totalActions": 413,
-  "totalCovered": 413,
-  "totalClicked": 351,
-  "totalBacklog": 40,
-  "totalStateLocked": 22,
-  "clickableActions": 391,
-  "interactionCoverageClickable": 0.898,
-  "coverage": 1,
-  "interactionCoverage": 0.85,
+  "routes": 59,
+  "totalActions": 422,
+  "totalCovered": 421,
+  "totalClicked": 357,
+  "totalBacklog": 42,
+  "totalStateLocked": 23,
+  "clickableActions": 399,
+  "interactionCoverageClickable": 0.895,
+  "coverage": 0.998,
+  "interactionCoverage": 0.846,
   "perRoute": {
     "/index": {
       "a": 2,
@@ -213,11 +213,11 @@
       "bl": ["关 闭"]
     },
     "/monitor/online": {
-      "a": 8,
-      "c": 8,
+      "a": 9,
+      "c": 9,
       "i": 7,
       "k": ["上一页", "下一页", "刷新", "批量强退", "搜索", "重置", "隐藏搜索"],
-      "bl": []
+      "bl": ["注销"]
     },
     "/monitor/job": {
       "a": 15,
@@ -336,6 +336,13 @@
       "i": 1,
       "k": ["导出", "提交请假单"],
       "bl": ["提交请假单"]
+    },
+    "/system/flowDefinition": {
+      "a": 8,
+      "c": 7,
+      "i": 6,
+      "k": ["上一页", "下一页", "搜索", "新增"],
+      "bl": ["对比最新版"]
     },
     "/tool/build": {
       "a": 5,
@@ -634,10 +641,10 @@
       "e": "暂无数据"
     },
     "/monitor/online": {
-      "t": 1,
-      "c": 1,
-      "r": 2,
-      "rt": 2,
+      "t": 2,
+      "c": 2,
+      "r": 4,
+      "rt": 4,
       "e": ""
     },
     "/monitor/job": {
@@ -692,7 +699,7 @@
     "/monitor/observability": {
       "t": 0,
       "c": 0,
-      "r": 27,
+      "r": 30,
       "rt": 0,
       "e": ""
     },
@@ -744,6 +751,13 @@
       "r": 0,
       "rt": 0,
       "e": "暂无数据"
+    },
+    "/system/flowDefinition": {
+      "t": 4,
+      "c": 3,
+      "r": 1,
+      "rt": 1,
+      "e": ""
     },
     "/tool/build": {
       "t": 0,
@@ -872,7 +886,7 @@
       "e": "暂无数据"
     }
   },
-  "rowSurfaceCoverage": 1,
+  "rowSurfaceCoverage": 0.984375,
   "rowSurfaceMinLostActions": 3,
   "note": "逐页动作清单基线：--gate 时覆盖率不得低于本值（容差 1pp），路由数不得减少，totalBacklog / totalStateLocked 只许降（各自容差 2）；clicked 仅记录趋势；行内动作面覆盖率（rowSurfaceCoverage）以 rowPerRoute 的 t 之和为固定分母，本轮 0 行 ⇒ 该栏下降；退步必须同时超相对容差与绝对下限 rowSurfaceMinLostActions（低于下限只留痕不判红，前言 ⑱）；perRoute.k 是非行内控件面的按钮名集合（b96）：基线里出现过的按钮本轮必须在场，少了即判红（数据驱动的按行数分因）；perRoute.bl 是该页补测队列的动作名集合（b153 项 3，收 N-152-E）：工具栏侧新增即判红（新增按钮没配用例，或原用例的点击证据被摘掉），行内侧新增只登记（行内动作随数据行出现，判红=每轮必红），结清永不判红；旧格式基线缺这些栏或参数与本常量不一致 ⇒ --gate 判 UNRUN（不可比），须同批 --update-baseline 重生成"
 }

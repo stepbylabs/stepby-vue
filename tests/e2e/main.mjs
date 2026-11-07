@@ -22709,6 +22709,222 @@ async function testFeature161(page) {
   }
 }
 
+/**
+ * 功能 164：流程图设计器「原图读不出来」——把 b157 的一次性探针升级为常驻判据（b158 收 N-157-A）
+ *
+ * ## 立案：这条判据此前只有"一次性取证"，而取证件本身不可复跑
+ *
+ * b157 §8 修好了设计器的这一支：`getFlowDefinition` 拿到的 `graphJson` 解析失败时，画布清空、
+ * `[data-test="flow-graph-unreadable"]` 单独成一档可见原因、保存按钮 `:disabled`、`handleSave` 首行
+ * 再守一次，勾选「确认覆盖」才铺标准骨架。当时的浏览器证据是一枚一次性探针
+ * （`D:/tmp/b157_flowgraph_probe.cjs`），它的**前置是把运行库 `flow_definition.flow_id=1` 的
+ * `graph_json` 从外部改成非法 JSON，跑完再还原**。于是：
+ *
+ *  ① 这条证据只在那一台机器、那一份库、那一次手工改库之后成立——CI 与下一轮都复跑不了；
+ *  ② 改库是**写操作**：一旦中途失败，库里留下坏图，下一个人看到的是"产品坏了"；
+ *  ③ `/system/flowDefinition` 当时也不在 `route-list.mjs` 里 ⇒ a11y / actgate / 警告采集
+ *     三套共用清单的扫描**都看不见这一页**（N-157-A 原文点的就是这个缺口）。
+ *
+ * 所以本功能的判据不能沿用"改库"这条前置。**换成响应拦截**：在浏览器侧把详情响应里的
+ * `graphJson` 换成非法 JSON，其余字段原样返回——读到的东西与"库里那一列真的坏了"在调用点同形，
+ * 但对库**零写入**（⑤ 数写请求为 0），失败也不会留下脏数据。这同时是"测试装置不得改变被测事实"
+ * 的一条落地：坏的是**这一跳的输入**，不是共享状态。
+ *
+ * ## 判据（六条，缺一条就会留下一种恒绿形状）
+ *
+ *  ① 前置：列表渲染出可编辑行，且**拦截真的命中**（`detailHits >= 1`）。少了命中计数，
+ *     "拦截没生效"与"产品已经修好不再报错"在 ② 上是同一个红，而前者是装置问题。
+ *  ② 原图读不出来：`flow-graph-unreadable` 可见 **且** 保存按钮 disabled。两个读数不可互相顶班——
+ *     只判可见会放过"提示了但照样能保存"，只判 disabled 会放过"禁用了但用户不知道为什么"。
+ *  ③ 显式确认后：`flow-graph-rebuilt` 可见 + 保存恢复可用 + 画布出现骨架节点（`start`/`end`）。
+ *     这一条判的是"确认"**真的铺了东西**，与 b157 探针里"点复选框"同一动作。
+ *  ④ 对照组：撤掉拦截、重新进入编辑态 ⇒ 不得出现 `flow-graph-unreadable`、保存必须可用。
+ *     没有它，② 可以由"这个徽标永远显示"满足（⑭ 的恒绿形状）；它同时反查 we 是否忘了
+ *     `unrouteAll` ——忘记撤拦截时这一条会红，而不是把整轮污染成"到处都是坏图"。
+ *  ⑤ 只读性：本页全程对 `/system/flow/definition` 的**非 GET 请求 = 0**。这是一条缺失性判据，
+ *     必须与 ①–④ 同批读：否则"判据自己把用户的流程保存了"这件事没有任何证据面。
+ *  ⑥ 收尾：点「返回」回到列表（脏编辑态不得留给后续功能），列表行仍可见。
+ *
+ * ## 与单测的分工（㉖：一条判据的红不得被另一条的绿替代）
+ *
+ * 解析本身的三态（`null`/空串 ⇒ 合法空图；非法 JSON / 非对象 / `nodes`/`edges` 非数组 ⇒ 脏）由
+ * `src/views/flow/designer/graphDirtySave.test.ts` 的 8 例判；本功能判的是**浏览器里的结局**：
+ * 徽标可见、按钮禁用、确认后骨架进画布。两边都记，谁也不顶谁。
+ *
+ * ## 盘上变异（每支改在被真正执行的字节上，还原后 `diff -q` 与备份逐字节相同）
+ *
+ *  M-A `isDetailGet` 前置 `false &&`（拦截永不命中）⇒ ② 红（命中 0、徽标不出现、保存可用）、
+ *      ③ 红（没有可勾的复选框 ⇒ 重建说明与骨架都不出现）；
+ *  M-C 删掉 Phase B 的 `unrouteAll`（对照组也带着坏图）⇒ **只有 ④ 红**。
+ *  两支红集合不同，说明六条不是同一句话的六个副本。
+ *
+ * ⚠ **M-A 第一次跑出一个判据自身的缺陷**（本批改掉）：坏图没出现时，勾选框根本不存在，
+ * `locator.click()` 直接抛超时 ⇒ ③ 与 ⑥ 的判据行没写成，屏幕上只剩一句「测试执行 - 异常」。
+ * **"这一支不成立"与"工具崩了"必须能分开**（㉞）；现在点之前先数元素，没有就跳过点击、
+ * 让 ③ 照常落一条 FAIL。判据的红必须点名是哪一条红。
+ *
+ * ⚠ **未做的一支**（按实登记，不写成"已变异"）：M-B「摘掉模板里的
+ * `:disabled="graphDirty && !graphOverwriteConfirmed"` ⇒ 只有 ② 红」需要重建嵌入产物并重启 :8080，
+ * 与"本批只加判据、不改产品字节"的边界冲突。产品侧守卫由 `graphDirtySave.test.ts` 8 例与
+ * b157 那枚一次性探针共同承重；② 读的是运行时 `button.disabled`，摘掉守卫**应当**红，但这条推理
+ * 没有本轮测量背书。
+ */
+async function testFeature164(page) {
+  log('=== 功能 164：流程图设计器「原图读不出来」常驻判据（b158 收 N-157-A） ===')
+
+  const PATH = '/system/flowDefinition'
+  const LIST_SEL = '.app-main .el-table__row'
+  /** 详情 GET：`/system/flow/definition/{id}`（列表是 `.../list`，不得被拦） */
+  const isDetailGet = (url) => url.pathname.includes('/system/flow/definition/') && !url.pathname.endsWith('/list')
+
+  let detailHits = 0
+  const writes = []
+  const onRequest = (req) => {
+    const u = req.url()
+    if (!u.includes('/system/flow/definition')) return
+    if (req.method() !== 'GET') writes.push(`${req.method()} ${u.replace(CONFIG.backendUrl, '')}`)
+  }
+  page.on('request', onRequest)
+
+  /** 一次 evaluate 读齐编辑态六件事实：不靠 locator 等待，避免"元素不存在"被读成 30s 超时 */
+  const readEdit = () =>
+    page
+      .evaluate(() => {
+        const vis = (el) => !!el && el.getClientRects().length > 0
+        const btns = [...document.querySelectorAll('.app-main button')]
+        const save = btns.find((b) => /保\s*存/.test(b.textContent || ''))
+        const vals = [...document.querySelectorAll('.app-main .el-input__inner')].map((e) => e.value)
+        return {
+          hasSave: !!save,
+          saveDisabled: save ? save.disabled : null,
+          unreadable: vis(document.querySelector('[data-test="flow-graph-unreadable"]')),
+          rebuilt: vis(document.querySelector('[data-test="flow-graph-rebuilt"]')),
+          nodeIds: vals.filter((v) => v === 'start' || v === 'end' || /^a\d+$/.test(v))
+        }
+      })
+      .catch(() => ({
+        hasSave: false,
+        saveDisabled: null,
+        unreadable: false,
+        rebuilt: false,
+        nodeIds: [],
+        evalFailed: true
+      }))
+
+  /** 轮询到落定（不用固定 sleep：EP 的渲染与 dirty 标记同一拍内先后不定） */
+  const waitFor = async (pred, timeoutMs = 12000, stepMs = 150) => {
+    const startedAt = Date.now()
+    let last = null
+    while (Date.now() - startedAt < timeoutMs) {
+      last = await readEdit()
+      if (pred(last)) return { ok: true, facts: last, elapsedMs: Date.now() - startedAt }
+      await page.waitForTimeout(stepMs)
+    }
+    return { ok: false, facts: last, elapsedMs: Date.now() - startedAt }
+  }
+
+  const enterEdit = async () => {
+    await page.locator(LIST_SEL).first().waitFor({ state: 'visible', timeout: 15000 })
+    await page
+      .locator(LIST_SEL)
+      .first()
+      .locator('button')
+      .filter({ hasText: /修\s*改/ })
+      .first()
+      .click()
+    return waitFor((f) => f.hasSave, 15000)
+  }
+
+  let routeInstalled = false
+  try {
+    const arrived = await openPage(page, PATH)
+    const rowCount = await page
+      .locator(LIST_SEL)
+      .count()
+      .catch(() => 0)
+    record(164, '① 前置：列表有可编辑行', arrived && rowCount >= 1, `到达=${arrived} 行数=${rowCount}`)
+
+    // ---- Phase A：拦截详情响应，把 graphJson 换成非法 JSON（对库零写入）----
+    await page.route(isDetailGet, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const resp = await route.fetch()
+      const json = await resp.json().catch(() => null)
+      if (!json || !json.data) return route.fulfill({ response: resp })
+      json.data.graphJson = '{ this is not json'
+      detailHits += 1
+      await route.fulfill({ response: resp, json })
+    })
+    routeInstalled = true
+
+    const entered = await enterEdit()
+    const dirty = await waitFor((f) => f.unreadable, 10000)
+    record(
+      164,
+      '② 原图读不出来：单独一档可见 且 保存禁用',
+      detailHits >= 1 && entered.ok && dirty.ok && dirty.facts.saveDisabled === true,
+      `拦截命中=${detailHits} 进编辑=${entered.ok} 徽标可见=${dirty.facts?.unreadable} ` +
+        `保存禁用=${dirty.facts?.saveDisabled}（等 ${dirty.elapsedMs}ms）`
+    )
+
+    // 勾选框只在脏图时渲染：坏图没出现时它不存在，`click()` 会抛 30s 超时并把
+    // ③/⑥ 的判据行一起吞掉（M-A 实测）。先数再点，"这一支不成立"要落成 FAIL 行而不是执行异常。
+    const overwriteBox = page.locator('[data-test="flow-graph-overwrite"] .el-checkbox__inner')
+    if ((await overwriteBox.count().catch(() => 0)) > 0) {
+      await overwriteBox
+        .first()
+        .click({ timeout: 10000 })
+        .catch(() => {})
+    }
+    const rebuilt = await waitFor((f) => f.rebuilt && f.saveDisabled === false, 8000)
+    const skeletonOk = ['start', 'end'].every((id) => (rebuilt.facts?.nodeIds || []).includes(id))
+    record(
+      164,
+      '③ 显式确认后：骨架重建说明可见 + 保存恢复 + 画布有骨架节点',
+      rebuilt.ok && skeletonOk,
+      `重建说明=${rebuilt.facts?.rebuilt} 保存禁用=${rebuilt.facts?.saveDisabled} ` +
+        `节点=${(rebuilt.facts?.nodeIds || []).join(',')}`
+    )
+
+    // ---- Phase B：撤掉拦截的对照组（同时反查"忘了撤"这种情况）----
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+    routeInstalled = false
+    const arrivedAgain = await openPage(page, PATH)
+    const enteredAgain = await enterEdit()
+    const control = await waitFor((f) => f.hasSave && !f.unreadable, 8000)
+    record(
+      164,
+      '④ 对照组（撤拦截）：不报原图读不出来，保存默认可用',
+      arrivedAgain && enteredAgain.ok && control.ok && control.facts.saveDisabled === false,
+      `到达=${arrivedAgain} 进编辑=${enteredAgain.ok} 徽标可见=${control.facts?.unreadable} ` +
+        `保存禁用=${control.facts?.saveDisabled}`
+    )
+
+    record(
+      164,
+      '⑤ 只读性：全程非 GET 的流程定义请求 = 0',
+      writes.length === 0,
+      `写请求=${writes.length}${writes.length ? ' ⇒ ' + writes.join(' | ') : ''}`
+    )
+
+    // ---- 收尾：回列表，不把脏编辑态留给后续功能 ----
+    await page
+      .getByRole('button', { name: /返\s*回/ })
+      .first()
+      .click({ timeout: 10000 })
+      .catch(() => {})
+    const backToList = await page
+      .locator(LIST_SEL)
+      .first()
+      .waitFor({ state: 'visible', timeout: 8000 })
+      .then(() => true)
+      .catch(() => false)
+    record(164, '⑥ 收尾：返回列表（脏编辑态不留给后续功能）', backToList, `列表行可见=${backToList}`)
+  } finally {
+    page.off('request', onRequest)
+    if (routeInstalled) await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {})
+  }
+}
+
 async function main() {
   parseCliArgs()
   // 批六十四质量工程：--merge 模式（合并各 shard JSON 输出总汇总）——不起浏览器、
@@ -23011,7 +23227,8 @@ async function main() {
       { id: 160, fn: testFeature160 },
       { id: 161, fn: testFeature161 },
       { id: 162, fn: testFeature162 },
-      { id: 163, fn: testFeature163 }
+      { id: 163, fn: testFeature163 },
+      { id: 164, fn: testFeature164 }
     ]
 
     // 注册表自检（b73 轮 16，无条件执行，不受 --feature 过滤影响）：

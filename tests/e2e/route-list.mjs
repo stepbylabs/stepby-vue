@@ -62,6 +62,11 @@ export const ROUTES = [
   '/monitor/server',
   // 审批中心（2026-09-26 补捕：W-8 已办 / W-11 导出 / W-17 移动端 都落在此页，此前未纳入采集面）
   '/system/flow/todo',
+  // 流程图设计器（b158 补捕）：`/system/flowDefinition` 是 sys_menu 的正式菜单页，此前只有
+  // b157 的一次性探针，a11y / collect-warnings / action-inventory 三套共用清单都**看不见这一页**。
+  // N-157-A 的常驻判据（main.mjs 功能 164）与这条路由同批落地——只补功能面不补清单，
+  // 常驻覆盖仍然只有一页；只补清单不补功能面，这条链路的失败态仍然没有判据。
+  '/system/flowDefinition',
   // 系统工具
   '/tool/build',
   '/tool/gen',
