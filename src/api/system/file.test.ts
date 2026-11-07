@@ -75,6 +75,8 @@ describe('views/system/file/index.vue 接线守卫（b70 双轨漂移修复）',
   })
 
   it('批量删除走 deleteFile（Promise.allSettled 部分失败统计保留）', () => {
-    expect(PAGE_SRC).toMatch(/Promise\.allSettled\(\s*ids\.value\.map\(\(fileName: string\) => deleteFile\(fileName\)\)/)
+    expect(PAGE_SRC).toMatch(
+      /Promise\.allSettled\(\s*ids\.value\.map\(\(fileName: string\) => deleteFile\(fileName\)\)/
+    )
   })
 })

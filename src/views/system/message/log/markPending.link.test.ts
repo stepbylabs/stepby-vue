@@ -20,10 +20,7 @@ import enUS from '@/i18n/locales/en-US'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const VIEW = path.join(HERE, 'index.vue')
 const API = path.resolve(HERE, '../../../../api/system/msg.ts')
-const REPO = path.resolve(
-  HERE,
-  '../../../../../../stepby-axum/src/repository/sys_msg_send_log.rs'
-)
+const REPO = path.resolve(HERE, '../../../../../../stepby-axum/src/repository/sys_msg_send_log.rs')
 
 function readRequired(fp: string, label: string): string {
   if (!fs.existsSync(fp)) {
@@ -69,13 +66,13 @@ describe('标记待重试链路', () => {
     expect(viewSrc).toContain("t('msg.log.btn.markPending')")
     expect(viewSrc).toContain('@click="handleMarkPending"')
     expect(viewSrc).toContain(':disabled="multiple"')
-    expect(viewSrc).toContain("v-hasPermi=\"['system:msg:log:retry']\"")
+    expect(viewSrc).toContain('v-hasPermi="[\'system:msg:log:retry\']"')
     expect(viewSrc).toContain('markPendingSendLog')
   })
 
   it('处理函数如实回报"真正交回队列的条数"，不是选中数', () => {
     const body = fnBody(viewSrc, 'function handleMarkPending')
-    expect(body).toContain('markPendingSendLog(selected.join(\',\'))')
+    expect(body).toContain("markPendingSendLog(selected.join(','))")
     expect(body).toContain('res?.data')
     expect(body).toContain("t('msg.log.markPendingSuccess'")
     expect(body).toContain('getList()')
@@ -93,9 +90,7 @@ describe('标记待重试链路', () => {
       expect(tip as string, `${name} confirmMarkPending 缺 {count}`).toContain('{count}')
       expect(ok as string, `${name} markPendingSuccess 缺 {count}`).toContain('{count}')
     }
-    expect(localeLeaf(zhCN, 'msg.log.btn.markPending')).not.toBe(
-      localeLeaf(enUS, 'msg.log.btn.markPending')
-    )
+    expect(localeLeaf(zhCN, 'msg.log.btn.markPending')).not.toBe(localeLeaf(enUS, 'msg.log.btn.markPending'))
   })
 
   it('后端防线与 UI 承诺同源：只交回失败终态且重算额度', () => {
@@ -112,7 +107,7 @@ describe('标记待重试链路', () => {
     expect(fnBody(mutatedRepo, 'pub async fn mark_pending_retry', '\n    }')).not.toContain(
       '.filter(Column::Status.eq("1"))'
     )
-    const mutatedView = viewSrc.replace('markPendingSendLog(selected.join(\',\'))', 'void 0')
+    const mutatedView = viewSrc.replace("markPendingSendLog(selected.join(','))", 'void 0')
     expect(fnBody(mutatedView, 'function handleMarkPending')).not.toContain('markPendingSendLog(')
   })
 })

@@ -6,14 +6,7 @@
  */
 
 /** 卡片唯一标识（同时也是持久化布局里存储的 id） */
-export type WidgetId =
-  | 'stats'
-  | 'quickEntry'
-  | 'flowTodo'
-  | 'loginTrend'
-  | 'operPie'
-  | 'userTrend'
-  | 'recentOperLog'
+export type WidgetId = 'stats' | 'quickEntry' | 'flowTodo' | 'loginTrend' | 'operPie' | 'userTrend' | 'recentOperLog'
 
 /** 栅格宽度（24 列制，与 el-col :span 对齐） */
 export type WidgetSpan = 8 | 12 | 16 | 24

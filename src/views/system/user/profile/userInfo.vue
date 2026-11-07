@@ -10,7 +10,12 @@
            a11y-full 实测 /user/profile/* 4 个路由各 1 处（批七十六收口）。 -->
       <el-input v-model.trim="form.phonenumber" :aria-label="t('profile.label.phone')" maxlength="20" class="w-[70%]">
         <template #prepend>
-          <el-select :aria-label="t('profile.label.country')" v-model="form.countryCode" :placeholder="t('profile.placeholder.areaCode')" class="w-[120px]">
+          <el-select
+            :aria-label="t('profile.label.country')"
+            v-model="form.countryCode"
+            :placeholder="t('profile.placeholder.areaCode')"
+            class="w-[120px]"
+          >
             <el-option v-for="opt in regionOptions" :key="opt.value" :label="t(opt.labelKey)" :value="opt.value" />
           </el-select>
         </template>

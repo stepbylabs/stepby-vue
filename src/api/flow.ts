@@ -187,10 +187,7 @@ export function actFlowTask(taskId: number, data: FlowActionForm): Promise<AjaxR
 }
 
 // 加签（W-3：对当前节点追加一名会签审批人）
-export function countersignAddFlowTask(
-  taskId: number,
-  toUserId: number
-): Promise<AjaxResult<SysFlowTask>> {
+export function countersignAddFlowTask(taskId: number, toUserId: number): Promise<AjaxResult<SysFlowTask>> {
   return request({
     url: `/system/flow/task/${taskId}/countersign-add`,
     method: 'post',
@@ -201,10 +198,7 @@ export function countersignAddFlowTask(
 // 减签（G-02 M2：从当前节点移除一名会签审批人）
 // 目标须是同轮同节点的 pending/approved 行，且移除后节点仍需 ≥1 名有效审批人，
 // 否则后端 400（countersign_del_not_found / countersign_del_last_assignee）。
-export function countersignDelFlowTask(
-  taskId: number,
-  toUserId: number
-): Promise<AjaxResult<SysFlowTask>> {
+export function countersignDelFlowTask(taskId: number, toUserId: number): Promise<AjaxResult<SysFlowTask>> {
   return request({
     url: `/system/flow/task/${taskId}/countersign-del`,
     method: 'post',

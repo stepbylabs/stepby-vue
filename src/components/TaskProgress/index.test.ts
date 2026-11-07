@@ -69,7 +69,10 @@ const stubs = {
   // 声明 emits 以阻止原生 click 冒泡与 $emit 双重触发（否则切换类操作被抵消）
   'el-button': { emits: ['click'], template: '<button class="btn" @click="$emit(\'click\')"><slot /></button>' },
   'el-tag': { props: ['type'], template: '<span class="tag" :data-type="type"><slot /></span>' },
-  'el-progress': { props: ['percentage', 'status'], template: '<div class="prog" :data-p="percentage" :data-s="status" />' }
+  'el-progress': {
+    props: ['percentage', 'status'],
+    template: '<div class="prog" :data-p="percentage" :data-s="status" />'
+  }
 }
 
 function factory() {

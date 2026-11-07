@@ -52,7 +52,11 @@ vi.mock('@/store/modules/app', () => ({
 }))
 
 vi.mock('@/store/modules/settings', () => ({
-  default: () => ({ get theme() { return hoisted.theme } })
+  default: () => ({
+    get theme() {
+      return hoisted.theme
+    }
+  })
 }))
 
 vi.mock('@/store/modules/permission', () => ({
@@ -99,7 +103,11 @@ function factory() {
       stubs: {
         'el-menu': { name: 'ElMenuStub', props: ['defaultActive'], template: '<div class="menu"><slot /></div>' },
         'el-menu-item': { name: 'ElMenuItemStub', props: ['index'], template: '<div class="mi"><slot /></div>' },
-        'el-sub-menu': { name: 'ElSubMenuStub', props: ['index'], template: '<div class="sub"><slot name="title" /></div>' },
+        'el-sub-menu': {
+          name: 'ElSubMenuStub',
+          props: ['index'],
+          template: '<div class="sub"><slot name="title" /></div>'
+        },
         'svg-icon': { name: 'SvgIconStub', props: ['iconClass'], template: '<i />' },
         transition: false,
         'transition-group': { template: '<div><slot /></div>' }
@@ -268,9 +276,7 @@ describe('layout/components/TopNav', () => {
   })
 
   it('handleSelect：有子路由 → activeRoutes + 展开侧栏', async () => {
-    hoisted.topbarRouters = [
-      mk({ path: '/system', children: [{ path: 'user', meta: { title: '用户' } }] })
-    ]
+    hoisted.topbarRouters = [mk({ path: '/system', children: [{ path: 'user', meta: { title: '用户' } }] })]
     const vm = factory()
     await nextTick()
     const anyVm = vm.vm as unknown as { handleSelect: (k: string, p: string[]) => void }

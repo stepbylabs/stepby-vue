@@ -1,12 +1,7 @@
 // src/utils/fieldPerm.test.ts
 // 字段级权限 M3 纯函数单测：矩阵勾选→保存参数组装 + field-hidden 过滤列
 import { describe, it, expect } from 'vitest'
-import {
-  FIELD_PERM_TABLES,
-  toCheckedMap,
-  buildHiddenFields,
-  isColumnVisible
-} from './fieldPerm'
+import { FIELD_PERM_TABLES, toCheckedMap, buildHiddenFields, isColumnVisible } from './fieldPerm'
 
 describe('FIELD_PERM_TABLES（白名单契约）', () => {
   it('首期仅 sys_user 表，白名单为 phonenumber/email', () => {

@@ -37,7 +37,10 @@ function parseEnv(text: string): Record<string, string> {
     const eq = line.indexOf('=')
     if (eq < 0) continue
     const key = line.slice(0, eq).trim()
-    const value = line.slice(eq + 1).trim().replace(/^(['"])(.*)\1$/, '$2')
+    const value = line
+      .slice(eq + 1)
+      .trim()
+      .replace(/^(['"])(.*)\1$/, '$2')
     out[key] = value
   }
   return out
@@ -104,7 +107,7 @@ describe('build:analyze 档的四段链路（模式文件 → 闸门 → 产物�
 
   it('vite/plugins/index.ts 的闸门判据与 visualizer 的产物路径都写死在文档口径上', () => {
     const index = readRequired('vite/plugins/index.ts')
-    expect(index).toContain('viteEnv.VITE_ANALYZE === \'true\'')
+    expect(index).toContain("viteEnv.VITE_ANALYZE === 'true'")
     expect(index).toContain('createVisualizer()')
 
     const plugin = readRequired('vite/plugins/visualizer.ts')

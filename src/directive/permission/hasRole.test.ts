@@ -144,6 +144,6 @@ describe('⑥ 形状总锁：隐藏必须经基线前置的 hide()', () => {
       /function hide\(el: HTMLElement\): void \{\s*\n\s*getOriginalDisplay\(el\)/
     )
     const bare = text.split('\n').filter((l) => l.includes(".style.display = 'none'"))
-    expect(bare, "裸写 display:none 只允许 hide() 内那一行").toHaveLength(1)
+    expect(bare, '裸写 display:none 只允许 hide() 内那一行').toHaveLength(1)
   })
 })

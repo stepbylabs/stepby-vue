@@ -39,12 +39,7 @@ function fullRange(min: number, max: number): number[] {
  * @param normalize 可选的取值归一化（如周字段 7→0）
  * @returns 解析失败返回 null
  */
-function parseField(
-  expr: string,
-  min: number,
-  max: number,
-  normalize?: (n: number) => number
-): CronField | null {
+function parseField(expr: string, min: number, max: number, normalize?: (n: number) => number): CronField | null {
   const trimmed = expr.trim()
   if (!trimmed) return null
   const isWildcard = trimmed === '*' || trimmed === '?'
@@ -143,19 +138,13 @@ export function nextFireTimes(expression: string, count = 5, from: Date = new Da
     if (new Date(y, mo - 1, dayNum).getDate() !== dayNum) continue
 
     // 首日跳过 start 之前的时刻，避免全量扫描当天 86400 个组合
-    const sameDay =
-      y === start.getFullYear() && mo === start.getMonth() + 1 && dayNum === start.getDate()
+    const sameDay = y === start.getFullYear() && mo === start.getMonth() + 1 && dayNum === start.getDate()
     for (const h of hour.values) {
       if (sameDay && h < start.getHours()) continue
       for (const mi of minute.values) {
         if (sameDay && h === start.getHours() && mi < start.getMinutes()) continue
         for (const s of second.values) {
-          if (
-            sameDay &&
-            h === start.getHours() &&
-            mi === start.getMinutes() &&
-            s <= start.getSeconds()
-          ) {
+          if (sameDay && h === start.getHours() && mi === start.getMinutes() && s <= start.getSeconds()) {
             continue
           }
           result.push(new Date(y, mo - 1, dayNum, h, mi, s))

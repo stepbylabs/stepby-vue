@@ -104,11 +104,7 @@
         {{ t(c.i18n.nthWeekPrefix ?? '') }}
         <el-input-number v-model="average01" :min="1" :max="4" />
         {{ t(c.i18n.nthWeekSuffix ?? '') }}
-        <el-select
-          clearable
-          :aria-label="t('crontab.aria.nthWeekday')"
-          v-model="average02"
-        >
+        <el-select clearable :aria-label="t('crontab.aria.nthWeekday')" v-model="average02">
           <el-option v-for="item in namedOptions" :key="item.key" :label="item.value" :value="item.key" />
         </el-select>
       </el-radio>
@@ -118,11 +114,7 @@
     <el-form-item v-if="c.allowLastWeek">
       <el-radio v-model="radioValue" :value="8">
         {{ t(c.i18n.lastWeekOfMonth ?? '') }}
-        <el-select
-          clearable
-          :aria-label="t('crontab.aria.lastWeekday')"
-          v-model="weekday"
-        >
+        <el-select clearable :aria-label="t('crontab.aria.lastWeekday')" v-model="weekday">
           <el-option v-for="item in namedOptions" :key="item.key" :label="item.value" :value="item.key" />
         </el-select>
       </el-radio>
@@ -140,12 +132,7 @@
           multiple
           :multiple-limit="c.multipleLimit"
         >
-          <el-option
-            v-for="item in specifyOptions"
-            :key="item.key"
-            :label="item.label"
-            :value="item.value"
-          />
+          <el-option v-for="item in specifyOptions" :key="item.key" :label="item.label" :value="item.value" />
         </el-select>
       </el-radio>
     </el-form-item>

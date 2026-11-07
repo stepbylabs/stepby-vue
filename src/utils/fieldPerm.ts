@@ -59,7 +59,11 @@ export function buildHiddenFields(fieldKeys: string[], checked: Record<string, b
  * @param prefVisible 用户列显隐偏好（RightToolbar 面板控制）
  * @param hiddenFields 当前操作者的隐藏字段数组（容错 null/undefined）
  */
-export function isColumnVisible(columnKey: string, prefVisible: boolean, hiddenFields: string[] | null | undefined): boolean {
+export function isColumnVisible(
+  columnKey: string,
+  prefVisible: boolean,
+  hiddenFields: string[] | null | undefined
+): boolean {
   if (!prefVisible) {
     return false
   }

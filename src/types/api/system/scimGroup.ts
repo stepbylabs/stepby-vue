@@ -9,21 +9,13 @@ export interface ScimGroupQueryParams extends PageDomain {
 }
 
 /** SCIM 组列表行（后端生成类型） */
-export type ScimGroupAdminRow = import(
-  '@/types/api/generated/ScimGroupAdminRow'
-).ScimGroupAdminRow
+export type ScimGroupAdminRow = import('@/types/api/generated/ScimGroupAdminRow').ScimGroupAdminRow
 
 /** SCIM 组详情（成员只读 + 绑定，后端生成类型） */
-export type ScimGroupAdminDetail = import(
-  '@/types/api/generated/ScimGroupAdminDetail'
-).ScimGroupAdminDetail
+export type ScimGroupAdminDetail = import('@/types/api/generated/ScimGroupAdminDetail').ScimGroupAdminDetail
 
 /** SCIM 组成员（后端生成类型） */
-export type ScimGroupAdminMember = import(
-  '@/types/api/generated/ScimGroupAdminMember'
-).ScimGroupAdminMember
+export type ScimGroupAdminMember = import('@/types/api/generated/ScimGroupAdminMember').ScimGroupAdminMember
 
 /** SCIM 组更新 DTO（后端生成类型） */
-export type ScimGroupAdminUpsertDto = import(
-  '@/types/api/generated/ScimGroupAdminUpsertDto'
-).ScimGroupAdminUpsertDto
+export type ScimGroupAdminUpsertDto = import('@/types/api/generated/ScimGroupAdminUpsertDto').ScimGroupAdminUpsertDto

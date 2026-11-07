@@ -216,9 +216,7 @@ export function getPackageFeatures(packageId: number): Promise<AjaxResult<Packag
  * **非 off 的项必须在平台层 `[features]` 已开启**（否则 400）。
  * 保存后后端会立即收敛该套餐下全部租户的角色菜单授权（关闭能力位同步回收菜单）。
  */
-export function updatePackageFeatures(
-  data: PackageFeaturesUpdateDto
-): Promise<AjaxResult<PackageFeaturesVo>> {
+export function updatePackageFeatures(data: PackageFeaturesUpdateDto): Promise<AjaxResult<PackageFeaturesVo>> {
   return request({
     url: '/system/tenant/package/features',
     method: 'put',

@@ -71,10 +71,7 @@ export function isCardWellFormed(card: unknown): card is ReportCard {
  * @param allowedSources 数据源白名单（来自后端 /sources，白名单外 → 'source'）
  * @returns 合法返回 null；非法返回原因码
  */
-export function validateConfig(
-  config: ReportBoardConfig,
-  allowedSources: readonly string[]
-): ConfigErrorReason | null {
+export function validateConfig(config: ReportBoardConfig, allowedSources: readonly string[]): ConfigErrorReason | null {
   if (config.cards.length > MAX_CARDS) return 'count'
   const seenIds = new Set<string>()
   for (const card of config.cards) {

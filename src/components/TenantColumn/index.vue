@@ -26,9 +26,7 @@
         <el-tag v-if="isPlatform(scope.row?.[prop])" type="info" size="small" effect="plain">
           {{ t('common.platformTenant') }}
         </el-tag>
-        <el-tag v-else type="warning" size="small" effect="plain">
-          #{{ scope.row?.[prop] }}
-        </el-tag>
+        <el-tag v-else type="warning" size="small" effect="plain">#{{ scope.row?.[prop] }}</el-tag>
       </slot>
     </template>
   </el-table-column>

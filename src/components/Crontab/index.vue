@@ -2,66 +2,31 @@
   <div>
     <el-tabs type="border-card">
       <el-tab-pane :label="t('crontab.tabs.second')" v-if="shouldHide('second')">
-        <CronField
-          :config="secondConfig"
-          :check="checkNumber"
-          :cron="crontabValueObj"
-          @update="updateCrontabValue"
-        />
+        <CronField :config="secondConfig" :check="checkNumber" :cron="crontabValueObj" @update="updateCrontabValue" />
       </el-tab-pane>
 
       <el-tab-pane :label="t('crontab.tabs.min')" v-if="shouldHide('min')">
-        <CronField
-          :config="minConfig"
-          :check="checkNumber"
-          :cron="crontabValueObj"
-          @update="updateCrontabValue"
-        />
+        <CronField :config="minConfig" :check="checkNumber" :cron="crontabValueObj" @update="updateCrontabValue" />
       </el-tab-pane>
 
       <el-tab-pane :label="t('crontab.tabs.hour')" v-if="shouldHide('hour')">
-        <CronField
-          :config="hourConfig"
-          :check="checkNumber"
-          :cron="crontabValueObj"
-          @update="updateCrontabValue"
-        />
+        <CronField :config="hourConfig" :check="checkNumber" :cron="crontabValueObj" @update="updateCrontabValue" />
       </el-tab-pane>
 
       <el-tab-pane :label="t('crontab.tabs.day')" v-if="shouldHide('day')">
-        <CronField
-          :config="dayConfig"
-          :check="checkNumber"
-          :cron="crontabValueObj"
-          @update="updateCrontabValue"
-        />
+        <CronField :config="dayConfig" :check="checkNumber" :cron="crontabValueObj" @update="updateCrontabValue" />
       </el-tab-pane>
 
       <el-tab-pane :label="t('crontab.tabs.month')" v-if="shouldHide('month')">
-        <CronField
-          :config="monthConfig"
-          :check="checkNumber"
-          :cron="crontabValueObj"
-          @update="updateCrontabValue"
-        />
+        <CronField :config="monthConfig" :check="checkNumber" :cron="crontabValueObj" @update="updateCrontabValue" />
       </el-tab-pane>
 
       <el-tab-pane :label="t('crontab.tabs.week')" v-if="shouldHide('week')">
-        <CronField
-          :config="weekConfig"
-          :check="checkNumber"
-          :cron="crontabValueObj"
-          @update="updateCrontabValue"
-        />
+        <CronField :config="weekConfig" :check="checkNumber" :cron="crontabValueObj" @update="updateCrontabValue" />
       </el-tab-pane>
 
       <el-tab-pane :label="t('crontab.tabs.year')" v-if="shouldHide('year')">
-        <CronField
-          :config="yearConfig"
-          :check="checkNumber"
-          :cron="crontabValueObj"
-          @update="updateCrontabValue"
-        />
+        <CronField :config="yearConfig" :check="checkNumber" :cron="crontabValueObj" @update="updateCrontabValue" />
       </el-tab-pane>
     </el-tabs>
 

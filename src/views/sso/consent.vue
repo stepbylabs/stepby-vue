@@ -1,9 +1,9 @@
 <template>
-<div class="relative flex justify-center items-center h-full overflow-hidden auth-aurora">
-  <!-- Aurora 科技背景（与 login.vue 共用 .auth-aurora） -->
-  <div class="aurora-blob aurora-1" aria-hidden="true"></div>
-  <div class="aurora-blob aurora-2" aria-hidden="true"></div>
-  <div class="aurora-grid" aria-hidden="true"></div>
+  <div class="relative flex justify-center items-center h-full overflow-hidden auth-aurora">
+    <!-- Aurora 科技背景（与 login.vue 共用 .auth-aurora） -->
+    <div class="aurora-blob aurora-1" aria-hidden="true"></div>
+    <div class="aurora-blob aurora-2" aria-hidden="true"></div>
+    <div class="aurora-grid" aria-hidden="true"></div>
     <div class="panel rounded-md w-[440px] max-w-[calc(100vw-20px)] pt-[28px] px-[28px] pb-[28px] z-[1]">
       <template v-if="valid">
         <div class="app-head flex flex-col items-center">
@@ -92,9 +92,7 @@ const clientName = q('clientName') || form.value.clientId
 // 避免把用户 IP/Referer 泄漏给第三方主机；未开启则沿用原有外链行为（= 历史行为）。
 const logoProxy = q('logoProxy') === '1'
 const logoUri =
-  logoProxy && form.value.clientId
-    ? `/sso/client-logo/${encodeURIComponent(form.value.clientId)}`
-    : q('logoUri')
+  logoProxy && form.value.clientId ? `/sso/client-logo/${encodeURIComponent(form.value.clientId)}` : q('logoUri')
 const scopes = computed(() => (form.value.scope || '').split(/\s+/).filter(Boolean))
 const userNick = computed(() => userStore.nickName || userStore.name || '')
 const initial = computed(() => (clientName ? clientName.charAt(0).toUpperCase() : '?'))
@@ -149,8 +147,8 @@ function toHome(): void {
 }
 .panel {
   background: rgba(255, 255, 255, 0.78);
-    backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.5);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
 }
 .title {
   font-size: 17px;
@@ -198,7 +196,6 @@ function toHome(): void {
   }
 }
 html.dark .sso-consent {
-  
   .panel {
     background: rgba(15, 23, 42, 0.72);
   }

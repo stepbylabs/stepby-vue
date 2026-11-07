@@ -36,9 +36,7 @@ function wireHeaders(headers: unknown): Record<string, unknown> {
 
 function contentTypeOf(captured: Captured): unknown {
   return Object.keys(captured.wire).find((k) => k.toLowerCase() === 'content-type')
-    ? captured.wire[
-        Object.keys(captured.wire).find((k) => k.toLowerCase() === 'content-type') as string
-      ]
+    ? captured.wire[Object.keys(captured.wire).find((k) => k.toLowerCase() === 'content-type') as string]
     : undefined
 }
 

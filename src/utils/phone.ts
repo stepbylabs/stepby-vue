@@ -7,10 +7,7 @@
 // 安装：pnpm add libphonenumber-js（默认 registry = https://registry.npmmirror.com）。
 // 早期因本机 npm registry 不可达，曾用正则分流表作为临时实现；现正式替换为库实现。
 
-import {
-  isValidPhoneNumber,
-  type CountryCode,
-} from 'libphonenumber-js'
+import { isValidPhoneNumber, type CountryCode } from 'libphonenumber-js'
 
 /** 支持的国家/地区代码（ISO 3166-1 alpha-2），与后端 validate_phone_by_region 对齐 */
 export type RegionCode = 'CN' | 'HK' | 'US' | 'MO' | 'TW' | 'GB' | 'JP'
@@ -30,7 +27,7 @@ export const REGION_OPTIONS: { value: RegionCode; labelKey: string }[] = [
   { value: 'MO', labelKey: 'profile.region.mo' },
   { value: 'TW', labelKey: 'profile.region.tw' },
   { value: 'GB', labelKey: 'profile.region.gb' },
-  { value: 'JP', labelKey: 'profile.region.jp' },
+  { value: 'JP', labelKey: 'profile.region.jp' }
 ]
 
 /**

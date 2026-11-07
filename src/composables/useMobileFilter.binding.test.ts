@@ -53,9 +53,7 @@ describe('移动端筛选接线守卫', () => {
 
   it('扫描面本身必须成立（否则"零违规"是虚零）', () => {
     expect(files.length).toBeGreaterThan(100)
-    const candidates = files.filter(
-      ({ text }) => COLLAPSE_POINT.test(text) && INLINE_FORM.test(text)
-    )
+    const candidates = files.filter(({ text }) => COLLAPSE_POINT.test(text) && INLINE_FORM.test(text))
     // 非零探针：候选页数量必须与已接线数量同量级，遍历坏了这里先红
     expect(candidates.length).toBeGreaterThanOrEqual(30)
     expect(candidates.length).toBeGreaterThanOrEqual(files.length / 5)

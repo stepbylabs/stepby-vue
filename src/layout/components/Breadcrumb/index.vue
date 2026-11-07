@@ -27,11 +27,7 @@ const route = useRoute()
 /** 有展示意义的层级（有 title 且非外链） */
 const levelList = computed<RouteLocationMatched[]>(() =>
   route.matched.filter(
-    (item) =>
-      item.meta &&
-      typeof item.meta.title === 'string' &&
-      item.meta.title.length > 0 &&
-      !item.meta.link
+    (item) => item.meta && typeof item.meta.title === 'string' && item.meta.title.length > 0 && !item.meta.link
   )
 )
 

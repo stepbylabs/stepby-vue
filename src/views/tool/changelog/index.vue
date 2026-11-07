@@ -15,7 +15,9 @@
             :placeholder="t('changelog.searchPlaceholder')"
             :maxlength="50"
             clearable
-            class="w-[280px]" :aria-label="t('changelog.searchPlaceholder')">
+            class="w-[280px]"
+            :aria-label="t('changelog.searchPlaceholder')"
+          >
             <template #prefix>
               <el-icon><Search /></el-icon>
             </template>

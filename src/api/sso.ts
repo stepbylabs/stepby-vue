@@ -67,9 +67,7 @@ export function toggleSsoClient(ssoClientId: number | string, enabled: string): 
 
 // SSO D9：轮换 client_secret（新密钥立即生效，旧密钥进入"双密钥读取期"；
 // 返回的 clientSecret 为一次性明文，请立即写入 RP 配置）
-export function rotateSsoClientSecret(
-  ssoClientId: number | string
-): Promise<AjaxResult<SsoClientRotateResult>> {
+export function rotateSsoClientSecret(ssoClientId: number | string): Promise<AjaxResult<SsoClientRotateResult>> {
   return request({
     url: `/system/oauth/client/${ssoClientId}/rotate-secret`,
     method: 'post'

@@ -15,7 +15,8 @@ export type WebauthnLoginStartDto = import('@/types/api/generated/WebauthnLoginS
 export type WebauthnLoginFinishDto = import('@/types/api/generated/WebauthnLoginFinishDto').WebauthnLoginFinishDto
 
 /** Passkey 注册完成请求（`navigator.credentials.create` 结果 + 名称） */
-export type WebauthnRegisterFinishDto = import('@/types/api/generated/WebauthnRegisterFinishDto').WebauthnRegisterFinishDto
+export type WebauthnRegisterFinishDto =
+  import('@/types/api/generated/WebauthnRegisterFinishDto').WebauthnRegisterFinishDto
 
 /** WebAuthn 凭据描述符（后端直出，`id` 为 base64url 字符串） */
 export interface SerializedCredentialDescriptor {

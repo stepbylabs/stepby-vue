@@ -37,7 +37,10 @@ describe('canvasLayout', () => {
   })
 
   it('nextChartId：跳过已占用', () => {
-    const used = [{ ...chart(), chartId: 'chart_1' }, { ...chart(), chartId: 'chart_2' }]
+    const used = [
+      { ...chart(), chartId: 'chart_1' },
+      { ...chart(), chartId: 'chart_2' }
+    ]
     expect(nextChartId(used)).toBe('chart_3')
     expect(nextChartId([])).toBe('chart_1')
   })

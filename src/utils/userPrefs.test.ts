@@ -69,9 +69,7 @@ describe('sanitizeUserPrefs', () => {
 
   it('应防御原型污染：__proto__ 等未知键不被复制且原型不被污染', () => {
     const before = (Object.prototype as Record<string, unknown>).polluted
-    const input = JSON.parse(
-      '{"defaultPageSize":5,"__proto__":{"polluted":true},"constructor":{"prototype":{"x":1}}}'
-    )
+    const input = JSON.parse('{"defaultPageSize":5,"__proto__":{"polluted":true},"constructor":{"prototype":{"x":1}}}')
     const result = sanitizeUserPrefs(input)
     // 已知键保留
     expect(result.defaultPageSize).toBe(5)
@@ -126,7 +124,10 @@ describe('resolveTableColumns（UX-7 列显隐偏好解析）', () => {
   })
 
   it('全部列都默认隐藏时应至少保留第一列', () => {
-    const hidden = [{ key: 'a', defaultVisible: false }, { key: 'b', defaultVisible: false }]
+    const hidden = [
+      { key: 'a', defaultVisible: false },
+      { key: 'b', defaultVisible: false }
+    ]
     expect(resolveTableColumns(undefined, hidden)).toEqual(['a'])
   })
 })
