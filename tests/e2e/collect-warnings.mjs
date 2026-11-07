@@ -24,6 +24,7 @@ const { chromium } = require('playwright')
 import { capturePageCaptcha, fillCaptchaOnPage } from './e2e/run/auth.mjs'
 import { BASE_URL, TEST_USER, TEST_PASS } from './test-config.mjs'
 import { ROUTES } from './route-list.mjs'
+import { runRouteCoverageGate } from './route-coverage-check.mjs'
 
 // 口径与 main.mjs / deep-e2e.mjs / a11y-full.mjs 对齐（批七十六）：
 // 原先这里写死 `|| 'http://localhost:4173'`，既不认 STEPBY_UI_URL 也不回落 BASE_URL，
@@ -921,6 +922,18 @@ async function main() {
     .map((s) => s.trim())
     .filter(Boolean)
   const routesToScan = routeOnly.length ? ROUTES.filter((r) => routeOnly.some((f) => r.includes(f))) : ROUTES
+
+  // 共享清单对账（b161 收 N-159-A）：与 actgate / a11y-full 消费同一份实现
+  // （route-coverage-check.mjs）。ROUTE_ONLY 分段跑批本就不代表全站，跳过；fail-closed
+  // 与 actgate 同义（getRouters 取不到 ⇒ exit 2），基线外差异在 --gate / --update-baseline
+  // 下 exit 1——放在 bootstrap（浏览器 + 登录）之前，对账红不烧扫描时长。
+  if (!routeOnly.length) {
+    const rec = await runRouteCoverageGate()
+    if (rec.failClosed) process.exit(2)
+    if (rec.hasProblem && (process.argv.includes('--gate') || process.argv.includes('--update-baseline'))) {
+      process.exit(1)
+    }
+  }
 
   // 全局 watchdog：无论任何挂起，到时强制输出汇总退出（不依赖 Playwright 驱动层）
   const GLOBAL_MS = 45 * 60 * 1000

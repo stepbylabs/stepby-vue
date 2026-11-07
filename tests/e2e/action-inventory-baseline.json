@@ -1,16 +1,16 @@
 {
-  "generatedAt": "2026-11-07T18:09:55.862Z",
+  "generatedAt": "2026-11-07T22:31:40.714Z",
   "sampling": "backlog-face-v6",
   "routes": 69,
   "totalActions": 463,
-  "totalCovered": 461,
-  "totalClicked": 394,
-  "totalBacklog": 43,
+  "totalCovered": 462,
+  "totalClicked": 395,
+  "totalBacklog": 42,
   "totalStateLocked": 26,
   "clickableActions": 437,
-  "interactionCoverageClickable": 0.902,
-  "coverage": 0.996,
-  "interactionCoverage": 0.851,
+  "interactionCoverageClickable": 0.904,
+  "coverage": 0.998,
+  "interactionCoverage": 0.853,
   "perRoute": {
     "/index": {
       "a": 2,
@@ -403,10 +403,10 @@
     },
     "/system/aiConfig": {
       "a": 3,
-      "c": 2,
-      "i": 2,
+      "c": 3,
+      "i": 3,
       "k": ["保存", "关闭此标签", "测试连通"],
-      "bl": ["关闭此标签"],
+      "bl": [],
       "sl": 0
     },
     "/system/uploadConfig": {

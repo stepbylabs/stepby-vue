@@ -17,6 +17,7 @@ import process from 'node:process'
 import { TEST_USER, TEST_PASS, BASE_URL } from './test-config.mjs'
 import { capturePageCaptcha, fillCaptchaOnPage } from './e2e/run/auth.mjs'
 import { ROUTES } from './route-list.mjs'
+import { runRouteCoverageGate } from './route-coverage-check.mjs'
 import { assertFreshServedApp } from './build-freshness.mjs'
 import { ERROR_PAGE_COPY_PROBE, ERROR_PAGE_COPY_SPEC, errorPageCopyHit, waitRenderSettled } from './page-state.mjs'
 
@@ -673,6 +674,24 @@ async function main() {
     // 产物陈旧 = 扫的是上一轮的页面，而报告看着完全正常。
     const fresh = await assertFreshServedApp({ baseUrl: FRONTEND_URL })
     log(`产物预检：${fresh.artifactDir}（入口 ${fresh.chunk} / ${fresh.bytes} 字节）— 新鲜且与服务一致`)
+    // 共享清单对账（b161 收 N-159-A）：本套件把 route-list.mjs 当"全站"，清单有洞 ⇒ 缺失页
+    // 从未被扫过却无人知道。实现收敛在 route-coverage-check.mjs（与 actgate / collect-warnings
+    // 同一份）；单页模式（--route）本就不代表全站，跳过。对账红记一条 __setup__ 失败行并跳过
+    // 逐页扫描——走正常汇总退出（failCount≥1 ⇒ exit 1），报告/日志照写，不烧 10 分钟扫描。
+    let reconFailed = false
+    if (!args.route) {
+      const rec = await runRouteCoverageGate()
+      if (rec.failClosed || rec.hasProblem) {
+        reconFailed = true
+        setIssueCount('__setup__', '共享清单对账', 1)
+        record(
+          '__setup__',
+          '共享清单对账',
+          false,
+          `${rec.failClosed ? 'fail-closed' : '基线外差异'}=1；证据：console => 见上方对账行`
+        )
+      }
+    }
     browser = await chromium.launch({ headless: true })
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' })
     const page = await context.newPage()
@@ -687,6 +706,8 @@ async function main() {
     if (!loggedIn) {
       setIssueCount('/login', '登录', 1)
       record('/login', '登录', false, `异常=1；证据：form => 登录后仍停留在 ${JSON.stringify(page.url())}`)
+    } else if (reconFailed) {
+      log('共享清单对账红 ⇒ 跳过逐页扫描（对账先行，不烧扫描时长）')
     } else {
       for (const route of args.routes) {
         try {

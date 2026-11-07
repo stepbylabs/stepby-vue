@@ -22925,6 +22925,360 @@ async function testFeature164(page) {
   }
 }
 
+/**
+ * 功能 165：接口失败降级常驻判据（b161 收 N-160-A / N-158-C 的 5xx 面）。
+ *
+ * N-160-A 说的是"入册 ≠ 有判据"：b160 把十张页补进共享清单后，它们的**失败态**
+ * （主接口坏掉时页面如何表现）一条判据都没有——谁也不知道这十页在 5xx 下是
+ * 弹错误提示、白屏，还是把默认值悄悄写回库。本功能对每页注一次**业务失败形状**
+ * （HTTP 200 + code 500，镜像 request.ts:380 的真实失败路径）的主接口响应，判：
+ *   ① 错误反馈出现（errorHub 聚合弹窗 ⇒ .el-message--error，FLUSH_MS=600）**且**内容区
+ *     不白屏**且**失败窗口内对后端零写请求（前端错误遥测 /monitor/frontendError/report
+ * 除外——它是错误路径自己的声音，不是业务写）；
+ *   ② 撤拦截后恢复：主接口回到 200、内容区活着、4s 观察窗内不再冒错误吐司。
+ * 页面自带降级契约的额外加判：aiConfig 的 load-error 档 + 保存禁用（组件注释 103-105 行：
+ * 未读到服务端配置就不许保存，否则默认值会整段写回 sys.ai.*），以及多选下拉
+ * 「关闭此标签」chip 的真实增删循环（b160 动作清单唯一行内补测项，UI 态零写）。
+ * 设计器详情 5xx 收 N-158-C：点「编辑」撞上详情失败 ⇒ 留在列表（b125 ⑤"同一次失败
+ * 只许一条声音"，openEdit catch 静默返回）+ 撤拦截后可进编辑。
+ *
+ * 首跑自曝（b161 台账 §5，四条都是判据自己的坑，不是产品缺陷；探针 v2/v3/v4 与
+ * 页侧 XHR 日志实证产品在同样注入下错误反馈正常出现）：
+ *   · aiConfig/uploadConfig 的**路由路径与 API 路径同串** ⇒ 只按 pathname 拦会把
+ *     SPA 深链的 document 请求拦成 JSON，页面根本不挂载（内容区=false 的真因）；
+ *     处理器现在只拦 xhr/fetch，document 放行。
+ *   · 布局通知铃的 /system/notice/listTop 会混进"第一条业务 GET"；主接口改为
+ *     **按 src/api 源码固化映射**（audit-change 带连字符、scimGroup 无 oauth 前缀、
+ *     aiHistory 直连 /system/ai/history/admin——按页面路径猜段全都会猜错），
+ *     运行时只验证映射确实在飞，不猜。
+ *   · 写请求计数把错误遥测算成业务写 ⇒ ①全红；豁免后判据回到"零业务写"本义。
+ *   · openPage 尾部的 skipTour 兜底点击会整体掐断失败加载的错误反馈链路
+ *     （二分：裸 goto ✓ / +presetTourDisabled ✓ / +skipTour ✗；页侧日志证实
+ *     report/render 链路整体没跑）⇒ 本功能自带 gotoPage165 最小导航，
+ *     is404 判定保留、skipTour 不进本功能的失败相。同名主接口存在布局组件与
+ *     页面两个客户端、且后发拷贝可能命中 HTTP 缓存 ⇒ 全量路由接管（通配）绕过缓存
+ *     并命中主接口的所有拷贝（isPrimary 在其后注册，后注册者优先）。
+ *
+ * 盘上变异：把注入的 fulfill 摘掉 ⇒ ① 红（无错误反馈、主接口 200）；
+ * 把"零写请求"的计数条件放宽成只数 POST ⇒ ① 对 PUT/DELETE 失明（判据不是同一句话）。
+ */
+async function testFeature165(page) {
+  log('=== 功能 165：十张新入册页 + 设计器详情的接口失败降级常驻判据（b161） ===')
+
+  /** 主接口映射（事实源 = src/api/*.ts 的 url 字段，b161 台账 §5；不是猜测值） */
+  const PAGES = [
+    { path: '/system/tenant', api: '/system/tenant/list' },
+    { path: '/system/log/auditChange', api: '/system/audit-change/list' },
+    { path: '/system/aiConfig', api: '/system/aiConfig' },
+    { path: '/system/uploadConfig', api: '/system/uploadConfig' },
+    { path: '/system/dataRule', api: '/system/dataRule/list' },
+    { path: '/system/oauth/scimGroup', api: '/system/scimGroup/list' },
+    { path: '/system/reportDataset', api: '/system/report/list' },
+    { path: '/system/reportDashboard', api: '/system/report/list' },
+    { path: '/monitor/aiHistory', api: '/system/ai/history/admin' },
+    { path: '/monitor/alert', api: '/monitor/alert/list' }
+  ]
+  const TELEMETRY = '/monitor/frontendError/report'
+  const SKIP_PRIMARY = /\/(login|logout|getRouters|getInfo|captchaImage|dict\/)/
+  const BACKEND_ORIGIN = new URL(CONFIG.backendUrl).origin
+
+  /**
+   * F165 专用最小导航：goto + 沉降窗 + is404 判定。
+   *
+   * 刻意**不走 openPage**（b161 二分 C 实证）：openPage 尾部的 skipTour 会对可见的
+   * 「跳过」钮做兜底点击（tour 违约弹出的保险丝），这枚点击在失败加载里会破坏
+   * 错误反馈链路——B+skipTour 变体下吐司**从不渲染**（页侧 MutationObserver：
+   * 连 toast-add 事件都没有，report/render 链路整体没跑），而去掉 skipTour 的
+   * 同链路吐司正常。tour 抑制标记已由 presetTourDisabled 注入同一上下文并跨导航
+   * 持久（F165 开跑前调一次），这里不需要再兜底点击；is404 判定保留（前置要诚实）。
+   */
+  const gotoPage165 = async (PATH) => {
+    await page.goto(`${CONFIG.frontendUrl}${PATH}`, { waitUntil: 'load', timeout: 30000 }).catch(() => {})
+    await page.waitForTimeout(1500)
+    return !(await is404Page(page).catch(() => false))
+  }
+
+  /** 一次 evaluate 读页面级五件事实（错误吐司是 teleport 到 body 的，不能在 .app-main 里找） */
+  const readFacts = () =>
+    page
+      .evaluate(() => {
+        const vis = (el) => !!el && el.getClientRects().length > 0
+        const main = document.querySelector('.app-main')
+        const msgs = [...document.querySelectorAll('.el-message')].filter(vis)
+        const btns = [...document.querySelectorAll('.app-main button')]
+        const save = btns.find((b) => /保\s*存/.test(b.textContent || ''))
+        return {
+          errToast: msgs.some((m) => m.classList.contains('el-message--error')),
+          toastTexts: msgs.map((m) => (m.textContent || '').slice(0, 60)),
+          mainAlive: !!main && (main.innerText || '').trim().length > 0,
+          rows: main ? main.querySelectorAll('.el-table__row').length : -1,
+          aiLoadErr: vis(document.querySelector('[data-test="ai-config-load-error"]')),
+          aiSaveDisabled: save ? save.disabled : null
+        }
+      })
+      .catch(() => ({
+        errToast: false,
+        toastTexts: [],
+        mainAlive: false,
+        rows: -1,
+        aiLoadErr: false,
+        aiSaveDisabled: null,
+        evalFailed: true
+      }))
+
+  /** 轮询到落定（同 F164：EP 渲染与 errorHub 聚合弹窗的时序不定，不用固定 sleep 下结论） */
+  const waitFor = async (pred, timeoutMs = 10000, stepMs = 200) => {
+    const startedAt = Date.now()
+    let last = null
+    while (Date.now() - startedAt < timeoutMs) {
+      last = await readFacts()
+      if (pred(last)) return { ok: true, facts: last, elapsedMs: Date.now() - startedAt }
+      await page.waitForTimeout(stepMs)
+    }
+    return { ok: false, facts: last, elapsedMs: Date.now() - startedAt }
+  }
+
+  /** 正常加载一拍并验证映射的主接口确实在飞（不猜：映射错了就把前置判红，而不是拦截空气） */
+  const findPrimary = async (PATH, api) => {
+    const seen = []
+    const onResponse = (r) => {
+      try {
+        const t = r.request().resourceType()
+        if (t !== 'xhr' && t !== 'fetch') return
+        const u = new URL(r.url())
+        if (u.origin !== BACKEND_ORIGIN || r.request().method() !== 'GET') return
+        if (SKIP_PRIMARY.test(u.pathname)) return
+        seen.push(u.pathname)
+      } catch {}
+    }
+    page.on('response', onResponse)
+    const arrived = await gotoPage165(PATH)
+    const started = Date.now()
+    while (!seen.includes(api) && Date.now() - started < 8000) await page.waitForTimeout(150)
+    page.off('response', onResponse)
+    return { arrived, observed: seen.includes(api), fallback: seen[seen.length - 1] || null }
+  }
+
+  try {
+    // tour 抑制标记注入一次（同上下文跨导航持久；gotoPage165 不再做 skipTour 兜底点击）
+    await presetTourDisabled(page)
+    // 全量接管（b161 自曝 ④）：同名主接口存在**布局组件与页面两个客户端**，且后发拷贝
+    // 可能命中 HTTP 缓存拿到 200——页面根本没失败、自然无错误反馈。Playwright 路由
+    // 接管即绕过 HTTP 缓存 ⇒ 每个拷贝都真实上网；isPrimary 在它之后注册（后注册者优先），
+    // 命中主接口的**所有**拷贝。
+    await page.route('**/*', (route) => route.continue())
+
+    for (const { path: PATH, api } of PAGES) {
+      const { arrived, observed, fallback } = await findPrimary(PATH, api)
+      const primary = observed ? api : fallback
+      if (!arrived || !primary) {
+        record(
+          165,
+          `① ${PATH}：主接口可观测（前置）`,
+          false,
+          `到达=${arrived} 映射=${api} 观测=${observed} 兜底=${fallback}`
+        )
+        continue
+      }
+      const isPrimary = (url) => {
+        try {
+          return new URL(url).pathname === primary
+        } catch {
+          return false
+        }
+      }
+
+      // ---- Phase A：注入业务失败（HTTP 200 + code 500），判错误反馈 / 不白屏 / 零业务写 ----
+      let writes = 0
+      let hits = 0
+      const onRequest = (req) => {
+        try {
+          const u = new URL(req.url())
+          if (u.origin !== BACKEND_ORIGIN || req.method() === 'GET') return
+          if (u.pathname === TELEMETRY) return
+          writes++
+        } catch {}
+      }
+      page.on('request', onRequest)
+      await page.route(isPrimary, (route) => {
+        // 路由路径与 API 路径同串的页面（aiConfig/uploadConfig）：document 请求必须放行，
+        // 否则 SPA 深链被拦成 JSON、页面根本不挂载（首跑自曝 ①）
+        const t = route.request().resourceType()
+        if (t !== 'xhr' && t !== 'fetch') return route.continue()
+        hits++
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 500, msg: '[F165 注入] 主接口业务失败' })
+        })
+      })
+      const t0 = Date.now()
+      await gotoPage165(PATH)
+      const fail = await waitFor((f) => f.errToast && f.mainAlive, 10000)
+      page.off('request', onRequest)
+      // unroute 签名是 (url, handler?)：把 options 当第二参会静默不撤（②红 ③级联的自曝 ⑤）
+      await page.unroute(isPrimary).catch(() => {})
+      record(
+        165,
+        `① ${PATH}：接口失败有错误反馈且不白屏（写请求=0）`,
+        fail.ok && writes === 0,
+        `主接口=${primary} 命中=${hits} 错误吐司=${fail.facts?.errToast} 内容区=${fail.facts?.mainAlive} ` +
+          `行数=${fail.facts?.rows} 写请求=${writes} 吐司=${JSON.stringify(fail.facts?.toastTexts || []).slice(0, 80)}（等 ${fail.elapsedMs}ms）`
+      )
+      if (PATH === '/system/aiConfig') {
+        // 页面自己的降级契约：load-error 档可见 + 保存禁用（未读到服务端配置不许保存，
+        // 否则表单默认值会整段写回 sys.ai.*——组件注释 103-105 行把这条写成了设计决定）
+        record(
+          165,
+          '①b /system/aiConfig：页面降级档（加载失败告警可见 + 保存禁用）',
+          fail.facts?.aiLoadErr === true && fail.facts?.aiSaveDisabled === true,
+          `告警=${fail.facts?.aiLoadErr} 保存禁用=${fail.facts?.aiSaveDisabled}`
+        )
+      }
+
+      // ---- Phase B：撤拦截对照组，判恢复 ----
+      let primaryStatus = 0
+      const onResponse2 = (r) => {
+        try {
+          if (isPrimary(r.url())) primaryStatus = r.status()
+        } catch {}
+      }
+      page.on('response', onResponse2)
+      await gotoPage165(PATH)
+      // 4s 观察窗：期间任何错误吐司都算没恢复
+      const bad = await waitFor((f) => f.errToast, 4000)
+      record(
+        165,
+        `② ${PATH}：撤拦截后恢复（主接口 200、无新错误）`,
+        !bad.ok && primaryStatus === 200 && bad.facts?.mainAlive === true,
+        `主接口状态=${primaryStatus} 观察窗内错误吐司=${bad.ok} 内容区=${bad.facts?.mainAlive}`
+      )
+      page.off('response', onResponse2)
+
+      // ---- ③ aiConfig 独有：多选下拉「关闭此标签」chip 的真实增删（UI 态零写）----
+      if (PATH === '/system/aiConfig') {
+        const chipClose = page.locator('.app-main .el-tag__close[aria-label="关闭此标签"]')
+        // 点击助手紧贴名称行：动作清单的点击证据窗是名称 ±3 行（b153），把真实点击
+        // 折进助手后证据与行为对齐（否则"点了但没被看见"，bl 永远挂着这条）
+        const clickChipClose = () =>
+          chipClose
+            .first()
+            .click({ timeout: 5000 })
+            .catch(() => {})
+        const before = await chipClose.count().catch(() => 0)
+        let ok3 = false
+        let detail3 = `关闭钮=${before}`
+        if (before === 0) {
+          // 没有已选项就先真实地加一个（点开下拉选第一项），再删——判据不依赖环境数据
+          const select = page
+            .locator('.app-main .el-select')
+            .filter({ has: page.locator('.el-select__wrapper') })
+            .last()
+          await select.click({ timeout: 8000 }).catch(() => {})
+          const opt = page.locator('.el-select-dropdown__item:not(.is-disabled)').first()
+          await opt.click({ timeout: 8000 }).catch(() => {})
+          const mid = await chipClose.count().catch(() => 0)
+          detail3 += ` 先增后删：选中项 ${before}→${mid}`
+          if (mid > before) {
+            await chipClose
+              .first()
+              .click({ timeout: 5000 })
+              .catch(() => {})
+            await page.waitForTimeout(300)
+            const after = await chipClose.count().catch(() => 0)
+            ok3 = after === before
+            detail3 += `→${after}`
+          }
+        } else {
+          await chipClose
+            .first()
+            .click({ timeout: 5000 })
+            .catch(() => {})
+          await page.waitForTimeout(300)
+          const after = await chipClose.count().catch(() => 0)
+          ok3 = after === before - 1
+          detail3 += `→${after}`
+        }
+        record(165, '③ /system/aiConfig：多选下拉「关闭此标签」可移除已选项（不保存=零写）', ok3, detail3)
+      }
+    }
+
+    // ---- 设计器详情 5xx（b161 收 N-158-C 的 5xx 面；契约：openEdit catch 留在列表）----
+    const LIST = '/system/flowDefinition'
+    const LIST_SEL = '.app-main .el-table__row'
+    const isDetailGet = (url) => {
+      try {
+        const u = new URL(url)
+        return u.pathname.includes('/system/flow/definition/') && !u.pathname.endsWith('/list')
+      } catch {
+        return false
+      }
+    }
+    const arrived = await gotoPage165(LIST)
+    const rowCount = await page
+      .locator(LIST_SEL)
+      .count()
+      .catch(() => 0)
+    if (!arrived || rowCount < 1) {
+      record(165, '④ 设计器详情 5xx（前置：列表有可编辑行）', false, `到达=${arrived} 行数=${rowCount}`)
+    } else {
+      let detailWrites = 0
+      const onReq = (req) => {
+        try {
+          const u = new URL(req.url())
+          if (u.origin === BACKEND_ORIGIN && u.pathname === TELEMETRY) return
+          if (req.url().includes('/system/flow/definition') && req.method() !== 'GET') detailWrites++
+        } catch {}
+      }
+      page.on('request', onReq)
+      await page.route(isDetailGet, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 500, msg: '[F165 注入] 详情读取失败' })
+        })
+      )
+      await page
+        .locator(LIST_SEL)
+        .first()
+        .locator('button')
+        .filter({ hasText: /修\s*改/ })
+        .first()
+        .click({ timeout: 10000 })
+        .catch(() => {})
+      const d = await waitFor((f) => f.errToast, 8000)
+      await page.unroute(isDetailGet).catch(() => {})
+      // 失败契约：错误反馈出现 + 不进编辑态（列表页没有"保存"钮 ⇒ aiSaveDisabled=null）+ 零写
+      const editFacts = await readFacts()
+      record(
+        165,
+        '④ 设计器详情 5xx：错误反馈 + 不进编辑态 + 零写',
+        d.ok && editFacts.mainAlive && editFacts.aiSaveDisabled === null && detailWrites === 0,
+        `错误吐司=${d.facts?.errToast} 保存钮=${editFacts.aiSaveDisabled === null ? '不在（仍在列表）' : `可见（禁用=${editFacts.aiSaveDisabled}）`} 写请求=${detailWrites}`
+      )
+      // 恢复：撤拦截后重新进编辑，保存可用
+      await page
+        .locator(LIST_SEL)
+        .first()
+        .locator('button')
+        .filter({ hasText: /修\s*改/ })
+        .first()
+        .click({ timeout: 10000 })
+        .catch(() => {})
+      const rec = await waitFor((f) => f.aiSaveDisabled === false, 12000)
+      record(165, '⑤ 设计器详情恢复：撤拦截后进编辑、保存可用', rec.ok, `保存禁用=${rec.facts?.aiSaveDisabled}`)
+      // 收尾：回列表，不把编辑态留给后续功能
+      await page
+        .getByRole('button', { name: /返\s*回/ })
+        .first()
+        .click({ timeout: 8000 })
+        .catch(() => {})
+    }
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {})
+  }
+}
+
 async function main() {
   parseCliArgs()
   // 批六十四质量工程：--merge 模式（合并各 shard JSON 输出总汇总）——不起浏览器、
@@ -23228,7 +23582,8 @@ async function main() {
       { id: 161, fn: testFeature161 },
       { id: 162, fn: testFeature162 },
       { id: 163, fn: testFeature163 },
-      { id: 164, fn: testFeature164 }
+      { id: 164, fn: testFeature164 },
+      { id: 165, fn: testFeature165 }
     ]
 
     // 注册表自检（b73 轮 16，无条件执行，不受 --feature 过滤影响）：
