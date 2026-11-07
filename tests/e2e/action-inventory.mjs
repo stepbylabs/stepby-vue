@@ -33,7 +33,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
-import { ROUTES } from './route-list.mjs'
+import {
+  ROUTES,
+  ROUTE_COVERAGE_BASELINE,
+  coverageGateProblems,
+  exemptReasonOf,
+  flattenRouterPages,
+  routeCoverageReport
+} from './route-list.mjs'
 import { assertFreshServedApp } from './build-freshness.mjs'
 import { capturePageCaptcha, fillCaptchaOnPage } from './e2e/run/auth.mjs'
 
@@ -2435,6 +2442,123 @@ function runSelftest() {
     process.exit(1)
   }
 
+  // —— 共享清单对账（b159 收 N-158-A）：新增即红 / 结清 ℹ / 豁免必须带理由 ——
+  // 纯函数合成驱动（不启浏览器）；`--gate` 与它共用 route-list.mjs 里同一份实现。
+  const covCases = [
+    {
+      title: '新增缺口必须红（清单外多一个页面 = 三套采集面又瞎一页）',
+      run: () =>
+        coverageGateProblems(routeCoverageReport(['/a', '/b'], ['/a']), {
+          exemptMissing: {},
+          knownMissing: [],
+          exemptExtra: {}
+        }).newMissing,
+      want: ['/b']
+    },
+    {
+      title: '已登记缺口不红（上界基线语义：允许暂时缺席，多出新脸才红）',
+      run: () =>
+        coverageGateProblems(routeCoverageReport(['/a', '/b'], ['/a']), {
+          exemptMissing: {},
+          knownMissing: ['/b'],
+          exemptExtra: {}
+        }).newMissing,
+      want: []
+    },
+    {
+      title: '豁免不计红（带理由的可解释差集）',
+      run: () =>
+        coverageGateProblems(routeCoverageReport(['/a', '/b'], ['/a']), {
+          exemptMissing: { '/b': '同一页面的父层别名' },
+          knownMissing: [],
+          exemptExtra: {}
+        }).newMissing,
+      want: []
+    },
+    {
+      title: '豁免必须带理由（空字符串的豁免 = 不是豁免，照常红）',
+      run: () =>
+        coverageGateProblems(routeCoverageReport(['/a', '/b'], ['/a']), {
+          exemptMissing: { '/b': '' },
+          knownMissing: [],
+          exemptExtra: {}
+        }).newMissing,
+      want: ['/b']
+    },
+    {
+      title: '结清不红且给出 closedMissing（补进清单是好事，常量该跟上）',
+      run: () => {
+        const v = coverageGateProblems(routeCoverageReport(['/a'], ['/a', '/b']), {
+          exemptMissing: {},
+          knownMissing: ['/b'],
+          exemptExtra: {}
+        })
+        return { n: v.newMissing, c: v.closedMissing }
+      },
+      want: { n: [], c: ['/b'] }
+    },
+    {
+      title: '冗余新增必须红（清单里有、后端菜单没有 ⇒ 疑似 404 或已下线）',
+      run: () =>
+        coverageGateProblems(routeCoverageReport(['/a'], ['/a', '/x']), {
+          exemptMissing: {},
+          knownMissing: [],
+          exemptExtra: {}
+        }).newExtra,
+      want: ['/x']
+    },
+    {
+      title: '冗余豁免不红',
+      run: () =>
+        coverageGateProblems(routeCoverageReport(['/a'], ['/a', '/x']), {
+          exemptMissing: {},
+          knownMissing: [],
+          exemptExtra: { '/x': '隐藏但可直达' }
+        }).newExtra,
+      want: []
+    },
+    {
+      title: '归一化：首尾斜杠差不得制造假缺口/假冗余',
+      run: () => routeCoverageReport(['/a/b'], ['a/b/']),
+      want: { missing: [], extra: [] }
+    },
+    {
+      title: '页面口径：Layout / ParentView / InnerLink 不算页面（flattenRouterPages）',
+      run: () =>
+        flattenRouterPages([
+          {
+            path: '/p',
+            component: 'Layout',
+            children: [
+              { path: 'c', component: 'p/c' },
+              {
+                path: 'd',
+                component: 'ParentView',
+                children: [{ path: 'e', component: 'p/e' }]
+              },
+              { path: 'f', component: 'InnerLink' }
+            ]
+          }
+        ]),
+      want: ['/p/c', '/p/d/e']
+    }
+  ]
+  let covBad = 0
+  for (const c of covCases) {
+    const got = c.run()
+    const ok = JSON.stringify(got) === JSON.stringify(c.want)
+    if (!ok) {
+      covBad++
+      console.error(`❌ 共享清单对账：${c.title}（实际 ${JSON.stringify(got)}，期望 ${JSON.stringify(c.want)}）`)
+    } else {
+      console.log(`  ✅ [OK] ${c.title}`)
+    }
+  }
+  if (covBad) {
+    console.error(`❌ 共享清单对账自检失败 ${covBad}/${covCases.length} 条——棘轮入口不可信`)
+    process.exit(1)
+  }
+
   if (deferredFails.length) {
     for (const m of deferredFails) console.error(`❌ ${m}`)
     console.error(
@@ -2457,9 +2581,52 @@ function runSelftest() {
       ` + 非行内控件面守恒 ${ctlCases.length} 条双向 + 缺栏通道 1 条 + 分因可执行 1 条（b96 / b88 N-H）` +
       ` + 逐页补测队列集合 ${blCases.length} 条双向 + 退步文案/留痕/行数缺失/缺栏 4 条（b153 项 3，收 N-152-E）` +
       ` + 生效路径反查 ${revChecks.length} 条（读的是掩码后的正文，清单自己不算证据）` +
-      ` + 采集作用域 ${scopeCases.length} 条双向（b89：作用域取不到≠这页没动作）+ 作用域反查/反证 2 条（正文必须以 .app-main 为根、不得回到 || document.body）`
+      ` + 采集作用域 ${scopeCases.length} 条双向（b89：作用域取不到≠这页没动作）+ 作用域反查/反证 2 条（正文必须以 .app-main 为根、不得回到 || document.body）` +
+      ` + 共享清单对账 ${covCases.length} 条双向（b159 收 N-158-A：新增即红 / 结清 ℹ / 豁免必须带理由）`
   )
   process.exit(0)
+}
+
+/**
+ * 共享清单对账的两个支撑件（b159 收 N-158-A；纯逻辑在 route-list.mjs，这里只做出网与装配）。
+ *
+ * `fetchRouterPages`：API 登录（与 check-routers.mjs 同一条通道：e2e 环境验证码关闭，
+ * 空 code 可过）→ `GET /getRouters` → `flattenRouterPages` 取真实页面路径。
+ * 429 走 1.2s 退避重试（与 main.mjs 的 apiWithBackoff 同口径）。
+ */
+async function fetchRouterPages() {
+  const login = async () => {
+    const res = await fetch(`${BASE}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: USER, password: PASS, code: '', uuid: '' })
+    })
+    if (!res.ok) throw new Error(`登录失败 HTTP ${res.status}`)
+    const json = await res.json().catch(() => null)
+    const token = json && (json.token || (json.data && json.data.token))
+    if (!token) throw new Error('登录响应里没有 token')
+    return token
+  }
+  let token = null
+  for (let i = 0; i < 3; i++) {
+    try {
+      token = await login()
+      break
+    } catch (e) {
+      if (i === 2) throw e
+      await new Promise((r) => setTimeout(r, 1200))
+    }
+  }
+  const res = await fetch(`${BASE}/getRouters`, { headers: { Authorization: `Bearer ${token}` } })
+  if (!res.ok) throw new Error(`getRouters 失败 HTTP ${res.status}`)
+  const json = await res.json().catch(() => null)
+  if (!json || !Array.isArray(json.data)) throw new Error('getRouters 响应缺少 data 数组')
+  return flattenRouterPages(json.data)
+}
+
+function routeCoverageFace(pages) {
+  const report = routeCoverageReport(pages, ROUTES)
+  return { report, verdict: coverageGateProblems(report, ROUTE_COVERAGE_BASELINE) }
 }
 
 function main() {
@@ -2484,6 +2651,46 @@ function main() {
     } catch (e) {
       console.error(`❌ 产物预检失败：${String(e.message).slice(0, 400)}`)
       process.exit(2)
+    }
+    // 共享清单对账（b159 收 N-158-A）：本套件（以及 a11y / collect-warnings）都把 route-list.mjs
+    // 当"全站"，但"清单是否有洞"此前没有任何载体——b158 实测差集 13、其中 10 页从未被扫过。
+    // 现在每轮全量跑批自己量一遍：后端 getRouters 的真实页面 vs 本清单，
+    // **新增缺口即红**（多出一张谁都不认识的页面 = 又瞎了一页），结清/豁免照常放行。
+    // 放在浏览器启动**之前**：对账红就不必烧完 10 分钟扫描才失败。
+    if (!onlyRoute) {
+      let pages
+      try {
+        pages = await fetchRouterPages()
+      } catch (e) {
+        console.error(`❌ 共享清单对账不可用：${String(e.message).slice(0, 300)}`)
+        console.error('   （后端 getRouters 取不到 ⇒ 本轮的"页面覆盖"一词没有事实基础，按 fail-closed 拒绝）')
+        process.exit(2)
+      }
+      const { report, verdict } = routeCoverageFace(pages)
+      const norm = (p) => p.replace(/^\/+|\/+$/g, '')
+      const known = new Set(ROUTE_COVERAGE_BASELINE.knownMissing.map(norm))
+      const exemptMiss = report.missing.filter((p) => exemptReasonOf(ROUTE_COVERAGE_BASELINE.exemptMissing, p)).length
+      const knownHit = report.missing.filter((p) => known.has(norm(p))).length
+      const exemptExtra = report.extra.filter((p) => exemptReasonOf(ROUTE_COVERAGE_BASELINE.exemptExtra, p)).length
+      console.log(
+        `共享清单对账：后端页面 ${pages.length} / 清单 ${ROUTES.length} 条 ⇒ 缺口 ${report.missing.length}` +
+          `（豁免 ${exemptMiss} / 已登记缺口 ${knownHit}）/ 冗余 ${report.extra.length}（豁免 ${exemptExtra}）`
+      )
+      const hasProblem = verdict.newMissing.length > 0 || verdict.newExtra.length > 0
+      if (verdict.closedMissing.length > 0 || verdict.closedExtra.length > 0) {
+        console.log(
+          `ℹ 缺口结清（请从 route-list.mjs 的基线常量移除）：${[...verdict.closedMissing, ...verdict.closedExtra].join(', ')}`
+        )
+      }
+      if (hasProblem) {
+        const detail = [
+          ...verdict.newMissing.map((p) => `    · 缺口：${p}（不在清单 ⇒ 三套采集面都看不见它）`),
+          ...verdict.newExtra.map((p) => `    · 冗余：${p}（清单里有、后端菜单没有 ⇒ 疑似 404 或已下线）`)
+        ].join('\n')
+        console.error(`❌ 共享清单对账出现基线外差异：\n${detail}`)
+        console.error('   动作：把页面补进 route-list.mjs（并同步补该页判据），或带理由登记进豁免表。')
+        if (GATE || UPDATE_BASELINE) process.exit(1)
+      }
     }
     const browser = await chromium.launch({ headless: HEADLESS })
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })

@@ -94,3 +94,121 @@ export const ROUTES = [
 ]
 
 export default ROUTES
+
+/**
+ * —— 共享清单与后端菜单的对账（b159 收 N-158-A）——
+ *
+ * b158 实测：`getRouters` 返回 **60** 个真实页面，本清单只有 **59** 条 —— 差集 13，
+ * 其中 10 页从建页起就没被 a11y / collect-warnings / action-inventory 任何一套扫过，
+ * 而这件事**没有任何载体能量出来**（b157 的 N-157-A 只是这 10 页之一被偶然看见）。
+ *
+ * 这里放三样东西，全在清单自己的文件里（清单是唯一事实源，它的对账契约也在这里）：
+ *  ① 纯函数 `flattenRouterPages` / `routeCoverageReport`：后端菜单树 ⇒ 页面路径集合，
+ *     与本清单做归一化集合差。不写死任何后端形状之外的猜测。
+ *  ② `ROUTE_COVERAGE_BASELINE`：差集的**上界**基线。每个成员都带一句"为什么可以暂时不在清单里"。
+ *  ③ `coverageGateProblems`：棘轮判定（`--gate` 与 `--selftest` 共用同一份实现）——
+ *     **新增缺口即红**（清单外多了一个谁都不认识的页面 = 三套采集面又瞎了一页），
+ *     **结清不红**（knownMissing 里的页面补进了清单 ⇒ 提示从常量移除，减法永远允许），
+ *     **豁免不计红**（差集里可解释的成员，逐条带理由）。
+ *
+ * 页面口径：`component` 是真实视图（不是 Layout / ParentView / InnerLink）的菜单节点；
+ * 隐藏页也算页面（它们可直达），与 `hidden` 无关。
+ */
+const NON_PAGE_COMPONENTS = new Set(['Layout', 'ParentView', 'InnerLink'])
+
+const normPath = (p) => String(p || '').replace(/^\/+|\/+$/g, '')
+
+/** 后端 `getRouters` 的树 ⇒ 真实页面路径数组（保序，便于人读报告） */
+export function flattenRouterPages(routers, parent = '') {
+  const out = []
+  for (const item of Array.isArray(routers) ? routers : []) {
+    const full = parent ? `${parent}/${item.path}`.replace(/\/+/g, '/') : String(item.path || '')
+    if (item.component && !NON_PAGE_COMPONENTS.has(item.component)) out.push(full)
+    if (Array.isArray(item.children) && item.children.length > 0) {
+      out.push(...flattenRouterPages(item.children, full))
+    }
+  }
+  return out
+}
+
+/** 页面集合 vs 清单集合的归一化差集（missing = 后端有清单没有；extra = 清单有后端没有） */
+export function routeCoverageReport(pages, routes) {
+  const routeSet = new Set(routes.map(normPath))
+  const pageSet = new Set(pages.map(normPath))
+  const missing = pages.filter((p) => !routeSet.has(normPath(p)))
+  const extra = routes.filter((r) => !pageSet.has(normPath(r)))
+  return { missing, extra }
+}
+
+export const ROUTE_COVERAGE_BASELINE = {
+  /** 后端有、清单没有，且**可以暂时没有**的页面：逐条带理由，缺理由=不是豁免 */
+  exemptMissing: {
+    '/dashboard/index': '与 /dashboard 是同一页面：后端菜单父子两层（父层即页面），前端注册取父层路径',
+    '/tenant-space/my-domain': '租户侧页面：平台管理员（本套件登录身份）的菜单树不出现，租户会话才可达',
+    '/tenant-space/my-nav': '租户侧页面：同上'
+  },
+  /**
+   * 已知缺口的**上界**：这些页面确实没进清单（b158 实测），允许它们继续缺席，
+   * 但**多出任何一张新脸都红**。某页补进清单后此处的条目变为"结清"，ℹ 提示移除。
+   */
+  knownMissing: [
+    '/system/tenant',
+    '/system/log/auditChange',
+    '/system/aiConfig',
+    '/system/uploadConfig',
+    '/system/dataRule',
+    '/system/oauth/scimGroup',
+    '/system/reportDataset',
+    '/system/reportDashboard',
+    '/monitor/aiHistory',
+    '/monitor/alert'
+  ],
+  /** 清单有、后端菜单没有：全部是刻意保留的"隐藏但可直达/带参/别名"条目，逐条带理由 */
+  exemptExtra: {
+    '/index': '隐藏但可直达的首页（本文件头注"隐藏但可直达，保留"）',
+    '/dashboard': '父层别名：真实页面 /dashboard/index，见 exemptMissing 同一条理由',
+    '/system/dict-data/index/1': '带参静态隐藏路由（轮 2 补捕的字典数据页）',
+    '/monitor/server': '未挂菜单的服务监控页，直达可达',
+    '/user/profile/index': '隐藏个人中心（可直达）',
+    '/user/profile/msgPref': '隐藏个人中心子页',
+    '/user/profile/oauth': '隐藏个人中心子页',
+    '/user/profile/pat': '隐藏个人中心子页',
+    '/user/profile/resetPwd': '隐藏个人中心子页',
+    '/user/profile/totp': '隐藏个人中心子页',
+    '/user/profile/userAvatar': '隐藏个人中心子页',
+    '/user/profile/userInfo': '隐藏个人中心子页'
+  }
+}
+
+/**
+ * 豁免查找：键与路径都归一化后比对，且**理由必须是非空文本**——
+ * 空理由的"豁免"不是豁免（第一次自检就抓到：键带前导斜杠、查找用归一化键 ⇒ 永远查不中，
+ * "豁免不计红"两条当场红；归一化必须发生在**比较的两边**，不是一边）。
+ */
+export function exemptReasonOf(map, path) {
+  const k = normPath(path)
+  for (const [key, reason] of Object.entries(map || {})) {
+    if (normPath(key) === k && String(reason).trim().length > 0) return reason
+  }
+  return null
+}
+
+/**
+ * 棘轮判定（`--gate` 与 `--selftest` 共用；纯函数）。
+ * 返回的四个数组都可能是空；`newMissing` / `newExtra` 非空 ⇒ 门禁红，
+ * `closedMissing` / `closedExtra` 非空 ⇒ 只打 ℹ（结清是好事，常量该跟上）。
+ */
+export function coverageGateProblems(report, baseline = ROUTE_COVERAGE_BASELINE) {
+  const knownMissing = new Set((baseline.knownMissing || []).map(normPath))
+  const newMissing = report.missing.filter(
+    (p) => !exemptReasonOf(baseline.exemptMissing || {}, p) && !knownMissing.has(normPath(p))
+  )
+  const closedMissing = (baseline.knownMissing || []).filter(
+    (p) => !report.missing.some((m) => normPath(m) === normPath(p))
+  )
+  const newExtra = report.extra.filter((p) => !exemptReasonOf(baseline.exemptExtra || {}, p))
+  const closedExtra = Object.keys(baseline.exemptExtra || {}).filter(
+    (p) => !report.extra.some((m) => normPath(m) === normPath(p))
+  )
+  return { newMissing, newExtra, closedMissing, closedExtra }
+}
