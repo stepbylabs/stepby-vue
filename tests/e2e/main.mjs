@@ -22939,11 +22939,16 @@ async function testFeature164(page) {
  * 页面自带降级契约的额外加判：aiConfig 的 load-error 档 + 保存禁用（组件注释 103-105 行：
  * 未读到服务端配置就不许保存，否则默认值会整段写回 sys.ai.*），以及多选下拉
  * 「关闭此标签」chip 的真实增删循环（b160 动作清单唯一行内补测项，UI 态零写）。
- * 设计器详情 5xx 收 N-158-C：点「编辑」撞上详情失败 ⇒ 留在列表（b125 ⑤"同一次失败
- * 只许一条声音"，openEdit catch 静默返回）+ 撤拦截后可进编辑。
+ * 设计器详情三轴收 N-158-C（b161 补 5xx 轴，b162 补权限/结构漂移轴 ⇒ 全轴收口）：
+ * 点「编辑」撞上详情失败（5xx / HTTP 403）⇒ 留在列表（b125 ⑤"同一次失败只许一条声音"，
+ * openEdit catch 静默返回；403 的反馈是 **warning** 级，request.ts:483 权限不足档）；
+ * 撞上结构漂移（200/code:200 但 graphJson 缺失）⇒ 按"未存过图"档处理（flowGraph.ts:225
+ * 缺省 ⇒ 空图不脏：进编辑、保存可用、无徽标——三态解析的缺省档，不是"读不出来"脏档）；
+ * 全撤后可进编辑。
  *
- * 首跑自曝（b161 台账 §5，四条都是判据自己的坑，不是产品缺陷；探针 v2/v3/v4 与
- * 页侧 XHR 日志实证产品在同样注入下错误反馈正常出现）：
+ * 首跑自曝（b161 台账 §5 四条都是判据自己的坑，不是产品缺陷；探针 v2/v3/v4 与
+ * 页侧 XHR 日志实证产品在同样注入下错误反馈正常出现。第 ④ 条在 b162 被受控探针
+ * 定性反转，保留原文加删除线以存真相——教训：快速补丁迭代期的二分也要复跑复证）：
  *   · aiConfig/uploadConfig 的**路由路径与 API 路径同串** ⇒ 只按 pathname 拦会把
  *     SPA 深链的 document 请求拦成 JSON，页面根本不挂载（内容区=false 的真因）；
  *     处理器现在只拦 xhr/fetch，document 放行。
@@ -22952,12 +22957,13 @@ async function testFeature164(page) {
  *     aiHistory 直连 /system/ai/history/admin——按页面路径猜段全都会猜错），
  *     运行时只验证映射确实在飞，不猜。
  *   · 写请求计数把错误遥测算成业务写 ⇒ ①全红；豁免后判据回到"零业务写"本义。
- *   · openPage 尾部的 skipTour 兜底点击会整体掐断失败加载的错误反馈链路
- *     （二分：裸 goto ✓ / +presetTourDisabled ✓ / +skipTour ✗；页侧日志证实
- *     report/render 链路整体没跑）⇒ 本功能自带 gotoPage165 最小导航，
- *     is404 判定保留、skipTour 不进本功能的失败相。同名主接口存在布局组件与
- *     页面两个客户端、且后发拷贝可能命中 HTTP 缓存 ⇒ 全量路由接管（通配）绕过缓存
- *     并命中主接口的所有拷贝（isPrimary 在其后注册，后注册者优先）。
+ *   · ~~openPage 尾部的 skipTour 兜底点击会掐断失败加载的错误反馈链路~~（b161 二分结论，
+ *     **b162 受控探针推翻**：5 变体独立上下文 × none/skipBtn/mbCancel/escape/full-skipTour
+ *     全部 toast 正常出现——见台账 b162 §2；b161 的 r9 红是快速补丁迭代期的环境伪相关）。
+ *     gotoPage165 最小导航**保留**，理由改为确定性本身：判据不依赖 openPage 的额外动作
+ *     （skipTour 兜底点击 / 遮罩清理）与时序，失败相的观察窗完全自包含。同名主接口存在
+ *     布局组件与页面两个客户端、且后发拷贝可能命中 HTTP 缓存 ⇒ 全量路由接管（通配）绕过
+ *     缓存并命中主接口的所有拷贝（isPrimary 在其后注册，后注册者优先）。
  *
  * 盘上变异：把注入的 fulfill 摘掉 ⇒ ① 红（无错误反馈、主接口 200）；
  * 把"零写请求"的计数条件放宽成只数 POST ⇒ ① 对 PUT/DELETE 失明（判据不是同一句话）。
@@ -22985,12 +22991,12 @@ async function testFeature165(page) {
   /**
    * F165 专用最小导航：goto + 沉降窗 + is404 判定。
    *
-   * 刻意**不走 openPage**（b161 二分 C 实证）：openPage 尾部的 skipTour 会对可见的
-   * 「跳过」钮做兜底点击（tour 违约弹出的保险丝），这枚点击在失败加载里会破坏
-   * 错误反馈链路——B+skipTour 变体下吐司**从不渲染**（页侧 MutationObserver：
-   * 连 toast-add 事件都没有，report/render 链路整体没跑），而去掉 skipTour 的
-   * 同链路吐司正常。tour 抑制标记已由 presetTourDisabled 注入同一上下文并跨导航
-   * 持久（F165 开跑前调一次），这里不需要再兜底点击；is404 判定保留（前置要诚实）。
+   * 刻意**不走 openPage**（b161 引入；b162 定性修正）：不走它的理由**不是** b161 二分
+   * 所称"skipTour 掐断反馈链路"——该结论被 b162 受控探针推翻（5 变体独立上下文，
+   * 完整 skipTour 复刻下吐司照常出现，见台账 b162 §2）。保留最小导航的真实理由是
+   * **确定性**：判据的失败相观察窗自包含，不依赖 openPage 的额外动作（skipTour 兜底
+   * 点击、遮罩清理）与其时序偏移。tour 抑制标记已由 presetTourDisabled 注入同一上下文
+   * 并跨导航持久（F165 开跑前调一次）；is404 判定保留（前置要诚实）。
    */
   const gotoPage165 = async (PATH) => {
     await page.goto(`${CONFIG.frontendUrl}${PATH}`, { waitUntil: 'load', timeout: 30000 }).catch(() => {})
@@ -23009,19 +23015,23 @@ async function testFeature165(page) {
         const save = btns.find((b) => /保\s*存/.test(b.textContent || ''))
         return {
           errToast: msgs.some((m) => m.classList.contains('el-message--error')),
+          warnToast: msgs.some((m) => m.classList.contains('el-message--warning')),
           toastTexts: msgs.map((m) => (m.textContent || '').slice(0, 60)),
           mainAlive: !!main && (main.innerText || '').trim().length > 0,
           rows: main ? main.querySelectorAll('.el-table__row').length : -1,
           aiLoadErr: vis(document.querySelector('[data-test="ai-config-load-error"]')),
+          graphUnreadable: vis(document.querySelector('[data-test="flow-graph-unreadable"]')),
           aiSaveDisabled: save ? save.disabled : null
         }
       })
       .catch(() => ({
         errToast: false,
+        warnToast: false,
         toastTexts: [],
         mainAlive: false,
         rows: -1,
         aiLoadErr: false,
+        graphUnreadable: false,
         aiSaveDisabled: null,
         evalFailed: true
       }))
@@ -23060,7 +23070,7 @@ async function testFeature165(page) {
   }
 
   try {
-    // tour 抑制标记注入一次（同上下文跨导航持久；gotoPage165 不再做 skipTour 兜底点击）
+    // tour 抑制标记注入一次（同上下文跨导航持久；gotoPage165 不走 openPage/skipTour，见上）
     await presetTourDisabled(page)
     // 全量接管（b161 自曝 ④）：同名主接口存在**布局组件与页面两个客户端**，且后发拷贝
     // 可能命中 HTTP 缓存拿到 200——页面根本没失败、自然无错误反馈。Playwright 路由
@@ -23169,11 +23179,10 @@ async function testFeature165(page) {
         let ok3 = false
         let detail3 = `关闭钮=${before}`
         if (before === 0) {
-          // 没有已选项就先真实地加一个（点开下拉选第一项），再删——判据不依赖环境数据
-          const select = page
-            .locator('.app-main .el-select')
-            .filter({ has: page.locator('.el-select__wrapper') })
-            .last()
+          // 没有已选项就先真实地加一个（点开下拉选第一项），再删——判据不依赖环境数据。
+          // b162（收 N-161-A）：点 .el-select 根节点开下拉，EP 1.x/2.x 两代通吃——
+          // 不再耦合 .el-select__wrapper（EP 2.2+ 才有的内层形状，升级即红）。
+          const select = page.locator('.app-main .el-select').last()
           await select.click({ timeout: 8000 }).catch(() => {})
           const opt = page.locator('.el-select-dropdown__item:not(.is-disabled)').first()
           await opt.click({ timeout: 8000 }).catch(() => {})
@@ -23203,7 +23212,8 @@ async function testFeature165(page) {
       }
     }
 
-    // ---- 设计器详情 5xx（b161 收 N-158-C 的 5xx 面；契约：openEdit catch 留在列表）----
+    // ---- 设计器详情三轴（b162 收 N-161-B ⇒ N-158-C 三轴全判据：5xx / 权限 / 结构漂移；
+    //      契约：openEdit catch 留在列表，同一次失败只许一条声音 b125 ⑤）----
     const LIST = '/system/flowDefinition'
     const LIST_SEL = '.app-main .el-table__row'
     const isDetailGet = (url) => {
@@ -23214,13 +23224,55 @@ async function testFeature165(page) {
         return false
       }
     }
+    const fulfillDetail = (payload) => (route) =>
+      route.fulfill({
+        status: payload.httpStatus,
+        contentType: 'application/json',
+        body: JSON.stringify(payload.body)
+      })
+    const INJECT_5XX = { httpStatus: 200, body: { code: 500, msg: '[F165 注入] 详情读取失败' } }
+    const INJECT_403 = { httpStatus: 403, body: { code: 403, msg: '[F165 注入] 权限不足' } }
+    // 结构漂移：HTTP/code 全成功但 **graphJson 字段缺失**（后端结构演化最常见形态——
+    // 不是失败也不是错误码，而是"承诺的字段没了"）。真实契约（flowGraph.ts:225 三态解析
+    // 的第一态）：`raw == null` ⇒ 空图且**不脏**——"这一版还没存过图"的合法形态（新建
+    // 流程即此形状），**不是**"读不出来"档（那是非法 JSON 才进的脏档，F164 已判）。
+    // 判据钉住：进编辑态、保存**可用**、无徽标——未来若有人把"已有定义的字段缺失"改成
+    // 脏档，必须是有意识的产品决定而不是顺手改。
+    const INJECT_DRIFT = {
+      httpStatus: 200,
+      body: { code: 200, msg: 'ok', data: { flowId: 1, flowCode: 'probe', flowName: '[F165 注入] 无 graphJson' } }
+    }
+    const clickEditBtn = () =>
+      page
+        .locator(LIST_SEL)
+        .first()
+        .locator('button')
+        .filter({ hasText: /修\s*改/ })
+        .first()
+        .click({ timeout: 10000 })
+        .catch(() => {})
+    const backToList = async () => {
+      await page
+        .getByRole('button', { name: /返\s*回/ })
+        .first()
+        .click({ timeout: 8000 })
+        .catch(() => {})
+      // 脏了先问一句（handleBack）：⑥ 留下的脏编辑态会弹确认框，确定离开
+      const mbOk = page
+        .locator(
+          '.el-overlay-message-box button:has-text("确 定"), .el-overlay-message-box button:has-text("确定"), .el-message-box button:has-text("确 定"), .el-message-box button:has-text("确定")'
+        )
+        .first()
+      if (await mbOk.isVisible().catch(() => false)) await mbOk.click({ timeout: 3000 }).catch(() => {})
+      await waitFor((f) => f.aiSaveDisabled === null, 8000)
+    }
     const arrived = await gotoPage165(LIST)
     const rowCount = await page
       .locator(LIST_SEL)
       .count()
       .catch(() => 0)
     if (!arrived || rowCount < 1) {
-      record(165, '④ 设计器详情 5xx（前置：列表有可编辑行）', false, `到达=${arrived} 行数=${rowCount}`)
+      record(165, '④-⑦ 设计器详情三轴（前置：列表有可编辑行）', false, `到达=${arrived} 行数=${rowCount}`)
     } else {
       let detailWrites = 0
       const onReq = (req) => {
@@ -23231,48 +23283,58 @@ async function testFeature165(page) {
         } catch {}
       }
       page.on('request', onReq)
-      await page.route(isDetailGet, (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ code: 500, msg: '[F165 注入] 详情读取失败' })
-        })
-      )
-      await page
-        .locator(LIST_SEL)
-        .first()
-        .locator('button')
-        .filter({ hasText: /修\s*改/ })
-        .first()
-        .click({ timeout: 10000 })
-        .catch(() => {})
+
+      // ④ 5xx 轴：错误反馈 + 不进编辑态（列表页没有"保存"钮 ⇒ aiSaveDisabled=null）+ 零写
+      await page.route(isDetailGet, fulfillDetail(INJECT_5XX))
+      await clickEditBtn()
       const d = await waitFor((f) => f.errToast, 8000)
-      await page.unroute(isDetailGet).catch(() => {})
-      // 失败契约：错误反馈出现 + 不进编辑态（列表页没有"保存"钮 ⇒ aiSaveDisabled=null）+ 零写
-      const editFacts = await readFacts()
+      const dFacts = await readFacts()
       record(
         165,
         '④ 设计器详情 5xx：错误反馈 + 不进编辑态 + 零写',
-        d.ok && editFacts.mainAlive && editFacts.aiSaveDisabled === null && detailWrites === 0,
-        `错误吐司=${d.facts?.errToast} 保存钮=${editFacts.aiSaveDisabled === null ? '不在（仍在列表）' : `可见（禁用=${editFacts.aiSaveDisabled}）`} 写请求=${detailWrites}`
+        d.ok && dFacts.mainAlive && dFacts.aiSaveDisabled === null && detailWrites === 0,
+        `错误吐司=${d.facts?.errToast} 保存钮=${dFacts.aiSaveDisabled === null ? '不在（仍在列表）' : `可见（禁用=${dFacts.aiSaveDisabled}）`} 写请求=${detailWrites}`
       )
-      // 恢复：撤拦截后重新进编辑，保存可用
-      await page
-        .locator(LIST_SEL)
-        .first()
-        .locator('button')
-        .filter({ hasText: /修\s*改/ })
-        .first()
-        .click({ timeout: 10000 })
-        .catch(() => {})
+      await page.unroute(isDetailGet).catch(() => {})
+
+      // ⑤ 权限轴（b162 收 N-161-B）：HTTP 403 ⇒ warning 级反馈（request.ts:483-486
+      // 权限不足走 errorHub warning，不是 error——两支红集合互不相同）+ 留在列表 + 零写
+      // 前置静默窗：④ 的 error 吐司存活 6000ms（errorHub.ts:205），不等到它退场就会
+      // 跨轴污染本支的"无 error 吐司"断言（b162 首跑实证）。
+      await waitFor((f) => !f.errToast && !f.warnToast, 9000)
+      await page.route(isDetailGet, fulfillDetail(INJECT_403))
+      await clickEditBtn()
+      const w = await waitFor((f) => f.warnToast, 8000)
+      const wFacts = await readFacts()
+      record(
+        165,
+        '⑤ 设计器详情 403：权限反馈(warning) + 不进编辑态 + 零写',
+        w.ok && wFacts.mainAlive && !wFacts.errToast && wFacts.aiSaveDisabled === null && detailWrites === 0,
+        `warning 吐司=${w.facts?.warnToast} 误报 error=${wFacts.errToast} 保存钮=${wFacts.aiSaveDisabled === null ? '不在（仍在列表）' : `可见（禁用=${wFacts.aiSaveDisabled}）`} 写请求=${detailWrites}`
+      )
+      await page.unroute(isDetailGet).catch(() => {})
+
+      // ⑥ 结构漂移轴（b162 收 N-161-B）：字段缺失 ⇒ 按"未存过图"档处理（flowGraph.ts:225
+      // 缺省 ⇒ 空图不脏）：进编辑态、保存可用、无徽标。钉住三态解析的缺省档不被顺手改。
+      await waitFor((f) => !f.errToast && !f.warnToast, 9000)
+      await page.route(isDetailGet, fulfillDetail(INJECT_DRIFT))
+      await clickEditBtn()
+      const g = await waitFor((f) => f.aiSaveDisabled === false && f.graphUnreadable === false, 12000)
+      record(
+        165,
+        '⑥ 设计器详情结构漂移（graphJson 缺失）：按"未存图"档（进编辑 + 保存可用 + 无徽标）',
+        g.ok && detailWrites === 0,
+        `保存禁用=${g.facts?.aiSaveDisabled} 徽标=${g.facts?.graphUnreadable} 内容区=${g.facts?.mainAlive} 写请求=${detailWrites}`
+      )
+      await page.unroute(isDetailGet).catch(() => {})
+      await backToList()
+
+      // ⑦ 恢复：全部注入撤掉后重新进编辑，保存可用
+      await clickEditBtn()
       const rec = await waitFor((f) => f.aiSaveDisabled === false, 12000)
-      record(165, '⑤ 设计器详情恢复：撤拦截后进编辑、保存可用', rec.ok, `保存禁用=${rec.facts?.aiSaveDisabled}`)
-      // 收尾：回列表，不把编辑态留给后续功能
-      await page
-        .getByRole('button', { name: /返\s*回/ })
-        .first()
-        .click({ timeout: 8000 })
-        .catch(() => {})
+      record(165, '⑦ 设计器详情恢复：撤拦截后进编辑、保存可用', rec.ok, `保存禁用=${rec.facts?.aiSaveDisabled}`)
+      page.off('request', onReq)
+      await backToList()
     }
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {})
