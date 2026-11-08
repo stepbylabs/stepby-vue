@@ -43,7 +43,7 @@
           plain
           icon="Edit"
           :disabled="single"
-          @click="handleUpdate"
+          @click="handleUpdate()"
           v-hasPermi="['system:rateLimit:edit']"
         >
           {{ t('rateLimit.buttons.edit') }}
@@ -55,7 +55,7 @@
           plain
           icon="Delete"
           :disabled="multiple"
-          @click="handleDelete"
+          @click="handleDelete()"
           v-hasPermi="['system:rateLimit:remove']"
         >
           {{ t('rateLimit.buttons.delete') }}

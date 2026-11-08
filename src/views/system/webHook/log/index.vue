@@ -48,7 +48,7 @@
           plain
           icon="Delete"
           :disabled="multiple"
-          @click="handleDelete"
+          @click="handleDelete()"
           v-hasPermi="['system:webHook:log:remove']"
         >
           {{ t('webHook.log.btn.delete') }}

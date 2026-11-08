@@ -65,7 +65,7 @@
           plain
           icon="Delete"
           :disabled="multiple"
-          @click="handleDelete"
+          @click="handleDelete()"
           v-hasPermi="['system:task:remove']"
         >
           {{ t('common.delete') }}

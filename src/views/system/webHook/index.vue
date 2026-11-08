@@ -57,7 +57,7 @@
           plain
           icon="Edit"
           :disabled="single"
-          @click="handleUpdate"
+          @click="handleUpdate()"
           v-hasPermi="['system:webHook:edit']"
         >
           {{ t('common.edit') }}
@@ -69,7 +69,7 @@
           plain
           icon="Delete"
           :disabled="multiple"
-          @click="handleDelete"
+          @click="handleDelete()"
           v-hasPermi="['system:webHook:remove']"
         >
           {{ t('common.delete') }}
@@ -81,7 +81,7 @@
           plain
           icon="Promotion"
           :disabled="single"
-          @click="openTestDialog"
+          @click="openTestDialog()"
           v-hasPermi="['system:webHook:test']"
         >
           {{ t('webHook.btn.test') }}
@@ -93,7 +93,7 @@
           plain
           icon="Download"
           :loading="exportLoading"
-          @click="handleExport"
+          @click="handleExport()"
           v-hasPermi="['system:webHook:query']"
         >
           {{ t('webHook.btn.export') }}

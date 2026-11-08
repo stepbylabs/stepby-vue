@@ -53,7 +53,7 @@
           icon="Edit"
           :disabled="single"
           v-hasPermi="['system:oauth:provider:edit']"
-          @click="handleUpdate"
+          @click="handleUpdate()"
         >
           {{ t('oauth.edit') }}
         </el-button>
@@ -65,7 +65,7 @@
           icon="Delete"
           :disabled="multiple"
           v-hasPermi="['system:oauth:provider:remove']"
-          @click="handleDelete"
+          @click="handleDelete()"
         >
           {{ t('oauth.delete') }}
         </el-button>

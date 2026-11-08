@@ -66,7 +66,7 @@
           plain
           icon="Delete"
           :disabled="multiple || restoring"
-          @click="handleDelete"
+          @click="handleDelete()"
           v-hasPermi="['system:backup:remove']"
         >
           {{ t('common.delete') }}

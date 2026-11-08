@@ -67,14 +67,14 @@
           plain
           icon="Delete"
           :disabled="multiple"
-          @click="handleDelete"
+          @click="handleDelete()"
           v-hasPermi="['monitor:alert:remove']"
         >
           {{ t('common.delete') }}
         </el-button>
       </el-col>
       <el-col :span="1.5">
-        <el-button type="warning" plain icon="Download" @click="handleExport" v-hasPermi="['monitor:alert:list']">
+        <el-button type="warning" plain icon="Download" @click="handleExport()" v-hasPermi="['monitor:alert:list']">
           {{ t('common.export') }}
         </el-button>
       </el-col>

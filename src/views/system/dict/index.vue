@@ -82,7 +82,7 @@
         </el-button>
       </el-col>
       <el-col :span="1.5">
-        <el-button type="warning" plain icon="Download" @click="handleExport" v-hasPermi="['system:dict:export']">
+        <el-button type="warning" plain icon="Download" @click="handleExport()" v-hasPermi="['system:dict:export']">
           {{ t('common.export') }}
         </el-button>
       </el-col>
