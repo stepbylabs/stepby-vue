@@ -5745,3 +5745,16 @@ deep-e2e.mjs 有 240 处 `.click(`，形态各异（链式 / 多行 / 助手封�
 空基线不可比（"扫不到不读成全绿"，⑥）。落盘形状自曝一则：ev 在写基线作用域里只能从
 `p.toolbar / p.rowActions`（每页 rec）推导——首版直接引用采集循环的局部 `toolbar` 变量，
 `ReferenceError` 让落盘求值当场失败（基线文件未写坏——抛错先于 `writeFileSync`）。
+
+### 3.143 `MSYS_NO_PATHCONV` 保护的是**参数值**，不是调用路径（b167 固化）
+
+上面两处（§3.x 的 `ROUTE_ONLY` 与 migrate 演练）给 `MSYS_NO_PATHCONV=1` 的理由都是同一类：
+**参数值**里以 `/` 开头的 POSIX 形态（`/system/user`、`/d/...`）会被 Git-Bash 静默改写成
+`C:/Program Files/Git/...` ⇒ 加旗标禁止改写。但 b166 跑全量门禁电池时把同一旗标用在了
+**脚本路径**上（`MSYS_NO_PATHCONV=1 python /d/Projects/stepby/scripts/run-gates.py`）——
+旗标禁止了**正当**转换，Windows python 把字面 `/d/Projects/...` 按当前盘符解析成
+`d:\d\Projects\...`（Errno 2，107 把一把没跑）。两条规则：
+
+1. **参数值含 POSIX 形态路径** ⇒ 加 `MSYS_NO_PATHCONV=1`（防误转）；
+2. **脚本/可执行文件自己的路径** ⇒ 不要加（让它正常转换），或干脆 `cd` 到目标目录用
+   **相对路径**调用（run-gates.py 内部的各门禁 cwd 都是脚本内常量，与启动目录无关）。

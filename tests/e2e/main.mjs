@@ -23169,10 +23169,8 @@ async function testFeature165(page) {
       // ---- ③ aiConfig 独有：多选下拉「关闭此标签」chip 的真实增删（UI 态零写）----
       if (PATH === '/system/aiConfig') {
         const chipClose = page.locator('.app-main .el-tag__close[aria-label="关闭此标签"]')
-        // prettier-ignore：证据窗 = 名称 ±3 行内真实 .click(（b153）；b163 实证 prettier 折行会推出窗外
+        // click-evidence：名称 ±3 行内必须有非注释真实 .click(——b167 抓到"注释里的 .click( 字样被当交互行"的自证洞（原三行说明合并、声明挪回窗内）
         // prettier-ignore
-        // click-evidence：b164 起声明式标记——actsynth 扫描本行 ±3 行内的真实 .click(，
-        // 新增证据动作写上同款标记即自动入看守（b163 的手工登记清单已退役，收 N-163-B）
         const clickChipClose = () => chipClose.first().click({ timeout: 5000 }).catch(() => {})
         // 证据窗说明：interacted() 的静态判定要求点击调用与动作名 ≤3 行——b163 实证 prettier 把
         // 单行助手折成 5 行后证据静默消失、actgate 棘轮拒绝（已加 actsynth 真实源码断言看守）。

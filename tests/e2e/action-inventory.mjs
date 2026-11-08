@@ -1199,13 +1199,18 @@ function isInteractionLine(line) {
   if (DEFINITION_RE.test(line) && !METHOD_INTERACTION_RE.test(line)) return false
   return true
 }
-function makeInteractionChecker(sources) {
+function makeInteractionChecker(sources, opts = {}) {
   const lines = String(sources || '').split('\n')
+  // b167：**默认排除注释行**——注释里的 ".click(" 字样不是交互，本体与看守同尺同语义。
+  // b167 盘上变异实证旧口径的自证洞：b164 给「关闭此标签」证据组加的三行标记注释里
+  // 写着 ".click("，被 isInteractionLine 当成交互行，把真已被推到名称 5 行外的声明
+  // 判成"有证据"——本体（actgate 点击证据 395）被注释假证据养了两批。要旧行为传
+  // {strict:false}（当前无调用方；留作对照通道）。
+  const strict = opts.strict !== false
+  const judge = (x) => isInteractionLine(x) && !(strict && /^\s*\/\//.test(x))
   return (name) =>
     coverageKeys(name).some((k) =>
-      lines.some(
-        (line, i) => line.includes(k) && lines.slice(Math.max(0, i - 3), i + 4).some((x) => isInteractionLine(x))
-      )
+      lines.some((line, i) => line.includes(k) && lines.slice(Math.max(0, i - 3), i + 4).some((x) => judge(x)))
     )
 }
 
@@ -1230,13 +1235,16 @@ function scanEvidenceWindows(src) {
   // 的"click-evidence"字样（说明注释、字符串字面量）不得被当成声明——b165 扫描面
   // 扩到全部 e2e 源码时，action-inventory.mjs 自己也在扫描面里，不锚定就是每轮必红。
   const isMark = (line) => /^\s*\/\/\s*click-evidence/.test(line)
+  // b167：注释行不参与证据判定——标记行注释里的 ".click(" 字样不得自证恒绿
+  //（isInteractionLine 只认文本形态，注释与代码同判是它的既有口径；看守层收严）。
+  const isRealInteraction = (x) => isInteractionLine(x) && !/^\s*\/\//.test(x)
   const found = []
   const lost = []
   lines.forEach((line, i) => {
     if (!isMark(line)) return
     found.push(i + 1)
     const win = lines.slice(Math.max(0, i - 3), i + 4)
-    if (!win.some((x) => isInteractionLine(x))) lost.push(i + 1)
+    if (!win.some((x) => isRealInteraction(x))) lost.push(i + 1)
   })
   return { found, lost }
 }
@@ -1270,7 +1278,9 @@ function promiseEvidenceGaps(baseline, sources) {
     for (const n of pr.ev) names.add(n)
   }
   if (evPages === 0 || names.size === 0) return { comparable: false, checked: 0, missing: [] }
-  const check = makeInteractionChecker(sources)
+  // b167：strict=true——注释行里的 ".click(" 字样不得当证据（本体窗口的注释口径不动，
+  // 看守层收严；过度报警方向安全：看守红时本体可能仍绿，反向不成立）。
+  const check = makeInteractionChecker(sources, { strict: true })
   const missing = [...names].filter((n) => !check(n))
   return { comparable: true, checked: names.size, missing }
 }
@@ -2767,6 +2777,17 @@ function runSelftest() {
         { comparable: false, checked: 0, missing: [] },
         { comparable: false, checked: 0, missing: [] }
       ]
+    },
+    {
+      title: '注释行里的 .click( 字样不得自证（b167 严判——标记注释提到 .click( 不算交互行）',
+      run: () =>
+        promiseEvidenceGaps(
+          { perRoute: { '/a': { ev: ['关闭'] } } },
+          ['// 关闭此标签的点击（证据窗 = ±3 行内真实 .click(）', 'const f = () => closeBtn.click()']
+            .join('\n')
+            .replace('const f = () => closeBtn.click()', '')
+        ),
+      want: { comparable: true, checked: 1, missing: ['关闭'] }
     }
   ]
   let evBad = 0
