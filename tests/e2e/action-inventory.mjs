@@ -876,10 +876,12 @@ function distinctReadings(samples, keep = 4) {
 const log = (m) => console.log(`[inventory] ${m}`)
 
 /** 两套件的源码文本（覆盖判据的分子来源） */
-function loadSuiteSources() {
+function loadSuiteSourceFiles() {
   // 第三阶段起用例可迁到 modules/ 下：只读两个入口文件会让"已补测的动作"仍被报成盲区
   // （文案在模块文件里，入口只剩 import）。目录不存在时不报错，存在则递归收全部 .mjs；
   // 子目录名与文件名排序保证两次扫描结果稳定，避免覆盖率因文件系统顺序抖动。
+  // b168 拆分：文件清单一处定义，loadSuiteSources（拼接全文）与看守报错的文件级定位
+  // （哪份文件的证据点缩水）共用同一清单——两处各写一份迟早漂移。
   const files = ['main.mjs', 'deep-e2e.mjs']
   const modulesDir = path.join(__dirname, 'modules')
   const walk = (dir) => {
@@ -892,11 +894,15 @@ function loadSuiteSources() {
     return out
   }
   if (fs.existsSync(modulesDir)) files.push(...walk(modulesDir))
-  return files
-    .map((f) => {
-      const p = path.isAbsolute(f) ? f : path.join(__dirname, f)
-      return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : ''
-    })
+  return files.flatMap((f) => {
+    const p = path.isAbsolute(f) ? f : path.join(__dirname, f)
+    return fs.existsSync(p) ? [{ name: path.basename(p), text: fs.readFileSync(p, 'utf8') }] : []
+  })
+}
+
+function loadSuiteSources() {
+  return loadSuiteSourceFiles()
+    .map((f) => f.text)
     .join('\n')
 }
 
@@ -1260,14 +1266,37 @@ function scanEvidenceWindows(src) {
  * 的 240 处既有点击（形态各异，逐行补标记不可行）。ev 名单把"有证据"从运行时事实变成
  * 持久承诺：折行破坏任何承诺名，actsynth（电池内、免凭据、秒级）就红。
  *
- * 口径：`ev` 是**增量字段**（b166 起写入，不改既有判定）——旧基线缺 ev ⇒ comparable=false
- * （看守对该轮不可比，只打印不判红），下轮 --update-baseline 自然带上；`bl`（补测队列）
- * **刻意不进看守**——它承诺的恰是"还没补"，bl 名字没有证据窗是设计内状态。
+ * b168 把判定从 **some 升级为 count**：some（任意一处证据点在窗即可）有稀释盲区——
+ * b167 盘上变异实证：deep-e2e 的「下载」多处出现，把其中一处证据窗折走，其余健在 ⇒
+ * 看守不红，而那处用例的证据实际已丢。`evidencePoints`（全局层，名字 → 证据点数）
+ * 把"有几处"也持久化，看守断言**计数不减**（减少即红，形态 `(2/3)`；增多放行——
+ * 新增同名证据是好事）。承诺表必须覆盖全部 ev 名字：缺键 ⇒ 不可比（空表/残表
+ * 读成"全部合规"就是⑥"扫不到不读成全绿"）。
  *
- * @param {object} baseline 已提交基线（读 perRoute[path].ev）
+ * 口径：`ev` / `evidencePoints` 都是**增量字段**（b166 / b168 起写入，不改既有判定）——
+ * 旧基线缺任一栏 ⇒ comparable=false（看守对该轮不可比，只打印不判红），下轮
+ * --update-baseline 自然带上；`bl`（补测队列）**刻意不进看守**——它承诺的恰是"还没补"，
+ * bl 名字没有证据窗是设计内状态。
+ *
+ * @param {object} baseline 已提交基线（读 perRoute[path].ev 与 evidencePoints）
  * @param {string} sources 套件源码全文（loadSuiteSources 同源——main/deep-e2e/modules）
- * @returns {{comparable: boolean, checked: number, missing: string[]}}
+ * @returns {{comparable: boolean, checked: number, counted: number, missing: string[]}}
  */
+function countEvidencePoints(sources, name) {
+  // 与 makeInteractionChecker（b167 默认 strict）同尺：coverageKeys 命中行 + ±3 窗内
+  // 非注释交互行。**以行为单位计数**——一个名字可返回多个键形态（括号计数/状态成对），
+  // 同一物理行被多键命中只算一个点（some 聚合无此问题，计数必须按行去重）。
+  const keys = coverageKeys(name)
+  if (keys.length === 0) return 0
+  const lines = String(sources || '').split('\n')
+  const judge = (x) => isInteractionLine(x) && !/^\s*\/\//.test(x)
+  let c = 0
+  lines.forEach((line, i) => {
+    if (keys.some((k) => line.includes(k)) && lines.slice(Math.max(0, i - 3), i + 4).some((x) => judge(x))) c++
+  })
+  return c
+}
+
 function promiseEvidenceGaps(baseline, sources) {
   const per = (baseline && baseline.perRoute) || {}
   const names = new Set()
@@ -1277,12 +1306,26 @@ function promiseEvidenceGaps(baseline, sources) {
     evPages++
     for (const n of pr.ev) names.add(n)
   }
-  if (evPages === 0 || names.size === 0) return { comparable: false, checked: 0, missing: [] }
-  // b167：strict=true——注释行里的 ".click(" 字样不得当证据（本体窗口的注释口径不动，
-  // 看守层收严；过度报警方向安全：看守红时本体可能仍绿，反向不成立）。
-  const check = makeInteractionChecker(sources, { strict: true })
-  const missing = [...names].filter((n) => !check(n))
-  return { comparable: true, checked: names.size, missing }
+  const promised = (baseline && baseline.evidencePoints) || null
+  if (evPages === 0 || names.size === 0 || !promised) {
+    return { comparable: false, checked: 0, counted: 0, missing: [] }
+  }
+  const list = [...names].sort()
+  // 承诺表完整性：evidencePoints 必须覆盖全部 ev 名字且都是数字——残表会让
+  // undefined 参与比较（`got >= undefined` 恒 false ⇒ 全员红）或被当 0 放过
+  //（"没承诺"读成"已合规"）——两条都是假判据，宁可不可比。
+  if (list.some((n) => typeof promised[n] !== 'number')) {
+    return { comparable: false, checked: 0, counted: 0, missing: [] }
+  }
+  const missing = []
+  let counted = 0
+  for (const n of list) {
+    const want = promised[n]
+    counted += want
+    const got = countEvidencePoints(sources, n)
+    if (got < want) missing.push(`${n} (${got}/${want})`)
+  }
+  return { comparable: true, checked: list.length, counted, missing }
 }
 
 /**
@@ -2748,46 +2791,111 @@ function runSelftest() {
     {
       title: '承诺面看守：基线无 ev 栏（b166 之前格式）⇒ 不可比、不误报',
       run: () => promiseEvidenceGaps({ perRoute: { '/a': { k: ['新增'], bl: ['删除'] } } }, 'btn.click()'),
-      want: { comparable: false, checked: 0, missing: [] }
+      want: { comparable: false, checked: 0, counted: 0, missing: [] }
     },
     {
-      title: '承诺面看守：ev 名字证据窗在场 ⇒ 全绿；bl（待补）刻意不进看守',
+      title: '承诺面看守：ev+计数在场且证据点足额 ⇒ 全绿；bl（待补）刻意不进看守',
       run: () =>
         promiseEvidenceGaps(
-          { perRoute: { '/a': { k: ['新增'], bl: ['还没补的动作'], ev: ['新增'] } } },
+          { perRoute: { '/a': { k: ['新增'], bl: ['还没补的动作'], ev: ['新增'] } }, evidencePoints: { 新增: 1 } },
           "// 新增\nawait page.getByRole('button', { name: '新增' }).click()"
         ),
-      want: { comparable: true, checked: 1, missing: [] }
+      want: { comparable: true, checked: 1, counted: 1, missing: [] }
     },
     {
-      title: '承诺面看守：ev 名字证据窗被折走 ⇒ 点名（正向抓破坏）',
+      title: '承诺面看守：证据窗被折走 ⇒ 点名（count 形态 `(实有/承诺)`，正向抓破坏）',
       run: () =>
         promiseEvidenceGaps(
-          { perRoute: { '/a': { ev: ['导出'] } } },
+          { perRoute: { '/a': { ev: ['导出'] } }, evidencePoints: { 导出: 1 } },
           ['// 导出', 'const clickExport = () =>', '  exportBtn', '    .first()', '    .click({ timeout: 5000 })'].join(
             '\n'
           )
         ),
-      want: { comparable: true, checked: 1, missing: ['导出'] }
+      want: { comparable: true, checked: 1, counted: 1, missing: ['导出 (0/1)'] }
+    },
+    {
+      title: 'b168 计数承诺：三处证据坏一处 ⇒ `(2/3)` 点名（some 语义稀释盲区的收口）',
+      run: () =>
+        promiseEvidenceGaps(
+          { perRoute: { '/a': { ev: ['下载'] } }, evidencePoints: { 下载: 3 } },
+          [
+            '// 下载 a',
+            'btnA.click()',
+            'x1',
+            '// 下载 b',
+            'btnB.click()',
+            'x2',
+            'x3',
+            'x4',
+            'x5',
+            'x6',
+            '// 下载 c',
+            'const c = () =>',
+            'y1',
+            'y2',
+            'y3',
+            'btnC',
+            '  .click()'
+          ].join('\n')
+        ),
+      want: { comparable: true, checked: 1, counted: 3, missing: ['下载 (2/3)'] }
+    },
+    {
+      title: 'b168 计数承诺：证据点增多放行（新增同名证据是好事，承诺只防减少）',
+      run: () =>
+        promiseEvidenceGaps(
+          { perRoute: { '/a': { ev: ['导出'] } }, evidencePoints: { 导出: 2 } },
+          [
+            '// 导出 a',
+            'a.click()',
+            'gap1',
+            'gap2',
+            'gap3',
+            'gap4',
+            '// 导出 b',
+            'b.click()',
+            'gap5',
+            'gap6',
+            'gap7',
+            'gap8',
+            '// 导出 c',
+            'c.click()'
+          ].join('\n')
+        ),
+      want: { comparable: true, checked: 1, counted: 2, missing: [] }
+    },
+    {
+      title: 'b168 增量字段：有 ev 无 evidencePoints ⇒ 不可比（不误报，update 自然带上）',
+      run: () => promiseEvidenceGaps({ perRoute: { '/a': { ev: ['导出'] } } }, '导出.click()'),
+      want: { comparable: false, checked: 0, counted: 0, missing: [] }
+    },
+    {
+      title: 'b168 承诺表完整性：evidencePoints 缺键 ⇒ 不可比（残表读成"已合规"就是⑥）',
+      run: () =>
+        promiseEvidenceGaps(
+          { perRoute: { '/a': { ev: ['导出', '导入'] } }, evidencePoints: { 导出: 1 } },
+          '导出.click()'
+        ),
+      want: { comparable: false, checked: 0, counted: 0, missing: [] }
     },
     {
       title: '承诺面看守：空基线 / 无 perRoute ⇒ 不可比（扫不到不读成全绿）',
       run: () => [promiseEvidenceGaps(null, ''), promiseEvidenceGaps({}, 'x.click()')],
       want: [
-        { comparable: false, checked: 0, missing: [] },
-        { comparable: false, checked: 0, missing: [] }
+        { comparable: false, checked: 0, counted: 0, missing: [] },
+        { comparable: false, checked: 0, counted: 0, missing: [] }
       ]
     },
     {
       title: '注释行里的 .click( 字样不得自证（b167 严判——标记注释提到 .click( 不算交互行）',
       run: () =>
         promiseEvidenceGaps(
-          { perRoute: { '/a': { ev: ['关闭'] } } },
+          { perRoute: { '/a': { ev: ['关闭'] } }, evidencePoints: { 关闭: 1 } },
           ['// 关闭此标签的点击（证据窗 = ±3 行内真实 .click(）', 'const f = () => closeBtn.click()']
             .join('\n')
             .replace('const f = () => closeBtn.click()', '')
         ),
-      want: { comparable: true, checked: 1, missing: ['关闭'] }
+      want: { comparable: true, checked: 1, counted: 1, missing: ['关闭 (0/1)'] }
     }
   ]
   let evBad = 0
@@ -2937,29 +3045,34 @@ function runSelftest() {
     }
   }
 
-  // —— 承诺面证据窗看守（b166）：actgate 同尺 × 基线 ev 名单 ——
+  // —— 承诺面证据窗看守（b166 some → b168 count）：actgate 同尺 × 基线 ev 名单 × 计数承诺 ——
   // deep-e2e.mjs 有 240 处 .click( 且形态各异（逐行补 click-evidence 标记不可行）；
-  // ev 把"谁有证据"持久化进基线，破坏在 actsynth 秒级红（b163 的发现路径要 6 分钟）。
+  // ev 把"谁有证据"、evidencePoints 把"有几处"持久化进基线，破坏在 actsynth 秒级红
+  // （b163 的发现路径要 6 分钟）。missing 带 `(实有/承诺)` 形态并给各文件计数分布——
+  // 一眼看出坏在哪份文件（b168：loadSuiteSourceFiles 单一清单，两处共用）。
   {
     const baseline = fs.existsSync(BASELINE_PATH) ? JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')) : null
     const gaps = baseline
       ? promiseEvidenceGaps(baseline, loadSuiteSources())
-      : { comparable: false, checked: 0, missing: [] }
+      : { comparable: false, checked: 0, counted: 0, missing: [] }
     if (!gaps.comparable) {
       console.log(
-        '  ✅ [OK] 承诺面证据窗看守：基线无 ev 栏（b166 之前的格式）⇒ 本轮不可比、不判红；跑一次 --update-baseline 即带上'
+        '  ✅ [OK] 承诺面证据窗看守：基线缺 ev / evidencePoints 栏（b166/b168 之前的格式）⇒ 本轮不可比、不判红；跑一次 --update-baseline 即带上'
       )
     } else if (gaps.missing.length === 0) {
       console.log(
-        `  ✅ [OK] 承诺面证据窗看守：基线 ev 名单 ${gaps.checked} 个承诺名在套件源码（main/deep-e2e/modules）±3 行内均有真实点击`
+        `  ✅ [OK] 承诺面证据窗看守：基线 ev 名单 ${gaps.checked} 个承诺名 / ${gaps.counted} 个承诺证据点在套件源码（main/deep-e2e/modules）全部在场（计数不减）`
       )
     } else {
-      for (const n of gaps.missing.slice(0, 20)) {
+      const perFile = loadSuiteSourceFiles()
+      for (const m of gaps.missing.slice(0, 20)) {
+        const nm = m.split(' (')[0]
+        const dist = perFile.map((f) => `${f.name.replace(/\.mjs$/, '')}:${countEvidencePoints(f.text, nm)}`).join(' ')
         console.error(
-          `❌ 承诺名证据窗丢失：「${n}」±3 行内没有真实 .click(——多半是 prettier 折行把点击推远了；用 // prettier-ignore 钉住该证据组`
+          `❌ 承诺名证据点缩水：${m}——各文件计数 [${dist}]；多半是 prettier 折行/删改把某份文件的证据点推出 ±3 窗，用 // prettier-ignore 钉住该证据组`
         )
       }
-      if (gaps.missing.length > 20) console.error(`…共 ${gaps.missing.length} 个承诺名证据窗丢失`)
+      if (gaps.missing.length > 20) console.error(`…共 ${gaps.missing.length} 个承诺名证据点缩水`)
       windowBad += gaps.missing.length
     }
   }
@@ -3754,11 +3867,28 @@ function main() {
             // 与上面的 `perRoute` 分栏是因为两者问的不是同一件事：`perRoute.a` 问"这页现在有几个按钮"
             // （随数据态漂移），`rowPerRoute.t` 问"这页**曾经被证明存在**的行内动作有几个"（是承诺）。
             rowPerRoute: curRows,
+            // b168：**全局证据点计数承诺**（名字 → 套件源码中的证据点数）。ev 名单（谁有证据）
+            // 是全局语义，证据点不按页归属（sources 是拼接全文）——放顶层不放 perRoute。
+            // some 语义的稀释盲区（b167 实证：deep-e2e「下载」多处出现，坏一处不红）由计数收口：
+            // 看守断言计数不减（减少即红形态 `(2/3)`，增多放行）。写点与看守用同一个
+            // countEvidencePoints——两把尺就是一把尺。
+            evidencePoints: Object.fromEntries(
+              [
+                ...new Set(
+                  pages
+                    .flatMap((p) => [...p.toolbar, ...p.rowActions])
+                    .filter((b) => b.clicked)
+                    .map((b) => b.name)
+                )
+              ]
+                .sort()
+                .map((n) => [n, countEvidencePoints(sources, n)])
+            ),
             rowSurfaceCoverage: rowSelfSurface ? rowSelfSurface.ratio : 0,
             // 参数进基线并由代码常量逐条核（前言 ⑱）：换判据必须与重生成基线同批，
             // 旧基线缺这一项一律拒绝比对（UNRUN），不能拿更松的尺去量旧数字
             rowSurfaceMinLostActions: ROW_SURFACE_MIN_LOST_ACTIONS,
-            note: '逐页动作清单基线：--gate 时覆盖率不得低于本值（容差 1pp），路由数不得减少，totalBacklog / totalStateLocked 只许降（各自容差 2；b160 起按基线页范围合计，新增页面不计入数量棘轮——由共享清单对账面与逐页 bl 登记看守，perRoute.sl 为逐页 stateLocked 数）；clicked 仅记录趋势；行内动作面覆盖率（rowSurfaceCoverage）以 rowPerRoute 的 t 之和为固定分母，本轮 0 行 ⇒ 该栏下降；退步必须同时超相对容差与绝对下限 rowSurfaceMinLostActions（低于下限只留痕不判红，前言 ⑱）；perRoute.k 是非行内控件面的按钮名集合（b96）：基线里出现过的按钮本轮必须在场，少了即判红（数据驱动的按行数分因）；perRoute.bl 是该页补测队列的动作名集合（b153 项 3，收 N-152-E）：工具栏侧新增即判红（新增按钮没配用例，或原用例的点击证据被摘掉），行内侧新增只登记（行内动作随数据行出现，判红=每轮必红），结清永不判红；perRoute.ev 是该页有点击证据的动作名集合（b166）：actsynth 的承诺面证据窗看守（promiseEvidenceGaps）以它为输入、以 actgate 同一把尺断言 ±3 行证据窗在场——缺 ev 的旧基线对该轮不可比（看守关闭、不判红），跑一次 --update-baseline 即带上；旧格式基线缺这些栏或参数与本常量不一致 ⇒ --gate 判 UNRUN（不可比），须同批 --update-baseline 重生成'
+            note: '逐页动作清单基线：--gate 时覆盖率不得低于本值（容差 1pp），路由数不得减少，totalBacklog / totalStateLocked 只许降（各自容差 2；b160 起按基线页范围合计，新增页面不计入数量棘轮——由共享清单对账面与逐页 bl 登记看守，perRoute.sl 为逐页 stateLocked 数）；clicked 仅记录趋势；行内动作面覆盖率（rowSurfaceCoverage）以 rowPerRoute 的 t 之和为固定分母，本轮 0 行 ⇒ 该栏下降；退步必须同时超相对容差与绝对下限 rowSurfaceMinLostActions（低于下限只留痕不判红，前言 ⑱）；perRoute.k 是非行内控件面的按钮名集合（b96）：基线里出现过的按钮本轮必须在场，少了即判红（数据驱动的按行数分因）；perRoute.bl 是该页补测队列的动作名集合（b153 项 3，收 N-152-E）：工具栏侧新增即判红（新增按钮没配用例，或原用例的点击证据被摘掉），行内侧新增只登记（行内动作随数据行出现，判红=每轮必红），结清永不判红；perRoute.ev 是该页有点击证据的动作名集合（b166）：actsynth 的承诺面证据窗看守（promiseEvidenceGaps）以它为输入、以 actgate 同一把尺断言 ±3 行证据窗在场——缺 ev 的旧基线对该轮不可比（看守关闭、不判红），跑一次 --update-baseline 即带上；evidencePoints 是全局证据点计数承诺（b168，名字 → 点数）：看守断言计数不减（some 语义的稀释盲区——多证据点名字坏一处不红——由计数收口），承诺表缺键 ⇒ 不可比；旧格式基线缺这些栏或参数与本常量不一致 ⇒ --gate 判 UNRUN（不可比），须同批 --update-baseline 重生成'
           },
           null,
           2
