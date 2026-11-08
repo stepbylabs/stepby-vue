@@ -54,7 +54,10 @@ async function collectRoutes(page) {
   const titles = page.locator('.sidebar-container .el-sub-menu__title')
   const n = await titles.count().catch(() => 0)
   for (let i = 0; i < Math.min(n, 40); i++) {
-    await titles.nth(i).click({ timeout: 800 }).catch(() => {})
+    await titles
+      .nth(i)
+      .click({ timeout: 800 })
+      .catch(() => {})
     await sleep(120)
   }
   const links2 = await page.evaluate(() => {
@@ -141,7 +144,9 @@ async function main() {
   for (const [vp, rows] of Object.entries(report.viewports)) {
     const fails = rows.filter((r) => !r.ok)
     console.log(`\n### ${vp}: ${rows.length} pages, ${fails.length} not-ok`)
-    fails.forEach((r) => console.log(`  ${r.name} +${r.overflowPx || 'ERR'}px ${r.widers ? r.widers.join(' | ') : r.error || ''}`))
+    fails.forEach((r) =>
+      console.log(`  ${r.name} +${r.overflowPx || 'ERR'}px ${r.widers ? r.widers.join(' | ') : r.error || ''}`)
+    )
   }
 }
 

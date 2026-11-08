@@ -68,7 +68,9 @@ async function main() {
     await page.screenshot({ path: `${SHOT_DIR}/phase3/d8-userlist-${tag}.png` })
     const ok = info.overflow <= 0 && info.cardsOn === cards
     results.push({ case: `D8 ${tag}`, ...info, ok })
-    console.log(`[${ok ? 'PASS' : 'FAIL'}] D8 ${tag}: cardsOn=${info.cardsOn} labelledTds=${info.labelledTds} overflow=+${info.overflow}`)
+    console.log(
+      `[${ok ? 'PASS' : 'FAIL'}] D8 ${tag}: cardsOn=${info.cardsOn} labelledTds=${info.labelledTds} overflow=+${info.overflow}`
+    )
     // 卡片模式下再开一个 Dialog 表单截图（卡片模式不影响弹层）
     if (cards) {
       const addBtn = page.locator('button:has-text("新增")').first()
@@ -84,8 +86,20 @@ async function main() {
 
   // ===== D10：横竖屏切换 =====
   const rotations = [
-    { tag: 'tablet', portrait: { width: 768, height: 1024 }, landscape: { width: 1024, height: 768 }, expectPortrait: 'tablet', expectLandscape: 'desktop' },
-    { tag: 'mobile', portrait: { width: 375, height: 812 }, landscape: { width: 812, height: 375 }, expectPortrait: 'mobile', expectLandscape: 'tablet' }
+    {
+      tag: 'tablet',
+      portrait: { width: 768, height: 1024 },
+      landscape: { width: 1024, height: 768 },
+      expectPortrait: 'tablet',
+      expectLandscape: 'desktop'
+    },
+    {
+      tag: 'mobile',
+      portrait: { width: 375, height: 812 },
+      landscape: { width: 812, height: 375 },
+      expectPortrait: 'mobile',
+      expectLandscape: 'tablet'
+    }
   ]
   for (const r of rotations) {
     const ctx = await browser.newContext({ viewport: r.portrait, locale: 'zh-CN' })
@@ -99,8 +113,7 @@ async function main() {
     await sleep(1200)
     const l = await probe(page)
     await page.screenshot({ path: `${SHOT_DIR}/phase3/d10-${r.tag}-landscape.png` })
-    const ok =
-      p.device === r.expectPortrait && l.device === r.expectLandscape && p.overflow <= 0 && l.overflow <= 0
+    const ok = p.device === r.expectPortrait && l.device === r.expectLandscape && p.overflow <= 0 && l.overflow <= 0
     results.push({ case: `D10 ${r.tag}`, portrait: p, landscape: l, ok })
     console.log(
       `[${ok ? 'PASS' : 'FAIL'}] D10 ${r.tag}: portrait=${p.device}(${p.overflow}) -> landscape=${l.device}(${l.overflow}) ` +

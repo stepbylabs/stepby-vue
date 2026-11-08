@@ -52,7 +52,11 @@ async function api(method, path, body) {
     timeout: 15000
   })
   let json = null
-  try { json = JSON.parse(resp.body) } catch { /* 保留原始 body */ }
+  try {
+    json = JSON.parse(resp.body)
+  } catch {
+    /* 保留原始 body */
+  }
   return { statusCode: resp.statusCode, json, body: resp.body }
 }
 
@@ -86,7 +90,11 @@ async function akRequest(ak, sk, method, path, body = '') {
     timeout: 15000
   })
   let json = null
-  try { json = JSON.parse(resp.body) } catch { /* 非 JSON */ }
+  try {
+    json = JSON.parse(resp.body)
+  } catch {
+    /* 非 JSON */
+  }
   return { statusCode: resp.statusCode, json }
 }
 
@@ -98,13 +106,17 @@ async function main() {
   try {
     const j = assertOk('M1 变更留痕 list', await api('GET', '/system/audit-change/list?pageNum=1&pageSize=10'))
     if (!Array.isArray(j.rows)) throw new Error('rows 非数组')
-  } catch (e) { record('M1 变更留痕 list', false, String(e.message)) }
+  } catch (e) {
+    record('M1 变更留痕 list', false, String(e.message))
+  }
 
   // M2 告警规则
   try {
     const j = assertOk('M2 告警规则 list', await api('GET', '/monitor/alert/list?pageNum=1&pageSize=10'))
     if (!Array.isArray(j.rows)) throw new Error('rows 非数组')
-  } catch (e) { record('M2 告警规则 list', false, String(e.message)) }
+  } catch (e) {
+    record('M2 告警规则 list', false, String(e.message))
+  }
 
   // M3 事件目录
   try {
@@ -112,7 +124,9 @@ async function main() {
     if (!Array.isArray(j.rows) || j.rows.length < 10) {
       throw new Error(`事件种子应 >= 10，实际 ${j.rows?.length}`)
     }
-  } catch (e) { record('M3 事件目录 list', false, String(e.message)) }
+  } catch (e) {
+    record('M3 事件目录 list', false, String(e.message))
+  }
 
   // M4 连接池监控
   try {
@@ -120,7 +134,9 @@ async function main() {
     const d = j.data || {}
     if (!d.dbKind) throw new Error(`dbKind 为空: ${JSON.stringify(d)}`)
     if (typeof d.poolSize !== 'number') throw new Error('poolSize 非数字')
-  } catch (e) { record('M4 db-pool', false, String(e.message)) }
+  } catch (e) {
+    record('M4 db-pool', false, String(e.message))
+  }
 
   // M5 全局搜索
   try {
@@ -128,13 +144,17 @@ async function main() {
     if (!Array.isArray(j.data)) throw new Error('data 非数组')
     if (j.data.length === 0) throw new Error('q=admin 应命中至少一条')
     if (!j.data[0].title || !j.data[0].url) throw new Error('条目缺 title/url')
-  } catch (e) { record('M5 全局搜索', false, String(e.message)) }
+  } catch (e) {
+    record('M5 全局搜索', false, String(e.message))
+  }
 
   // M6 链完整性
   try {
     const j = assertOk('M6 verify-chain', await api('GET', '/monitor/operlog/verify-chain'))
     if (typeof j.data?.valid !== 'boolean') throw new Error(`valid 非布尔: ${JSON.stringify(j.data)}`)
-  } catch (e) { record('M6 verify-chain', false, String(e.message)) }
+  } catch (e) {
+    record('M6 verify-chain', false, String(e.message))
+  }
 
   // M7 AK/SK 端到端（PAT 自助路由：POST /system/user/profile/tokens）
   try {
@@ -226,7 +246,9 @@ async function main() {
     const missing = required.filter((p) => !paths.includes(p))
     if (missing.length > 0) throw new Error(`新域路径未注册: ${missing.join(', ')}`)
     record(`M8 OpenAPI（paths=${paths.length}，新域 6 路径齐备）`, true)
-  } catch (e) { record('M8 OpenAPI', false, String(e.message)) }
+  } catch (e) {
+    record('M8 OpenAPI', false, String(e.message))
+  }
 
   const pass = results.filter((r) => r.passed).length
   const fail = results.length - pass

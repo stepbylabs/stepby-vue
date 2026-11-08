@@ -64,8 +64,7 @@ function check(name, cond, detail = '') {
   return cond
 }
 
-const USER_INPUT_SEL =
-  'input[placeholder="账号"], input[placeholder="Username"], input[name="username"]'
+const USER_INPUT_SEL = 'input[placeholder="账号"], input[placeholder="Username"], input[name="username"]'
 
 /**
  * 统计「通行密钥」卡片内的凭据行数（几何可见，规避 el-table 隐藏 pane 干扰）。
@@ -79,9 +78,7 @@ async function passkeyRowCount(page) {
     if (!addBtn) return { found: false, rows: -1 }
     const card = addBtn.closest('.el-card')
     if (!card) return { found: false, rows: -1 }
-    const rows = [...card.querySelectorAll('.el-table__row')].filter(
-      (r) => r.getBoundingClientRect().height > 0
-    ).length
+    const rows = [...card.querySelectorAll('.el-table__row')].filter((r) => r.getBoundingClientRect().height > 0).length
     return { found: true, rows }
   })
 }
@@ -102,7 +99,11 @@ async function apiCredentialCount(page) {
       headers: { Accept: 'application/json', Authorization: 'Bearer ' + token }
     })
     const body = await res.json().catch(() => null)
-    return { status: res.status, code: body && body.code, len: Array.isArray(body && body.data) ? body.data.length : -1 }
+    return {
+      status: res.status,
+      code: body && body.code,
+      len: Array.isArray(body && body.data) ? body.data.length : -1
+    }
   })
 }
 
@@ -231,8 +232,8 @@ async function main() {
       try {
         const dto = JSON.parse(pd)
         const rawIdLen = (dto.rawId || '').length
-        const attLen = (dto.response && dto.response.attestationObject || '').length
-        const cdjLen = (dto.response && dto.response.clientDataJSON || '').length
+        const attLen = ((dto.response && dto.response.attestationObject) || '').length
+        const cdjLen = ((dto.response && dto.response.clientDataJSON) || '').length
         attestationOk = rawIdLen > 20 && attLen > 100 && cdjLen > 20 && dto.type === 'public-key'
         attestationDetail = `rawId=${rawIdLen}, attestationObject=${attLen}, clientDataJSON=${cdjLen}, name=${dto.name}`
       } catch (e) {
@@ -246,7 +247,11 @@ async function main() {
     check('S1 添加后列表出现 1 条', after.found && after.rows === 1, `rows=${after.rows}`)
 
     const api1 = await apiCredentialCount(page)
-    check('S1 API 复核凭据数 = 1', api1.status === 200 && api1.len === 1, `status=${api1.status}, code=${api1.code}, len=${api1.len}`)
+    check(
+      'S1 API 复核凭据数 = 1',
+      api1.status === 200 && api1.len === 1,
+      `status=${api1.status}, code=${api1.code}, len=${api1.len}`
+    )
 
     // ==================== 场景 2：passkey 免密登录 ====================
     log('--- 场景 2：退出登录 + 通行密钥登录 ---')
@@ -262,16 +267,14 @@ async function main() {
     await page.locator(USER_INPUT_SEL).first().fill(USERNAME)
 
     const loginStartP = page
-      .waitForResponse(
-        (r) => r.url().includes('/login/webauthn/start') && r.request().method() === 'POST',
-        { timeout: 20000 }
-      )
+      .waitForResponse((r) => r.url().includes('/login/webauthn/start') && r.request().method() === 'POST', {
+        timeout: 20000
+      })
       .catch(() => null)
     const loginFinishP = page
-      .waitForResponse(
-        (r) => r.url().includes('/login/webauthn/finish') && r.request().method() === 'POST',
-        { timeout: 25000 }
-      )
+      .waitForResponse((r) => r.url().includes('/login/webauthn/finish') && r.request().method() === 'POST', {
+        timeout: 25000
+      })
       .catch(() => null)
 
     await passkeyBtn.click()
@@ -296,8 +299,8 @@ async function main() {
       const pd = loginFinish.request().postData() || ''
       try {
         const dto = JSON.parse(pd)
-        const sigLen = (dto.response && dto.response.signature || '').length
-        const authLen = (dto.response && dto.response.authenticatorData || '').length
+        const sigLen = ((dto.response && dto.response.signature) || '').length
+        const authLen = ((dto.response && dto.response.authenticatorData) || '').length
         assertionOk = sigLen > 20 && authLen > 20 && dto.username === USERNAME
         assertionDetail = `signature=${sigLen}, authenticatorData=${authLen}, username=${dto.username}`
       } catch (e) {
@@ -356,10 +359,9 @@ async function main() {
     await page.locator(USER_INPUT_SEL).first().fill(USERNAME)
 
     const failStartP = page
-      .waitForResponse(
-        (r) => r.url().includes('/login/webauthn/start') && r.request().method() === 'POST',
-        { timeout: 20000 }
-      )
+      .waitForResponse((r) => r.url().includes('/login/webauthn/start') && r.request().method() === 'POST', {
+        timeout: 20000
+      })
       .catch(() => null)
     let finishCalled = false
     page.on('request', (r) => {
@@ -380,14 +382,22 @@ async function main() {
       `status=${failStatus}, body=${failBody ? JSON.stringify(failBody).slice(0, 120) : 'N/A'}`
     )
     const msgOk = !!failBody && typeof failBody.msg === 'string' && failBody.msg.includes(LOGIN_FAILED_MSG)
-    check(`S3 反枚举提示与密码登录失败同形（含「${LOGIN_FAILED_MSG}」）`, msgOk, `msg=${failBody ? failBody.msg : 'N/A'}`)
+    check(
+      `S3 反枚举提示与密码登录失败同形（含「${LOGIN_FAILED_MSG}」）`,
+      msgOk,
+      `msg=${failBody ? failBody.msg : 'N/A'}`
+    )
 
     await sleep(1500)
     check('S3 未发出 login/webauthn/finish（浏览器未拿到挑战）', !finishCalled)
     check('S3 仍停留在登录页（未进入系统）', page.url().includes('/login'), `url=${page.url()}`)
 
     // 失败 Toast 文案（request 拦截器展示后端 msg）
-    const toastText = await page.locator('.el-message--error').first().innerText().catch(() => '')
+    const toastText = await page
+      .locator('.el-message--error')
+      .first()
+      .innerText()
+      .catch(() => '')
     check(
       'S3 页面展示失败 Toast',
       toastText.includes(LOGIN_FAILED_MSG),

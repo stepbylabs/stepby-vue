@@ -14,63 +14,72 @@
 // 依赖：playwright / pixelmatch / pngjs（本地回归工具，不进 CI）。
 // 基线入库（__baselines__/），供本地复现与比对。
 
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
-import { createRequire } from "node:module"
-import process from "node:process"
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
+import process from 'node:process'
 
 const require2 = createRequire(import.meta.url)
-const { chromium } = require2("playwright")
+const { chromium } = require2('playwright')
 
 const here = dirname(fileURLToPath(import.meta.url))
 const args = process.argv.slice(2)
-const base = args.includes("--base") ? args[args.indexOf("--base") + 1] : process.env.TEST_BASE || "http://localhost:4173"
-const update = args.includes("--update")
-const thresholdPct = args.includes("--threshold") ? Number(args[args.indexOf("--threshold") + 1]) : 1
+const base = args.includes('--base')
+  ? args[args.indexOf('--base') + 1]
+  : process.env.TEST_BASE || 'http://localhost:4173'
+const update = args.includes('--update')
+const thresholdPct = args.includes('--threshold') ? Number(args[args.indexOf('--threshold') + 1]) : 1
 
-const { PNG } = require2("pngjs")
-const _pm = require2("pixelmatch")
-const pixelmatch = typeof _pm === "function" ? _pm : _pm.default
+const { PNG } = require2('pngjs')
+const _pm = require2('pixelmatch')
+const pixelmatch = typeof _pm === 'function' ? _pm : _pm.default
 
-const baselineDir = join(here, "__baselines__")
+const baselineDir = join(here, '__baselines__')
 const W = 1366
 const H = 768
 
 // 页面清单（零数据依赖静态页；新增页面须评审——动态数据页会产生假差异）
 const PAGES = [
-  { name: "login", path: "/login", auth: false },
-  { name: "lock", path: "/lock", auth: true },
-  { name: "notfound", path: "/nonexistent-page-for-404-shot", auth: true }
+  { name: 'login', path: '/login', auth: false },
+  { name: 'lock', path: '/lock', auth: true },
+  { name: 'notfound', path: '/nonexistent-page-for-404-shot', auth: true }
 ]
 
-console.log("[visual-regression] 目标", base, update ? "（--update 生成基线）" : `（阈值 ≤${thresholdPct}%）`)
+console.log('[visual-regression] 目标', base, update ? '（--update 生成基线）' : `（阈值 ≤${thresholdPct}%）`)
 const browser = await chromium.launch({ headless: true })
-const ctx = await browser.newContext({ viewport: { width: W, height: H }, locale: "zh-CN" })
+const ctx = await browser.newContext({ viewport: { width: W, height: H }, locale: 'zh-CN' })
 
 // 登录态注入（auth: true 的页面需要）
-const cap = await fetch(`${process.env.STEPBY_BASE_URL || "http://localhost:8080"}/captchaImage`).then((r) => r.json()).catch(() => null)
+const cap = await fetch(`${process.env.STEPBY_BASE_URL || 'http://localhost:8080'}/captchaImage`)
+  .then((r) => r.json())
+  .catch(() => null)
 let token = null
 if (cap) {
-  const login = await fetch(`${process.env.STEPBY_BASE_URL || "http://localhost:8080"}/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username: process.env.STEPBY_TEST_USER || "admin", password: process.env.STEPBY_TEST_PASS || "admin123", code: "x", uuid: cap.uuid })
+  const login = await fetch(`${process.env.STEPBY_BASE_URL || 'http://localhost:8080'}/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username: process.env.STEPBY_TEST_USER || 'admin',
+      password: process.env.STEPBY_TEST_PASS || 'admin123',
+      code: 'x',
+      uuid: cap.uuid
+    })
   })
     .then((r) => r.json())
     .catch(() => null)
   token = login?.token || null
 }
-if (token) await ctx.addCookies([{ name: "Admin-Token", value: token, url: base }])
-else console.log("[visual-regression] 登录失败，auth 页面将跳过")
+if (token) await ctx.addCookies([{ name: 'Admin-Token', value: token, url: base }])
+else console.log('[visual-regression] 登录失败，auth 页面将跳过')
 
 const page = await ctx.newPage()
 const failures = []
 for (const p of PAGES) {
   const baselinePath = join(baselineDir, `${p.name}.png`)
-  await page.goto(`${base}${p.path}`, { waitUntil: "networkidle", timeout: 60000 }).catch(() => {})
+  await page.goto(`${base}${p.path}`, { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {})
   await page.waitForTimeout(1800)
-  const shotBuf = await page.screenshot({ type: "png" })
+  const shotBuf = await page.screenshot({ type: 'png' })
 
   if (update) {
     mkdirSync(baselineDir, { recursive: true })
@@ -93,7 +102,7 @@ for (const p of PAGES) {
   const diffPixels = pixelmatch(imgA.data, imgB.data, diff.data, imgA.width, imgA.height, { threshold: 0.1 })
   const diffPct = (diffPixels / (imgA.width * imgA.height)) * 100
   const ok = diffPct <= thresholdPct
-  console.log(`  ${ok ? "✅" : "❌"} [${p.name}] 差异像素 ${diffPct.toFixed(3)}%（阈值 ≤${thresholdPct}%）`)
+  console.log(`  ${ok ? '✅' : '❌'} [${p.name}] 差异像素 ${diffPct.toFixed(3)}%（阈值 ≤${thresholdPct}%）`)
   if (!ok) {
     writeFileSync(join(baselineDir, `${p.name}.diff.png`), PNG.sync.write(diff))
     failures.push(p.name)
@@ -101,7 +110,7 @@ for (const p of PAGES) {
 }
 await browser.close()
 if (failures.length > 0) {
-  console.error(`[visual-regression] 超阈值页面：${failures.join(", ")}；若为有意变更，请评审后执行 --update`)
+  console.error(`[visual-regression] 超阈值页面：${failures.join(', ')}；若为有意变更，请评审后执行 --update`)
   process.exit(1)
 }
-console.log("[visual-regression] 全部页面通过")
+console.log('[visual-regression] 全部页面通过')

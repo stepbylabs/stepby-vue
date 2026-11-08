@@ -10,7 +10,14 @@ const roots = [
   'D:/Projects/stepby/docs'
 ]
 const EXCLUDE_DIR = new Set([
-  '.git', 'node_modules', 'target', 'dist', 'coverage', '.pnpm-store', 'frontend-dist', 'logs'
+  '.git',
+  'node_modules',
+  'target',
+  'dist',
+  'coverage',
+  '.pnpm-store',
+  'frontend-dist',
+  'logs'
 ])
 const EXCLUDE_FILE = /(^|\\)(pnpm-lock\.yaml|\.-env|_commit_msg\.txt)$/
 const TEXT_EXT = /\.(rs|ts|vue|tsx|js|mjs|json|yml|yaml|toml|md|html|scss|css|svg|sql|sh|ps1|txt)$/
@@ -32,7 +39,10 @@ const walk = (dir) => {
     if (EXCLUDE_DIR.has(name)) continue
     const p = join(dir, name)
     const st = statSync(p)
-    if (st.isDirectory()) { walk(p); continue }
+    if (st.isDirectory()) {
+      walk(p)
+      continue
+    }
     if (!TEXT_EXT.test(name)) continue
     if (EXCLUDE_FILE.test(p)) continue
     const src = readFileSync(p, 'utf-8')

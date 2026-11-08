@@ -33,9 +33,11 @@ await page.waitForURL(/index|dashboard|\/$/, { timeout: 30000 }).catch(() => {})
 await sleep(2500)
 const skip = page.getByRole('button', { name: /跳过|结束|完成|Skip|Done/ }).first()
 if (await skip.count().catch(() => 0)) await skip.click({ timeout: 1200 }).catch(() => {})
-await page.evaluate(() => {
-  document.querySelectorAll('[class*="tour-mask"], [class*="tour-popover"]').forEach((el) => el.remove())
-}).catch(() => {})
+await page
+  .evaluate(() => {
+    document.querySelectorAll('[class*="tour-mask"], [class*="tour-popover"]').forEach((el) => el.remove())
+  })
+  .catch(() => {})
 // 跳过新手引导（Tour 的 storageKey）：audit 环境每次都是新 context，避免每页遮罩污染截图
 await page.evaluate(() => {
   try {
@@ -52,12 +54,15 @@ const loginRes = await fetch('http://127.0.0.1:8080/login', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ username: TEST_USER, password: TEST_PASS })
-}).then((r) => r.json()).catch(() => null)
+})
+  .then((r) => r.json())
+  .catch(() => null)
 const token = loginRes?.token || ''
 console.log('login token:', token ? 'ok' : 'FAIL')
 const routersRes = token
   ? await fetch('http://127.0.0.1:8080/getRouters', { headers: { Authorization: 'Bearer ' + token } })
-      .then((r) => r.json()).catch(() => null)
+      .then((r) => r.json())
+      .catch(() => null)
   : null
 const routes = []
 {
@@ -88,11 +93,15 @@ for (const r of routes) {
     await page
       .evaluate(() => {
         document
-          .querySelectorAll('[class*="stepby-tour"], [class*="tour-wrapper"], [class*="tour-mask"], [class*="tour-popover"]')
+          .querySelectorAll(
+            '[class*="stepby-tour"], [class*="tour-wrapper"], [class*="tour-mask"], [class*="tour-popover"]'
+          )
           .forEach((el) => el.remove())
       })
       .catch(() => {})
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    )
     await page.screenshot({ path: `${SHOT_DIR}/${slug}.png` })
     audit.push({ path: r.path, name: r.name, overflow, ok: overflow <= 0 })
     console.log(`[${overflow <= 0 ? 'OK ' : 'OVF'}] ${r.path} overflow=+${overflow}`)
@@ -103,5 +112,7 @@ for (const r of routes) {
 }
 
 writeFileSync(`${SHOT_DIR}/audit.json`, JSON.stringify({ audit, consoleErrors }, null, 2))
-console.log(`\n===== AUDIT: ${audit.filter((a) => a.ok).length}/${audit.length} pages no-overflow; consoleErrors=${consoleErrors.length} =====`)
+console.log(
+  `\n===== AUDIT: ${audit.filter((a) => a.ok).length}/${audit.length} pages no-overflow; consoleErrors=${consoleErrors.length} =====`
+)
 await browser.close()

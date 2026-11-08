@@ -7,3 +7,6 @@ src/types/api/generated
 pnpm-lock.yaml
 package-lock.json
 yarn.lock
+reports
+tests/e2e/screenshots
+tests/e2e/_logs

@@ -93,7 +93,9 @@ function decode(mapPath, line, col) {
     const srcLine = map.sourcesContent[best.srcIdx].split('\n')[best.srcLine] ?? ''
     sourceSnippet = `\n    → ${srcLine.trim().slice(0, 160)}`
   }
-  console.log(`${source}:${best.srcLine + 1}:${best.srcCol + 1}${sourceSnippet}${best.name ? `  (fn: ${best.name})` : ''}`)
+  console.log(
+    `${source}:${best.srcLine + 1}:${best.srcCol + 1}${sourceSnippet}${best.name ? `  (fn: ${best.name})` : ''}`
+  )
 }
 
 const argv = process.argv.slice(2)
@@ -116,6 +118,8 @@ if (argv[0] === '--trace') {
   const [mapPath, line, col] = argv
   decode(mapPath, Number(line), Number(col))
 } else {
-  console.error('用法: node scripts/decode-stack.mjs <js.map> <line> <column>\n      node scripts/decode-stack.mjs <js.map> --trace < stack.txt')
+  console.error(
+    '用法: node scripts/decode-stack.mjs <js.map> <line> <column>\n      node scripts/decode-stack.mjs <js.map> --trace < stack.txt'
+  )
   process.exit(1)
 }

@@ -20,7 +20,7 @@ async function tryLogin(password) {
   const login = await jf(`${BASE}/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'admin', password, code: '', uuid: cap.uuid || '' }),
+    body: JSON.stringify({ username: 'admin', password, code: '', uuid: cap.uuid || '' })
   })
   return login.token ? { token: login.token, password } : null
 }
@@ -39,8 +39,9 @@ async function main() {
   if (auth.password === LEGACY) {
     // 旧库（admin123）：两步改密升级到强口令并清 must_change_pwd 标志
     const s1 = await jf(`${BASE}/system/user/profile/updatePwd`, {
-      method: 'PUT', headers: h,
-      body: JSON.stringify({ oldPassword: LEGACY, newPassword: STRONG }),
+      method: 'PUT',
+      headers: h,
+      body: JSON.stringify({ oldPassword: LEGACY, newPassword: STRONG })
     })
     log('upgrade(legacy→strong):', s1.code, s1.msg || '')
     if (s1.code !== 200) {
@@ -54,7 +55,9 @@ async function main() {
     log('recheck mustChangePassword=', re.mustChangePassword)
   }
 
-  const cfg = await jf(`${BASE}/system/config/configKey/${encodeURIComponent('sys.user.forceFirstLoginChangePwd')}`, { headers: h })
+  const cfg = await jf(`${BASE}/system/config/configKey/${encodeURIComponent('sys.user.forceFirstLoginChangePwd')}`, {
+    headers: h
+  })
   log('B4_switch_current=', JSON.stringify(cfg.data))
   if (String(cfg.data) !== 'false') {
     log('B4 开关非 false——需要人工在参数页复位（list 过滤在本脚本不可靠）')

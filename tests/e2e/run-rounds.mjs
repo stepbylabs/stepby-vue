@@ -39,21 +39,40 @@ for (let round = 1; round <= 10; round++) {
       const idle = Date.now() - statSync(logPath).mtimeMs
       if (idle > STALL_MS && !hung) {
         hung = true
-        appendFileSync(logPath, `\n[HANG-DETECT] 日志停滞 ${Math.round(idle / 60000)} 分钟，判定卡死，杀进程续跑\n`, 'utf8')
+        appendFileSync(
+          logPath,
+          `\n[HANG-DETECT] 日志停滞 ${Math.round(idle / 60000)} 分钟，判定卡死，杀进程续跑\n`,
+          'utf8'
+        )
         console.log(`round ${round}: HANG-DETECT kill pid=${child.pid}`)
         child.kill()
       }
     } catch {}
   }, 60 * 1000)
 
-  const code = await new Promise((resolve) => child.on('close', (c) => { clearInterval(watcher); resolve(c) }))
+  const code = await new Promise((resolve) =>
+    child.on('close', (c) => {
+      clearInterval(watcher)
+      resolve(c)
+    })
+  )
 
   const pass = (out.match(/✅ PASS/g) || []).length
-  const failLines = (out.match(/❌ FAIL.*/g) || [])
+  const failLines = out.match(/❌ FAIL.*/g) || []
   const errSignals = (out.match(/500 |ERROR|panic|timed out/g) || []).length
-  summary.push({ round, exit: code, hung, pass, failCount: failLines.length, errSignals, fails: failLines.slice(0, 12) })
+  summary.push({
+    round,
+    exit: code,
+    hung,
+    pass,
+    failCount: failLines.length,
+    errSignals,
+    fails: failLines.slice(0, 12)
+  })
   writeFileSync(DONE_JSON, JSON.stringify({ complete: false, summary }, null, 2), 'utf8')
-  console.log(`round ${round}: exit=${code} hung=${hung} pass=${pass} fail=${failLines.length} errSignals=${errSignals}`)
+  console.log(
+    `round ${round}: exit=${code} hung=${hung} pass=${pass} fail=${failLines.length} errSignals=${errSignals}`
+  )
   if (!existsSync(`${DIR}/main.mjs`)) break // 仓异常保护
 }
 console.log('ROUNDS-COMPLETE')

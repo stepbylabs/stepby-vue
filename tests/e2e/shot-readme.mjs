@@ -18,7 +18,7 @@ const routes = [
   ['flow-approval', '/system/flow/todo'],
   ['tenant-management', '/system/tenant'],
   ['sso-clients', '/system/oauth/client'],
-  ['audit-dashboard', '/monitor/audit-dashboard'],
+  ['audit-dashboard', '/monitor/audit-dashboard']
 ]
 
 const browser = await chromium.launch({ headless: true })

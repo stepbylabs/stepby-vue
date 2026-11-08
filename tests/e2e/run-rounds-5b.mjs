@@ -43,22 +43,35 @@ for (let round = 4; round <= 10; round++) {
       const idle = Date.now() - statSync(logPath).mtimeMs
       if (idle > STALL_MS && !hung) {
         hung = true
-        appendFileSync(logPath, `\n[HANG-DETECT] 日志停滞 ${Math.round(idle / 60000)} 分钟，判定卡死，杀进程续跑\n`, 'utf8')
+        appendFileSync(
+          logPath,
+          `\n[HANG-DETECT] 日志停滞 ${Math.round(idle / 60000)} 分钟，判定卡死，杀进程续跑\n`,
+          'utf8'
+        )
         console.log(`round ${round}: HANG-DETECT kill pid=${child.pid}`)
         child.kill()
       }
     } catch {}
   }, 60 * 1000)
 
-  let code = await new Promise((resolve) => child.on('close', (c) => { clearInterval(watcher); resolve(c) }))
+  let code = await new Promise((resolve) =>
+    child.on('close', (c) => {
+      clearInterval(watcher)
+      resolve(c)
+    })
+  )
 
   // 深审 A2：HANG 轮自动重跑一次（R12 实测挂死 44 分钟——复测归零机制常态化）
   let retried = false
   if (hung) {
     retried = true
-    appendFileSync(logPath, `
+    appendFileSync(
+      logPath,
+      `
 [RETRY] HANG 轮自动重跑一次（round ${round}-retry）
-`, 'utf8')
+`,
+      'utf8'
+    )
     console.log(`round ${round}: HUNG → 自动重跑`)
     out = ''
     const retry = spawn(NODE, ['main.mjs', '--headless'], {
@@ -83,11 +96,22 @@ for (let round = 4; round <= 10; round++) {
   }
 
   const pass = (out.match(/✅ PASS/g) || []).length
-  const failLines = (out.match(/❌ FAIL.*/g) || [])
+  const failLines = out.match(/❌ FAIL.*/g) || []
   const total = (out.match(/总计: (\d+)/) || [])[1] || ''
-  summary.push({ round, exit: code, hung, retried, pass, total, failCount: failLines.length, fails: failLines.slice(0, 12) })
+  summary.push({
+    round,
+    exit: code,
+    hung,
+    retried,
+    pass,
+    total,
+    failCount: failLines.length,
+    fails: failLines.slice(0, 12)
+  })
   writeFileSync(DONE_JSON, JSON.stringify({ complete: false, summary }, null, 2), 'utf8')
-  console.log(`round ${round}: exit=${code} hung=${hung} retried=${retried} total=${total} pass=${pass} fail=${failLines.length}`)
+  console.log(
+    `round ${round}: exit=${code} hung=${hung} retried=${retried} total=${total} pass=${pass} fail=${failLines.length}`
+  )
   if (!existsSync(`${DIR}/main.mjs`)) break
 }
 console.log('ROUNDS-5B-COMPLETE')

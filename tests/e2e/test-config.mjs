@@ -19,14 +19,18 @@
  */
 
 /** 测试用户名（必须通过环境变量设置） */
-export const TEST_USER = process.env.STEPBY_TEST_USER || (() => {
-  throw new Error('必须设置环境变量 STEPBY_TEST_USER（测试用户名）')
-})()
+export const TEST_USER =
+  process.env.STEPBY_TEST_USER ||
+  (() => {
+    throw new Error('必须设置环境变量 STEPBY_TEST_USER（测试用户名）')
+  })()
 
 /** 测试密码（必须通过环境变量设置） */
-export const TEST_PASS = process.env.STEPBY_TEST_PASS || (() => {
-  throw new Error('必须设置环境变量 STEPBY_TEST_PASS（测试密码）')
-})()
+export const TEST_PASS =
+  process.env.STEPBY_TEST_PASS ||
+  (() => {
+    throw new Error('必须设置环境变量 STEPBY_TEST_PASS（测试密码）')
+  })()
 
 /** 后端 API 基础 URL */
 export const BASE_URL = process.env.STEPBY_BASE_URL || 'http://localhost:8080'
@@ -81,7 +85,9 @@ export async function http_request(url, options = {}) {
   return new Promise((resolve, reject) => {
     const req = lib.default.request(url, { method, headers }, (res) => {
       let data = ''
-      res.on('data', (chunk) => { data += chunk })
+      res.on('data', (chunk) => {
+        data += chunk
+      })
       res.on('end', () => {
         resolve({
           statusCode: res.statusCode || 0,

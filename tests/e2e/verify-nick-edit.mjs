@@ -37,7 +37,9 @@ console.log('CREATE code=' + create.code + ' msg=' + (create.msg || '').slice(0,
 if (create.code !== 200 && create.code !== 0) process.exit(1)
 
 // 2. 查详情拿 userId
-const list = await fetch(`${B}/system/user/list?pageNum=1&pageSize=10&userName=${uname}`, { headers: h }).then((r) => r.json())
+const list = await fetch(`${B}/system/user/list?pageNum=1&pageSize=10&userName=${uname}`, { headers: h }).then((r) =>
+  r.json()
+)
 const row = (list.rows || [])[0]
 if (!row) {
   console.log('LIST_EMPTY total=' + list.total)
