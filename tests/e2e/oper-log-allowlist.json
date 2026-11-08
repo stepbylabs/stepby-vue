@@ -590,6 +590,13 @@
         "contains": "error.backup.too_frequent"
       },
       "why": "新建备份的 60 秒频率锁（条件型）：sys_backup_handler.rs:96 以 backup:create:{user_id} 走 store.set_nx_ex 抢锁、TTL 60s，抢不到 ⇒ 400 error.backup.too_frequent（AGENTS C.10 敏感操作独立防护；存储故障另有 503 分支，不在本条覆盖内）。action-inventory 每轮在 /monitor/backup 真点「新建备份」，同轮 60 秒内已有更早的套件创建过一次时这次点击必须被拒、而不是排第二个备份任务——b149 实测 18:18:51Z 恰 1 条；没点两次就一条都没有，故挂生产者锚点，\"本轮没出现\"不算作废证据。"
+    },
+    {
+      "method": "GET",
+      "url": "^/system/tenant/menu/list$",
+      "error": "^权限拒绝：缺少所需权限 system:tenantMenu:list$",
+      "why": "F166 ④ 能力位同态判据（b163 立）：租户管理员登录后访问平台专属的租户菜单清单必须 403——菜单面缺席的 API 面双保险，每轮 main 全量与 --feature=166 都产生。"
     }
-  ]
+  ],
+  "updatedAt": "2026-11-08T05:49:25Z"
 }
