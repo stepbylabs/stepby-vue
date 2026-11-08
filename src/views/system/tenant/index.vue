@@ -118,8 +118,8 @@
               :loading="statusLoadingIds.includes(row.tenantId)"
               active-value="0"
               inactive-value="1"
-              :disabled="!canToggleStatus(row)"
-              @change="handleStatusChange(row)"
+              :disabled="!canToggleStatus(row as TenantVo)"
+              @change="handleStatusChange(row as TenantVo)"
             />
           </template>
         </el-table-column>
@@ -139,7 +139,7 @@
               link
               type="primary"
               icon="Edit"
-              @click="openEdit(row)"
+              @click="openEdit(row as TenantVo)"
             >
               {{ t('common.edit') }}
             </el-button>
@@ -149,7 +149,7 @@
               link
               type="info"
               icon="Setting"
-              @click="openCapabilities(row)"
+              @click="openCapabilities(row as TenantVo)"
             >
               {{ t('tenant.capability') }}
             </el-button>
@@ -159,7 +159,7 @@
               link
               type="info"
               icon="Link"
-              @click="openDomain(row)"
+              @click="openDomain(row as TenantVo)"
             >
               {{ t('tenantDomain.manage') }}
             </el-button>
@@ -170,7 +170,7 @@
               type="warning"
               icon="Download"
               :loading="exportingId === row.tenantId"
-              @click="handleExport(row)"
+              @click="handleExport(row as TenantVo)"
             >
               {{ t('tenant.exportPackage') }}
             </el-button>
@@ -183,7 +183,7 @@
               link
               type="danger"
               icon="Delete"
-              @click="handleDelete(row)"
+              @click="handleDelete(row as TenantVo)"
             >
               {{ t('common.delete') }}
             </el-button>
@@ -193,7 +193,7 @@
               link
               type="success"
               icon="RefreshLeft"
-              @click="handleRestore(row)"
+              @click="handleRestore(row as TenantVo)"
             >
               {{ t('tenant.restore') }}
             </el-button>

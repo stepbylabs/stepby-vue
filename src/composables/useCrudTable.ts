@@ -22,10 +22,19 @@ import type { FormInstance } from 'element-plus'
  * `ceil(total/pageSize)` 直接算出——那才是"有数据但当前页为空"的唯一确定的落点。
  * 不给 `pageSize` 的调用方（手写列表页沿用三参签名）保持原语义。
  */
-export function pageAfterEmptyResult(pageNum: number, rowCount: number, total: number, pageSize?: number): number {
-  if (rowCount !== 0 || total <= 0 || pageNum <= 1) return pageNum
-  const lastPage = pageSize && pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : pageNum - 1
-  return Math.min(pageNum, lastPage)
+export function pageAfterEmptyResult(
+  pageNum: number | undefined,
+  rowCount: number,
+  total: number,
+  pageSize?: number
+): number {
+  // b173：调用方的 queryParams.pageNum 在类型上可缺省（PageDomain 为可选键），运行时
+  // 由分页器恒定保证有值——签名收宽 + ?? 1 在根上清偿 9 个调用点的同一形状，
+  // 不必每处各自 `!` 断言。
+  const page = pageNum ?? 1
+  if (rowCount !== 0 || total <= 0 || page <= 1) return page
+  const lastPage = pageSize && pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : page - 1
+  return Math.min(page, lastPage)
 }
 
 /**

@@ -96,12 +96,14 @@
       </el-table-column>
       <el-table-column :label="t('sso.scopes')" align="center" min-width="180">
         <template #default="scope">
-          <el-tag v-for="s in scopesOf(scope.row)" :key="s" size="small" class="scope-tag">{{ s }}</el-tag>
+          <el-tag v-for="s in scopesOf(scope.row as SsoClient)" :key="s" size="small" class="scope-tag">
+            {{ s }}
+          </el-tag>
         </template>
       </el-table-column>
       <el-table-column :label="t('sso.grantTypes')" align="center" min-width="160">
         <template #default="scope">
-          <el-tag v-for="g in grantsOf(scope.row)" :key="g" size="small" type="info" class="scope-tag">
+          <el-tag v-for="g in grantsOf(scope.row as SsoClient)" :key="g" size="small" type="info" class="scope-tag">
             {{ g }}
           </el-tag>
         </template>
@@ -117,7 +119,7 @@
             :aria-label="`${scope.row.clientName} ${t('sso.enabled')}`"
             :model-value="scope.row.enabled === '1'"
             :loading="statusLoadingIds.includes(scope.row.ssoClientId)"
-            @change="(val: string | number | boolean) => handleToggle(scope.row, val)"
+            @change="(val: string | number | boolean) => handleToggle(scope.row as SsoClient, val)"
           />
         </template>
       </el-table-column>
@@ -143,7 +145,7 @@
             type="primary"
             icon="Edit"
             v-hasPermi="['system:oauth:client:edit']"
-            @click="handleUpdate(scope.row)"
+            @click="handleUpdate(scope.row as SsoClient)"
           >
             {{ t('common.edit') }}
           </el-button>
@@ -153,7 +155,7 @@
             icon="Key"
             v-hasPermi="['system:oauth:client:edit']"
             :loading="rotateLoadingIds.includes(scope.row.ssoClientId)"
-            @click="handleRotateSecret(scope.row)"
+            @click="handleRotateSecret(scope.row as SsoClient)"
           >
             {{ t('sso.rotateSecret') }}
           </el-button>
@@ -163,7 +165,7 @@
             icon="Unlock"
             v-hasPermi="['system:oauth:client:edit']"
             :loading="clearLoadingIds.includes(scope.row.ssoClientId)"
-            @click="handleClearPrevSecret(scope.row)"
+            @click="handleClearPrevSecret(scope.row as SsoClient)"
           >
             {{ t('sso.clearPrevSecret') }}
           </el-button>
@@ -172,7 +174,7 @@
             type="primary"
             icon="Delete"
             v-hasPermi="['system:oauth:client:remove']"
-            @click="handleDelete(scope.row)"
+            @click="handleDelete(scope.row as SsoClientForm)"
           >
             {{ t('common.delete') }}
           </el-button>

@@ -139,7 +139,14 @@
           </el-input>
         </el-form-item>
       </Transition>
-      <el-checkbox v-model="loginForm.rememberMe" class="mb-[25px]">{{ t('login.remember') }}</el-checkbox>
+      <!-- b173：rememberMe 已根修为 boolean（死掉的 string 臂随类型一并删除） -->
+      <el-checkbox
+        :model-value="loginForm.rememberMe"
+        @update:model-value="loginForm.rememberMe = $event === true"
+        class="mb-[25px]"
+      >
+        {{ t('login.remember') }}
+      </el-checkbox>
       <el-form-item class="w-full">
         <el-button
           :loading="loading"

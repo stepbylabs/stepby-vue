@@ -105,8 +105,10 @@ describe('加减签前后端链路齐备', () => {
   })
 
   it('减签按钮存在且仅在会签族节点出现（单审减签必触发后端 last_assignee 防线）', () => {
-    expect(viewSrc).toContain("openAct(row, 'countersign')")
-    expect(viewSrc).toContain("openAct(row, 'countersignDel')")
+    // b173：模板加了 scope.row 的类型收窄（row as SysFlowTask），契约锚随之更新——
+    // 语义不变：减签按钮仍在会签族节点出现
+    expect(viewSrc).toContain("openAct(row as SysFlowTask, 'countersign')")
+    expect(viewSrc).toContain("openAct(row as SysFlowTask, 'countersignDel')")
     expect(viewSrc).toContain('v-if="row.taskType !== \'single\'"')
     expect(viewSrc).toContain("t('flow.actCountersignDel')")
   })

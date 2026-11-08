@@ -256,7 +256,10 @@
 
         <Transition name="expand-fade">
           <el-form-item v-if="hasStoredCredentials">
-            <el-checkbox v-model="configForm.clearCredentials">
+            <el-checkbox
+              :model-value="configForm.clearCredentials"
+              @update:model-value="configForm.clearCredentials = $event === true"
+            >
               {{ t('ipLocation.field.clearCredentials') }}
             </el-checkbox>
             <div class="form-tip mt-1 leading-normal">

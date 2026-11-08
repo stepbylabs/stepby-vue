@@ -101,7 +101,7 @@
               type="primary"
               icon="View"
               :aria-label="t('recording.detail')"
-              @click="openDetail(scope.row)"
+              @click="openDetail(scope.row as OpRecording)"
               v-hasPermi="['tool:recording:query']"
             />
           </el-tooltip>
@@ -111,13 +111,13 @@
               type="success"
               icon="VideoPlay"
               :aria-label="t('recording.replay')"
-              @click="openReplay(scope.row)"
+              @click="openReplay(scope.row as OpRecording)"
               v-hasPermi="['tool:recording:replay']"
             />
           </el-tooltip>
           <el-dropdown
             class="ml-1"
-            @command="(cmd: string) => handleExport(scope.row, cmd)"
+            @command="(cmd: string) => handleExport(scope.row as OpRecording, cmd)"
             v-hasPermi="['tool:recording:export']"
           >
             <el-button link type="primary" icon="Download" :aria-label="t('recording.export')" />
@@ -136,7 +136,7 @@
               icon="Edit"
               class="ml-1"
               :aria-label="t('recording.edit')"
-              @click="handleUpdate(scope.row)"
+              @click="handleUpdate(scope.row as OpRecording)"
               v-hasPermi="['tool:recording:edit']"
             />
           </el-tooltip>
@@ -147,7 +147,7 @@
               icon="Delete"
               class="ml-1"
               :aria-label="t('common.delete')"
-              @click="handleDelete(scope.row)"
+              @click="handleDelete(scope.row as OpRecording)"
               v-hasPermi="['tool:recording:remove']"
             />
           </el-tooltip>
@@ -345,14 +345,14 @@
                   type="primary"
                   icon="Edit"
                   :aria-label="t('recording.stepEdit')"
-                  @click="openStepEdit(scope.row)"
+                  @click="openStepEdit(scope.row as OpRecordingStep)"
                 />
                 <el-button
                   link
                   type="danger"
                   icon="Delete"
                   :aria-label="t('common.delete')"
-                  @click="handleDeleteStep(scope.row)"
+                  @click="handleDeleteStep(scope.row as { stepId: number })"
                 />
               </template>
             </el-table-column>
@@ -381,7 +381,7 @@
               <el-table-column :label="t('recording.runStarted')" prop="startedAt" width="170" />
               <el-table-column :label="t('common.column.operation')" width="90" align="center">
                 <template #default="scope">
-                  <el-button link type="primary" @click="openRun(scope.row)">
+                  <el-button link type="primary" @click="openRun(scope.row as OpReplayRun)">
                     {{ t('recording.runView') }}
                   </el-button>
                 </template>
@@ -411,7 +411,13 @@
           <span class="ml-2 text-xs text-gray-500">{{ t('recording.replayStopOnErrorTip') }}</span>
         </el-form-item>
         <el-form-item :label="t('recording.replayMaxSteps')">
-          <el-input-number v-model="replayForm.maxSteps" :min="1" :max="200" controls-position="right" />
+          <el-input-number
+            :model-value="replayForm.maxSteps"
+            :min="1"
+            :max="200"
+            controls-position="right"
+            @update:model-value="replayForm.maxSteps = $event ?? 50"
+          />
         </el-form-item>
         <el-form-item :label="t('recording.replayVars')">
           <el-input

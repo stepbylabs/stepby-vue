@@ -210,7 +210,9 @@
         <!-- 显式清空（后端 `common::clear_fields`）：缺省「留空」= 保持现值（防误擦密钥），
              故「清空」必须显式声明，避免"清空了却没生效"的静默失败 -->
         <el-form-item v-if="form.channelId != null">
-          <el-checkbox v-model="clearConfig">{{ t('msg.channel.form.clearConfig') }}</el-checkbox>
+          <el-checkbox :model-value="clearConfig" @update:model-value="clearConfig = $event === true">
+            {{ t('msg.channel.form.clearConfig') }}
+          </el-checkbox>
         </el-form-item>
         <el-form-item :label="t('msg.channel.form.remark')" prop="remark">
           <el-input

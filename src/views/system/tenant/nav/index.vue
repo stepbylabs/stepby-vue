@@ -166,7 +166,13 @@
           </el-select>
         </el-form-item>
         <el-form-item :label="t('tenantNav.orderNum')" prop="orderNum">
-          <el-input-number v-model="form.orderNum" :min="0" :max="9999" controls-position="right" />
+          <el-input-number
+            :model-value="form.orderNum"
+            :min="0"
+            :max="9999"
+            controls-position="right"
+            @update:model-value="form.orderNum = $event ?? 0"
+          />
           <span class="ml-2 text-xs text-text-placeholder">{{ t('tenantNav.orderNumTip') }}</span>
         </el-form-item>
         <el-form-item :label="t('tenantNav.visible')" prop="visible">

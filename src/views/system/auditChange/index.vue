@@ -117,13 +117,13 @@
                     <div class="diff-pane-title diff-before">{{ t('auditChange.diff.before') }}</div>
                     <div class="diff-body">
                       <div
-                        v-for="field in diffFields(scope.row)"
+                        v-for="field in diffFields(scope.row as SysAuditChange)"
                         :key="field"
                         class="diff-row"
-                        :class="{ 'diff-changed': isFieldChanged(scope.row, field) }"
+                        :class="{ 'diff-changed': isFieldChanged(scope.row as SysAuditChange, field) }"
                       >
                         <span class="diff-field">{{ field }}</span>
-                        <code class="diff-value">{{ formatValue(scope.row, 'before', field) }}</code>
+                        <code class="diff-value">{{ formatValue(scope.row as SysAuditChange, 'before', field) }}</code>
                       </div>
                     </div>
                   </div>
@@ -133,13 +133,13 @@
                     <div class="diff-pane-title diff-after">{{ t('auditChange.diff.after') }}</div>
                     <div class="diff-body">
                       <div
-                        v-for="field in diffFields(scope.row)"
+                        v-for="field in diffFields(scope.row as SysAuditChange)"
                         :key="field"
                         class="diff-row"
-                        :class="{ 'diff-changed': isFieldChanged(scope.row, field) }"
+                        :class="{ 'diff-changed': isFieldChanged(scope.row as SysAuditChange, field) }"
                       >
                         <span class="diff-field">{{ field }}</span>
-                        <code class="diff-value">{{ formatValue(scope.row, 'after', field) }}</code>
+                        <code class="diff-value">{{ formatValue(scope.row as SysAuditChange, 'after', field) }}</code>
                       </div>
                     </div>
                   </div>

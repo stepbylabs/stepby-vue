@@ -29,7 +29,9 @@
       <template #tip>
         <div class="el-upload__tip text-center">
           <div class="el-upload__tip">
-            <el-checkbox v-model="updateSupport">{{ displayUpdateSupportLabel }}</el-checkbox>
+            <el-checkbox :model-value="updateSupport" @update:model-value="updateSupport = $event === true">
+              {{ displayUpdateSupportLabel }}
+            </el-checkbox>
           </div>
           <span>{{ t('excelImport.tip') }}</span>
           <el-link

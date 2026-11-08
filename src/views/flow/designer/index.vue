@@ -281,7 +281,13 @@
           >
             <el-option v-for="n in formNodes" :key="n.id" :value="n.id" :label="`${n.id} (${n.type})`" />
           </el-select>
-          <el-checkbox v-model="e.hasCondition" size="small">{{ t('flowDef.hasCondition') }}</el-checkbox>
+          <el-checkbox
+            :model-value="e.hasCondition"
+            size="small"
+            @update:model-value="e.hasCondition = $event === true"
+          >
+            {{ t('flowDef.hasCondition') }}
+          </el-checkbox>
           <template v-if="e.hasCondition">
             <el-input
               v-model="e.condField"

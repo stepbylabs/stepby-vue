@@ -221,7 +221,8 @@ function cancelAuthUser(row: SysUser) {
     `one:${row.userId}:${queryParams.roleId}`,
     () => modal.confirm(t('role.authUser.confirmCancelAuth', { name: row.userName })),
     async () => {
-      await authUserCancel({ userId: row.userId!, roleId: queryParams.roleId })
+      // roleId 由页尾守卫保证（深链非法 ⇒ 列表为空 ⇒ 按钮不可达），与 row.userId! 同款收窄
+      await authUserCancel({ userId: row.userId!, roleId: queryParams.roleId! })
       getList()
       modal.msgSuccess(t('role.authUser.cancelAuthSuccess'))
     }
@@ -230,7 +231,8 @@ function cancelAuthUser(row: SysUser) {
 
 /** 批量取消授权按钮操作 */
 function cancelAuthUserAll() {
-  const roleId = queryParams.roleId
+  // 同上：页尾守卫保证非空
+  const roleId = queryParams.roleId!
   const uIds = userIds.value.join(',')
   void guardCancelAuth(
     `all:${roleId}:${uIds}`,

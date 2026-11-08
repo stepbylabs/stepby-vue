@@ -122,7 +122,7 @@
       <el-table-column :label="t('webHook.column.id')" align="center" prop="id" width="80" />
       <el-table-column :label="t('webHook.column.hookName')" align="center" min-width="150" show-overflow-tooltip>
         <template #default="scope">
-          <el-link type="primary" underline="never" @click="handleUpdate(scope.row)">
+          <el-link type="primary" underline="never" @click="handleUpdate(scope.row as SysWebHook)">
             {{ scope.row.hookName }}
           </el-link>
         </template>
@@ -154,7 +154,7 @@
             :loading="statusLoadingIds.includes(String(scope.row.id))"
             active-value="0"
             inactive-value="1"
-            @change="handleStatusChange(scope.row)"
+            @change="handleStatusChange(scope.row as SysWebHook)"
             v-hasPermi="['system:webHook:status']"
           ></el-switch>
         </template>
@@ -171,7 +171,7 @@
             link
             type="primary"
             icon="Promotion"
-            @click="openTestDialog(scope.row)"
+            @click="openTestDialog(scope.row as SysWebHook)"
             v-hasPermi="['system:webHook:test']"
           >
             {{ t('webHook.btn.test') }}
@@ -180,7 +180,7 @@
           <el-dropdown
             v-hasPermi="['system:webhook:test-send']"
             class="mr5"
-            @command="(eventKey: string) => handleTestSendByEvent(scope.row, eventKey)"
+            @command="(eventKey: string) => handleTestSendByEvent(scope.row as SysWebHook, eventKey)"
           >
             <el-button link type="primary" icon="Position" :loading="testSendLoadingId === scope.row.id">
               {{ t('webHook.btn.testSend') }}
@@ -205,7 +205,7 @@
             link
             type="primary"
             icon="Edit"
-            @click="handleUpdate(scope.row)"
+            @click="handleUpdate(scope.row as SysWebHook)"
             v-hasPermi="['system:webHook:edit']"
           >
             {{ t('common.edit') }}
@@ -214,7 +214,7 @@
             link
             type="primary"
             icon="Delete"
-            @click="handleDelete(scope.row)"
+            @click="handleDelete(scope.row as SysWebHook)"
             v-hasPermi="['system:webHook:remove']"
           >
             {{ t('common.delete') }}
@@ -328,7 +328,14 @@
           </el-radio-group>
         </el-form-item>
         <el-form-item :label="t('webHook.form.timeoutSecs')" prop="timeoutSecs">
-          <el-input-number v-model="form.timeoutSecs" :min="1" :max="30" :step="1" />
+          <!-- b173：EP input-number 双向不对称 → 两侧归一到 :min 语义默认 -->
+          <el-input-number
+            :model-value="form.timeoutSecs ?? 1"
+            :min="1"
+            :max="30"
+            :step="1"
+            @update:model-value="form.timeoutSecs = $event ?? 1"
+          />
           <span class="ml-2 text-text-secondary">{{ t('webHook.form.timeoutSecsUnit') }}</span>
         </el-form-item>
         <el-form-item :label="t('webHook.form.status')">

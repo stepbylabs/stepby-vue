@@ -92,9 +92,9 @@
               role="button"
               tabindex="0"
               :aria-label="t('file.btn.previewPdf')"
-              @click="handlePdfPreview(row)"
-              @keydown.enter.prevent="handlePdfPreview(row)"
-              @keydown.space.prevent="handlePdfPreview(row)"
+              @click="handlePdfPreview(row as FileInfo)"
+              @keydown.enter.prevent="handlePdfPreview(row as FileInfo)"
+              @keydown.space.prevent="handlePdfPreview(row as FileInfo)"
             >
               <Document />
             </el-icon>
@@ -120,7 +120,7 @@
               type="primary"
               icon="Download"
               :aria-label="t('file.ariaLabel.download')"
-              @click="handleDownload(row)"
+              @click="handleDownload(row as FileInfo)"
             />
           </el-tooltip>
           <el-tooltip :content="t('file.btn.copyLink')" placement="top">
@@ -130,7 +130,7 @@
               type="primary"
               icon="DocumentCopy"
               :aria-label="t('file.ariaLabel.copyLink')"
-              @click="handleCopyUrl(row)"
+              @click="handleCopyUrl(row as FileInfo)"
             />
           </el-tooltip>
           <el-tooltip :content="t('common.delete')" placement="top">
@@ -140,7 +140,7 @@
               type="danger"
               icon="Delete"
               :aria-label="t('common.delete')"
-              @click="handleDelete(row)"
+              @click="handleDelete(row as FileInfo)"
             />
           </el-tooltip>
         </template>

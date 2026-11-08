@@ -150,7 +150,10 @@ const useSettingsStore = defineStore('settings', {
     footerVisible: storageSetting.footerVisible === undefined ? footerVisible : storageSetting.footerVisible,
     footerContent: footerContent,
     userPrefs: (() => {
-      const merged = { ...DEFAULT_USER_PREFS, ...userPrefs }
+      // b173：DEFAULT_USER_PREFS 补全每个键，运行时 merged 恒为完整 UserPrefs；
+      // 但 TS 对「全量 spread Partial」的结果推成每键 | undefined，把谎言传遍所有消费者
+      // （UserPrefsDialog 的 el-input-number 绑定即由此报 number|undefined）。断言收回真相。
+      const merged = { ...DEFAULT_USER_PREFS, ...userPrefs } as UserPrefs
       // 真机核查存量迁移：followSystemDark 旧默认为 false，系统暗色下亮色页面会被
       // 国产浏览器夜间模式强制反色（vivo 实锤大片异常蓝背景）。存档中 followSystemDark
       // 为 false 且用户从未显式设置过（无标记）→ 升级为新默认 true；显式设置过的尊重选择。

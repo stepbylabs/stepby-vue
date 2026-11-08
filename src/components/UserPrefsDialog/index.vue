@@ -31,7 +31,15 @@
         </el-radio-group>
       </el-form-item>
       <el-form-item :label="t('userPrefs.autoRefreshInterval')">
-        <el-input-number v-model="form.autoRefreshInterval" :min="0" :max="600" :step="10" class="w-[160px]" />
+        <!-- b173：store 根修解决读方向；这里归一写方向（EP 清空发 undefined ⇒ 回字段默认） -->
+        <el-input-number
+          :model-value="form.autoRefreshInterval"
+          :min="0"
+          :max="600"
+          :step="10"
+          class="w-[160px]"
+          @update:model-value="form.autoRefreshInterval = $event ?? 0"
+        />
         <span class="form-tip ml-2 text-text-secondary text-xs">{{ t('userPrefs.autoRefreshTip') }}</span>
       </el-form-item>
       <el-form-item :label="t('userPrefs.mobileTableCards')">
@@ -51,7 +59,14 @@
         <span class="form-tip ml-2 text-text-secondary text-xs">{{ t('userPrefs.watermarkTip') }}</span>
       </el-form-item>
       <el-form-item :label="t('userPrefs.sessionTimeout')">
-        <el-input-number v-model="form.sessionTimeout" :min="0" :max="240" :step="5" class="w-[160px]" />
+        <el-input-number
+          :model-value="form.sessionTimeout"
+          :min="0"
+          :max="240"
+          :step="5"
+          class="w-[160px]"
+          @update:model-value="form.sessionTimeout = $event ?? 30"
+        />
         <span class="form-tip ml-2 text-text-secondary text-xs">{{ t('userPrefs.sessionTimeoutTip') }}</span>
       </el-form-item>
 

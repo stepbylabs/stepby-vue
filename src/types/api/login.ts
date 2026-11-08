@@ -121,7 +121,7 @@ export interface RegisterForm {
 export interface LoginForm {
   username: string
   password: string
-  rememberMe?: boolean | string
+  rememberMe: boolean
   code: string
   uuid: string
   /** TOTP 动态验证码（P0-4：已启用多因子的用户登录时必填） */

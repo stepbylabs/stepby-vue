@@ -181,18 +181,27 @@
           <el-input v-model.trim="form.routePattern" :placeholder="t('rateLimit.form.phRoutePattern')" />
         </el-form-item>
         <el-form-item :label="t('rateLimit.form.capacity')" prop="capacity">
-          <el-input-number v-model="form.capacity" :min="1" :max="10000" controls-position="right" class="w-[200px]" />
+          <!-- b173：EP input-number 双向不对称（读 number|null / 清空发 undefined）→ 两侧归一 -->
+          <el-input-number
+            :model-value="form.capacity ?? 1"
+            :min="1"
+            :max="10000"
+            controls-position="right"
+            class="w-[200px]"
+            @update:model-value="form.capacity = $event ?? 1"
+          />
           <span class="ml-2.5 text-text-placeholder text-xs">{{ t('rateLimit.form.capacityTip') }}</span>
         </el-form-item>
         <el-form-item :label="t('rateLimit.form.refillPerSecond')" prop="refillPerSecond">
           <el-input-number
-            v-model="form.refillPerSecond"
+            :model-value="form.refillPerSecond ?? 0.1"
             :min="0.1"
             :max="1000"
             :step="0.1"
             :precision="2"
             controls-position="right"
             class="w-[200px]"
+            @update:model-value="form.refillPerSecond = $event ?? 0.1"
           />
           <span class="ml-2.5 text-text-placeholder text-xs">{{ t('rateLimit.form.refillTip') }}</span>
         </el-form-item>

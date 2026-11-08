@@ -252,10 +252,23 @@
           </el-select>
         </el-form-item>
         <el-form-item :label="t('alert.form.threshold')" prop="threshold">
-          <el-input-number v-model="form.threshold" :min="0" :precision="2" controls-position="right" />
+          <!-- b173：EP input-number 读要 number|null、清空发 undefined——两侧都归一到字段默认 -->
+          <el-input-number
+            :model-value="form.threshold ?? 0"
+            :min="0"
+            :precision="2"
+            controls-position="right"
+            @update:model-value="form.threshold = $event ?? 0"
+          />
         </el-form-item>
         <el-form-item :label="t('alert.form.silentMinutes')" prop="silentMinutes">
-          <el-input-number v-model="form.silentMinutes" :min="0" :max="14400" controls-position="right" />
+          <el-input-number
+            :model-value="form.silentMinutes ?? 30"
+            :min="0"
+            :max="14400"
+            controls-position="right"
+            @update:model-value="form.silentMinutes = $event ?? 30"
+          />
           <span class="form-tip">{{ t('alert.form.silentMinutesTip') }}</span>
         </el-form-item>
         <el-form-item :label="t('alert.form.notifyChannelId')" prop="notifyChannelId">

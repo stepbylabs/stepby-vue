@@ -172,12 +172,12 @@
                 v-for="item in roleOptions"
                 :key="item.roleId"
                 :label="
-                  scimRoleIds.includes(item.roleId)
+                  scimRoleIds.includes(item.roleId as number)
                     ? item.roleName + '（' + t('user.form.scimRoleSuffix') + '）'
                     : item.roleName
                 "
                 :value="item.roleId"
-                :disabled="item.status === '1' || scimRoleIds.includes(item.roleId)"
+                :disabled="item.status === '1' || scimRoleIds.includes(item.roleId as number)"
               ></el-option>
             </el-select>
           </el-form-item>

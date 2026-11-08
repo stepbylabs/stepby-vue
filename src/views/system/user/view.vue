@@ -185,7 +185,7 @@ const postNames = computed<string>(() => {
   if (!postOptions.value.length || !info.postIds) return ''
   return (
     postOptions.value
-      .filter((p: SysPost) => info.postIds?.includes(p.postId))
+      .filter((p: SysPost) => info.postIds?.includes(p.postId as number))
       .map((p: SysPost) => p.postName)
       .join('、') || ''
   )
@@ -195,7 +195,7 @@ const roleNames = computed<string>(() => {
   if (!roleOptions.value.length || !info.roleIds) return ''
   return (
     roleOptions.value
-      .filter((r: SysRole) => info.roleIds?.includes(r.roleId))
+      .filter((r: SysRole) => info.roleIds?.includes(r.roleId as number))
       .map((r: SysRole) => r.roleName)
       .join('、') || ''
   )

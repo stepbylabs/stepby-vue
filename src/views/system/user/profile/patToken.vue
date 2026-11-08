@@ -158,7 +158,13 @@
           </el-alert>
         </el-form-item>
         <el-form-item :label="t('pat.form.expireDays')" prop="expireDays">
-          <el-input-number v-model="form.expireDays" :min="0" :max="3650" controls-position="right" />
+          <el-input-number
+            :model-value="form.expireDays"
+            :min="0"
+            :max="3650"
+            controls-position="right"
+            @update:model-value="form.expireDays = $event ?? 90"
+          />
           <span class="form-tip">{{ t('pat.form.expireDaysTip') }}</span>
         </el-form-item>
         <el-form-item :label="t('pat.form.withAk')" prop="withAk">

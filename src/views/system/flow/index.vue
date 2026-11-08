@@ -42,22 +42,22 @@
           </el-table-column>
           <el-table-column :label="t('flow.colDue')" width="170">
             <template #default="{ row }">
-              <span :class="{ 'flow-overdue': isOverdue(row) }">{{ row.dueAt || '-' }}</span>
+              <span :class="{ 'flow-overdue': isOverdue(row as SysFlowTask) }">{{ row.dueAt || '-' }}</span>
             </template>
           </el-table-column>
           <el-table-column :label="t('common.column.operation')" width="400" :fixed="opFixed">
             <template #default="{ row }">
-              <el-button link type="success" icon="Check" @click="openAct(row, 'approve')">
+              <el-button link type="success" icon="Check" @click="openAct(row as SysFlowTask, 'approve')">
                 {{ t('flow.actApprove') }}
               </el-button>
-              <el-button link type="danger" icon="Close" @click="openAct(row, 'reject')">
+              <el-button link type="danger" icon="Close" @click="openAct(row as SysFlowTask, 'reject')">
                 {{ t('flow.actReject') }}
               </el-button>
-              <el-button link type="primary" icon="Position" @click="openAct(row, 'transfer')">
+              <el-button link type="primary" icon="Position" @click="openAct(row as SysFlowTask, 'transfer')">
                 {{ t('flow.actTransfer') }}
               </el-button>
               <!-- 加签（W-3）：当前节点追加会签审批人，节点由单审升级为会签 -->
-              <el-button link type="warning" icon="UserFilled" @click="openAct(row, 'countersign')">
+              <el-button link type="warning" icon="UserFilled" @click="openAct(row as SysFlowTask, 'countersign')">
                 {{ t('flow.actCountersign') }}
               </el-button>
               <!-- 减签（G-02 M2）：移除本节点一名审批人；节点至少剩一名有效审批人，
@@ -67,11 +67,11 @@
                 link
                 type="warning"
                 icon="RemoveFilled"
-                @click="openAct(row, 'countersignDel')"
+                @click="openAct(row as SysFlowTask, 'countersignDel')"
               >
                 {{ t('flow.actCountersignDel') }}
               </el-button>
-              <el-button link icon="View" @click="openDetail(row)">
+              <el-button link icon="View" @click="openDetail(row as SysFlowTask)">
                 {{ t('common.detail') }}
               </el-button>
             </template>
@@ -129,7 +129,7 @@
                 type="warning"
                 icon="RefreshLeft"
                 :loading="docActionLoadingIds.includes(row.docId)"
-                @click="handleWithdraw(row)"
+                @click="handleWithdraw(row as FlowDemoDoc)"
               >
                 {{ t('flow.actWithdraw') }}
               </el-button>
@@ -139,7 +139,7 @@
                 type="primary"
                 icon="RefreshRight"
                 :loading="docActionLoadingIds.includes(row.docId)"
-                @click="handleResubmit(row)"
+                @click="handleResubmit(row as FlowDemoDoc)"
               >
                 {{ t('flow.actResubmit') }}
               </el-button>
@@ -264,7 +264,12 @@
           </el-select>
         </el-form-item>
         <el-form-item :label="t('flow.formDays')" prop="days">
-          <el-input-number v-model="submitForm.days" :min="1" :max="365" />
+          <el-input-number
+            :model-value="submitForm.days"
+            :min="1"
+            :max="365"
+            @update:model-value="submitForm.days = $event ?? 1"
+          />
         </el-form-item>
         <el-form-item :label="t('flow.formMode')" prop="flowMode">
           <el-radio-group v-model="submitForm.flowMode">
@@ -686,11 +691,12 @@ async function handleAct() {
   try {
     if (actAction.value === 'countersign') {
       // 加签走独立端点（节点由单审升级为会签，须全部通过）
-      await countersignAddFlowTask(actTaskId.value, actToUserId.value)
+      // 目标用户已由上方 needsTargetUser 守卫拦缺（computed 联动 TS 看不见，这里收窄）
+      await countersignAddFlowTask(actTaskId.value, actToUserId.value!)
     } else if (actAction.value === 'countersignDel') {
       // 减签走独立端点（pending 目标行转 cancelled、已投票转 discarded，
       // 移除后节点仍满足完成条件时后端立即重新聚合推进）
-      await countersignDelFlowTask(actTaskId.value, actToUserId.value)
+      await countersignDelFlowTask(actTaskId.value, actToUserId.value!)
     } else {
       await actFlowTask(actTaskId.value, {
         action: actAction.value,

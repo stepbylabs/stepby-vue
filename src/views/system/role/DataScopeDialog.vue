@@ -27,13 +27,25 @@
       </el-form-item>
       <Transition name="expand-fade">
         <el-form-item :label="t('role.form.deptTree')" v-show="form.dataScope === '2'">
-          <el-checkbox v-model="deptExpand" @change="handleCheckedTreeExpand($event, 'dept')">
+          <el-checkbox
+            :model-value="deptExpand"
+            @change="handleCheckedTreeExpand($event === true, 'dept')"
+            @update:model-value="deptExpand = $event === true"
+          >
             {{ t('common.expand') }}/{{ t('common.collapse') }}
           </el-checkbox>
-          <el-checkbox v-model="deptNodeAll" @change="handleCheckedTreeNodeAll($event, 'dept')">
+          <el-checkbox
+            :model-value="deptNodeAll"
+            @change="handleCheckedTreeNodeAll($event === true, 'dept')"
+            @update:model-value="deptNodeAll = $event === true"
+          >
             {{ t('role.label.selectAll') }}
           </el-checkbox>
-          <el-checkbox v-model="form.deptCheckStrictly" @change="handleCheckedTreeConnect($event, 'dept')">
+          <el-checkbox
+            :model-value="form.deptCheckStrictly"
+            @change="handleCheckedTreeConnect($event === true, 'dept')"
+            @update:model-value="form.deptCheckStrictly = $event === true"
+          >
             {{ t('role.label.linkage') }}
           </el-checkbox>
           <el-tree

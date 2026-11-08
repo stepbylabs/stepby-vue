@@ -479,7 +479,10 @@ function goTo(path: string): void {
   router.push(path).catch(() => {})
 }
 
-function goToNotice(noticeId: number): void {
+function goToNotice(noticeId: number | undefined): void {
+  // b173：签名收宽 + 空守卫——模板三处调用（click/enter/space）不必各自断言；
+  // 无 id 的行不该导航（防御真实形状，不是给 TS 消音）
+  if (noticeId === undefined) return
   router.push({ path: '/system/notice-center', query: { id: String(noticeId) } }).catch(() => {})
 }
 

@@ -50,7 +50,13 @@
               <div class="check-line w-[90%] h-px bg-border my-[3px] mx-auto"></div>
               <template v-for="(item, key) in columns" :key="item.key">
                 <el-dropdown-item>
-                  <el-checkbox v-model="item.visible" @change="checkboxChange($event, key)" :label="item.label" />
+                  <!-- b173：checkbox emit 是宽松联合；本组件的值恒为 boolean，$event === true 收窄 -->
+                  <el-checkbox
+                    :model-value="item.visible"
+                    @change="checkboxChange($event === true, key)"
+                    @update:model-value="item.visible = $event === true"
+                    :label="item.label"
+                  />
                 </el-dropdown-item>
               </template>
             </el-dropdown-menu>

@@ -1068,7 +1068,8 @@ function clearSelection() {
 
 /** 详情按钮操作 */
 function handleViewData(row: SysUser) {
-  userViewRefRef.value?.open(row.userId)
+  // 列表行是已持久化实体，userId 恒有值（编辑/删除等同行内动作同款前提）
+  userViewRefRef.value?.open(row.userId!)
 }
 
 /** 新增按钮操作 */
