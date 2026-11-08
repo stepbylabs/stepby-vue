@@ -21831,6 +21831,188 @@ async function testFeature158(page) {
       importedRowOk && importedSourceOk,
       `row=${importedRowOk} source=${importedSourceOk} name=${uiImportName}`
     )
+
+    // ⑰ UI 采集开关全链（b171）——此前 X-Record-Into 只有 API 面（⑧⑨ 从裸 fetch 带头），
+    // 界面用户没有任何手段把"接下来的真实操作"录成步骤。本段在真浏览器里判四层：
+    // a. 抽屉「开始采集」⇒ 全局徽标出现（指针事件不拦截，stop 按钮可点）；
+    // b. 偏好页点开关 ⇒ 这次 PUT 走**全站 axios 拦截器**（开关头注入）⇒ 服务端采集成步骤；
+    // c. 整页刷新后徽标随 sessionStorage 恢复（刷新不停录、不静默）⇒ 点「停止」徽标消失；
+    // d. 自动摘除负路径：再开采集 → API 删掉该录制 → 下一次业务写吃 404「录制不存在」
+    //    ⇒ 徽标自动消失（响应侧守卫，不等用户手动停）。
+    // 偏好值全程预置/恢复，不给 F106 ③ 留跨功能状态。
+    let capA = false
+    let capB = false
+    let capC = false
+    let capD = false
+    let capDetail = ''
+    const capRow17 = page
+      .locator('.el-table__row')
+      .filter({ hasText: `e2e-采集-${stamp}` })
+      .first()
+    try {
+      // 偏好原值先取出来（恢复基准）——API 直读，不依赖 DOM 初态
+      const prefBefore = await fetch(`${CONFIG.backendUrl}/system/profile/pref`, { headers: auth })
+        .then((r) => r.json())
+        .catch(() => null)
+      const origEmailNotify = prefBefore?.data?.emailNotify
+
+      // a. 开始采集 → 徽标出现
+      await page.reload({ waitUntil: 'load' }).catch(() => null)
+      await sleep(1500)
+      await dismissAllOverlays(page)
+      const capRowOk = await _visible(capRow17, 8000)
+      if (!capRowOk) throw new Error('采集行不可见')
+      await capRow17
+        .getByRole('button', { name: /详情|Detail/i })
+        .first()
+        .click({ timeout: 6000 })
+      const capStart = page.locator('[data-test="recording-capture-start"]').first()
+      await capStart.waitFor({ state: 'visible', timeout: 6000 })
+      await capStart.click()
+      const indicator = page.locator('[data-test="recording-indicator"]')
+      capA = await _visible(indicator, 4000)
+      if (!capA) throw new Error('徽标未出现')
+
+      // b. 偏好页真实写（全站 axios 携带开关头）→ 步数 1→2
+      //    保存形状照抄 F106 ③：开关点击**不**自动保存，要点「保存」才发 PUT
+      await presetTourDisabled(page).catch(() => null)
+      await page.goto(`${CONFIG.frontendUrl}/user/profile/pref`, { waitUntil: 'load', timeout: 20000 })
+      await sleep(1200)
+      await skipTour(page)
+      const putWait = page
+        .waitForResponse((r) => r.url().includes('/system/profile/pref') && r.request().method() === 'PUT', {
+          timeout: 12000
+        })
+        .catch(() => null)
+      await page.locator('.el-switch').first().click()
+      await page
+        .getByRole('button', { name: /保存|Save/i })
+        .first()
+        .click({ timeout: 6000 })
+      const putResp = await putWait
+      if (!putResp) throw new Error('偏好 PUT 未发生（开关点击没触发保存）')
+      const d3c = await waitStepCount(R3, 2)
+      capB = !!putResp && d3c?.stepCount === 2
+
+      // c. 整页刷新 → 徽标恢复（sessionStorage）→ 点停止 → 徽标消失
+      await page.goto(`${CONFIG.frontendUrl}/tool/recording`, { waitUntil: 'load', timeout: 20000 })
+      await sleep(1200)
+      await dismissAllOverlays(page)
+      const badgeBack = await _visible(indicator, 4000)
+      const stopBtn = page.locator('[data-test="recording-indicator-stop"]').first()
+      const stopVisible = badgeBack && (await stopBtn.isVisible().catch(() => false))
+      if (stopVisible) await stopBtn.click()
+      await sleep(600)
+      const badgeOff = !(await indicator.isVisible().catch(() => false))
+      capC = badgeBack && stopVisible && badgeOff
+
+      // d. 自动摘除：再开采集 → API 删录制 → 业务写 404 → 徽标自动消失
+      await capRow17
+        .getByRole('button', { name: /详情|Detail/i })
+        .first()
+        .click({ timeout: 6000 })
+        .catch(() => null)
+      const capStart2 = page.locator('[data-test="recording-capture-start"]').first()
+      await capStart2.waitFor({ state: 'visible', timeout: 6000 })
+      await capStart2.click()
+      const badgeOn2 = await _visible(indicator, 4000)
+      if (!badgeOn2) throw new Error('第二次开始采集后徽标未出现')
+      // 抽屉还开着且正在录本条：先 Escape 关抽屉（导航会整页重载，留着也无碍，但干净些）
+      await page.keyboard.press('Escape').catch(() => null)
+      const delR3 = await call(`/tool/recording/${R3}`, { method: 'DELETE' })
+      const atR3 = createdRecordings.indexOf(R3)
+      if (atR3 >= 0) createdRecordings.splice(atR3, 1)
+      await page.goto(`${CONFIG.frontendUrl}/user/profile/pref`, { waitUntil: 'load', timeout: 20000 })
+      await sleep(1200)
+      await skipTour(page)
+      const badgeOn3 = await _visible(indicator, 4000)
+      const putWait2 = page
+        .waitForResponse((r) => r.url().includes('/system/profile/pref') && r.request().method() === 'PUT', {
+          timeout: 12000
+        })
+        .catch(() => null)
+      await page.locator('.el-switch').first().click()
+      await page
+        .getByRole('button', { name: /保存|Save/i })
+        .first()
+        .click({ timeout: 6000 })
+      const putResp2 = await putWait2
+      // 404 到达后徽标必须自动消失（响应侧守卫），给 UI 一点反应时间再轮询检查
+      let badgeGoneAfter404 = false
+      for (let i = 0; i < 12 && !badgeGoneAfter404; i += 1) {
+        badgeGoneAfter404 = !(await indicator.isVisible().catch(() => true))
+        if (!badgeGoneAfter404) await sleep(300)
+      }
+      capD = !!badgeOn3 && delR3.body?.code === 200 && !!putResp2 && putResp2.status() === 404 && badgeGoneAfter404
+      capDetail = `a=${capA} put1=${putResp?.status()} steps=${d3c?.stepCount} c=${capC} del=${delR3.body?.code} put2=${putResp2?.status()} badgeGone=${badgeGoneAfter404}`
+
+      // 偏好恢复：b 的翻转成功了（capB），d 的写失败没改值 ⇒ 恢复到 orig
+      if (origEmailNotify !== undefined) {
+        const prefNow = await fetch(`${CONFIG.backendUrl}/system/profile/pref`, { headers: auth })
+          .then((r) => r.json())
+          .catch(() => null)
+        if (prefNow?.data && prefNow.data.emailNotify !== origEmailNotify) {
+          await fetch(`${CONFIG.backendUrl}/system/profile/pref`, {
+            method: 'PUT',
+            headers: auth,
+            body: JSON.stringify({ ...prefNow.data, emailNotify: origEmailNotify })
+          }).catch(() => null)
+        }
+      }
+    } catch (err) {
+      capDetail = `异常: ${err.message.slice(0, 100)}`
+    }
+    record(
+      158,
+      '⑰ UI 采集开关全链：开始→徽标 / axios 写被采集 / 刷新恢复+停止 / 删录制后自动摘除',
+      capA && capB && capC && capD,
+      capDetail
+    )
+
+    // ⑱ 「添加一步」真实 UI 链（b171 收 API/界面不对称）：appendStep 此前只有 API 面
+    // （deep 第七族 + F158 ③ 都从裸 fetch 打），界面上只能改/删/清——想手补一步只能绕
+    // 外部脚本。本段判「点得开 → 填得进 → 保存得了 → 步数涨」四步。
+    let stepAddOk = false
+    let stepAddDetail = ''
+    try {
+      // ⑰ 可能停在偏好页：显式回录制页（reload 只会重载当前页——b171 首跑实证的坑）
+      await page.goto(`${CONFIG.frontendUrl}/tool/recording`, { waitUntil: 'load', timeout: 20000 })
+      await sleep(1500)
+      await dismissAllOverlays(page)
+      const r1row = page
+        .locator('.el-table__row')
+        .filter({ hasText: `e2e-脚本-${stamp}` })
+        .first()
+      if (!(await _visible(r1row, 8000))) throw new Error('脚本行不可见')
+      await r1row
+        .getByRole('button', { name: /详情|Detail/i })
+        .first()
+        .click({ timeout: 6000 })
+      const addBtn = page.locator('[data-test="recording-step-add"]').first()
+      await addBtn.waitFor({ state: 'visible', timeout: 6000 })
+      await addBtn.click()
+      const dlg = page.locator('.el-dialog:visible').filter({ hasText: '添加一步' }).first()
+      if (!(await _visible(dlg, 5000))) throw new Error('添加步骤对话框未打开')
+      const pathInput = dlg.locator('input[aria-label="路径"]').first()
+      await pathInput.fill('/system/dict/type/list')
+      const stepPostWait = page
+        .waitForResponse((r) => r.url().includes(`/tool/recording/${R1}/steps`) && r.request().method() === 'POST', {
+          timeout: 10000
+        })
+        .catch(() => null)
+      await dlg
+        .getByRole('button', { name: /确\s*定|OK/i })
+        .first()
+        .click()
+      const stepPost = await stepPostWait
+      const d1c = await waitStepCount(R1, 3)
+      stepAddOk = !!stepPost && stepPost.status() === 200 && d1c?.stepCount === 3
+      stepAddDetail = `post=${stepPost?.status()} count=${d1c?.stepCount}`
+      await page.keyboard.press('Escape').catch(() => null)
+    } catch (err) {
+      stepAddDetail = `异常: ${err.message.slice(0, 100)}`
+    }
+    record(158, '⑱ 添加一步真实 UI 链：对话框 → 保存 → 步数 2→3（appendStep 的界面通道）', stepAddOk, stepAddDetail)
   } finally {
     // 自清理：字典类型（若 ⑩ 未走到）+ 三条录制（删除会级联清步骤与回放记录）
     if (dictId) {
@@ -28615,6 +28797,8 @@ async function testFeature106(page) {
   // 批六十四循环轮 13 激活：撤销链夹具（sys_oauth_client + sys_oauth_consent 直插，
   // sso-grants API 预验证返回该行）——测后 finally 物理清理，不影响在册数据
   let consentFixture = false
+  // b171（N-170-A 根修）：诊断 handler 具名并落在 try 外层作用域——finally 才能卸载它
+  let logMainNav = null
   try {
     const mod = await importSyncDatabase()
     const DatabaseSync = mod.DatabaseSync
@@ -28641,12 +28825,15 @@ async function testFeature106(page) {
     // 批五十六：F4 确定性等待——先挂 sso-grants 200 响应探针再 goto。
     // r61 实证：套件上下文该请求耗时 >15s（退避重试族），固定时间等待双跑双败；
     // 响应到达即 loading=false、el-empty/grant-item 必然就绪（探针+富快照取证）。
-    page.on('framenavigated', (f) => {
-      if (f === page.mainFrame()) log(`  ⚠ [F106 ②] 导航发生: ${f.url().slice(0, 80)} @${Date.now() - gotoT0}ms`)
-    })
-    // 批六十四循环修复：gotoT0 此前未定义——framenavigated 触发时 ReferenceError 被
-    // uncaughtException 兜底吞掉（×3 实证），诊断日志从未真正输出
+    // b171（N-170-A 根修）：① gotoT0 先于 handler 注册（注册在声明前是 TDZ 窗口——
+    //   窗口内一次导航就 ReferenceError，被 uncaughtException 兜底吞掉，诊断日志从没输出过）；
+    //   ② handler 具名、落在 try 外层声明（finally 才能看见）并在 finally 里 off——
+    //   b170 实证注册后泄漏到套件结束，F106 之后每个功能的导航都刷"⚠ [F106 ②]"（累计 436 条噪声）。
     const gotoT0 = Date.now()
+    logMainNav = (f) => {
+      if (f === page.mainFrame()) log(`  ⚠ [F106 ②] 导航发生: ${f.url().slice(0, 80)} @${Date.now() - gotoT0}ms`)
+    }
+    page.on('framenavigated', logMainNav)
     const grantsRespReady = page
       .waitForResponse((r) => r.url().includes('/system/user/profile/sso-grants') && r.status() === 200, {
         timeout: 60000
@@ -28726,6 +28913,9 @@ async function testFeature106(page) {
   } catch (err) {
     record(106, '② ssoGrants', false, `异常: ${err.message.slice(0, 120)}`)
   } finally {
+    // b171（N-170-A 根修）：诊断 handler 用完即卸——不卸的 handler 会把"本功能段的
+    // 诊断日志"泄漏成后续全部功能的噪声（b170 累计 436 条实证）
+    if (logMainNav) page.off('framenavigated', logMainNav)
     // 批六十四循环轮 13：撤销链夹具物理清理（client + consent 同删，在册数据不受影响）
     if (consentFixture) {
       try {

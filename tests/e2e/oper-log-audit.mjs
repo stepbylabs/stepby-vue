@@ -34,6 +34,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import {
+  anchorVariantGroups,
   duplicateWhyGroups,
   makeProducerLive,
   normalizeProducer,
@@ -132,6 +133,19 @@ export function loadAllowlist(file = DEFAULT_ALLOW) {
         dups
           .slice(0, 3)
           .map(([t, c]) => `${c} 条 × 「${t.slice(0, 40)}」`)
+          .join(' ｜ ')
+    )
+  }
+  // 集合级判据（b171，N-170-B 收口）：锚变体重复——同签名条目只差 `^…$` 锚并存
+  // ⇒ 严条目命中的行宽条目全吞 ⇒ 严条目永远轮不到，"登记了却永远不消费"的死登记。
+  // 用**原始条目**判：映射后的对象带 RegExp 字段（序列化为 {}）会污染签名。
+  const variants = anchorVariantGroups(body.entries, 'url')
+  if (variants.length) {
+    throw new Error(
+      `oper-log-allowlist.json 有 ${variants.length} 组锚变体重复（只差 ^…$ 锚的同签名条目并存）：` +
+        variants
+          .slice(0, 3)
+          .map(([k, c]) => `${c} 条 × ${k.slice(0, 90)}`)
           .join(' ｜ ')
     )
   }
@@ -725,6 +739,16 @@ function selftest() {
         { method: 'DELETE', url: '^/b$', error: 'x', why: OK_WHY }
       ],
       '组'
+    ],
+    // b171（N-170-B 收口）：锚变体并存——同签名只差 ^…$ 锚 ⇒ 严条目永远轮不到。
+    // 两条 why 刻意不同：变体的本质在匹配语义，不在理由文案。
+    [
+      '锚变体并存',
+      [
+        { method: 'POST', url: '^/a', error: 'x', why: OK_WHY },
+        { method: 'POST', url: '^/a$', error: 'x', why: `${OK_WHY}（严锚形态）` }
+      ],
+      '锚变体'
     ]
   ]) {
     let threw = ''
@@ -766,6 +790,33 @@ function selftest() {
       fs.unlinkSync(tmp)
     }
     check('合法"参见某用例"的理由必须放行（正控，防判据扩大化）', threw === '', `抛出的话是「${threw}」`)
+  }
+  // b171 正控（N-170-B）：同 url 主体但 error 不同 ⇒ 两条各有消费面，不是变体，必须放行
+  {
+    const tmp = path.join(dir, 'allow_ok_variant_distinct.json')
+    fs.writeFileSync(
+      tmp,
+      JSON.stringify({
+        version: 1,
+        entries: [
+          { method: 'POST', url: '^/a', error: '^HTTP 400$', why: `${OK_WHY}（400 档）` },
+          { method: 'POST', url: '^/a$', error: '^HTTP 403$', why: `${OK_WHY}（403 档，严锚）` }
+        ]
+      })
+    )
+    let threw = ''
+    try {
+      loadAllowlist(tmp)
+    } catch (e) {
+      threw = String(e.message)
+    } finally {
+      fs.unlinkSync(tmp)
+    }
+    check(
+      '同 url 主体不同 error 档的两条必须放行（正控，锚变体判据不得扩大化）',
+      threw === '',
+      `抛出的话是「${threw}」`
+    )
   }
   // 真实树正控：已提交的允许表必须装载得过（新判据把存量真表洗红就是判据坏了，不是数据坏了）
   {

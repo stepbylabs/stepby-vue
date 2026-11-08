@@ -52,7 +52,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { duplicateWhyGroups, selfContainedWhyViolation } from './producer-kit.mjs'
+import { anchorVariantGroups, duplicateWhyGroups, selfContainedWhyViolation } from './producer-kit.mjs'
 import { executionCompletenessGaps } from './dataset-window.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -178,6 +178,15 @@ export function validateEntries(entries) {
   // 条目"键"不重复但理由是复制来的，正是这一族要挡的形状。
   for (const [text, count] of duplicateWhyGroups(entries || [])) {
     errs.push(`允许表有 ${count} 条共用同一句 why（登记表必须逐条自足）：「${String(text).slice(0, 40)}」`)
+  }
+  // 锚变体判据（b171，N-170-B 收口，producer-kit 共用）：同签名条目只差 ^…$ 锚并存
+  // ⇒ 严条目永远轮不到。kind/why 不碍判：匹配语义相同（source/tag/method/selectorRe
+  // 归一锚后相同 + messageRe 相同）即一条结构性死登记。
+  for (const [key, count] of anchorVariantGroups(
+    (entries || []).map((e) => (e && typeof e === 'object' ? { ...e, kind: undefined } : e)),
+    'selectorRe'
+  )) {
+    errs.push(`锚变体重复组 ${count} 条 ⇒ 只差 ^…$ 锚的同签名条目并存，严条目永远轮不到：${key.slice(0, 90)}`)
   }
   return errs
 }
@@ -705,13 +714,45 @@ function runSelftest() {
   const cleared = judge(SYNTH_CASES[2].datasets, SYNTH_CASES[2].entries)
   if (cleared.unregistered.length !== 0) failures.push(`反脆弱：登记之后必须不再点名（登记通道是活的）`)
 
-  const n = SYNTH_CASES.length + 2
+  // 锚变体判据（b171，N-170-B 收口）：同签名条目只差 ^…$ 锚并存 ⇒ 形状校验必须点名；
+  // messageRe 不同 ⇒ 各有消费面，不得扩大化。
+  const VARIANT_WHY = '设计内的空态点击探针，不落库'
+  const variantPair = (msgA, msgB) => [
+    {
+      source: 'deep',
+      tag: 'M9',
+      method: 'click',
+      selectorRe: '^#btn',
+      messageRe: msgA,
+      kind: 'by-design',
+      why: VARIANT_WHY
+    },
+    {
+      source: 'deep',
+      tag: 'M9',
+      method: 'click',
+      selectorRe: '^#btn$',
+      messageRe: msgB,
+      kind: 'by-design',
+      why: `${VARIANT_WHY}（严锚形态）`
+    }
+  ]
+  const variantErrs = validateEntries(variantPair('', ''))
+  if (!variantErrs.some((e) => e.includes('锚变体')))
+    failures.push(`锚变体并存必须被形状校验点名，实际：${JSON.stringify(variantErrs)}`)
+  const distinctErrs = validateEntries(variantPair('Timeout 300ms', 'Timeout 500ms'))
+  if (distinctErrs.some((e) => e.includes('锚变体')))
+    failures.push(`messageRe 不同的两条不得被判成锚变体（判据扩大化）：${JSON.stringify(distinctErrs)}`)
+
+  const n = SYNTH_CASES.length + 4
   if (failures.length) {
     console.log(`SYNTH_FAIL ${n} 条双向：${failures.length} 条不符`)
     for (const f of failures) console.log(`  ✗ ${f}`)
     process.exit(1)
   }
-  console.log(`SYNTH_OK click-failure-audit ${n} 条双向（${SYNTH_CASES.length} 用例 + 2 条登记通道活性对账）`)
+  console.log(
+    `SYNTH_OK click-failure-audit ${n} 条双向（${SYNTH_CASES.length} 用例 + 2 条登记通道活性对账 + 2 条锚变体判据对账）`
+  )
   process.exit(0)
 }
 

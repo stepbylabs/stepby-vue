@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { duplicateWhyGroups, selfContainedWhyViolation } from './producer-kit.mjs'
+import { anchorVariantGroups, duplicateWhyGroups, selfContainedWhyViolation } from './producer-kit.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 
@@ -65,6 +65,18 @@ export function allowlistViolations(entries) {
     out.push(
       `重复理由组 ${n} 条 ⇒ 逐字相同的两段文案只登记了一次，条目集合一变就分不清各自的理由：${String(text).slice(0, 40)}…`
     )
+  }
+  // 锚变体判据（b171，N-170-B 收口，producer-kit 共用）：同签名条目只差 ^…$ 锚并存
+  // ⇒ 严条目命中的行宽条目全吞 ⇒ 严条目永远轮不到（死登记）。id 参与签名不碍事：
+  // 两条变体的 id 必不同，但匹配语义（status+url 归一后）相同照样要判。
+  // 先剥 id 再判：变体的本质在匹配字段，不在登记的身份键。
+  const variantEntries = entries.map((e) => {
+    if (!e || typeof e !== 'object') return e
+    const { id, ...rest } = e
+    return rest
+  })
+  for (const [key, n] of anchorVariantGroups(variantEntries, 'url')) {
+    out.push(`锚变体重复组 ${n} 条 ⇒ 只差 ^…$ 锚的同签名条目并存，严条目永远轮不到：${key.slice(0, 90)}`)
   }
   return out
 }

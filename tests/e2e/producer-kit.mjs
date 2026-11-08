@@ -152,3 +152,38 @@ export function duplicateWhyGroups(entries) {
   }
   return [...counts.entries()].filter(([, c]) => c > 1).sort((a, b) => b[1] - a[1])
 }
+
+/**
+ * 集合级判据（b171，N-170-B 收口）：锚变体重复。
+ *
+ * 同一张表里两条条目的**匹配签名**只差 match 字段的首尾锚（`^…$` 有无）、
+ * 其余参与匹配的字段逐字相同 ⇒ 两者命中的行集必为包含关系（宽 ⊇ 严）⇒
+ * 只要宽条目在场，严条目永远轮不到——"看起来登记了、实际永远不消费"的死登记
+ * （b170 实证：`^/system/backup/list` 与 `^/system/backup/list$` 并存）。
+ *
+ * `why` / `until` / `producer` 不参与签名：它们是登记的文档与生命周期元数据，
+ * 不是匹配语义；两条变体即使理由不同，仍是同一条豁免被登记了两遍。
+ *
+ * @param {Array<object>} entries 条目集合
+ * @param {string} matchField 承载匹配正则的字段名（oper-log/backend-log/console 是
+ *   url/match/url，click-failure 是 selectorRe）
+ * @returns {Array<[string, number]>} 变体组 `[[归一签名, count]]`；空数组 = 无变体并存
+ */
+export function anchorVariantGroups(entries, matchField) {
+  const stripAnchors = (s) =>
+    String(s ?? '')
+      .replace(/^\^/, '')
+      .replace(/\$$/, '')
+  const counts = new Map()
+  for (const e of entries) {
+    if (!e || typeof e !== 'object') continue
+    const sig = {}
+    for (const [k, v] of Object.entries(e)) {
+      if (k === 'why' || k === 'until' || k === 'producer') continue
+      sig[k] = k === matchField ? stripAnchors(v) : v
+    }
+    const key = JSON.stringify(sig, Object.keys(sig).sort())
+    counts.set(key, (counts.get(key) || 0) + 1)
+  }
+  return [...counts.entries()].filter(([, c]) => c > 1)
+}
