@@ -2667,6 +2667,33 @@ function runSelftest() {
     process.exit(1)
   }
 
+  // b163 真实源码看守：套件源码里"动作名 ±3 行内有真实点击"的静态证据窗可以被
+  // prettier 折行悄悄推出窗外（b163 实证：F165 的「关闭此标签」点击助手被折成 5 行
+  // 后证据消失，直到 actgate 棘轮拒绝才暴露）。合成用例测不出这个——它只存在于
+  // 真实文件的排版里。对已知依赖套件源码证据的跨文件动作名逐个断言，让破坏在
+  // actsynth（电池内、免凭据）就红，而不是烧完 6 分钟扫描后被棘轮拦下。
+  const evidenceWindowGuards = [
+    { name: '关闭此标签', file: 'main.mjs', why: 'F165 ③ 的 chip 关闭点击（b160 补测队列唯一转正项）' }
+  ]
+  let windowBad = 0
+  for (const g of evidenceWindowGuards) {
+    const gPath = path.join(__dirname, g.file)
+    const src = fs.existsSync(gPath) ? fs.readFileSync(gPath, 'utf8') : ''
+    const lines = src ? src.split('\n') : []
+    const hit = lines.some(
+      (line, i) => line.includes(g.name) && lines.slice(Math.max(0, i - 3), i + 4).some((x) => isInteractionLine(x))
+    )
+    if (hit) {
+      console.log(`  ✅ [OK] 真实源码证据窗：${g.file} 的「${g.name}」名称 ±3 行内有真实点击（${g.why}）`)
+    } else {
+      windowBad++
+      console.error(
+        `❌ 真实源码证据窗丢失：${g.file} 的「${g.name}」±3 行内没有真实 .click(（${g.why}）——多半是 prettier 折行把点击推远了；把点击调用挪回名称行 ≤3 行（可用 // prettier-ignore 钉住）`
+      )
+    }
+  }
+  if (windowBad) process.exit(1)
+
   if (deferredFails.length) {
     for (const m of deferredFails) console.error(`❌ ${m}`)
     console.error(

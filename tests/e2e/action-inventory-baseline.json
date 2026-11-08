@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-07T22:31:40.714Z",
+  "generatedAt": "2026-11-08T00:13:13.793Z",
   "sampling": "backlog-face-v6",
-  "routes": 69,
+  "routes": 71,
   "totalActions": 463,
   "totalCovered": 462,
   "totalClicked": 395,
@@ -465,6 +465,22 @@
       "bl": [],
       "sl": 0
     },
+    "/tenant-space/my-domain": {
+      "a": 0,
+      "c": 0,
+      "i": 0,
+      "k": [],
+      "bl": [],
+      "sl": 0
+    },
+    "/tenant-space/my-nav": {
+      "a": 0,
+      "c": 0,
+      "i": 0,
+      "k": [],
+      "bl": [],
+      "sl": 0
+    },
     "/tool/build": {
       "a": 5,
       "c": 5,
@@ -797,7 +813,7 @@
       "t": 1,
       "c": 1,
       "r": 0,
-      "rt": 29,
+      "rt": 30,
       "e": "暂无数据"
     },
     "/monitor/audit-dashboard": {
@@ -967,6 +983,20 @@
       "r": 0,
       "rt": 0,
       "e": "暂无数据"
+    },
+    "/tenant-space/my-domain": {
+      "t": 0,
+      "c": 0,
+      "r": 0,
+      "rt": 0,
+      "e": ""
+    },
+    "/tenant-space/my-nav": {
+      "t": 0,
+      "c": 0,
+      "r": 0,
+      "rt": 0,
+      "e": ""
     },
     "/tool/build": {
       "t": 0,

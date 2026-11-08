@@ -79,6 +79,13 @@ export const ROUTES = [
   '/system/reportDashboard',
   '/monitor/aiHistory',
   '/monitor/alert',
+  // 租户服务目录（b163 补捕）：菜单 3900/3627 挂在目录 3950（tenant-space）下，组件指向
+  // system/tenant/{domain,nav}/index——**平台管理员的 getRouters 就有这两条**（b158 立项时
+  // 把豁免理由写成"只出现在租户会话"是错的：差集当时就是从平台树展平的）。租户会话下
+  // 目录 children=null 是设计内行为（system:tenant:domain: 在平台专属 perms 前缀清单，
+  // sys_tenant_service.rs:104，防"菜单可见但请求一律 403"的假入口）。
+  '/tenant-space/my-domain',
+  '/tenant-space/my-nav',
   // 系统工具
   '/tool/build',
   '/tool/gen',
@@ -155,9 +162,7 @@ export function routeCoverageReport(pages, routes) {
 export const ROUTE_COVERAGE_BASELINE = {
   /** 后端有、清单没有，且**可以暂时没有**的页面：逐条带理由，缺理由=不是豁免 */
   exemptMissing: {
-    '/dashboard/index': '与 /dashboard 是同一页面：后端菜单父子两层（父层即页面），前端注册取父层路径',
-    '/tenant-space/my-domain': '租户侧页面：平台管理员（本套件登录身份）的菜单树不出现，租户会话才可达',
-    '/tenant-space/my-nav': '租户侧页面：同上'
+    '/dashboard/index': '与 /dashboard 是同一页面：后端菜单父子两层（父层即页面），前端注册取父层路径'
   },
   /**
    * 已知缺口的**上界**：b160 结清 N-159-B——原 10 页（tenant / auditChange / aiConfig /

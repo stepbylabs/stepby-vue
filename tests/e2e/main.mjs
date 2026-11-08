@@ -23168,13 +23168,11 @@ async function testFeature165(page) {
       // ---- ③ aiConfig 独有：多选下拉「关闭此标签」chip 的真实增删（UI 态零写）----
       if (PATH === '/system/aiConfig') {
         const chipClose = page.locator('.app-main .el-tag__close[aria-label="关闭此标签"]')
-        // 点击助手紧贴名称行：动作清单的点击证据窗是名称 ±3 行（b153），把真实点击
-        // 折进助手后证据与行为对齐（否则"点了但没被看见"，bl 永远挂着这条）
-        const clickChipClose = () =>
-          chipClose
-            .first()
-            .click({ timeout: 5000 })
-            .catch(() => {})
+        // prettier-ignore：证据窗 = 名称 ±3 行内真实 .click(（b153）；b163 实证 prettier 折行会推出窗外
+        // prettier-ignore
+        const clickChipClose = () => chipClose.first().click({ timeout: 5000 }).catch(() => {})
+        // 证据窗说明：interacted() 的静态判定要求点击调用与动作名 ≤3 行——b163 实证 prettier 把
+        // 单行助手折成 5 行后证据静默消失、actgate 棘轮拒绝（已加 actsynth 真实源码断言看守）。
         const before = await chipClose.count().catch(() => 0)
         let ok3 = false
         let detail3 = `关闭钮=${before}`
@@ -23338,6 +23336,189 @@ async function testFeature165(page) {
     }
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {})
+  }
+}
+
+/**
+ * 功能 166：租户供给全链路常驻判据（b163）。
+ *
+ * b163 立项时的第一假设（"两页只出现在租户会话"）被实测推翻：平台管理员的
+ * getRouters **就有** /tenant-space/my-domain 与 /tenant-space/my-nav（菜单
+ * 3900/3627 挂在目录 3950 下，component 指向 system/tenant/{domain,nav}/index）
+ * ——它们从未被采集面扫过只是因为清单编制时漏了，b163 已把两页补进共享清单、
+ * 豁免表删掉这两条错理由（对账缺口 3→1）。租户会话的 /tenant-space children=null
+ * 则是设计内行为：`system:tenant:domain:` 在平台专属 perms 前缀清单里
+ * （sys_tenant_service.rs:104，防"菜单可见但请求一律 403"的假入口）。
+ * 本功能改判**租户供给业务流本身**（对库的写入就是业务本身，全部在收尾
+ * 链路里如实清掉）：
+ *
+ *   ① 平台管理员开租户（POST /system/tenant，必填仅 tenantName，camelCase——
+ *      serde rename_all，首跑 422 实证）——开通是同事务初始化：默认管理员角色 +
+ *      平台专属页剔除 + 管理员账号 `{tenant_code}_admin`（随机初始密码**仅创建
+ *      响应返回一次**，sys_tenant_service.rs:13；`must_change_pwd='0'`——密码
+ *      作为知识随初始化分发，不标待改，见 1495 行注释）；
+ *   ② 租户管理员 API 登录成功且 getRouters **不含平台专属能力**（PLATFORM_ONLY_
+ *      PERM_PREFIXES 清单内的 gen/httpDebug/cache/alert + tenant-space 两页）——
+ *      首跑二版自曝：/system/user、/system/role 是租户域内功能、/system/tenant 是
+ *      功能性自视（get_info 实测 200），把它们当"泄漏"是判定者的错，不是产品的错；
+ *   ③ 清理链路是业务闭环的一部分：租户 remove **拒绝带用户的租户**
+ *      （error.tenant.has_users，sys_tenant_service.rs:1872；软删用户
+ *      del_flag≠'0' 不计数）⇒ 先删管理员用户再删租户，断言租户列表回空——
+ *      任何一环断了这里都会红，测试不留垃圾数据也是判据。
+ *
+ * 盘上变异：把开租户的 POST 摘掉 ⇒ ①红 ②红（无凭据）③红（无租户可清）；
+ * 清理链漏删用户 ⇒ ③红（remove 拒绝）——三条不是同一句话的三个副本。
+ */
+async function testFeature166(page) {
+  log('=== 功能 166：租户供给全链路（b163） ===')
+  const BACKEND = CONFIG.backendUrl
+  const BACKEND_ORIGIN = new URL(BACKEND).origin
+  const TELEMETRY = '/monitor/frontendError/report'
+  const TENANT_NAME = `[e2e-b163] 租户链路探针 ${Date.now()}`
+
+  /** 平台管理员 API 会话（功能自备；不依赖套件级 UI 会话的 cookie） */
+  const platformToken = async () => {
+    const res = await fetch(`${BACKEND}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: CONFIG.username, password: CONFIG.password, code: '', uuid: '' })
+    })
+    const j = await res.json().catch(() => ({}))
+    return j.token || j.data?.token || null
+  }
+
+  try {
+    // ---- ① 平台管理员开租户 ----
+    const pt = await platformToken()
+    if (!pt) {
+      record(166, '① 开租户（前置：平台管理员 API 登录）', false, '登录失败')
+      return
+    }
+    const addRes = await fetch(`${BACKEND}/system/tenant`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pt}` },
+      // 入参/出参均 camelCase（TenantAddDto / TenantVo 都 rename_all="camelCase"，
+      // b163 首跑 422 实证——后端 DTO 命名以 serde 属性为准，不猜）
+      body: JSON.stringify({ tenantName: TENANT_NAME })
+    })
+    const add = await addRes.json().catch(() => ({}))
+    const tenantId = add?.data?.tenantId
+    const adminName = add?.data?.adminUserName
+    const initPwd = add?.data?.adminInitPassword
+    record(
+      166,
+      '① 开租户：同事务开通并返回一次性管理员凭据',
+      add?.code === 200 && !!tenantId && !!adminName && !!initPwd,
+      `code=${add?.code} tenant_id=${tenantId} 管理员=${adminName || '缺失'} 初始密码=${initPwd ? '已返回一次（不落日志）' : '缺失'}`
+    )
+    if (!(add?.code === 200 && tenantId && adminName && initPwd)) return
+
+    // ---- ② 租户管理员 API 登录 + getRouters 含两条 tenant-space 路径 ----
+    const tLogin = await fetch(`${BACKEND}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: adminName, password: initPwd, code: '', uuid: '' })
+    })
+    const tLoginBody = await tLogin.json().catch(() => ({}))
+    const tt = tLoginBody.token || tLoginBody.data?.token
+    let tenantRoutes = []
+    if (tt) {
+      const rr = await fetch(`${BACKEND}/getRouters`, { headers: { Authorization: `Bearer ${tt}` } })
+      const rj = await rr.json().catch(() => ({}))
+      const flat = (arr, parent = '') => {
+        const out = []
+        for (const it of Array.isArray(arr) ? arr : []) {
+          const full = parent ? `${parent}/${it.path}`.replace(/\/+/g, '/') : String(it.path || '')
+          if (it.component) out.push(full)
+          if (Array.isArray(it.children)) out.push(...flat(it.children, full))
+        }
+        return out
+      }
+      tenantRoutes = flat(rj.data || [])
+    }
+    // 平台专属页**不得泄漏**给租户会话（sys_tenant_service.rs:104 平台专属 perms
+    // 前缀清单：system:tenant:domain: / tool:gen: / monitor:cache: 等，租户初始化
+    // 与存量回填均按该清单剔除菜单，防"菜单可见但请求一律 403"的假入口）。
+    // b163 实测：租户树的 /tenant-space 目录 children=null——域名管理（3900）被
+    // 平台专属前缀剔除是设计内行为；断言的是安全语义（平台页不泄漏），不是
+    // "租户能看到自助页"（那需要显式开启能力位，属另一条链路）。
+    // 平台专属 perms 前缀清单（src/common/tenant.rs:192 PLATFORM_ONLY_PERM_PREFIXES，
+    // b163 首跑二版自曝：首版把 /system/user、/system/role、/system/tenant 也当"泄漏"
+    // 是错的——租户管理员本就有**租户域内**的用户/角色管理，/system/tenant 更是功能性
+    // 自视（get_info 实测 200，remove/add 才被 ensure_platform_operator 挡住）。
+    // 设计钉住的契约是：**清单内的能力不出现在租户菜单**（防"菜单可见但请求一律
+    // 403"的假入口）。断言清单内能力的路由缺席；tenant-space 自助页缺席也是同一
+    // 前缀清单的推论（domain/tenantMenu 均在清单 ⇒ 目录 3950 children 被剔除，
+    // 首跑实测 children=null 是设计内行为）。
+    const PLATFORM_ONLY_EXPECTED_ABSENT = [
+      '/tool/gen',
+      '/tool/http-debugger',
+      '/monitor/cache',
+      '/monitor/alert',
+      '/tenant-space/my-domain',
+      '/tenant-space/my-nav'
+    ]
+    const leaked = PLATFORM_ONLY_EXPECTED_ABSENT.filter((p) => tenantRoutes.includes(p))
+    const hasTenantDir = tenantRoutes.includes('/tenant-space') || tenantRoutes.includes('tenant-space')
+    record(
+      166,
+      '② 租户管理员登录：平台专属能力不出现在租户菜单（能力位剔除正面实证）',
+      !!tt && leaked.length === 0,
+      `登录=${!!tt} 清单内能力泄漏=${JSON.stringify(leaked)} tenant-space目录=${hasTenantDir} 路由数=${tenantRoutes.length}`
+    )
+
+    // ---- ③ 清理链路（业务闭环）：删用户 ⇒ 删租户 ⇒ 列表回空 ----
+    let userDeleted = false
+    let tenantRemoved = false
+    let listEmptyAfter = false
+    let cleanDetail = ''
+    try {
+      const ul = await fetch(
+        `${BACKEND}/system/user/list?userName=${encodeURIComponent(adminName)}&pageNum=1&pageSize=10`,
+        {
+          headers: { Authorization: `Bearer ${pt}` }
+        }
+      )
+      const uj = await ul.json().catch(() => ({}))
+      const rows = uj.rows || uj.data?.rows || []
+      const uid = rows.find((r) => r.userName === adminName)?.userId
+      if (uid) {
+        const du = await fetch(`${BACKEND}/system/user/${uid}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${pt}` }
+        })
+        const duj = await du.json().catch(() => ({}))
+        userDeleted = duj.code === 200
+        cleanDetail += `用户${uid}删除=${duj.code}`
+      } else {
+        cleanDetail += `用户查询空(rows=${rows.length})`
+      }
+      const dt = await fetch(`${BACKEND}/system/tenant/${tenantId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${pt}` }
+      })
+      const dtj = await dt.json().catch(() => ({}))
+      tenantRemoved = dtj.code === 200
+      cleanDetail += ` 租户删除=${dtj.code}${dtj.code !== 200 ? `(${String(dtj.msg || '').slice(0, 40)})` : ''}`
+      const ll = await fetch(`${BACKEND}/system/tenant/list`, { headers: { Authorization: `Bearer ${pt}` } })
+      const lj = await ll.json().catch(() => ({}))
+      const list = lj.data || []
+      // 断言**本租户缺席**而非列表空：开发库可能存在其它合法租户（b163 首跑被
+      // 探针残留租户污染过——断言本身要与环境无关）
+      const stillThere = Array.isArray(list) && list.some((t) => String(t.tenantId) === String(tenantId))
+      listEmptyAfter = Array.isArray(list) && !stillThere
+      cleanDetail += ` 本租户仍在列表=${stillThere} 列表总行=${Array.isArray(list) ? list.length : '?'}`
+    } catch (e) {
+      cleanDetail += ` 异常=${String(e && e.message).slice(0, 60)}`
+    }
+    record(
+      166,
+      '③ 清理链路：删用户 ⇒ 删租户 ⇒ 本租户从列表消失（has_users 拒绝路径的真实绕行）',
+      userDeleted && tenantRemoved && listEmptyAfter,
+      cleanDetail
+    )
+  } finally {
+    // 无路由拦截需要撤（本功能全部用 fetch 出网）；占位以保证形态与其它功能一致
   }
 }
 
@@ -23645,7 +23826,8 @@ async function main() {
       { id: 162, fn: testFeature162 },
       { id: 163, fn: testFeature163 },
       { id: 164, fn: testFeature164 },
-      { id: 165, fn: testFeature165 }
+      { id: 165, fn: testFeature165 },
+      { id: 166, fn: testFeature166 }
     ]
 
     // 注册表自检（b73 轮 16，无条件执行，不受 --feature 过滤影响）：
