@@ -22013,6 +22013,103 @@ async function testFeature158(page) {
       stepAddDetail = `异常: ${err.message.slice(0, 100)}`
     }
     record(158, '⑱ 添加一步真实 UI 链：对话框 → 保存 → 步数 2→3（appendStep 的界面通道）', stepAddOk, stepAddDetail)
+
+    // ⑲ 并发守卫（b172）：同一录制已有 running 回放 ⇒ 第二发 409 且消息点名。
+    // R4 用 12 步 GET 把 running 窗口拉宽到可观测（R1 只有 2 步，窗口过窄轮询易错过）；
+    // 先观测到 running 再发第二发——观测与守卫查询之间的微小间隙远小于剩余步执行时间，
+    // 不构成判据风险。判完等第一发终态，不给 finally 的级联删留一个在跑的孤儿。
+    let guardOk = false
+    let guardDetail = ''
+    try {
+      const R4 = await createRecording(`e2e-并发-${stamp}`)
+      if (!R4) throw new Error('R4 创建失败')
+      for (let i = 0; i < 12; i += 1) {
+        await call(`/tool/recording/${R4}/steps`, {
+          method: 'POST',
+          body: JSON.stringify({
+            method: 'GET',
+            path: '/system/dict/type/list',
+            queryString: 'pageNum=1&pageSize=1',
+            note: `步 ${i + 1}`
+          })
+        }).catch(() => null)
+      }
+      const first = await call(`/tool/recording/${R4}/replay`, {
+        method: 'POST',
+        body: JSON.stringify({ dryRun: false, stopOnError: false, maxSteps: 50, vars: {} })
+      })
+      const firstRunId = first.body?.data?.runId
+      if (!firstRunId) throw new Error(`首发未受理 status=${first.status}`)
+      let sawRunning = false
+      for (let i = 0; i < 60 && !sawRunning; i += 1) {
+        const r = await call(`/tool/recording/${R4}/runs/${firstRunId}`)
+        const st = r.body?.data?.status || ''
+        if (st === 'running') sawRunning = true
+        else if (st)
+          break // 已终态：窗口错过（本轮如实判红，不给假绿）
+        else await sleep(50)
+      }
+      let secondStatus = 0
+      let dupMsg = ''
+      if (sawRunning) {
+        const second = await call(`/tool/recording/${R4}/replay`, {
+          method: 'POST',
+          body: JSON.stringify({ dryRun: false, stopOnError: false, maxSteps: 50, vars: {} })
+        })
+        secondStatus = second.status
+        dupMsg = second.body?.msg || ''
+      }
+      // 消息双语后端 pick()，按当前 locale 落中文；匹配两种形态防 locale 漂移误判
+      const firstFinal = await (async () => {
+        for (let i = 0; i < 120; i += 1) {
+          const r = await call(`/tool/recording/${R4}/runs/${firstRunId}`)
+          const st = r.body?.data?.status || ''
+          if (st && st !== 'running') return st
+          await sleep(250)
+        }
+        return 'timeout'
+      })()
+      guardOk =
+        sawRunning &&
+        secondStatus === 409 &&
+        /已有回放正在运行|already running/.test(dupMsg) &&
+        firstFinal !== 'timeout'
+      guardDetail = `sawRunning=${sawRunning} second=${secondStatus} msg=${dupMsg.slice(0, 50)} firstFinal=${firstFinal}`
+    } catch (err) {
+      guardDetail = `异常: ${err.message.slice(0, 100)}`
+    }
+    record(158, '⑲ 并发守卫：同录制 running 期间第二发 409 且消息点名（判完等首发终态）', guardOk, guardDetail)
+
+    // ⑳ 任务→录制跨链（b172）：replay 任务行「查看录制」→ ref 端点 → 深链自动开抽屉。
+    // 任务名 = 「回放：{录制名}」，按名定位行（默认 CreateTime 降序，新任务必在第一页）。
+    let crossOk = false
+    let crossDetail = ''
+    try {
+      // 任务页路由是 /monitor/task（/system/task 是 API 前缀——feature 6 / 25293 行先例）
+      const taskPageOk = await openPage(page, '/monitor/task', 'task')
+      if (!taskPageOk) throw new Error('任务页不可达')
+      const taskRow = page
+        .locator('.el-table__row')
+        .filter({ hasText: `回放：e2e-并发-${stamp}` })
+        .first()
+      if (!(await _visible(taskRow, 10000))) throw new Error('R4 的回放任务行不可见（第一页）')
+      await taskRow
+        .getByRole('button', { name: /查看录制|View Recording/i })
+        .first()
+        .click({ timeout: 6000 })
+      await page.waitForURL(/\/tool\/recording/, { timeout: 8000 })
+      // 深链落点：URL 里 recordingId 已被 replace 清掉，抽屉按 id 直开（不等列表分页）
+      const drawer = page
+        .locator('.el-drawer')
+        .filter({ hasText: `e2e-并发-${stamp}` })
+        .first()
+      const drawerVisible = await _visible(drawer, 8000)
+      crossOk = drawerVisible
+      crossDetail = `path=${new URL(page.url()).pathname} drawer=${drawerVisible}`
+    } catch (err) {
+      crossDetail = `异常: ${err.message.slice(0, 100)}`
+    }
+    record(158, '⑳ 任务页「查看录制」跨链：replay 行 → ref 端点 → 深链自动开抽屉', crossOk, crossDetail)
   } finally {
     // 自清理：字典类型（若 ⑩ 未走到）+ 三条录制（删除会级联清步骤与回放记录）
     if (dictId) {
