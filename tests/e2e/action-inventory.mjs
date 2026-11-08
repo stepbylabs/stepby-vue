@@ -1210,6 +1210,34 @@ function makeInteractionChecker(sources) {
 }
 
 /**
+ * 点击证据窗扫描器（b163 引入手工清单、b164 收 N-163-B 改**自动发现**）。
+ *
+ * b163 的根因链：prettier 折行把 `.click(` 推出动作名 ±3 行 ⇒ 采集证据静默消失 ⇒
+ * actgate 棘轮拒绝。当时的看守是手工登记 `(name, file)` 数组——"看守只保护已登记的
+ * 名字"（N-163-B）：新增跨文件证据动作若忘了同步登记，同样的折行照样静默复发。
+ *
+ * 新实现是**声明式标记**：证据行处写 `// click-evidence`（与 prettier-ignore 同处，
+ * 写证据行时的自然动作）。扫描器找出测试源码中全部标记，断言每个标记 ±3 行窗口内
+ * 有真实 `.click(`（同 b153/actgate 的交互行判定 `isInteractionLine`）——
+ * 新增证据动作**自动入看守**，无清单可漏；扫描器本体由 actsynth 合成正负例锁死。
+ *
+ * @param {string} src 测试源码全文
+ * @returns {{found: number[], lost: number[]}} found=声明标记所在行号（1 起）；lost=窗口内没有真实点击的标记行号
+ */
+function scanEvidenceWindows(src) {
+  const lines = String(src || '').split('\n')
+  const found = []
+  const lost = []
+  lines.forEach((line, i) => {
+    if (!line.includes('click-evidence')) return
+    found.push(i + 1)
+    const win = lines.slice(Math.max(0, i - 3), i + 4)
+    if (!win.some((x) => isInteractionLine(x))) lost.push(i + 1)
+  })
+  return { found, lost }
+}
+
+/**
  * 判据自检（双向）：既证明归一真的消除了假盲区，也证明它没把没测过的洗成测过。
  * 只跑正向的自检，等于允许"恒真判据"混进门禁——所以反例与正例同等重要。
  */
@@ -2554,6 +2582,16 @@ function runSelftest() {
       want: { missing: [], extra: [] }
     },
     {
+      title: '别名折叠：后端真实页面与清单父层路径是同一页面，不制造假缺口/假冗余（b164 豁免表清零的依据）',
+      run: () => routeCoverageReport(['/dashboard/index'], ['/dashboard']),
+      want: { missing: [], extra: [] }
+    },
+    {
+      title: '别名折叠是非对称登记、对称生效：两侧各自归一后比较（清单侧带别名键也不重复计数）',
+      run: () => routeCoverageReport(['/dashboard'], ['/dashboard/index']),
+      want: { missing: [], extra: [] }
+    },
+    {
       title: '页面口径：Layout / ParentView / InnerLink 不算页面（flattenRouterPages）',
       run: () =>
         flattenRouterPages([
@@ -2587,6 +2625,71 @@ function runSelftest() {
   }
   if (covBad) {
     console.error(`❌ 共享清单对账自检失败 ${covBad}/${covCases.length} 条——棘轮入口不可信`)
+    process.exit(1)
+  }
+
+  // —— 证据窗扫描器本体（N-163-B 的"看守也要被看守"）——
+  // 合成正负例锁死 scanEvidenceWindows：prettier 折行样本直接复刻 b163 的真实事故形状
+  //（单行助手折成 5 行 ⇒ .click( 落在标记 ±3 窗外），防止扫描器自己静默坏掉。
+  const evCases = [
+    {
+      title: '标记近处有真实点击 ⇒ 不丢（正向）',
+      run: () =>
+        scanEvidenceWindows('// click-evidence：chip 关闭\nconst clickChipClose = () => chipClose.first().click()'),
+      want: { found: [1], lost: [] }
+    },
+    {
+      title: 'prettier 折行把 .click( 推出 ±3 窗 ⇒ 丢失（复刻 b163 事故形状，反向）',
+      run: () =>
+        scanEvidenceWindows(
+          [
+            '// click-evidence：chip 关闭',
+            'const clickChipClose = () =>',
+            '  chipClose',
+            '    .first()',
+            '    .click({ timeout: 5000 })'
+          ].join('\n')
+        ),
+      want: { found: [1], lost: [1] }
+    },
+    {
+      title: '无标记 ⇒ seen 0 且不误报（源码里普通 .click( 不该被看守盯上）',
+      run: () => scanEvidenceWindows('const a = 1\nawait btn.click()'),
+      want: { found: [], lost: [] }
+    },
+    {
+      title: '多条标记逐条独立判定（一条好一条坏 ⇒ 只有坏的进 lost）',
+      run: () =>
+        scanEvidenceWindows(
+          [
+            '// click-evidence：a',
+            'x.click()',
+            'gap',
+            'gap2',
+            'gap3',
+            '// click-evidence：b',
+            'const g = () =>',
+            '  y',
+            '    .first()',
+            '    .click()'
+          ].join('\n')
+        ),
+      want: { found: [1, 6], lost: [6] }
+    }
+  ]
+  let evBad = 0
+  for (const c of evCases) {
+    const got = c.run()
+    const ok = JSON.stringify(got) === JSON.stringify(c.want)
+    if (!ok) {
+      evBad++
+      console.error(`❌ 证据窗扫描器：${c.title}（实际 ${JSON.stringify(got)}，期望 ${JSON.stringify(c.want)}）`)
+    } else {
+      console.log(`  ✅ [OK] 证据窗扫描器：${c.title}`)
+    }
+  }
+  if (evBad) {
+    console.error(`❌ 证据窗扫描器自检失败 ${evBad}/${evCases.length} 条——看守本体不可信`)
     process.exit(1)
   }
 
@@ -2672,24 +2775,33 @@ function runSelftest() {
   // 后证据消失，直到 actgate 棘轮拒绝才暴露）。合成用例测不出这个——它只存在于
   // 真实文件的排版里。对已知依赖套件源码证据的跨文件动作名逐个断言，让破坏在
   // actsynth（电池内、免凭据）就红，而不是烧完 6 分钟扫描后被棘轮拦下。
-  const evidenceWindowGuards = [
-    { name: '关闭此标签', file: 'main.mjs', why: 'F165 ③ 的 chip 关闭点击（b160 补测队列唯一转正项）' }
-  ]
+  // —— 点击证据窗看守（b163 手工清单 → b164 自动发现，收 N-163-B）——
+  // 声明式标记 `// click-evidence`：扫描器找出全部标记并断言每个标记 ±3 行内有真实
+  // `.click(`（isInteractionLine 同尺）。新增证据动作自动入看守，无清单可漏；
+  // 真实源码声明数打在行里可目视，扫描器本体由上面 evCases 合成正负例锁死。
   let windowBad = 0
-  for (const g of evidenceWindowGuards) {
-    const gPath = path.join(__dirname, g.file)
-    const src = fs.existsSync(gPath) ? fs.readFileSync(gPath, 'utf8') : ''
-    const lines = src ? src.split('\n') : []
-    const hit = lines.some(
-      (line, i) => line.includes(g.name) && lines.slice(Math.max(0, i - 3), i + 4).some((x) => isInteractionLine(x))
-    )
-    if (hit) {
-      console.log(`  ✅ [OK] 真实源码证据窗：${g.file} 的「${g.name}」名称 ±3 行内有真实点击（${g.why}）`)
-    } else {
-      windowBad++
-      console.error(
-        `❌ 真实源码证据窗丢失：${g.file} 的「${g.name}」±3 行内没有真实 .click(（${g.why}）——多半是 prettier 折行把点击推远了；把点击调用挪回名称行 ≤3 行（可用 // prettier-ignore 钉住）`
+  {
+    const mainSrc = fs.existsSync(path.join(__dirname, 'main.mjs'))
+      ? fs.readFileSync(path.join(__dirname, 'main.mjs'), 'utf8')
+      : ''
+    const { found, lost } = scanEvidenceWindows(mainSrc)
+    if (lost.length === 0) {
+      console.log(
+        `  ✅ [OK] 证据窗看守（自动发现）：main.mjs 声明 ${found.length} 条 click-evidence，每条 ±3 行内均有真实点击`
       )
+    } else {
+      windowBad += lost.length
+      for (const ln of lost) {
+        console.error(
+          `❌ 证据窗丢失：main.mjs:${ln} 的 click-evidence 标记 ±3 行内没有真实 .click(——多半是 prettier 折行把点击推远了；把点击调用挪回标记 ≤3 行（用 // prettier-ignore 钉住）`
+        )
+      }
+    }
+    if (found.length === 0) {
+      console.error(
+        '❌ 证据窗看守：main.mjs 一条 click-evidence 声明都没扫到——若测试里确无点击证据行这是合法状态；若刚写过证据行，检查标记拼写（必须是 `click-evidence`）'
+      )
+      windowBad++
     }
   }
   if (windowBad) process.exit(1)

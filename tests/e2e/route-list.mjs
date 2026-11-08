@@ -137,6 +137,28 @@ const NON_PAGE_COMPONENTS = new Set(['Layout', 'ParentView', 'InnerLink'])
 
 const normPath = (p) => String(p || '').replace(/^\/+|\/+$/g, '')
 
+/**
+ * 路径别名表：同一页面的两个路径在**归一化层**折叠（b164 收口对账豁免）。
+ *
+ * 此前 /dashboard/index（后端菜单真实页面）与 /dashboard（前端注册的父层路径）靠
+ * exemptMissing + exemptExtra 两条**互指理由**人工解释——每次对账行都带着
+ * 「缺口 1（豁免 1）」的常驻噪声，且两条理由互相引用（"见同一条理由"）。
+ * 别名是归一化语义不是差集语义：归一后差集天然为空，豁免表不再为别名背书。
+ * 新增别名时在此登记一行即可；对账两侧（后端页面 / 清单）都走 `canonicalPath`。
+ */
+export const PATH_ALIASES = {
+  '/dashboard/index': '/dashboard'
+}
+
+/** 别名表运行时形态：键值两侧都按 normPath 归一（登记时可写带斜杠的自然形式，查表不靠运气） */
+const CANONICAL_ALIASES = Object.fromEntries(Object.entries(PATH_ALIASES).map(([k, v]) => [normPath(k), normPath(v)]))
+
+/** 对账比较两侧的唯一归一入口：先斜杠归一，再别名折叠 */
+export function canonicalPath(p) {
+  const n = normPath(p)
+  return CANONICAL_ALIASES[n] || n
+}
+
 /** 后端 `getRouters` 的树 ⇒ 真实页面路径数组（保序，便于人读报告） */
 export function flattenRouterPages(routers, parent = '') {
   const out = []
@@ -150,20 +172,23 @@ export function flattenRouterPages(routers, parent = '') {
   return out
 }
 
-/** 页面集合 vs 清单集合的归一化差集（missing = 后端有清单没有；extra = 清单有后端没有） */
+/** 页面集合 vs 清单集合的归一化差集（missing = 后端有清单没有；extra = 清单有后端没有）。
+ * 两侧都走 `canonicalPath`（斜杠归一 + 别名折叠）——同一页面的别名路径不制造假差集。 */
 export function routeCoverageReport(pages, routes) {
-  const routeSet = new Set(routes.map(normPath))
-  const pageSet = new Set(pages.map(normPath))
-  const missing = pages.filter((p) => !routeSet.has(normPath(p)))
-  const extra = routes.filter((r) => !pageSet.has(normPath(r)))
+  const routeSet = new Set(routes.map(canonicalPath))
+  const pageSet = new Set(pages.map(canonicalPath))
+  const missing = pages.filter((p) => !routeSet.has(canonicalPath(p)))
+  const extra = routes.filter((r) => !pageSet.has(canonicalPath(r)))
   return { missing, extra }
 }
 
 export const ROUTE_COVERAGE_BASELINE = {
-  /** 后端有、清单没有，且**可以暂时没有**的页面：逐条带理由，缺理由=不是豁免 */
-  exemptMissing: {
-    '/dashboard/index': '与 /dashboard 是同一页面：后端菜单父子两层（父层即页面），前端注册取父层路径'
-  },
+  /**
+   * 后端有、清单没有，且**可以暂时没有**的页面：逐条带理由，缺理由=不是豁免。
+   * b164 收口清零：最后一条 `/dashboard/index`（父层别名）改由 `PATH_ALIASES` 在
+   * 归一化层折叠（别名是归一化语义，不是差集语义）——对账缺口 1→0，豁免表空。
+   */
+  exemptMissing: {},
   /**
    * 已知缺口的**上界**：b160 结清 N-159-B——原 10 页（tenant / auditChange / aiConfig /
    * uploadConfig / dataRule / scimGroup / reportDataset / reportDashboard / aiHistory / alert）
@@ -171,10 +196,11 @@ export const ROUTE_COVERAGE_BASELINE = {
    * 未来若再出现有意暂缓的页面，必须在这里逐条带理由登记，不得静默。
    */
   knownMissing: [],
-  /** 清单有、后端菜单没有：全部是刻意保留的"隐藏但可直达/带参/别名"条目，逐条带理由 */
+  /** 清单有、后端菜单没有：全部是刻意保留的"隐藏但可直达/带参/别名"条目，逐条带理由。
+   *  b164 起删除 `/dashboard` 条目：别名折叠后后端页面集合含 /dashboard（父层路径
+   *  与真实页面在归一化层同键），它不再是"冗余"。冗余 12→11。 */
   exemptExtra: {
     '/index': '隐藏但可直达的首页（本文件头注"隐藏但可直达，保留"）',
-    '/dashboard': '父层别名：真实页面 /dashboard/index，见 exemptMissing 同一条理由',
     '/system/dict-data/index/1': '带参静态隐藏路由（轮 2 补捕的字典数据页）',
     '/monitor/server': '未挂菜单的服务监控页，直达可达',
     '/user/profile/index': '隐藏个人中心（可直达）',

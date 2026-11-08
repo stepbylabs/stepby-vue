@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-08T00:13:13.793Z",
+  "generatedAt": "2026-11-08T00:45:51.131Z",
   "sampling": "backlog-face-v6",
   "routes": 71,
   "totalActions": 463,
@@ -813,7 +813,7 @@
       "t": 1,
       "c": 1,
       "r": 0,
-      "rt": 30,
+      "rt": 29,
       "e": "暂无数据"
     },
     "/monitor/audit-dashboard": {

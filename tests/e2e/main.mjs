@@ -23170,6 +23170,8 @@ async function testFeature165(page) {
         const chipClose = page.locator('.app-main .el-tag__close[aria-label="关闭此标签"]')
         // prettier-ignore：证据窗 = 名称 ±3 行内真实 .click(（b153）；b163 实证 prettier 折行会推出窗外
         // prettier-ignore
+        // click-evidence：b164 起声明式标记——actsynth 扫描本行 ±3 行内的真实 .click(，
+        // 新增证据动作写上同款标记即自动入看守（b163 的手工登记清单已退役，收 N-163-B）
         const clickChipClose = () => chipClose.first().click({ timeout: 5000 }).catch(() => {})
         // 证据窗说明：interacted() 的静态判定要求点击调用与动作名 ≤3 行——b163 实证 prettier 把
         // 单行助手折成 5 行后证据静默消失、actgate 棘轮拒绝（已加 actsynth 真实源码断言看守）。
@@ -23365,9 +23367,15 @@ async function testFeature165(page) {
  *      （error.tenant.has_users，sys_tenant_service.rs:1872；软删用户
  *      del_flag≠'0' 不计数）⇒ 先删管理员用户再删租户，断言租户列表回空——
  *      任何一环断了这里都会红，测试不留垃圾数据也是判据。
+ *   ④ 能力位条件链路（b164 收 N-163-A）：菜单面与 API 面**成对同态**——
+ *      `tenant.domain_self_service` / `nav.l3` 默认 off ⇒ 两页菜单缺席（children=null）
+ *      且 domain/list、tenant/menu/list 对租户 403（双保险正面实证）；将来平台开启
+ *      能力位 ⇒ role 2 模板回填（initialize/tenant.rs 治理注释），本功能新建的租户
+ *      即得菜单、接口进自助/授权模式 ⇒ 判定自动升格为"双在"。混合态（菜单在场但
+ *      403 = 假入口回归；菜单缺席但 200 = 剔除漏网）必红——链路变化永不静默。
  *
- * 盘上变异：把开租户的 POST 摘掉 ⇒ ①红 ②红（无凭据）③红（无租户可清）；
- * 清理链漏删用户 ⇒ ③红（remove 拒绝）——三条不是同一句话的三个副本。
+ * 盘上变异：把开租户的 POST 摘掉 ⇒ ①红 ②红（无凭据）④红（无 token 可探）③红（无租户可清）；
+ * 清理链漏删用户 ⇒ ③红（remove 拒绝）——四条不是同一句话的四个副本。
  */
 async function testFeature166(page) {
   log('=== 功能 166：租户供给全链路（b163） ===')
@@ -23465,6 +23473,47 @@ async function testFeature166(page) {
       '② 租户管理员登录：平台专属能力不出现在租户菜单（能力位剔除正面实证）',
       !!tt && leaked.length === 0,
       `登录=${!!tt} 清单内能力泄漏=${JSON.stringify(leaked)} tenant-space目录=${hasTenantDir} 路由数=${tenantRoutes.length}`
+    )
+
+    // ---- ④ 能力位条件链路（N-163-A 收口）：菜单面与 API 面同态自适应 ----
+    // 能力位机制（src/common/features.rs 的 unlocked_capability_perms + initialize/tenant.rs
+    // 的治理回填）：`tenant.domain_self_service` / `nav.l3` 默认 off ⇒ `system:tenant:domain:*`
+    // 与 `system:tenantMenu:*` 整前缀平台专属（common/tenant.rs:192）⇒ 租户菜单被剔除
+    //（children=null）且接口 403——「防假入口」是菜单面与 API 面的**双保险**；开启后
+    // role 2 模板回填，**新建租户**（本功能的 ① 正是新建）即得菜单，接口进自助/授权模式。
+    // 判定取"菜单 ⇔ 接口"成对同态：能力位关 ⇒ 双缺（当前默认实测）；开 ⇒ 双在。
+    // 混合态必红——菜单在场但 403 = 假入口回归（b163 ② 防的形态在 API 层的镜像）；
+    // 菜单缺席但 200 = 剔除漏网（能力位开了模板没跟上）。两对能力位独立判定
+    //（domain 配 domain/list、nav 配 tenant/menu/list），互不绑债。
+    const domMenu = tenantRoutes.includes('/tenant-space/my-domain')
+    const navMenu = tenantRoutes.includes('/tenant-space/my-nav')
+    let domApi = false
+    let navApi = false
+    let d4 = '无租户 token（② 已红，④ 不可测）'
+    if (tt) {
+      const probe = async (url) => {
+        const res = await fetch(`${BACKEND}${url}`, { headers: { Authorization: `Bearer ${tt}` } })
+        const j = await res.json().catch(() => ({}))
+        return { ok: !!res.ok && j?.code === 200, code: j?.code ?? res.status }
+      }
+      try {
+        const d = await probe('/system/tenant/domain/list')
+        domApi = d.ok
+        const n = await probe('/system/tenant/menu/list')
+        navApi = n.ok
+        d4 =
+          `能力位态=${domMenu ? 'domain:开' : 'domain:关(默认)'} / ${navMenu ? 'nav:开' : 'nav:关(默认)'}；` +
+          `domain菜单=${domMenu ? '在场' : '缺席'} domain/list=${domApi ? '200 自助' : `拒绝(${d.code})`}；` +
+          `nav菜单=${navMenu ? '在场' : '缺席'} tenant/menu/list=${navApi ? '200 授权' : `拒绝(${n.code})`}`
+      } catch (e) {
+        d4 = `能力位接口探测异常=${String(e && e.message).slice(0, 60)}`
+      }
+    }
+    record(
+      166,
+      '④ 能力位条件链路：菜单面与 API 面同态（关 ⇒ 双缺 / 开 ⇒ 双在；假入口混合态必红）',
+      !!tt && domMenu === domApi && navMenu === navApi,
+      d4
     )
 
     // ---- ③ 清理链路（业务闭环）：删用户 ⇒ 删租户 ⇒ 列表回空 ----
