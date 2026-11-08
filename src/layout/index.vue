@@ -40,6 +40,8 @@
     <Tour v-model:visible="tourVisible" :steps="tourSteps" storage-key="stepby-layout-tour" />
     <!-- 任务进度浮层（监听 WS taskProgress 事件） -->
     <TaskProgress />
+    <!-- 「边操作边录制」全局徽标（b171）：采集开关打开时每页可见，只停录按钮可点 -->
+    <OpRecordingIndicator />
   </div>
 </template>
 
@@ -51,6 +53,7 @@ import MobileTabBar from './components/MobileTabBar/index.vue'
 import AnnouncementBanner from '@/components/AnnouncementBanner/index.vue'
 import EnvBanner from '@/components/EnvBanner/index.vue'
 import TaskProgress from '@/components/TaskProgress/index.vue'
+import OpRecordingIndicator from '@/components/OpRecordingIndicator/index.vue'
 import useAppStore from '@/store/modules/app'
 import useSettingsStore from '@/store/modules/settings'
 import useUserStore from '@/store/modules/user'

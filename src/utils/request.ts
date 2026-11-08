@@ -23,6 +23,7 @@ import { attachTraceId, normalizeTraceId, pickTraceId } from '@/utils/traceId'
 import { readBlobErrorBody, type BlobErrorBody } from '@/utils/blobError'
 import { resolveApiErrorMessage } from '@/utils/apiError'
 import { parseRetryAfterSeconds, RETRY_AFTER_HEADER } from '@/utils/retryAfter'
+import { captureStopReasonKey, maybeAutoDisarmCapture, maybeInjectCaptureHeader } from '@/utils/opRecordingCapture'
 import { CONTROL_REQUEST_TIMEOUT, FILE_DOWNLOAD_TIMEOUT, LONG_TASK_TIMEOUT } from '@/utils/timeouts'
 
 // b125：实现移到 utils/blobError（plugins/download 也要用），这里原样 re-export
@@ -257,6 +258,9 @@ service.interceptors.request.use(
     if (!config.headers['Accept-Language']) {
       config.headers['Accept-Language'] = getLanguage()
     }
+    // b171：「边操作边录制」——采集开关打开时给会被服务端采集的写请求补 X-Record-Into。
+    // 判定（方法 + 排除前缀）与后端 decide_capture 同源，见 opRecordingCapture 模块文档。
+    maybeInjectCaptureHeader(config)
     // get请求映射params参数
     if (config.method === 'get' && config.params) {
       let url = config.url + '?' + transParams(config.params as Record<string, unknown>)
@@ -323,6 +327,11 @@ service.interceptors.response.use(
     const code = data.code || 200
     // 获取错误信息（b125：单一解析出口——已映射标准码用前端文案，未映射码用后端 msg）
     const msg = resolveApiErrorMessage(code, data.msg)
+    // b171：采集开关的自动摘除（HTTP 200 + 业务码档）。录制被删/归档/越权/超限是
+    // fail-loud 的录制链失败——继续带着失效开关只会让业务请求接连失败；判定在模块内，
+    // 未装备时零成本直通，业务自身的 404/400 不会误摘。
+    const captureStopped = maybeAutoDisarmCapture(code, msg)
+    if (captureStopped) ElMessage.warning(t(captureStopReasonKey(captureStopped)))
     // b124：后端在每个失败响应体里带 `trace_id`、响应头里带 `X-Request-Id`（同值）。
     // 改造前全前端没有任何读取点 ⇒ 用户报障时运维无法定位是哪一条请求（"写了没接线"）。
     const traceId = pickTraceId(data, res.headers)
@@ -418,6 +427,10 @@ service.interceptors.response.use(
     const blobBody = await readBlobErrorBody(responseError?.response?.data)
     if (blobBody?.msg !== undefined) backendMsg = blobBody.msg
     if (blobBody?.code !== undefined) backendCode = blobBody.code
+    // b171：采集开关的自动摘除（restful 档走真实 HTTP 状态码，业务码/HTTP 码都试）。
+    // 与 success 路径同一份判定；两路只会有一路见到同一条失败。
+    const captureStoppedErr = maybeAutoDisarmCapture(backendCode ?? httpStatus, backendMsg)
+    if (captureStoppedErr) ElMessage.warning(t(captureStopReasonKey(captureStoppedErr)))
     // b124：错误响应的追踪号有三个来源，优先级 = 已解析的 JSON 体（含 blob 形态）> 原始响应体 > 响应头。
     // 头是后端 `AppError` 统一兜底发的，即使错误体不是 JSON（网关 HTML 页）也可能拿得到。
     const traceId = pickTraceId(blobBody ?? responseError?.response?.data, responseError?.response?.headers)

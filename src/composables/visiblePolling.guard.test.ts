@@ -150,7 +150,10 @@ const WIRED = [
   'components/SwUpdateNotice/index.vue',
   // b152：日志尾部页此前是**页内自排期** `setTimeout`（形态不被 setInterval 锚点看见），
   // 隐藏期间已排出去的那一次照样取数，且卸载后在途请求回来会把定时器复活。
-  'views/monitor/logtail/index.vue'
+  'views/monitor/logtail/index.vue',
+  // b171：录制徽标的 mm:ss 计时——与 useUptimeClock 同族（每秒推一个显示量，
+  // 页面看不见时由唯一实现自己停，回来立刻补一拍；读数按墙钟差现算，节流不损正确性）。
+  'components/OpRecordingIndicator/index.vue'
 ]
 
 interface Violation {

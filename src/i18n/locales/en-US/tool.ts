@@ -945,12 +945,27 @@ export default {
     importFailed: 'Import failed; check the message and retry',
     stepEdit: 'Edit this step',
     stepEditFailed: 'Save failed; check the message and retry',
+    stepAdd: 'Add step',
+    stepAddTitle: 'Add a step',
     stepQuery: 'Query string',
     stepPathTip: 'Site-relative path only (single leading /); the replay target is always decided by the server',
     stepExpectTip: 'Leave empty to accept any 2xx/3xx',
     stepExtract: 'Extract variables',
     stepExtractTip:
-      'JSON object mapping variable names to dot-paths (e.g. deptId → data.deptId); later steps can reference it with double braces'
+      'JSON object mapping variable names to dot-paths (e.g. deptId → data.deptId); later steps can reference it with double braces',
+    captureStart: 'Start capture',
+    captureStop: 'Stop capture',
+    captureStarted: 'Recording "{name}": your write operations will be captured as steps',
+    captureStopped: 'Capture stopped',
+    captureArchivedTip: 'Archived recordings no longer accept new steps',
+    captureSwitchConfirm:
+      'Currently recording "{current}". Switch to "{target}"? The previous recording stops capturing.',
+    captureBadge: 'Recording "{name}"',
+    captureStoppedDeleted: 'The recording was deleted; capture stopped automatically',
+    captureStoppedArchived: 'The recording was archived; capture stopped automatically',
+    captureStoppedOversize: 'An operation exceeded the capture limit (64 KiB); capture stopped automatically',
+    captureStoppedForbidden: 'Capture permission changed; capture stopped automatically',
+    replayPollAbandoned: 'Could not fetch the replay result; check replay history later'
   },
   pdf: {
     defaultFilename: 'Exported File',

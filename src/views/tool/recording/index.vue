@@ -76,9 +76,18 @@
       </el-table-column>
       <el-table-column :label="t('recording.lastRun')" width="150" align="center">
         <template #default="scope">
-          <el-tag v-if="scope.row.lastRunStatus" :type="runTagType(scope.row.lastRunStatus)" size="small">
-            {{ runLabel(scope.row.lastRunStatus) }}
-          </el-tag>
+          <!-- b171：结论旁挂出最近回放时间（接口本来就有 lastRunTime，此前没接线）——
+               "上次是什么时候跑的"不点开抽屉也答得上来 -->
+          <el-tooltip
+            v-if="scope.row.lastRunStatus"
+            :disabled="!scope.row.lastRunTime"
+            :content="scope.row.lastRunTime || ''"
+            placement="top"
+          >
+            <el-tag :type="runTagType(scope.row.lastRunStatus)" size="small">
+              {{ runLabel(scope.row.lastRunStatus) }}
+            </el-tag>
+          </el-tooltip>
           <span v-else class="text-gray-400">{{ t('recording.neverRun') }}</span>
         </template>
       </el-table-column>
@@ -251,6 +260,39 @@
           <div class="mb-2 flex items-center justify-between">
             <span class="font-medium">{{ t('recording.steps') }}</span>
             <span class="flex gap-2">
+              <!-- b171：「边操作边录制」入口。开关开着且正是本条 ⇒ 变"停止采集"；
+                   归档态禁用（后端会 fail-loud 拒收新步骤，界面就不该让它点得响） -->
+              <el-tooltip
+                :disabled="!(detail && detail.status === 'archived')"
+                :content="t('recording.captureArchivedTip')"
+                placement="top"
+              >
+                <el-button
+                  size="small"
+                  :type="captureArmedHere ? 'warning' : 'primary'"
+                  plain
+                  :icon="captureArmedHere ? 'SwitchButton' : 'VideoCamera'"
+                  :disabled="!!detail && detail.status === 'archived'"
+                  :data-test="captureArmedHere ? 'recording-capture-stop' : 'recording-capture-start'"
+                  @click="handleToggleCapture"
+                  v-hasPermi="['tool:recording:record']"
+                >
+                  {{ captureArmedHere ? t('recording.captureStop') : t('recording.captureStart') }}
+                </el-button>
+              </el-tooltip>
+              <!-- b171：补上「添加一步」——appendStep 此前只有 API 面（e2e 专用入口），
+                   界面上只能改/删/清，想手补一步只能绕外部脚本 -->
+              <el-button
+                size="small"
+                type="primary"
+                plain
+                icon="Plus"
+                :data-test="'recording-step-add'"
+                @click="openStepAdd"
+                v-hasPermi="['tool:recording:edit']"
+              >
+                {{ t('recording.stepAdd') }}
+              </el-button>
               <el-button size="small" icon="Refresh" @click="reloadDetail" :aria-label="t('common.refresh')">
                 {{ t('common.refresh') }}
               </el-button>
@@ -279,9 +321,18 @@
             />
             <el-table-column :label="t('recording.stepBody')" min-width="220">
               <template #default="scope">
-                <span class="font-mono text-xs break-all">
-                  {{ scope.row.body ? truncate(scope.row.body, 120) : '—' }}
-                </span>
+                <!-- b171：截断体挂全文 tooltip——120 字截断只该影响"列表里看多长"，
+                     不该让人点开编辑对话框才能看全文 -->
+                <el-tooltip
+                  :disabled="!scope.row.body"
+                  :content="scope.row.body || ''"
+                  placement="top"
+                  :show-after="300"
+                >
+                  <span class="font-mono text-xs break-all">
+                    {{ scope.row.body ? truncate(scope.row.body, 120) : '—' }}
+                  </span>
+                </el-tooltip>
               </template>
             </el-table-column>
             <el-table-column :label="t('recording.stepExpect')" width="90" align="center">
@@ -444,7 +495,9 @@
 
       <template #footer>
         <div class="dialog-footer">
-          <el-button type="primary" :loading="replayLoading" @click="submitReplay">
+          <!-- b171：查看历史运行时收起"开始回放/预检"——那个按钮语义是对 replayRecordingId
+               重新发起回放，从运行记录点进来的人并不想再跑一遍；两种意图两种界面 -->
+          <el-button v-if="!viewingHistoryRun" type="primary" :loading="replayLoading" @click="submitReplay">
             {{ replayForm.dryRun ? t('recording.replayPreviewBtn') : t('recording.replayStart') }}
           </el-button>
           <el-button @click="cancelReplay">{{ t('common.close') }}</el-button>
@@ -493,7 +546,7 @@
 
     <el-dialog
       v-model="stepEditOpen"
-      :title="t('recording.stepEdit')"
+      :title="editingStepId ? t('recording.stepEdit') : t('recording.stepAddTitle')"
       width="620px"
       append-to-body
       :before-close="beforeStepEditClose"
@@ -555,7 +608,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, toRefs } from 'vue'
+import { computed, reactive, ref, toRefs, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useCrudTable } from '@/composables/useCrudTable'
@@ -564,8 +617,10 @@ import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { checkPermi } from '@/utils/permission'
+import { armCapture, captureState, disarmCapture, isCaptureArmed } from '@/utils/opRecordingCapture'
 import {
   addRecording,
+  appendStep,
   clearSteps,
   delRecording,
   delStep,
@@ -747,6 +802,12 @@ function handleDelete(row?: OpRecording): void {
       if (detail.value && targets.some((r: OpRecording) => r.recordingId === detail.value!.recordingId)) {
         detailOpen.value = false
       }
+      // b171：被删的若正是采集中的那条，就地停录——不等下一次业务请求吃 404 再自动摘除
+      // （那条 404 会连用户的真实操作一起打断；本页删除时提前知道结果）
+      const armedId = captureState().recordingId
+      if (armedId !== null && targets.some((r: OpRecording) => r.recordingId === armedId)) {
+        disarmCapture('manual')
+      }
       getList()
     }
   )
@@ -843,6 +904,67 @@ function handleDeleteStep(step: { stepId: number }): void {
   )
 }
 
+// ==================== 边操作边录制（b171） ====================
+
+/**
+ * 采集开关的开/停/切换。三条路径各有其话：
+ * - 正在录本条 → 停（成功话术）；
+ * - 在录别的一条 → 先确认再切换（切走的那条就此停录，不算事故）；
+ * - 空闲 → 直接开。
+ * 归档态按钮已禁用（模板层），这里不再重复判。
+ */
+const captureArmedHere = computed(
+  () => isCaptureArmed() && !!detail.value && captureState().recordingId === detail.value.recordingId
+)
+
+function handleToggleCapture(): void {
+  const current = detail.value
+  if (!current) return
+  const armedId = captureState().recordingId
+  if (armedId === current.recordingId) {
+    disarmCapture('manual')
+    ElMessage.success(t('recording.captureStopped'))
+    return
+  }
+  if (armedId !== null) {
+    ElMessageBox.confirm(
+      t('recording.captureSwitchConfirm', {
+        current: captureState().recordingName,
+        target: current.name
+      }),
+      t('common.warning'),
+      { type: 'warning', confirmButtonText: t('common.confirm'), cancelButtonText: t('common.cancel') }
+    )
+      .then(() => {
+        disarmCapture('manual')
+        startCapture(current)
+      })
+      .catch(() => null)
+    return
+  }
+  startCapture(current)
+}
+
+function startCapture(target: OpRecordingDetail): void {
+  // baseStepCount 取**服务端详情**的步数（steps.length 与抬头 stepCount 同源同事务），
+  // 停录后的"本次新增几步"以这个基准算，不许前端自己数
+  armCapture(target.recordingId, target.name, target.steps.length)
+  ElMessage.success(t('recording.captureStarted', { name: target.name }))
+}
+
+// 任何地方发生的停录（含响应侧自动摘除）都要让抽屉与列表回到真实步数。
+// 只对"正是当前抽屉这条"的停录刷新，别条的落点不惊动本屏。
+watch(
+  () => captureState().lastDisarm,
+  (stop) => {
+    if (!stop) return
+    if (detailRecordingId.value === stop.recordingId) {
+      reloadDetail()
+      getList()
+    }
+  }
+)
+
 // ==================== 步骤就地编辑 ====================
 
 /** 与后端 `normalize_step` 的方法白名单一致（不一致会让界面能选、服务端必拒） */
@@ -879,6 +1001,37 @@ const {
 
 function openStepEdit(step: OpRecordingStep): void {
   editingStepId.value = step.stepId
+  fillStepForm(step)
+  stepEditError.value = ''
+  markStepEditClean()
+  stepEditOpen.value = true
+}
+
+/** b171：「添加一步」复用同一个编辑对话框——editingStepId 为 null 即追加模式 */
+function openStepAdd(): void {
+  if (!detailRecordingId.value) return
+  editingStepId.value = null
+  fillStepForm({
+    stepId: 0,
+    recordingId: detailRecordingId.value,
+    seq: 0,
+    method: 'POST',
+    path: '',
+    queryString: null,
+    contentType: null,
+    body: null,
+    headersJson: null,
+    extractJson: null,
+    expectStatus: null,
+    note: null,
+    createTime: null
+  })
+  stepEditError.value = ''
+  markStepEditClean()
+  stepEditOpen.value = true
+}
+
+function fillStepForm(step: OpRecordingStep): void {
   stepEditForm.method = step.method
   stepEditForm.path = step.path
   stepEditForm.queryString = step.queryString ?? ''
@@ -886,25 +1039,30 @@ function openStepEdit(step: OpRecordingStep): void {
   stepEditForm.expectStatus = step.expectStatus ?? undefined
   stepEditForm.extractJson = step.extractJson ?? ''
   stepEditForm.note = step.note ?? ''
-  stepEditError.value = ''
-  markStepEditClean()
-  stepEditOpen.value = true
 }
 
 async function submitStepEdit(): Promise<void> {
-  if (!detailRecordingId.value || !editingStepId.value) return
+  if (!detailRecordingId.value) return
+  const payload = {
+    method: stepEditForm.method,
+    path: stepEditForm.path.trim(),
+    queryString: stepEditForm.queryString.trim() || undefined,
+    body: stepEditForm.body.trim() || undefined,
+    expectStatus: stepEditForm.expectStatus,
+    extractJson: stepEditForm.extractJson.trim() || undefined,
+    note: stepEditForm.note.trim() || undefined
+  }
+  // 追加模式没有 stepId（editingStepId 为 null）——同一表单两条出口
+  const isAppend = editingStepId.value === null
+  if (!isAppend && !editingStepId.value) return
   stepEditSaving.value = true
   stepEditError.value = ''
   try {
-    await updateStep(detailRecordingId.value, editingStepId.value, {
-      method: stepEditForm.method,
-      path: stepEditForm.path.trim(),
-      queryString: stepEditForm.queryString.trim() || undefined,
-      body: stepEditForm.body.trim() || undefined,
-      expectStatus: stepEditForm.expectStatus,
-      extractJson: stepEditForm.extractJson.trim() || undefined,
-      note: stepEditForm.note.trim() || undefined
-    })
+    if (isAppend) {
+      await appendStep(detailRecordingId.value, payload)
+    } else {
+      await updateStep(detailRecordingId.value, editingStepId.value as number, payload)
+    }
     markStepEditClean()
     stepEditOpen.value = false
     ElMessage.success(t('common.success'))
@@ -1011,6 +1169,14 @@ const replayError = ref('')
 const preview = ref<OpStepPreview[]>([])
 const runDetail = ref<OpReplayRunDetail | null>(null)
 const replayRecordingId = ref<number | null>(null)
+/**
+ * b171：回放对话框的竞态守卫（与详情抽屉的 detailGuard 同族）。
+ * b170 前的形状：轮询循环没有 latest 语义——关掉对话框它照样打接口、照样写状态；
+ * 期间再打开另一条录制的回放/历史运行，**旧 run 的结论会写进新对话框**。
+ */
+const replayGuard = createLatestGuard()
+/** 当前显示的是不是"从运行记录点进来的历史运行"——此时 footer 收起"开始回放" */
+const viewingHistoryRun = ref(false)
 
 const replayForm = reactive({
   stopOnError: true,
@@ -1046,6 +1212,9 @@ function resetReplay(): void {
   replayForm.maxSteps = 50
   replayForm.varsText = ''
   replayForm.dryRun = false
+  // b171：关掉即作废在飞的轮询/读取——旧 run 的迟到结论不得写进下一次打开
+  replayGuard.invalidate()
+  viewingHistoryRun.value = false
 }
 
 /** 解析变量表：非法 JSON 必须当场报错，不能静默当空表（否则回放会缺变量失败） */
@@ -1069,9 +1238,11 @@ async function submitReplay(): Promise<void> {
   if (!replayRecordingId.value) return
   const vars = parseVars()
   if (vars === null) return
+  const ticket = replayGuard.begin()
   replayError.value = ''
   preview.value = []
   runDetail.value = null
+  viewingHistoryRun.value = false
   replayLoading.value = true
   try {
     const res = await replayRecording(replayRecordingId.value, {
@@ -1080,6 +1251,7 @@ async function submitReplay(): Promise<void> {
       vars,
       dryRun: replayForm.dryRun
     })
+    if (!replayGuard.isCurrent(ticket)) return
     const data = res?.data
     if (!data) {
       replayError.value = t('recording.replayNoResult')
@@ -1094,28 +1266,53 @@ async function submitReplay(): Promise<void> {
     }
     markReplaySubmitted()
     ElMessage.success(t('recording.replayStarted', { runId: data.runId }))
-    await pollRun(replayRecordingId.value, data.runId)
+    await pollRun(replayRecordingId.value, data.runId, ticket)
   } catch {
+    if (!replayGuard.isCurrent(ticket)) return
     // 失败提示由 request 拦截器统一给出；这里只保证拒绝不逸出到全局 ErrorBoundary
     // （否则整页被卸载，用户连"哪个录制失败了"都看不到）
     replayError.value = t('recording.replayRequestFailed')
   } finally {
-    replayLoading.value = false
+    if (replayGuard.isCurrent(ticket)) replayLoading.value = false
   }
 }
 
 /**
  * 轮询回放结论。
  *
- * 用**有界轮询 + 退避**而不是固定 sleep：回放可能几秒结束也可能几十秒，
- * 固定间隔会让短任务多等一轮、长任务疯狂打接口。上限 60 次 × 1.5s ≈ 90s，
- * 超过即提示"仍在后台运行"（不谎称完成）。
+ * 用**有界轮询**而不是固定死等：回放可能几秒结束也可能几十秒，固定间隔会让短任务
+ * 多等一轮、长任务疯狂打接口。上限 60 次 × 1.5s ≈ 90s，超过即提示"仍在后台运行"
+ * （不谎称完成）。
+ *
+ * b171 两处补强：
+ * - **latest 语义**：每一轮（含终态分支）先查 ticket——对话框已关/已换对象时立刻退出，
+ *   不写任何状态、不弹任何提示（旧形状会在关掉后继续弹"回放全部通过"）；
+ * - **瞬态容忍**：单次轮询请求失败不再整个逸出（逸出会把启动成功的回放说成
+ *   "回放请求失败"）——连续 3 次才收场，收场话术指向"运行记录"，不谎称失败。
  */
-async function pollRun(recordingId: number, runId: number): Promise<void> {
+async function pollRun(recordingId: number, runId: number, ticket: number): Promise<void> {
   const MAX_TRIES = 60
+  const MAX_CONSECUTIVE_ERRORS = 3
+  let consecutiveErrors = 0
   for (let i = 0; i < MAX_TRIES; i += 1) {
-    const res = await getRun(recordingId, runId)
-    const data = res?.data
+    if (!replayGuard.isCurrent(ticket)) return
+    let data: OpReplayRunDetail | null | undefined = null
+    try {
+      const res = await getRun(recordingId, runId)
+      data = res?.data
+      consecutiveErrors = 0
+    } catch {
+      consecutiveErrors += 1
+      if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+        if (replayGuard.isCurrent(ticket)) {
+          ElMessage.info(t('recording.replayPollAbandoned'))
+        }
+        return
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      continue
+    }
+    if (!replayGuard.isCurrent(ticket)) return
     if (!data) break
     runDetail.value = data
     if (data.status !== 'running') {
@@ -1130,19 +1327,26 @@ async function pollRun(recordingId: number, runId: number): Promise<void> {
     }
     await new Promise((resolve) => setTimeout(resolve, 1500))
   }
-  ElMessage.info(t('recording.replayStillRunning'))
+  if (replayGuard.isCurrent(ticket)) {
+    ElMessage.info(t('recording.replayStillRunning'))
+  }
 }
 
 async function openRun(row: OpReplayRun): Promise<void> {
   if (!detailRecordingId.value) return
+  const ticket = replayGuard.begin()
+  viewingHistoryRun.value = true
   try {
     const res = await getRun(detailRecordingId.value, row.runId)
+    if (!replayGuard.isCurrent(ticket)) return
     replayRecordingId.value = detailRecordingId.value
     runDetail.value = res?.data ?? null
     replayOpen.value = true
   } catch {
+    if (!replayGuard.isCurrent(ticket)) return
     // 拦截器已提示；不打开一个内容为空的"运行详情"对话框（那会被读成"跑了但没有步骤"）
     runDetail.value = null
+    viewingHistoryRun.value = false
   }
 }
 
