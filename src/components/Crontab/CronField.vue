@@ -2,34 +2,35 @@
   <el-form>
     <!-- 空值（年字段专用）：canonical radio = 10 -->
     <el-form-item v-if="c.allowEmpty">
-      <el-radio v-model="radioValue" :value="10">
+      <el-radio :model-value="radioValue" :value="10" @update:model-value="radioValue = $event as number">
         {{ t(c.i18n.empty ?? '') }}
       </el-radio>
     </el-form-item>
 
     <!-- 通配符：canonical radio = 1 -->
     <el-form-item>
-      <el-radio v-model="radioValue" :value="1">
+      <el-radio :model-value="radioValue" :value="1" @update:model-value="radioValue = $event as number">
         {{ t(c.i18n.wildcard) }}
       </el-radio>
     </el-form-item>
 
     <!-- 不指定 "?"（日/周字段专用）：canonical radio = 2 -->
     <el-form-item v-if="c.allowUnspecified">
-      <el-radio v-model="radioValue" :value="2">
+      <el-radio :model-value="radioValue" :value="2" @update:model-value="radioValue = $event as number">
         {{ t(c.i18n.unspecified ?? '') }}
       </el-radio>
     </el-form-item>
 
     <!-- 周期：canonical radio = 3 -->
     <el-form-item>
-      <el-radio v-model="radioValue" :value="3">
+      <el-radio :model-value="radioValue" :value="3" @update:model-value="radioValue = $event as number">
         {{ t(c.i18n.cycleFrom) }}
         <template v-if="c.cycleUseSelect">
           <el-select
             clearable
             :aria-label="t('crontab.aria.cycleStart', { field: t(`crontab.tabs.${c.field}`) })"
-            v-model="cycle01"
+            :model-value="cycle01"
+            @update:model-value="cycle01 = normalizeNum($event, c.cycleMin, [c.cycleMin, c.cycleMax1])"
           >
             <el-option
               v-for="item of namedOptions"
@@ -55,9 +56,19 @@
           </el-select>
         </template>
         <template v-else>
-          <el-input-number v-model="cycle01" :min="c.cycleMin" :max="c.cycleMax1" />
+          <el-input-number
+            :model-value="cycle01"
+            :min="c.cycleMin"
+            :max="c.cycleMax1"
+            @update:model-value="cycle01 = normalizeNum($event, c.cycleMin, [c.cycleMin, c.cycleMax1])"
+          />
           -
-          <el-input-number v-model="cycle02" :min="cycle01 + 1" :max="c.cycleMax2" />
+          <el-input-number
+            :model-value="cycle02"
+            :min="cycle01 + 1"
+            :max="c.cycleMax2"
+            @update:model-value="cycle02 = normalizeNum($event, c.cycleMax2, [cycle01 + 1, c.cycleMax2])"
+          />
         </template>
         <span v-if="c.i18n.cycleUnit">{{ t(c.i18n.cycleUnit) }}</span>
       </el-radio>
@@ -65,44 +76,66 @@
 
     <!-- 步长：canonical radio = 4 -->
     <el-form-item v-if="c.allowAverage">
-      <el-radio v-model="radioValue" :value="4">
+      <el-radio :model-value="radioValue" :value="4" @update:model-value="radioValue = $event as number">
         {{ t(c.i18n.rangeFrom) }}
-        <el-input-number v-model="average01" :min="c.cycleMin" :max="c.avgMax1" />
+        <el-input-number
+          :model-value="average01"
+          :min="c.cycleMin"
+          :max="c.avgMax1"
+          @update:model-value="average01 = normalizeNum($event, c.cycleMin, [c.cycleMin, c.avgMax1])"
+        />
         {{ t(c.i18n.avgStart ?? '') }}
         <el-select
           v-if="c.avgSecondUseSelect"
           clearable
           :aria-label="t('crontab.aria.averageStep', { field: t(`crontab.tabs.${c.field}`) })"
-          v-model="average02"
+          :model-value="average02"
+          @update:model-value="average02 = normalizeNum($event, 1, [1, avgSecondMax])"
         >
           <el-option v-for="item in namedOptions" :key="item.key" :label="item.value" :value="item.key" />
         </el-select>
-        <el-input-number v-else v-model="average02" :min="1" :max="c.cycleMax2 - average01" />
+        <el-input-number
+          v-else
+          :model-value="average02"
+          :min="1"
+          :max="c.cycleMax2 - average01"
+          @update:model-value="average02 = normalizeNum($event, 1, [1, avgSecondMax])"
+        />
         {{ t(c.i18n.avgExecute ?? '') }}
       </el-radio>
     </el-form-item>
 
     <!-- 工作日 "W"（日字段专用）：canonical radio = 5 -->
     <el-form-item v-if="c.allowWorkday">
-      <el-radio v-model="radioValue" :value="5">
+      <el-radio :model-value="radioValue" :value="5" @update:model-value="radioValue = $event as number">
         {{ t(c.i18n.monthlyPrefix ?? '') }}
-        <el-input-number v-model="workday" :min="c.cycleMin" :max="c.cycleMax2" />
+        <el-input-number
+          :model-value="workday"
+          :min="c.cycleMin"
+          :max="c.cycleMax2"
+          @update:model-value="workday = normalizeNum($event, c.cycleMin, [c.cycleMin, c.cycleMax2])"
+        />
         {{ t(c.i18n.nearestWorkday ?? '') }}
       </el-radio>
     </el-form-item>
 
     <!-- 本月最后一天 "L"（日字段专用）：canonical radio = 6 -->
     <el-form-item v-if="c.allowLastDay">
-      <el-radio v-model="radioValue" :value="6">
+      <el-radio :model-value="radioValue" :value="6" @update:model-value="radioValue = $event as number">
         {{ t(c.i18n.lastDayOfMonth ?? '') }}
       </el-radio>
     </el-form-item>
 
     <!-- 第几周 "#"（周字段专用）：canonical radio = 7 -->
     <el-form-item v-if="c.allowNthWeek">
-      <el-radio v-model="radioValue" :value="7">
+      <el-radio :model-value="radioValue" :value="7" @update:model-value="radioValue = $event as number">
         {{ t(c.i18n.nthWeekPrefix ?? '') }}
-        <el-input-number v-model="average01" :min="1" :max="4" />
+        <el-input-number
+          :model-value="average01"
+          :min="1"
+          :max="4"
+          @update:model-value="average01 = normalizeNum($event, 1, [1, 4])"
+        />
         {{ t(c.i18n.nthWeekSuffix ?? '') }}
         <el-select clearable :aria-label="t('crontab.aria.nthWeekday')" v-model="average02">
           <el-option v-for="item in namedOptions" :key="item.key" :label="item.value" :value="item.key" />
@@ -112,7 +145,7 @@
 
     <!-- 最后一周 "L"（周字段专用）：canonical radio = 8 -->
     <el-form-item v-if="c.allowLastWeek">
-      <el-radio v-model="radioValue" :value="8">
+      <el-radio :model-value="radioValue" :value="8" @update:model-value="radioValue = $event as number">
         {{ t(c.i18n.lastWeekOfMonth ?? '') }}
         <el-select clearable :aria-label="t('crontab.aria.lastWeekday')" v-model="weekday">
           <el-option v-for="item in namedOptions" :key="item.key" :label="item.value" :value="item.key" />
@@ -122,7 +155,7 @@
 
     <!-- 指定（多选）：canonical radio = 9 -->
     <el-form-item>
-      <el-radio v-model="radioValue" :value="9">
+      <el-radio :model-value="radioValue" :value="9" @update:model-value="radioValue = $event as number">
         {{ t(c.i18n.specify) }}
         <el-select
           clearable
@@ -170,6 +203,18 @@ const props = defineProps<{
 
 // c 为静态配置（每实例固定），直接解引用，避免重复 props.config
 const c = props.config
+
+/**
+ * EP 输入/选择组件的 update 发的是宽松联合（清空 ⇒ undefined）。统一夹回 [min, max]：
+ * 非数值 ⇒ checkNumber 回退下界。b173：此前 v-model 直写 ref<number>，清空一路
+ * NaN 化（Math.floor(undefined)=NaN 不命中区间分支），cron 表达式会拼出 "NaN-NaN"。
+ */
+function normalizeNum(v: unknown, fallback: number, [min, max]: [number, number]): number {
+  return typeof v === 'number' ? props.check(v, min, max) : fallback
+}
+
+/** average 第二项上界（与步长校正 watch 同一公式，模板两处归一化共用） */
+const avgSecondMax = computed(() => (c.averageSecondMaxFixed ? c.cycleMax2 : c.cycleMax2 - average01.value))
 
 const radioValue = ref<number>(c.defaultRadio)
 const cycle01 = ref<number>(c.init.cycle01)

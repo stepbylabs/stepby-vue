@@ -31,6 +31,11 @@ export const DEFAULT_CRON_VALUE: CronValue = {
  * 2. 限制在 [minLimit, maxLimit] 区间内
  */
 export function checkNumber(value: number, minLimit: number, maxLimit: number): number {
+  // b173：清空输入时 EP 的 update:modelValue 发 undefined，Math.floor(undefined)=NaN，
+  // 且 NaN 不命中任何区间分支 ⇒ 原样返回 NaN，watch 把 NaN 写回 ref，cron 表达式
+  // 拼出 "NaN-NaN"（真运行时洞，不止类型债）。非有限值一律回退下界，让 sync watch
+  // 把合法边界值写回去。
+  if (!Number.isFinite(value)) return minLimit
   value = Math.floor(value)
   if (value < minLimit) {
     value = minLimit
