@@ -608,8 +608,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, toRefs, watch } from 'vue'
+import { computed, onMounted, reactive, ref, toRefs, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { createLatestGuard } from '@/composables/latestRequest'
@@ -1149,12 +1150,34 @@ async function submitImport(): Promise<void> {
 
 // ==================== 导出 ====================
 
+/**
+ * 文件名安全化——与后端 `sanitize_filename`（op_recording.rs）同语义：保留字母/
+ * 数字/中日韩等字母数字字符，其余折叠成单个 `-`，首尾去 `-`。落盘文件名里看得见
+ * 录制名（`recording-7-清理测试数据.sh`），不再是只有 id 的 opaque 串。
+ */
+function slugifyFilename(raw: string): string {
+  let out = ''
+  let lastDash = false
+  for (const ch of raw) {
+    if (/\p{L}|\p{N}/u.test(ch)) {
+      out += ch
+      lastDash = false
+    } else if (!lastDash && out) {
+      out += '-'
+      lastDash = true
+    }
+  }
+  return out.replace(/^-+|-+$/g, '').slice(0, 60)
+}
+
 async function handleExport(row: OpRecording, format: string): Promise<void> {
   const fmt = (format === 'http' || format === 'json' ? format : 'curl') as 'curl' | 'http' | 'json'
   const ext = fmt === 'curl' ? 'sh' : fmt
+  const slug = slugifyFilename(row.name || '')
+  const base = slug ? `recording-${row.recordingId}-${slug}` : `recording-${row.recordingId}`
   try {
     // 成功提示只能说"已发起下载"：浏览器是否落盘页面无法观测（utils/saveBlob 模块文档）
-    const ok = await exportScript(row.recordingId, fmt, `recording-${row.recordingId}.${ext}`)
+    const ok = await exportScript(row.recordingId, fmt, `${base}.${ext}`)
     if (ok) ElMessage.success(t('recording.exportStarted'))
   } catch {
     // 三类失败出口（超时 / 被取消 / 服务端拒绝）已在 download() 内分类提示，这里只收尾拒绝
@@ -1267,11 +1290,12 @@ async function submitReplay(): Promise<void> {
     markReplaySubmitted()
     ElMessage.success(t('recording.replayStarted', { runId: data.runId }))
     await pollRun(replayRecordingId.value, data.runId, ticket)
-  } catch {
+  } catch (e) {
     if (!replayGuard.isCurrent(ticket)) return
-    // 失败提示由 request 拦截器统一给出；这里只保证拒绝不逸出到全局 ErrorBoundary
-    // （否则整页被卸载，用户连"哪个录制失败了"都看不到）
-    replayError.value = t('recording.replayRequestFailed')
+    // 拦截器已弹过一次提示；这里是「留得住」的那一份（b172，与 stepEditError 同款先例）：
+    // 409「该录制已有回放正在运行（运行 #N）」、429 闸满 Retry-After——这些形状需要
+    // 用户**读着原因决定等多久**，笼统的「回放请求失败」只会让人盲目重试撞在同一堵墙上。
+    replayError.value = (e as Error)?.message || t('recording.replayRequestFailed')
   } finally {
     if (replayGuard.isCurrent(ticket)) replayLoading.value = false
   }
@@ -1354,4 +1378,31 @@ async function openRun(row: OpReplayRun): Promise<void> {
 // （全仓同款约定，见 tool/gen、system/dict）。漏了这行页面会永远显示"共 0 条 · 暂无数据"——
 // b147 的 e2e ⑭ 就是靠"新建后列表里找不到那一行"抓到它的。
 getList()
+
+// ==================== b172：任务页「查看录制」的深链落点 ====================
+// /tool/recording?recordingId=N —— 直接按 id 拉详情开抽屉，不经过列表分页
+// （目标录制可能不在第一页，靠列表找会"看起来像不存在"）。
+// 失败降级如实：404（已删/跨租户）由拦截器提示，页面保持正常列表——
+// 不假装"打开了什么"。落地后清掉 query，刷新/分享链接不会反复弹抽屉。
+const route = useRoute()
+const router = useRouter()
+onMounted(async () => {
+  const raw = route.query.recordingId
+  const id = Number(Array.isArray(raw) ? raw[0] : raw)
+  if (!Number.isInteger(id) || id <= 0) return
+  clearDeepLinkQuery()
+  try {
+    const res = await getRecording(id)
+    const row = res?.data
+    if (row?.recordingId) await openDetail(row)
+  } catch {
+    // 拦截器已提示「录制不存在」；深链指向已删除的录制是正常业务事实
+  }
+})
+
+/** 清掉深链参数（保留其余 query；replace 不留历史记录） */
+function clearDeepLinkQuery(): void {
+  const { recordingId: _drop, ...rest } = route.query
+  router.replace({ query: rest }).catch(() => null)
+}
 </script>

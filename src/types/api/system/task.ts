@@ -29,3 +29,15 @@ export interface SysTask {
   createTime?: string
   updateTime?: string
 }
+
+/**
+ * 回放任务的来源引用（b172：任务页「查看录制」跨链）
+ *
+ * 后端 `ReplayRefVo` 的镜像；只含指路四字段，步骤明细仍走录制侧接口。
+ */
+export interface TaskReplayRef {
+  recordingId: number
+  recordingName: string
+  runId: number
+  runStatus: string
+}

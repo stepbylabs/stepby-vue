@@ -175,7 +175,15 @@
           align="center"
           prop="resultMsg"
           show-overflow-tooltip
-        />
+        >
+          <template #default="scope">
+            <!-- b172：失败结论是页面最重要的红字——resultMsg 在 failed 行是错误本身，
+                 与状态列的 danger 标签同色，扫一眼就能把失败行和它的原因连起来 -->
+            <span :class="scope.row.status === 'failed' ? 'text-red-500' : ''">
+              {{ scope.row.resultMsg }}
+            </span>
+          </template>
+        </el-table-column>
         <el-table-column
           v-if="columns.createTime.visible"
           :label="t('task.column.createTime')"
@@ -205,6 +213,20 @@
               v-hasPermi="['system:backup:list']"
             >
               {{ t('task.btn.viewBackups') }}
+            </el-button>
+            <!-- b172：回放任务 → 录制的跨链。引用经专用端点解析（任务名里的
+                 「回放：X」是文案不是数据，不能拿来当查询键）；跳转目标是
+                 /tool/recording?recordingId=N，录制页据此自动开详情抽屉 -->
+            <el-button
+              v-if="scope.row.taskType === 'replay'"
+              link
+              type="primary"
+              icon="VideoCamera"
+              :loading="refLoadingId === scope.row.taskId"
+              @click="handleViewRecording(scope.row as SysTask)"
+              v-hasPermi="['tool:recording:list']"
+            >
+              {{ t('task.btn.viewRecording') }}
             </el-button>
             <el-button
               link
@@ -247,7 +269,7 @@
 <script setup lang="ts" name="Task">
 import { applySortChange } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
-import { listTask, delTask } from '@/api/system/task'
+import { listTask, delTask, getTaskReplayRef } from '@/api/system/task'
 import type { SysTask, TaskQueryParams } from '@/api/system/task'
 import { addDateRange } from '@/utils/stepby'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
@@ -490,6 +512,34 @@ function handleSortChange(column: { prop: string | null; order: string | null })
  */
 function handleViewBackups() {
   router.push('/monitor/backup')
+}
+
+// ==================== b172：回放任务 → 录制跨链 ====================
+/** 正在解析引用的任务行（按钮转圈；引用解析是单次 GET，逐行锁定即可） */
+const refLoadingId = ref<number | null>(null)
+
+/**
+ * 「查看录制」：解析任务行关联的回放引用并跳到录制页。
+ *
+ * 三种失败出口都是**该行数据自己的事实**，不是网络抖动，各自有话直说：
+ * - 404「该任务没有关联的回放记录」——录制被删连带清了 run（purge_children），
+ *   这行任务从此变成了指不了路的路标：拦截器会提示，按钮恢复可点；
+ * - 租户不可见 / 录制已删——后端同样 404；
+ * - 其余错误（网络等）——拦截器统一提示。
+ * 不在这里 catch 后再弹一层：同一次失败不该响两声。
+ */
+async function handleViewRecording(row: SysTask): Promise<void> {
+  refLoadingId.value = row.taskId
+  try {
+    const res = await getTaskReplayRef(row.taskId)
+    const refData = res?.data
+    if (!refData?.recordingId) return
+    router.push({ path: '/tool/recording', query: { recordingId: String(refData.recordingId) } })
+  } catch {
+    // 拦截器已提示（404 的三种来路见上）；这里只保证拒绝不逸出到全局边界
+  } finally {
+    refLoadingId.value = null
+  }
 }
 
 // ==================== running 任务自动刷新 ====================

@@ -64,6 +64,18 @@ vi.mock('element-plus', () => ({
     prompt: vi.fn(() => Promise.resolve({ value: '' }))
   }
 }))
+// b172：页面新增了深链落点（useRoute/useRouter）。query 为空 ⇒ onMounted 的
+// 深链分支直接 early-return，不影响本文件关心的抽屉失败/竞态界面。
+// 局部 mock：页面 import 链会拉起真实的 @/router（内部调 createRouter），
+// 整体替换会把 createRouter 一起抹掉。
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-router')>()
+  return {
+    ...actual,
+    useRoute: () => ({ query: {} }),
+    useRouter: () => ({ replace: vi.fn().mockResolvedValue(undefined) })
+  }
+})
 
 import RecordingPage from './index.vue'
 

@@ -1221,7 +1221,8 @@ export default {
       confirmDelete: 'Are you sure to delete {count} selected task records?'
     },
     btn: {
-      viewBackups: 'View Backups'
+      viewBackups: 'View Backups',
+      viewRecording: 'View Recording'
     }
   },
   backup: {

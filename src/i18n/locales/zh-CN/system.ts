@@ -1187,7 +1187,8 @@ export default {
       confirmDelete: '确认删除选中的 {count} 条任务记录？'
     },
     btn: {
-      viewBackups: '查看备份'
+      viewBackups: '查看备份',
+      viewRecording: '查看录制'
     }
   },
   backup: {
