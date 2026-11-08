@@ -1226,10 +1226,14 @@ function makeInteractionChecker(sources) {
  */
 function scanEvidenceWindows(src) {
   const lines = String(src || '').split('\n')
+  // 标记必须**锚定在注释行首**（^\s*//\s*click-evidence）：guard 自身源码与错误文案里
+  // 的"click-evidence"字样（说明注释、字符串字面量）不得被当成声明——b165 扫描面
+  // 扩到全部 e2e 源码时，action-inventory.mjs 自己也在扫描面里，不锚定就是每轮必红。
+  const isMark = (line) => /^\s*\/\/\s*click-evidence/.test(line)
   const found = []
   const lost = []
   lines.forEach((line, i) => {
-    if (!line.includes('click-evidence')) return
+    if (!isMark(line)) return
     found.push(i + 1)
     const win = lines.slice(Math.max(0, i - 3), i + 4)
     if (!win.some((x) => isInteractionLine(x))) lost.push(i + 1)
@@ -2675,6 +2679,27 @@ function runSelftest() {
           ].join('\n')
         ),
       want: { found: [1, 6], lost: [6] }
+    },
+    {
+      title: '注释里的"click-evidence"字样提及不得误中（锚定注释行首）——看守源码自己也在扫描面里（b165）',
+      run: () =>
+        scanEvidenceWindows(
+          [
+            '// 声明式标记 `// click-evidence`：扫描器找出全部标记',
+            "console.error('❌ 证据窗丢失：main.mjs 的 click-evidence 标记…')",
+            'const mark = isMark("// click-evidence")',
+            'await btn.click()'
+          ].join('\n')
+        ),
+      want: { found: [], lost: [] }
+    },
+    {
+      title: '缩进的标记行也算锚定（证据行在嵌套块内是常态）',
+      run: () =>
+        scanEvidenceWindows(
+          '      if (x) {\n        // click-evidence：chip\n        const c = () => chip.click()\n      }'
+        ),
+      want: { found: [2], lost: [] }
     }
   ]
   let evBad = 0
@@ -2775,31 +2800,50 @@ function runSelftest() {
   // 后证据消失，直到 actgate 棘轮拒绝才暴露）。合成用例测不出这个——它只存在于
   // 真实文件的排版里。对已知依赖套件源码证据的跨文件动作名逐个断言，让破坏在
   // actsynth（电池内、免凭据）就红，而不是烧完 6 分钟扫描后被棘轮拦下。
-  // —— 点击证据窗看守（b163 手工清单 → b164 自动发现，收 N-163-B）——
-  // 声明式标记 `// click-evidence`：扫描器找出全部标记并断言每个标记 ±3 行内有真实
-  // `.click(`（isInteractionLine 同尺）。新增证据动作自动入看守，无清单可漏；
-  // 真实源码声明数打在行里可目视，扫描器本体由上面 evCases 合成正负例锁死。
+  // —— 点击证据窗看守（b163 手工清单 → b164 自动发现 → b165 扫描面全 e2e 源码，收 N-163-B）——
+  // 声明式标记 `// click-evidence`（锚定注释行首）：扫描器找出全部标记并断言每个标记
+  // ±3 行内有真实 `.click(`（isInteractionLine 同尺）。b165 起扫描 tests/e2e 全部 .mjs
+  //（main / deep-e2e / 各辅助件都在面内）——"跨文件证据动作自动入看守"的完整形态，
+  // 新增证据动作写标记即被看见，无清单可漏；扫描器本体由 evCases 合成正负例锁死。
   let windowBad = 0
   {
-    const mainSrc = fs.existsSync(path.join(__dirname, 'main.mjs'))
-      ? fs.readFileSync(path.join(__dirname, 'main.mjs'), 'utf8')
-      : ''
-    const { found, lost } = scanEvidenceWindows(mainSrc)
-    if (lost.length === 0) {
-      console.log(
-        `  ✅ [OK] 证据窗看守（自动发现）：main.mjs 声明 ${found.length} 条 click-evidence，每条 ±3 行内均有真实点击`
+    const EVIDENCE_SCAN_SKIP = new Set(['reports', '_logs', 'screenshots', 'node_modules', '.git'])
+    const collectMjs = (dir) =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((ent) => {
+        if (ent.isDirectory()) return EVIDENCE_SCAN_SKIP.has(ent.name) ? [] : collectMjs(path.join(dir, ent.name))
+        return ent.name.endsWith('.mjs') ? [path.join(dir, ent.name)] : []
+      })
+    const files = collectMjs(__dirname)
+    // 采集面下限（⑥）："扫不到文件"不得读成"全部合规"——tests/e2e 的 .mjs 远多于 10 个，
+    // 骤减只可能是目录结构变了而看守没跟上。
+    if (files.length < 10) {
+      console.error(
+        `❌ 证据窗看守扫描面异常：tests/e2e 只扫到 ${files.length} 个 .mjs（下限 10）——目录结构变了而看守没跟上`
       )
-    } else {
-      windowBad += lost.length
-      for (const ln of lost) {
-        console.error(
-          `❌ 证据窗丢失：main.mjs:${ln} 的 click-evidence 标记 ±3 行内没有真实 .click(——多半是 prettier 折行把点击推远了；把点击调用挪回标记 ≤3 行（用 // prettier-ignore 钉住）`
+      windowBad++
+    }
+    let seen = 0
+    for (const f of files) {
+      const rel = path.relative(__dirname, f).replace(/\\/g, '/')
+      const { found, lost } = scanEvidenceWindows(fs.readFileSync(f, 'utf8'))
+      seen += found.length
+      if (lost.length > 0) {
+        windowBad += lost.length
+        for (const ln of lost) {
+          console.error(
+            `❌ 证据窗丢失：${rel}:${ln} 的 click-evidence 标记 ±3 行内没有真实 .click(——多半是 prettier 折行把点击推远了；把点击调用挪回标记 ≤3 行（用 // prettier-ignore 钉住）`
+          )
+        }
+      }
+      if (found.length > 0) {
+        console.log(
+          `  ✅ [OK] 证据窗看守（自动发现）：${rel} 声明 ${found.length} 条 click-evidence，每条 ±3 行内均有真实点击`
         )
       }
     }
-    if (found.length === 0) {
+    if (seen === 0) {
       console.error(
-        '❌ 证据窗看守：main.mjs 一条 click-evidence 声明都没扫到——若测试里确无点击证据行这是合法状态；若刚写过证据行，检查标记拼写（必须是 `click-evidence`）'
+        '❌ 证据窗看守：全部测试源码一条 click-evidence 声明都没扫到——若测试里确无点击证据行这是合法状态；若刚写过证据行，检查标记拼写（行首必须是 `// click-evidence`）'
       )
       windowBad++
     }

@@ -120,6 +120,7 @@ import {
   spaMarkedInstanceReused
 } from './page-state.mjs'
 import { assertFreshServedApp, resolveArtifactDir } from './build-freshness.mjs'
+import { flattenRouterPages } from './route-list.mjs'
 import { readZipEntries, readZipEntry, zipInspectSelfCheck } from './zip-inspect.mjs'
 import { capturePageCaptcha, fillCaptchaOnPage, fetchCaptchaForApi, readCaptchaCodeFromRedis } from './e2e/run/auth.mjs'
 import { scanEnvironmentAbort } from './e2e-env-abort.mjs'
@@ -23430,19 +23431,17 @@ async function testFeature166(page) {
     const tLoginBody = await tLogin.json().catch(() => ({}))
     const tt = tLoginBody.token || tLoginBody.data?.token
     let tenantRoutes = []
+    let tenantTree = []
     if (tt) {
       const rr = await fetch(`${BACKEND}/getRouters`, { headers: { Authorization: `Bearer ${tt}` } })
       const rj = await rr.json().catch(() => ({}))
-      const flat = (arr, parent = '') => {
-        const out = []
-        for (const it of Array.isArray(arr) ? arr : []) {
-          const full = parent ? `${parent}/${it.path}`.replace(/\/+/g, '/') : String(it.path || '')
-          if (it.component) out.push(full)
-          if (Array.isArray(it.children)) out.push(...flat(it.children, full))
-        }
-        return out
-      }
-      tenantRoutes = flat(rj.data || [])
+      tenantTree = Array.isArray(rj.data) ? rj.data : []
+      // b165 收编：展平统一走 route-list.mjs 的共享实现（页面口径：Layout/ParentView/
+      // InnerLink 不算页面）——此前 F166 自带的局部 flat 把目录（component=Layout）也
+      // 计入，"路由数=54"因此混入目录节点，且同一语义存在两份实现（b159 立的
+      // 单一事实源原则在这里的遗漏面）。hasTenantDir 的诊断信息改从树查（目录节点
+      // 本就不该出现在页面口径的展平结果里）。
+      tenantRoutes = flattenRouterPages(tenantTree)
     }
     // 平台专属页**不得泄漏**给租户会话（sys_tenant_service.rs:104 平台专属 perms
     // 前缀清单：system:tenant:domain: / tool:gen: / monitor:cache: 等，租户初始化
@@ -23467,7 +23466,18 @@ async function testFeature166(page) {
       '/tenant-space/my-nav'
     ]
     const leaked = PLATFORM_ONLY_EXPECTED_ABSENT.filter((p) => tenantRoutes.includes(p))
-    const hasTenantDir = tenantRoutes.includes('/tenant-space') || tenantRoutes.includes('tenant-space')
+    // 目录节点 path 带前导斜杠（平台树实测：path="/tenant-space"，component=Layout）——
+    // 精确匹配 'tenant-space' 查不到，按斜杠归一比较（b165 首跑自曝：目录诊断误报 false）
+    const normSeg = (p) => String(p || '').replace(/^\/+|\/+$/g, '')
+    const findNodeByPath = (nodes, target) => {
+      for (const it of Array.isArray(nodes) ? nodes : []) {
+        if (normSeg(it.path) === normSeg(target)) return it
+        const hit = findNodeByPath(it.children, target)
+        if (hit) return hit
+      }
+      return null
+    }
+    const hasTenantDir = !!findNodeByPath(tenantTree, 'tenant-space')
     record(
       166,
       '② 租户管理员登录：平台专属能力不出现在租户菜单（能力位剔除正面实证）',
