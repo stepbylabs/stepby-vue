@@ -1242,6 +1242,40 @@ function scanEvidenceWindows(src) {
 }
 
 /**
+ * 承诺面证据窗看守（b166）：对**已持久化的"有证据名单"**（基线 `perRoute[path].ev`，
+ * b166 起随 --update-baseline 记录）用 actgate 同一把尺（makeInteractionChecker）断言
+ * 每个「有证据的动作名」在套件源码 ±3 行内仍有真实点击。
+ *
+ * 为什么需要它：`interacted()` 的判定对象是**运行时扫到的动作名**，采集完就散——
+ * 证据窗被 prettier 折行破坏后，下一次发现要等 actgate 全量采集（约 6 分钟）的棘轮红。
+ * b163 的手工看守（1 个名字）→ b164 的声明式标记（写标记才被看守）都漏掉了 deep-e2e.mjs
+ * 的 240 处既有点击（形态各异，逐行补标记不可行）。ev 名单把"有证据"从运行时事实变成
+ * 持久承诺：折行破坏任何承诺名，actsynth（电池内、免凭据、秒级）就红。
+ *
+ * 口径：`ev` 是**增量字段**（b166 起写入，不改既有判定）——旧基线缺 ev ⇒ comparable=false
+ * （看守对该轮不可比，只打印不判红），下轮 --update-baseline 自然带上；`bl`（补测队列）
+ * **刻意不进看守**——它承诺的恰是"还没补"，bl 名字没有证据窗是设计内状态。
+ *
+ * @param {object} baseline 已提交基线（读 perRoute[path].ev）
+ * @param {string} sources 套件源码全文（loadSuiteSources 同源——main/deep-e2e/modules）
+ * @returns {{comparable: boolean, checked: number, missing: string[]}}
+ */
+function promiseEvidenceGaps(baseline, sources) {
+  const per = (baseline && baseline.perRoute) || {}
+  const names = new Set()
+  let evPages = 0
+  for (const pr of Object.values(per)) {
+    if (!Array.isArray(pr.ev)) continue
+    evPages++
+    for (const n of pr.ev) names.add(n)
+  }
+  if (evPages === 0 || names.size === 0) return { comparable: false, checked: 0, missing: [] }
+  const check = makeInteractionChecker(sources)
+  const missing = [...names].filter((n) => !check(n))
+  return { comparable: true, checked: names.size, missing }
+}
+
+/**
  * 判据自检（双向）：既证明归一真的消除了假盲区，也证明它没把没测过的洗成测过。
  * 只跑正向的自检，等于允许"恒真判据"混进门禁——所以反例与正例同等重要。
  */
@@ -2700,6 +2734,39 @@ function runSelftest() {
           '      if (x) {\n        // click-evidence：chip\n        const c = () => chip.click()\n      }'
         ),
       want: { found: [2], lost: [] }
+    },
+    {
+      title: '承诺面看守：基线无 ev 栏（b166 之前格式）⇒ 不可比、不误报',
+      run: () => promiseEvidenceGaps({ perRoute: { '/a': { k: ['新增'], bl: ['删除'] } } }, 'btn.click()'),
+      want: { comparable: false, checked: 0, missing: [] }
+    },
+    {
+      title: '承诺面看守：ev 名字证据窗在场 ⇒ 全绿；bl（待补）刻意不进看守',
+      run: () =>
+        promiseEvidenceGaps(
+          { perRoute: { '/a': { k: ['新增'], bl: ['还没补的动作'], ev: ['新增'] } } },
+          "// 新增\nawait page.getByRole('button', { name: '新增' }).click()"
+        ),
+      want: { comparable: true, checked: 1, missing: [] }
+    },
+    {
+      title: '承诺面看守：ev 名字证据窗被折走 ⇒ 点名（正向抓破坏）',
+      run: () =>
+        promiseEvidenceGaps(
+          { perRoute: { '/a': { ev: ['导出'] } } },
+          ['// 导出', 'const clickExport = () =>', '  exportBtn', '    .first()', '    .click({ timeout: 5000 })'].join(
+            '\n'
+          )
+        ),
+      want: { comparable: true, checked: 1, missing: ['导出'] }
+    },
+    {
+      title: '承诺面看守：空基线 / 无 perRoute ⇒ 不可比（扫不到不读成全绿）',
+      run: () => [promiseEvidenceGaps(null, ''), promiseEvidenceGaps({}, 'x.click()')],
+      want: [
+        { comparable: false, checked: 0, missing: [] },
+        { comparable: false, checked: 0, missing: [] }
+      ]
     }
   ]
   let evBad = 0
@@ -2846,6 +2913,33 @@ function runSelftest() {
         '❌ 证据窗看守：全部测试源码一条 click-evidence 声明都没扫到——若测试里确无点击证据行这是合法状态；若刚写过证据行，检查标记拼写（行首必须是 `// click-evidence`）'
       )
       windowBad++
+    }
+  }
+
+  // —— 承诺面证据窗看守（b166）：actgate 同尺 × 基线 ev 名单 ——
+  // deep-e2e.mjs 有 240 处 .click( 且形态各异（逐行补 click-evidence 标记不可行）；
+  // ev 把"谁有证据"持久化进基线，破坏在 actsynth 秒级红（b163 的发现路径要 6 分钟）。
+  {
+    const baseline = fs.existsSync(BASELINE_PATH) ? JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')) : null
+    const gaps = baseline
+      ? promiseEvidenceGaps(baseline, loadSuiteSources())
+      : { comparable: false, checked: 0, missing: [] }
+    if (!gaps.comparable) {
+      console.log(
+        '  ✅ [OK] 承诺面证据窗看守：基线无 ev 栏（b166 之前的格式）⇒ 本轮不可比、不判红；跑一次 --update-baseline 即带上'
+      )
+    } else if (gaps.missing.length === 0) {
+      console.log(
+        `  ✅ [OK] 承诺面证据窗看守：基线 ev 名单 ${gaps.checked} 个承诺名在套件源码（main/deep-e2e/modules）±3 行内均有真实点击`
+      )
+    } else {
+      for (const n of gaps.missing.slice(0, 20)) {
+        console.error(
+          `❌ 承诺名证据窗丢失：「${n}」±3 行内没有真实 .click(——多半是 prettier 折行把点击推远了；用 // prettier-ignore 钉住该证据组`
+        )
+      }
+      if (gaps.missing.length > 20) console.error(`…共 ${gaps.missing.length} 个承诺名证据窗丢失`)
+      windowBad += gaps.missing.length
     }
   }
   if (windowBad) process.exit(1)
@@ -3623,7 +3717,15 @@ function main() {
                   bl: [...p.backlogNames].sort(),
                   // b160：该页"扫描态点不动"的数量。数量棘轮按基线页范围合计时逐页取它——
                   // 没有这一栏，"基线页范围"就只能停留在口号上（新页入册后无法分辨 +3 来自谁）。
-                  sl: p.stateLockedCount
+                  sl: p.stateLockedCount,
+                  // b166：该页**有点击证据**的动作名集合（升序）——承诺面证据窗看守（actsynth
+                  // 的 promiseEvidenceGaps）的输入。运行时"谁有证据"采集完就散，折行破坏要等
+                  // actgate 6 分钟才被棘轮发现；持久化名单让破坏在 actsynth 秒级红。
+                  // bl 刻意不进看守（它承诺的恰是"还没补"）。
+                  ev: [...p.toolbar, ...p.rowActions]
+                    .filter((b) => b.clicked)
+                    .map((b) => b.name)
+                    .sort()
                 }
               ])
             ),
@@ -3635,7 +3737,7 @@ function main() {
             // 参数进基线并由代码常量逐条核（前言 ⑱）：换判据必须与重生成基线同批，
             // 旧基线缺这一项一律拒绝比对（UNRUN），不能拿更松的尺去量旧数字
             rowSurfaceMinLostActions: ROW_SURFACE_MIN_LOST_ACTIONS,
-            note: '逐页动作清单基线：--gate 时覆盖率不得低于本值（容差 1pp），路由数不得减少，totalBacklog / totalStateLocked 只许降（各自容差 2；b160 起按基线页范围合计，新增页面不计入数量棘轮——由共享清单对账面与逐页 bl 登记看守，perRoute.sl 为逐页 stateLocked 数）；clicked 仅记录趋势；行内动作面覆盖率（rowSurfaceCoverage）以 rowPerRoute 的 t 之和为固定分母，本轮 0 行 ⇒ 该栏下降；退步必须同时超相对容差与绝对下限 rowSurfaceMinLostActions（低于下限只留痕不判红，前言 ⑱）；perRoute.k 是非行内控件面的按钮名集合（b96）：基线里出现过的按钮本轮必须在场，少了即判红（数据驱动的按行数分因）；perRoute.bl 是该页补测队列的动作名集合（b153 项 3，收 N-152-E）：工具栏侧新增即判红（新增按钮没配用例，或原用例的点击证据被摘掉），行内侧新增只登记（行内动作随数据行出现，判红=每轮必红），结清永不判红；旧格式基线缺这些栏或参数与本常量不一致 ⇒ --gate 判 UNRUN（不可比），须同批 --update-baseline 重生成'
+            note: '逐页动作清单基线：--gate 时覆盖率不得低于本值（容差 1pp），路由数不得减少，totalBacklog / totalStateLocked 只许降（各自容差 2；b160 起按基线页范围合计，新增页面不计入数量棘轮——由共享清单对账面与逐页 bl 登记看守，perRoute.sl 为逐页 stateLocked 数）；clicked 仅记录趋势；行内动作面覆盖率（rowSurfaceCoverage）以 rowPerRoute 的 t 之和为固定分母，本轮 0 行 ⇒ 该栏下降；退步必须同时超相对容差与绝对下限 rowSurfaceMinLostActions（低于下限只留痕不判红，前言 ⑱）；perRoute.k 是非行内控件面的按钮名集合（b96）：基线里出现过的按钮本轮必须在场，少了即判红（数据驱动的按行数分因）；perRoute.bl 是该页补测队列的动作名集合（b153 项 3，收 N-152-E）：工具栏侧新增即判红（新增按钮没配用例，或原用例的点击证据被摘掉），行内侧新增只登记（行内动作随数据行出现，判红=每轮必红），结清永不判红；perRoute.ev 是该页有点击证据的动作名集合（b166）：actsynth 的承诺面证据窗看守（promiseEvidenceGaps）以它为输入、以 actgate 同一把尺断言 ±3 行证据窗在场——缺 ev 的旧基线对该轮不可比（看守关闭、不判红），跑一次 --update-baseline 即带上；旧格式基线缺这些栏或参数与本常量不一致 ⇒ --gate 判 UNRUN（不可比），须同批 --update-baseline 重生成'
           },
           null,
           2

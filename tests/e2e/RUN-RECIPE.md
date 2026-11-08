@@ -5722,3 +5722,26 @@ node tests/e2e/action-inventory.mjs --update-baseline # 先比后写；换尺与
 预归一），对账两侧都走 `canonicalPath`，差集天然为空。新增别名登记一行即可；`knownMissing`
 与 `exemptMissing` 双空之后，清单外页面由对账面直接判红且无豁免缓冲——豁免表从此只留给
 "真的可以暂时没有"的页面。
+
+### 3.142 承诺面证据窗看守：把"谁有证据"持久化进基线（b166，`perRoute.ev`）
+
+§3.140 的声明式标记（`// click-evidence`）有一个覆盖不到的面：**既有**证据行。
+deep-e2e.mjs 有 240 处 `.click(`，形态各异（链式 / 多行 / 助手封装）——逐行补标记不可行，
+而它们同样被 prettier 折行威胁。b163 的根因是"运行时事实采集完就散"：`interacted()` 对
+扫描到的动作名判定 ±3 窗，结果只进了当轮报告（不入 git），下次发现破坏要等 actgate
+全量采集（约 6 分钟）的棘轮红。解法是**把承诺持久化**：
+
+- `--update-baseline` 给每页记 `perRoute[path].ev` = 该页**有点击证据**的动作名集合
+  （升序）——"谁有证据"从运行时事实变成基线承诺；
+- actsynth 的 `promiseEvidenceGaps(基线, loadSuiteSources())` 用 **actgate 同一把尺**
+  （`makeInteractionChecker`）断言每个 ev 名字 ±3 行内仍有真实点击——同尺同名集，
+  折行破坏在 actsynth（电池内、免凭据、秒级）就红，且覆盖 main/deep-e2e/modules 全部源码；
+- `bl`（补测队列）**刻意不进看守**：它承诺的恰是"还没补"，bl 名字没有证据窗是设计内状态；
+- `ev` 是**增量字段**：旧基线缺 ev ⇒ 看守该轮不可比（打印、不判红），跑一次
+  `--update-baseline` 即带上——不需要口径戳升级，也不触发 UNRUN（与 §3.141 的豁免表
+  同一个取向：缺栏是"不可比"，不是"没差异"）。
+
+自检四条双向：旧基线（无 ev）不可比不误报 / ev 在场全绿且 bl 不进面 / ev 被折走点名 /
+空基线不可比（"扫不到不读成全绿"，⑥）。落盘形状自曝一则：ev 在写基线作用域里只能从
+`p.toolbar / p.rowActions`（每页 rec）推导——首版直接引用采集循环的局部 `toolbar` 变量，
+`ReferenceError` 让落盘求值当场失败（基线文件未写坏——抛错先于 `writeFileSync`）。
