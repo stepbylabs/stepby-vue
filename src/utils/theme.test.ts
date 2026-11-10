@@ -3,7 +3,7 @@
  * 覆盖：亮/暗两态的 CSS 变量设置、light-1..9/dark-1..9 梯度、非法色容错。
  */
 import { describe, it, expect, beforeEach } from 'vitest'
-import { handleThemeStyle } from './theme'
+import { DEFAULT_PRIMARY_COLOR, handleThemeStyle, normalizeThemeColor } from './theme'
 
 function cssVar(name: string): string {
   return document.documentElement.style.getPropertyValue(name)
@@ -47,5 +47,36 @@ describe('utils/theme handleThemeStyle', () => {
     const second = cssVar('--el-color-primary')
     expect(first).not.toBe(second)
     expect(second.toLowerCase()).toContain('#')
+  })
+})
+
+describe('utils/theme normalizeThemeColor（色板「清空」）', () => {
+  it('合法色原样返回，空值一律回落出厂主色', () => {
+    expect(normalizeThemeColor('#E6A23C')).toBe('#E6A23C')
+    expect(normalizeThemeColor(null)).toBe(DEFAULT_PRIMARY_COLOR)
+    expect(normalizeThemeColor(undefined)).toBe(DEFAULT_PRIMARY_COLOR)
+    expect(normalizeThemeColor('')).toBe(DEFAULT_PRIMARY_COLOR)
+  })
+
+  it('存档值域：非 #rrggbb / #rgb 的串一律回落（脏存档不得算出 NaN 色阶）', () => {
+    // 这些串都能被 localStorage 手工写入，而 hexToRgb 对它们一律产出 NaN
+    for (const bad of ['null', 'red', '#12345', '#1234567', 'javascript:alert(1)', 'rgb(1,2,3)', '#gggggg']) {
+      expect(normalizeThemeColor(bad)).toBe(DEFAULT_PRIMARY_COLOR)
+    }
+    // 合法形态：6 位原样、3 位按 CSS 语义展开（大小写与首尾空白不影响判定）
+    expect(normalizeThemeColor('  #e6a23c ')).toBe('#e6a23c')
+    expect(normalizeThemeColor('#fff')).toBe('#ffffff')
+    expect(normalizeThemeColor('#ABC')).toBe('#AABBCC')
+  })
+
+  it('清空后应用的色阶必须是合法十六进制（不得出现 NaN 色阶）', () => {
+    document.documentElement.classList.remove('dark')
+    document.documentElement.style.cssText = ''
+    handleThemeStyle(normalizeThemeColor(null))
+    expect(cssVar('--el-color-primary')).toMatch(/^#[0-9a-fA-F]{6}$/)
+    for (let i = 1; i <= 9; i++) {
+      expect(cssVar(`--el-color-primary-light-${i}`)).toMatch(/^#[0-9a-fA-F]{6}$/)
+      expect(cssVar(`--el-color-primary-dark-${i}`)).toMatch(/^#[0-9a-fA-F]{6}$/)
+    }
   })
 })

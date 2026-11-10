@@ -216,6 +216,10 @@ const initParticles = () => {
   const canvas = particleCanvas.value
   if (!canvas) return
   const ctx = canvas.getContext('2d')
+  // 浏览器能力不是可用 API：内核裁剪 / 隐私策略下 2d 上下文会返回 null。
+  // 粒子背景只是装饰，取不到就整段不启动——不能让锁屏页在 onMounted 里抛错，
+  // 那会连带跳过下面的密码框聚焦（用户看到锁屏却输不进密码）。
+  if (!ctx) return
   // P1 修复: 移除旧的 resize 监听器，避免累积泄漏
   if (resizeHandler) {
     window.removeEventListener('resize', resizeHandler)

@@ -181,7 +181,7 @@
         </el-table-column>
         <el-table-column :label="t('common.column.operation')" align="center" class-name="small-padding fixed-width">
           <template #default="scope">
-            <el-button link type="primary" icon="View" @click="handleView(scope.row)">
+            <el-button link type="primary" icon="View" @click="handleView(scope.row as SysWebHookLog)">
               {{ t('webHook.log.btn.view') }}
             </el-button>
           </template>

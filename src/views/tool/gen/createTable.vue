@@ -69,7 +69,7 @@
               v-model="scope.row.dataType"
               :placeholder="t('gen.createTable.column.phDataType')"
               size="small"
-              @change="handleTypeChange(scope.row)"
+              @change="handleTypeChange(scope.row as CreateTableColumnDto)"
             >
               <el-option-group :label="t('gen.createTable.typeGroup.string')">
                 <el-option label="VARCHAR" value="varchar" />
@@ -134,15 +134,18 @@
         </el-table-column>
         <el-table-column :label="t('gen.createTable.column.isPrimaryKey')" width="60" align="center">
           <template #default="scope">
-            <el-checkbox v-model="scope.row.isPrimaryKey" @change="handlePrimaryKeyChange(scope.row)" />
+            <el-checkbox
+              v-model="scope.row.isPrimaryKey"
+              @change="handlePrimaryKeyChange(scope.row as CreateTableColumnDto)"
+            />
           </template>
         </el-table-column>
         <el-table-column :label="t('gen.createTable.column.isAutoIncrement')" width="60" align="center">
           <template #default="scope">
             <el-checkbox
               v-model="scope.row.isAutoIncrement"
-              :disabled="!canAutoIncrement(scope.row)"
-              @change="handleAutoIncrementChange(scope.row)"
+              :disabled="!canAutoIncrement(scope.row as CreateTableColumnDto)"
+              @change="handleAutoIncrementChange(scope.row as CreateTableColumnDto)"
             />
           </template>
         </el-table-column>

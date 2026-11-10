@@ -42,8 +42,12 @@
       </el-table-column>
       <el-table-column :label="t('pat.column.expiresAt')" width="140" align="center">
         <template #default="scope">
-          <el-tag v-if="!isRevoked(scope.row.status)" :type="expiryTagType(expiryInfo(scope.row).status)" size="small">
-            {{ expiryText(scope.row) }}
+          <el-tag
+            v-if="!isRevoked(scope.row.status)"
+            :type="expiryTagType(expiryInfo(scope.row as SysPat).status)"
+            size="small"
+          >
+            {{ expiryText(scope.row as SysPat) }}
           </el-tag>
           <span v-else>-</span>
         </template>
@@ -71,7 +75,7 @@
               type="primary"
               icon="RefreshLeft"
               :loading="akLoadingIds.includes(scope.row.patId)"
-              @click="handleRotateAk(scope.row)"
+              @click="handleRotateAk(scope.row as SysPat)"
             >
               {{ t('pat.btn.rotateAk') }}
             </el-button>
@@ -80,7 +84,7 @@
               type="danger"
               icon="Delete"
               :loading="akLoadingIds.includes(scope.row.patId)"
-              @click="handleRevokeAk(scope.row)"
+              @click="handleRevokeAk(scope.row as SysPat)"
             >
               {{ t('pat.btn.revokeAk') }}
             </el-button>
@@ -89,7 +93,7 @@
               type="danger"
               icon="Delete"
               :loading="revokeLoadingIds.includes(scope.row.patId)"
-              @click="handleRevoke(scope.row)"
+              @click="handleRevoke(scope.row as SysPat)"
             >
               {{ t('pat.btn.revoke') }}
             </el-button>

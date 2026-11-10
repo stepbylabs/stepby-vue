@@ -28,6 +28,13 @@ interface UserState {
   /** 多租户 Phase 3：当前登录用户所属租户 ID（0 = 平台租户；用于平台/租户分层视图判定） */
   tenantId: number
   /**
+   * 主部门名称（工作台「所属部门」的唯一数据来源）。
+   *
+   * 后端随 `getInfo` 一次下发（无部门 / 部门读取失败 ⇒ 缺省）；缺省落 `''`，
+   * 由展示层回落到 `workbench.noDept` 文案 —— 与各 `showXxx` 同一套 fail-safe。
+   */
+  deptName: string
+  /**
    * 业务列表页是否显示「所属租户」归属列
    *
    * 后端按 `[ui].show_tenant_column` 结合操作者租户上下文算好后随 `getInfo` 下发：
@@ -102,6 +109,7 @@ const useUserStore = defineStore('user', {
     roles: [],
     permissions: [],
     tenantId: 0,
+    deptName: '',
     showTenantColumn: false,
     showTenantFilter: false,
     showUserErasure: false,
@@ -176,6 +184,9 @@ const useUserStore = defineStore('user', {
       this.avatar = avatar
       // 多租户 Phase 3：租户归属随 getInfo 一次带回（0 = 平台租户）
       this.tenantId = Number(user.tenantId ?? 0)
+      // 主部门名：与 user/roles 同一次 getInfo 下发（后端已按 dept_id 查回），
+      // 缺字段视为无部门（fail-safe ⇒ 展示层回落"未分配部门"）
+      this.deptName = res.deptName || ''
       // 归属列展示开关：后端已按 [ui].show_tenant_column + 操作者租户算好，
       // 此处只做落库（缺字段视为 false，fail-safe）
       this.showTenantColumn = res.showTenantColumn === true
@@ -285,6 +296,8 @@ const useUserStore = defineStore('user', {
       this.avatar = ''
       // 多租户 Phase 3：清理租户归属，避免切换账号后残留（P0-60 同类权限泄漏问题）
       this.tenantId = 0
+      // 部门名同样属于"上一个账号"的信息，切换账号后不得残留
+      this.deptName = ''
       this.showTenantColumn = false
       this.showTenantFilter = false
       this.showUserErasure = false

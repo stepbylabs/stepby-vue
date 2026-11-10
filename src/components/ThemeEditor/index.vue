@@ -50,7 +50,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import useSettingsStore from '@/store/modules/settings'
-import { handleThemeStyle } from '@/utils/theme'
+import { DEFAULT_PRIMARY_COLOR, handleThemeStyle, normalizeThemeColor } from '@/utils/theme'
 import modal from '@/plugins/modal'
 import { DEFAULT_SIDE_THEME } from '@/utils/sideTheme'
 
@@ -61,7 +61,9 @@ const theme = computed(() => settingsStore.theme)
 const isDark = computed(() => settingsStore.isDark)
 const sideTheme = ref(settingsStore.sideTheme)
 const followSystem = ref(settingsStore.userPrefs.followSystemDark)
-const customColor = ref(theme.value)
+// 色板可被「清空」（emit null）⇒ 本地 ref 也必须承认这个取值，
+// 否则清空后 ref 被 EP 写成 null 而声明是 string（类型撒谎），显示与 store 还可能分叉
+const customColor = ref<string | null>(theme.value)
 
 const presetColors = [
   '#409EFF', // 极客蓝
@@ -86,9 +88,8 @@ function handleThemeChange(color: string) {
 }
 
 function handleCustomColor(color: string | null) {
-  if (color && /^#[0-9a-fA-F]{6}$/.test(color)) {
-    handleThemeChange(color)
-  }
+  // null = 用户点了色板「清空」：按出厂主色复位（与设置面板同一语义，单一实现见 normalizeThemeColor）
+  handleThemeChange(normalizeThemeColor(color))
 }
 
 function handleSideTheme(val: string) {
@@ -111,7 +112,7 @@ function handleFollowSystem(val: boolean) {
 }
 
 function handleReset() {
-  handleThemeChange('#409EFF')
+  handleThemeChange(DEFAULT_PRIMARY_COLOR)
   // 复位目标取前端唯一事实源的出厂缺省，不再另写一份 'theme-auto' 字面量
   handleSideTheme(DEFAULT_SIDE_THEME)
   settingsStore.updateUserPrefs({ followSystemDark: false })

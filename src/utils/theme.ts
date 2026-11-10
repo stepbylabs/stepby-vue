@@ -1,4 +1,29 @@
 // 处理主题样式
+/** 出厂主色：存档缺省与「清空色板」的回落共用这一个值（单一事实源）。 */
+export const DEFAULT_PRIMARY_COLOR = '#409EFF'
+
+/**
+ * 色板取值归一：Element Plus 色板自带「清空」，emit 的是 `null` —— null 不是颜色。
+ * 原样写进 store 会让 `hexToRgb` 对 "null" 求值、算出 NaN 色阶（主色系整片损坏），
+ * 存档里还会留下 null。清空语义定为「回到出厂主色」：宁可按默认配色，也不把界面
+ * 留在坏色阶上（fail-safe）。
+ *
+ * 同一条 fail-safe 也管**格式**：store 的初值来自 localStorage（用户可改的外部输入），
+ * 而 `hexToRgb` 对非 6 位 hex 一律算出 NaN —— 一处脏存档会让全站按钮/链接颜色整片失效，
+ * 界面上却只显示那个怪串（与 b150 对 `sideTheme` 做值域校验同一取向：存档值必须过值域）。
+ * 合法形态只有 `#rrggbb`；3 位简写按 CSS 语义展开（兼容手改存档），其余一律回落默认。
+ */
+const HEX6 = /^#[0-9a-fA-F]{6}$/
+const HEX3 = /^#[0-9a-fA-F]{3}$/
+
+export function normalizeThemeColor(value: string | null | undefined): string {
+  if (!value) return DEFAULT_PRIMARY_COLOR
+  const v = value.trim()
+  if (HEX6.test(v)) return v
+  if (HEX3.test(v)) return `#${[...v.slice(1)].map((c) => c + c).join('')}`
+  return DEFAULT_PRIMARY_COLOR
+}
+
 export function handleThemeStyle(theme: string): void {
   const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
   const primary = isDark ? softenPrimaryForDark(theme) : theme

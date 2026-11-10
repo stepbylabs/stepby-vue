@@ -165,6 +165,26 @@ describe('store/modules/user', () => {
     expect(setPwdChrType).toHaveBeenCalledWith('2')
   })
 
+  // b174：主部门名随 getInfo 一次下发（工作台「所属部门」的唯一数据来源——此前后端
+  // 从未下发该字段，而前端一直在读 `userStore.deptName`，有部门的用户也恒显示"未分配部门"）。
+  // 缺字段 ⇒ ''（fail-safe，展示层回落 noDept 文案）；登出必须清（切换账号不得残留）
+  it('getInfo stores deptName and clearLocalSession wipes it', async () => {
+    const store = useUserStore()
+    api.getInfo.mockResolvedValue({ user: {}, roles: ['r'], deptName: '研发部门' })
+    await store.getInfo()
+    expect(store.deptName).toBe('研发部门')
+
+    // 无部门的用户 / 后端未下发 ⇒ 空串而不是 undefined（模板里不得渲染出 "undefined"）
+    api.getInfo.mockResolvedValue({ user: {}, roles: ['r'] })
+    await store.getInfo()
+    expect(store.deptName).toBe('')
+
+    api.getInfo.mockResolvedValue({ user: {}, roles: ['r'], deptName: '研发部门' })
+    await store.getInfo()
+    await store.logOut()
+    expect(store.deptName, '登出不得把上一个账号的部门留给下一个账号').toBe('')
+  })
+
   // 多租户 Phase 3 / F-6：[ui].show_tenant_column 的展示决策由后端算好下发，
   // store 只做落库；缺字段必须视为 false（fail-safe，宁可不显示归属列）
   it('getInfo maps showTenantColumn from the server decision (missing -> false)', async () => {

@@ -100,7 +100,10 @@ const props = defineProps<{
 }>()
 
 /** 角色表单对象（父级持有；就地读写 roleName/roleKey/dataScope/deptCheckStrictly/deptIds，与拆分前共享同一 reactive 对象） */
-const form = defineModel<SysRole>('form')
+// required：本对话框的**唯一打开路径**是父级 `handleDataScope`，它在打开前置 `data.form = {} as SysRole`
+// 并恒传 `:form="form"`（role/index.vue:353）。缺省（undefined）在这里不是合法输入 ⇒ 模板里 7 处
+// `form.xxx` 的 possibly-undefined 是类型层噪声，收紧绑定契约比逐处 `?.` 更贴近事实。
+const form = defineModel<SysRole>('form', { required: true })
 
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{

@@ -48,7 +48,7 @@
           :loading="statusLoadingIds.includes(row.domainId)"
           active-value="0"
           inactive-value="1"
-          @change="handleStatusChange(row)"
+          @change="handleStatusChange(row as TenantDomainVo)"
         />
       </template>
     </el-table-column>
@@ -66,7 +66,7 @@
           link
           type="primary"
           icon="CircleCheck"
-          @click="handleVerify(row)"
+          @click="handleVerify(row as TenantDomainVo)"
         >
           {{ t('tenantDomain.verify') }}
         </el-button>
@@ -76,7 +76,7 @@
           link
           type="warning"
           icon="Star"
-          @click="handleSetPrimary(row)"
+          @click="handleSetPrimary(row as TenantDomainVo)"
         >
           {{ t('tenantDomain.setPrimary') }}
         </el-button>
@@ -85,7 +85,7 @@
           link
           type="danger"
           icon="Delete"
-          @click="handleDelete(row)"
+          @click="handleDelete(row as TenantDomainVo)"
         >
           {{ t('common.delete') }}
         </el-button>

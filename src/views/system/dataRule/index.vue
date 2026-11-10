@@ -44,7 +44,12 @@
         </el-table-column>
         <el-table-column :label="t('common.column.operation')" width="150" align="center">
           <template #default="scope">
-            <el-button v-hasPermi="['system:dataRule:edit']" link type="primary" @click="openEdit(scope.row)">
+            <el-button
+              v-hasPermi="['system:dataRule:edit']"
+              link
+              type="primary"
+              @click="openEdit(scope.row as DataRuleRow)"
+            >
               {{ t('common.edit') }}
             </el-button>
             <el-button v-hasPermi="['system:dataRule:remove']" link type="danger" @click="removeRule(scope.row.ruleId)">

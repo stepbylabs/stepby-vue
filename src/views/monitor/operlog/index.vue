@@ -410,7 +410,13 @@
         </el-table-column>
         <el-table-column :label="t('operlog.archive.colAction')" width="110">
           <template #default="{ row }">
-            <el-button v-if="row.archiveObjectKey" type="primary" size="small" link @click="downloadArchive(row)">
+            <el-button
+              v-if="row.archiveObjectKey"
+              type="primary"
+              size="small"
+              link
+              @click="downloadArchive(row as LogArchiveAnchor)"
+            >
               {{ t('operlog.archive.download') }}
             </el-button>
             <span v-else class="text-[var(--el-text-color-placeholder)]">—</span>

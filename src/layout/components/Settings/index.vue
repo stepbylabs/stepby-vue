@@ -149,7 +149,7 @@
     <div class="drawer-item">
       <span>{{ t('layout.settings.themeColor') }}</span>
       <span class="comp-style">
-        <el-color-picker v-model="theme" :predefine="predefineColors" @change="themeChange" />
+        <el-color-picker :model-value="theme" :predefine="predefineColors" @change="themeChange" />
       </span>
     </div>
 
@@ -259,7 +259,7 @@
 import useAppStore from '@/store/modules/app'
 import useSettingsStore from '@/store/modules/settings'
 import usePermissionStore from '@/store/modules/permission'
-import { handleThemeStyle } from '@/utils/theme'
+import { handleThemeStyle, normalizeThemeColor } from '@/utils/theme'
 import modal from '@/plugins/modal'
 import cache from '@/plugins/cache'
 import ThemeEditor from '@/components/ThemeEditor/index.vue'
@@ -280,8 +280,10 @@ onBeforeUnmount(() => {
   timers.value = []
 })
 const navType = ref<number>(settingsStore.navType)
-const theme = ref<string>(settingsStore.theme)
-const sideTheme = ref<string>(settingsStore.sideTheme)
+// 主题/侧边主题一律从 store 派生，不做一次性副本：本抽屉里还嵌着 ThemeEditor，
+// 它改完 store 后这两个控件必须跟着变——本地 ref 会停在旧值直到整页刷新（假反馈）。
+const theme = computed<string>(() => settingsStore.theme)
+const sideTheme = computed<string>(() => settingsStore.sideTheme)
 const predefineColors = ref<string[]>([
   '#409EFF',
   '#ff4500',
@@ -338,17 +340,19 @@ function tagsViewPersistChange(val: boolean): void {
   settingsStore.tagsViewPersist = val
 }
 
-function themeChange(val: string): void {
-  settingsStore.theme = val
-  handleThemeStyle(val)
+function themeChange(val: string | null): void {
+  // 色板「清空」emit 的是 null：归一为出厂主色后写 store（显示由 computed 跟着回来）——
+  // 直接把 null 写进 store 会算出 NaN 色阶（详见 utils/theme.ts::normalizeThemeColor）
+  const next = normalizeThemeColor(val)
+  settingsStore.theme = next
+  handleThemeStyle(next)
 }
 
 function handleTheme(val: string): void {
   // 走 store 的唯一入口：同时落值、写存档、打「用户显式选择」标记。
   // 直接赋值会绕过标记 ⇒ 下次进入时平台缺省（sys.index.sideTheme）会把用户刚选的主题洗掉。
-  if (settingsStore.setUserSideTheme(val)) {
-    sideTheme.value = val
-  }
+  // 显示取 store 的回读值（computed），值域外被拒时不会留下"选中了没生效的值"。
+  settingsStore.setUserSideTheme(val)
 }
 
 function handleNavType(val: number): void {

@@ -56,10 +56,10 @@
           <template #default="scope">
             <el-tag
               v-if="!isRevoked(scope.row.status)"
-              :type="expiryTagType(expiryInfo(scope.row).status)"
+              :type="expiryTagType(expiryInfo(scope.row as SysPat).status)"
               size="small"
             >
-              {{ expiryText(scope.row) }}
+              {{ expiryText(scope.row as SysPat) }}
             </el-tag>
             <span v-else>-</span>
           </template>
@@ -87,7 +87,7 @@
               type="danger"
               icon="Delete"
               :loading="patRunning.includes(scope.row.patId)"
-              @click="handleRevoke(scope.row)"
+              @click="handleRevoke(scope.row as SysPat)"
               v-hasPermi="['monitor:pat:revoke']"
             >
               {{ t('pat.btn.revoke') }}

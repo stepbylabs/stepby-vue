@@ -107,7 +107,7 @@
       <el-table :data="filteredSessions">
         <el-table-column :label="t('mySession.colStatus')" width="120">
           <template #default="{ row }">
-            <el-tag v-if="isCurrentSession(row)" type="success" size="small" effect="dark">
+            <el-tag v-if="isCurrentSession(row as SessionRow)" type="success" size="small" effect="dark">
               {{ t('mySession.currentTag') }}
             </el-tag>
             <el-tag v-else type="info" size="small">
@@ -134,12 +134,12 @@
         <el-table-column :label="t('common.column.operation')" width="120" align="center" fixed="right">
           <template #default="{ row }">
             <el-button
-              v-if="!isCurrentSession(row)"
+              v-if="!isCurrentSession(row as SessionRow)"
               type="danger"
               link
               size="small"
               :loading="logoutRunning.includes(row.tokenId)"
-              @click="handleForceLogout(row)"
+              @click="handleForceLogout(row as SessionRow)"
             >
               {{ t('mySession.logout') }}
             </el-button>

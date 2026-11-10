@@ -21,7 +21,7 @@
  */
 
 import { reactive } from 'vue'
-import { getItem, removeItem, setItem, storage } from '@/utils/webStorage'
+import { getItem, removeItem, setItem } from '@/utils/webStorage'
 
 /** 采集开关请求头（与后端 `middleware/op_recording.rs::RECORD_HEADER` 同名） */
 export const RECORD_INTO_HEADER = 'X-Record-Into'

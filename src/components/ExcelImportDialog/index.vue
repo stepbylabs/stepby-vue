@@ -241,7 +241,10 @@ function handleSubmit() {
     modal.msgError(t('excelImport.fileTypeError'))
     return
   }
-  uploadRef.value.submit()
+  // `uploadRef` 指向本对话框模板里的 el-upload；`handleSubmit` 只可能由该模板里的
+  // "确定"按钮触发，而按钮与可见性都挂在同一个 `visible` 上 ⇒ 走到这里实例必然已挂载。
+  // 用可选链会让"实例真缺席"退化成点了没反应（假成功族），故按契约断言。
+  uploadRef.value!.submit()
 }
 
 defineExpose({ open })

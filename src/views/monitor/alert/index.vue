@@ -143,7 +143,7 @@
             active-value="1"
             inactive-value="0"
             :loading="switchLoadingIds.includes(scope.row.id)"
-            @change="handleEnabledChange(scope.row)"
+            @change="handleEnabledChange(scope.row as SysAlertRule)"
             v-hasPermi="['monitor:alert:edit']"
           ></el-switch>
         </template>
@@ -172,7 +172,7 @@
             link
             type="primary"
             icon="VideoPlay"
-            @click="handleEvaluate(scope.row)"
+            @click="handleEvaluate(scope.row as SysAlertRule)"
             v-hasPermi="['monitor:alert:edit']"
           >
             {{ t('alert.btn.evaluate') }}
@@ -181,7 +181,7 @@
             link
             type="primary"
             icon="Edit"
-            @click="handleUpdate(scope.row)"
+            @click="handleUpdate(scope.row as SysAlertRule)"
             v-hasPermi="['monitor:alert:edit']"
           >
             {{ t('common.edit') }}
@@ -190,7 +190,7 @@
             link
             type="primary"
             icon="Delete"
-            @click="handleDelete(scope.row)"
+            @click="handleDelete(scope.row as SysAlertRule)"
             v-hasPermi="['monitor:alert:remove']"
           >
             {{ t('common.delete') }}

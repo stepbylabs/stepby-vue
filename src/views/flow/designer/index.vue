@@ -38,7 +38,13 @@
         <el-table-column :label="t('common.column.updateTime')" prop="updateTime" width="160" />
         <el-table-column :label="t('common.column.operation')" width="280" fixed="right">
           <template #default="{ row }">
-            <el-button v-hasPermi="['flow:definition:edit']" link type="primary" icon="Edit" @click="openEdit(row)">
+            <el-button
+              v-hasPermi="['flow:definition:edit']"
+              link
+              type="primary"
+              icon="Edit"
+              @click="openEdit(row as FlowDefinition)"
+            >
               {{ t('common.edit') }}
             </el-button>
             <el-button
@@ -48,11 +54,11 @@
               type="success"
               icon="Promotion"
               :loading="rowRunning.includes(row.flowId)"
-              @click="handlePublish(row)"
+              @click="handlePublish(row as FlowDefinition)"
             >
               {{ t('flowDef.publish') }}
             </el-button>
-            <el-button link icon="DocumentCopy" @click="openDiff(row)">
+            <el-button link icon="DocumentCopy" @click="openDiff(row as FlowDefinition)">
               {{ t('flowDef.diffVsLatest') }}
             </el-button>
             <el-button
@@ -60,7 +66,7 @@
               link
               type="warning"
               icon="Position"
-              @click="openGraphSubmit(row)"
+              @click="openGraphSubmit(row as FlowDefinition)"
             >
               {{ t('flowDef.submitTest') }}
             </el-button>
@@ -70,7 +76,7 @@
               type="danger"
               icon="Delete"
               :loading="rowRunning.includes(row.flowId)"
-              @click="handleRemove(row)"
+              @click="handleRemove(row as FlowDefinition)"
             >
               {{ t('common.delete') }}
             </el-button>

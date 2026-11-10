@@ -58,6 +58,14 @@ export interface EnabledOauthProvider {
   providerId: number
   providerCode: string
   providerName: string
+  /**
+   * 提供商类型（github / gitee / wecom / oidc …），登录页据此选图标。
+   *
+   * 与 `providerCode` 是两个字段：后者是管理员自定的唯一标识（可以是 `my-github`），
+   * 不能反推类型。b174 之前后端公开列表未下发本字段、前端却一直在读 ⇒ 恒 undefined、
+   * 所有第三方登录按钮都退化成同一个默认图标。
+   */
+  providerType: string
   /** 跳转授权 URL */
   authorizeUrl: string
   redirectUri: string

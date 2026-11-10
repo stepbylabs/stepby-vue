@@ -232,7 +232,7 @@
               link
               type="danger"
               icon="Delete"
-              @click="handleDelete(scope.row)"
+              @click="handleDelete(scope.row as SysTask)"
               v-hasPermi="['system:task:remove']"
             >
               {{ t('common.delete') }}

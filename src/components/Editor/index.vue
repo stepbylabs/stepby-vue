@@ -30,7 +30,7 @@
 import { QuillEditor } from '@vueup/vue-quill'
 import '@vueup/vue-quill/dist/vue-quill.snow.css'
 import type Quill from 'quill'
-import type { UploadInstance, UploadRequestOptions } from 'element-plus'
+import type { UploadRequestOptions } from 'element-plus'
 import request from '@/utils/request'
 import { isSessionExpiryError, uploadViaRequest } from '@/utils/uploadRequest'
 import modal from '@/plugins/modal'
@@ -40,7 +40,9 @@ import { getLanguage } from '@/i18n'
 
 const { t } = useI18n()
 const quillEditorRef = useTemplateRef<InstanceType<typeof QuillEditor>>('quillEditorRef')
-const uploadRef = useTemplateRef<UploadInstance>('uploadRef')
+// 这个 ref 挂在 `<el-upload>` 内的 `<i>` 上（点击热区），运行时是 DOM 元素而不是 Upload 实例：
+// 标成 UploadInstance 会让 `uploadRef.value?.click()` 在类型层"合法"地调一个不存在的方法。
+const uploadRef = useTemplateRef<HTMLElement>('uploadRef')
 // P3-4：将 quillInstance 类型从 any 收窄为 Quill | null，便于静态分析与重构
 let quillInstance: Quill | null = null
 

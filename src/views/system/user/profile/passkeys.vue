@@ -40,7 +40,7 @@
             link
             type="danger"
             :loading="deletingIds.includes(scope.row.credId)"
-            @click="handleDelete(scope.row)"
+            @click="handleDelete(scope.row as WebauthnCredentialVo)"
           >
             {{ t('profile.passkey.delete') }}
           </el-button>

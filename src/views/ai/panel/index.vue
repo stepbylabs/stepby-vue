@@ -172,7 +172,7 @@
         </el-table-column>
         <el-table-column :label="t('common.column.operation')" width="140" align="center">
           <template #default="scope">
-            <el-button link type="primary" :disabled="!scope.row.success" @click="replay(scope.row)">
+            <el-button link type="primary" :disabled="!scope.row.success" @click="replay(scope.row as HistoryItem)">
               {{ t('aiPanel.history.replay') }}
             </el-button>
             <el-button link type="danger" @click="removeHistory(scope.row.id)">

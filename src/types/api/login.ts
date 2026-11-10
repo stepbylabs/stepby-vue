@@ -11,6 +11,14 @@ export interface LoginInfoResult extends AjaxResult {
 export interface UserInfoResult extends AjaxResult {
   /** 用户信息 */
   user: SysUser
+  /**
+   * 主部门名称（`sys_dept.dept_name`；无部门 / 部门读取失败 ⇒ 缺省）
+   *
+   * 工作台「所属部门」的唯一数据来源。b174 之前后端从未下发本字段，而前端一直在读
+   * `userStore.deptName` ⇒ 有部门的用户也恒显示"未分配部门"（字段在类型/界面里都"存在"，
+   * 链路却断在契约上）。
+   */
+  deptName?: string
   /** 角色数据 */
   roles: string[]
   /** 权限数据 */

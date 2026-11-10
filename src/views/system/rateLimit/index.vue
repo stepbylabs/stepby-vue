@@ -110,7 +110,7 @@
               :loading="statusLoadingIds.includes(scope.row.id)"
               :active-value="true"
               :inactive-value="false"
-              @change="handleStatusChange(scope.row)"
+              @change="handleStatusChange(scope.row as SysRateLimit)"
             />
           </template>
         </el-table-column>
@@ -136,7 +136,7 @@
               link
               type="primary"
               icon="Edit"
-              @click="handleUpdate(scope.row)"
+              @click="handleUpdate(scope.row as SysRateLimit)"
               v-hasPermi="['system:rateLimit:edit']"
             >
               {{ t('rateLimit.buttons.edit') }}
@@ -145,7 +145,7 @@
               link
               type="primary"
               icon="Delete"
-              @click="handleDelete(scope.row)"
+              @click="handleDelete(scope.row as SysRateLimit)"
               v-hasPermi="['system:rateLimit:remove']"
             >
               {{ t('rateLimit.buttons.delete') }}

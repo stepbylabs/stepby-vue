@@ -133,7 +133,7 @@
             :aria-label="`${scope.row.providerName} ${t('oauth.enabled')}`"
             :model-value="scope.row.enabled === '1'"
             :disabled="toggleLoading !== 0 && toggleLoading !== scope.row.providerId"
-            @change="(val: string | number | boolean) => handleToggle(scope.row, val)"
+            @change="(val: string | number | boolean) => handleToggle(scope.row as OauthProvider, val)"
           />
         </template>
       </el-table-column>
@@ -154,7 +154,7 @@
             type="primary"
             icon="Edit"
             v-hasPermi="['system:oauth:provider:edit']"
-            @click="handleUpdate(scope.row)"
+            @click="handleUpdate(scope.row as OauthProvider)"
           >
             {{ t('oauth.edit') }}
           </el-button>
@@ -163,7 +163,7 @@
             type="primary"
             icon="Delete"
             v-hasPermi="['system:oauth:provider:remove']"
-            @click="handleDelete(scope.row)"
+            @click="handleDelete(scope.row as OauthProviderForm)"
           >
             {{ t('oauth.delete') }}
           </el-button>

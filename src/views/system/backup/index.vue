@@ -147,7 +147,7 @@
               icon="Download"
               :loading="downloadingIds.includes(scope.row.backupId)"
               :disabled="scope.row.status !== 'success' || restoring"
-              @click="handleDownload(scope.row)"
+              @click="handleDownload(scope.row as SysBackupLog)"
               v-hasPermi="['system:backup:download']"
             >
               {{ t('backup.btn.download') }}
@@ -162,7 +162,7 @@
                 scope.row.backupType === 'tenant_export' ||
                 (restoring && restoringId !== scope.row.backupId)
               "
-              @click="handleRestore(scope.row)"
+              @click="handleRestore(scope.row as SysBackupLog)"
               v-hasPermi="['system:backup:edit']"
             >
               {{ t('backup.btn.restore') }}
@@ -172,7 +172,7 @@
               type="danger"
               icon="Delete"
               :disabled="restoring"
-              @click="handleDelete(scope.row)"
+              @click="handleDelete(scope.row as SysBackupLog)"
               v-hasPermi="['system:backup:remove']"
             >
               {{ t('common.delete') }}

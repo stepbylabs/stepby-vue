@@ -1,7 +1,7 @@
 import defaultSettings from '@/settings'
 import { useDark, useToggle } from '@vueuse/core'
 import { applyDynamicTitle } from '@/utils/dynamicTitle'
-import { handleThemeStyle } from '@/utils/theme'
+import { handleThemeStyle, normalizeThemeColor } from '@/utils/theme'
 import cache from '@/plugins/cache'
 import { getItem, getJSON, setItem } from '@/utils/webStorage'
 import { LAYOUT_SETTING_KEY, persistLayoutSettings, type LayoutSettings } from '@/utils/layoutSnapshot'
@@ -133,7 +133,9 @@ const ALLOWED_SETTING_KEYS = new Set<keyof SettingsState>([
 const useSettingsStore = defineStore('settings', {
   state: (): SettingsState => ({
     title: '',
-    theme: storageSetting.theme || '#409EFF',
+    // theme 与 sideTheme 同为"存档值必须过值域"（b150 立给 sideTheme 的那条纪律的第二处：
+    // 存档是用户可改的外部输入，脏值算出的 NaN 色阶会让全站主色系整片失效）
+    theme: normalizeThemeColor(storageSetting.theme),
     // 批八十六 N-1：存档值必须过值域。`sideTheme` 最终写进 CSS 类名
     // （`Sidebar/index.vue` 的 `:class="sideTheme"`），一个被注入的怪串等于往 DOM 里
     // 塞一个未知类；不在合法集合内一律回落出厂缺省（fail-safe：宁可不换肤）。
@@ -183,17 +185,22 @@ const useSettingsStore = defineStore('settings', {
           this.setUserSideTheme(value)
           return
         }
-        // 经 ALLOWED_SETTING_KEYS 白名单收窄后，key 必然是 SettingsState 的已知属性，
-        // 用类型化索引赋值去除 `as any`，保留类型安全与响应式更新
-        // 经 ALLOWED_SETTING_KEYS 白名单收窄后，key 必然是 SettingsState 的已知属性。
-        // 联合 key 的索引赋值在 TS 中目标类型会被推断为 never，故先桥接到
-        // Record<keyof SettingsState, unknown> 再赋值（value 为 unknown，类型安全，无需 as any）。
-        ;(this as SettingsState as Record<keyof SettingsState, unknown>)[k] = value
-        // P2 修复：主色变更时实时应用主题样式（修复此前快捷键改主题"换色不全"）。
-        // sideTheme 不在此列——它在上面走专用通道并已 return，`setUserSideTheme`
-        // 自己负责重涂，这里再判一次就是"同一件事两处各写一份"。
         if (k === 'theme') {
+          // 主色的**写点收口**：EP 色板「清空」emit `null`，任何入口（色板 / 快捷键 /
+          // 未来的平台下发）都不得把 null 写进 store——`hexToRgb` 会对它算出 NaN 色阶
+          // 并持久化 null（单一实现见 utils/theme.ts::normalizeThemeColor）。
+          this.theme = normalizeThemeColor(typeof value === 'string' ? value : null)
+          // P2 修复：主色变更时实时应用主题样式（修复此前快捷键改主题"换色不全"）。
+          // sideTheme 不在此列——它在上面走专用通道并已 return，`setUserSideTheme`
+          // 自己负责重涂，这里再判一次就是"同一件事两处各写一份"。
           handleThemeStyle(this.theme)
+        } else {
+          // 经 ALLOWED_SETTING_KEYS 白名单收窄后，key 必然是 SettingsState 的已知属性，
+          // 用类型化索引赋值去除 `as any`，保留类型安全与响应式更新
+          // 经 ALLOWED_SETTING_KEYS 白名单收窄后，key 必然是 SettingsState 的已知属性。
+          // 联合 key 的索引赋值在 TS 中目标类型会被推断为 never，故先桥接到
+          // Record<keyof SettingsState, unknown> 再赋值（value 为 unknown，类型安全，无需 as any）。
+          ;(this as SettingsState as Record<keyof SettingsState, unknown>)[k] = value
         }
         // P2 修复：写回 localStorage，保证刷新后不丢失（与 Settings 抽屉 saveSetting 行为一致）
         this.persistLayoutSetting()

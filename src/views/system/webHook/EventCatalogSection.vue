@@ -46,7 +46,7 @@
             v-if="checkPermi(['system:webhook:event:edit'])"
             :model-value="scope.row.enabled === '1'"
             :loading="eventEnabledLoadingId === scope.row.id"
-            @change="(val: string | number | boolean) => handleEventEnabledChange(scope.row, val)"
+            @change="(val: string | number | boolean) => handleEventEnabledChange(scope.row as WebhookEventVo, val)"
           />
           <el-tag v-else :type="scope.row.enabled === '1' ? 'success' : 'info'" size="small">
             {{ scope.row.enabled === '1' ? t('common.enabled') : t('common.disabled') }}

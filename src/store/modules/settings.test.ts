@@ -71,7 +71,12 @@ const { applyDynamicTitle, handleThemeStyle, cacheMock, matchMediaMock } = vi.ho
 })
 
 vi.mock('@/utils/dynamicTitle', () => ({ applyDynamicTitle }))
-vi.mock('@/utils/theme', () => ({ handleThemeStyle }))
+// handleThemeStyle 保持可断言；normalizeThemeColor / DEFAULT_PRIMARY_COLOR 走**真实实现**——
+// 它们是写点收口的判据对象，mock 掉就等于让「清空/脏存档必须回落」这条用例失去约束（做空断言）。
+vi.mock('@/utils/theme', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/theme')>()
+  return { ...actual, handleThemeStyle }
+})
 vi.mock('@/plugins/cache', () => ({ default: cacheMock }))
 // b150：persistLayoutSetting 现在经 `utils/layoutSnapshot` → `utils/persistResult` 这条唯一出口，
 // 写不进时由出口取文案并经 errorHub 留痕。这里接管两者，避免把整套 i18n/element-plus 拉进本文件
@@ -174,6 +179,21 @@ describe('store/modules/settings', () => {
     expect(handleThemeStyle).toHaveBeenCalledWith('#123456')
     const persisted = JSON.parse(cacheMock.local._store['layout-setting'])
     expect(persisted.theme).toBe('#123456')
+  })
+
+  it('色板「清空」经 changeSetting 也必须回落出厂主色（null 不得进 store / 存档）', async () => {
+    const store = await loadSettingsStore()
+    handleThemeStyle.mockClear()
+    store.changeSetting({ key: 'theme', value: null })
+    expect(store.theme).toBe('#409EFF')
+    expect(handleThemeStyle).toHaveBeenCalledWith('#409EFF')
+    expect(persistedLayout().theme, '存档里不得留下 null').toBe('#409EFF')
+  })
+
+  it('脏存档的 theme 在加载时回落：非 #rrggbb / #rgb 的串不得进 store', async () => {
+    localStorage.setItem('layout-setting', JSON.stringify({ theme: 'javascript:alert(1)' }))
+    const store = await loadSettingsStore()
+    expect(store.theme).toBe('#409EFF')
   })
 
   it('changeSetting on a non-theme key does not call handleThemeStyle but still persists', async () => {

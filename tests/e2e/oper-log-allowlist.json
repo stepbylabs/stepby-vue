@@ -582,6 +582,20 @@
     },
     {
       "method": "POST",
+      "url": "^/tool/recording/\\d+/replay$",
+      "error": "^HTTP 409$",
+      "msg": "^该录制已有回放正在运行（运行 #\\d+），请等它结束或查看其结论后再试$",
+      "why": "F158 ⑲ 同录制并发守卫负路径（b172 落地、b174 收进 write_guard 原子窗口）：首发回放 running 期间第二发 POST /tool/recording/{id}/replay 必须 409 且消息点名运行号；用例先把 running 窗口拉宽再故意发第二次断言 409，随后等首发终态。msg 锚完整中文句（运行号动态），写宽了会把该端点任何 409 都算成设计内。"
+    },
+    {
+      "method": "PUT",
+      "url": "^/system/profile/pref$",
+      "error": "^HTTP 404$",
+      "msg": "^录制不存在$",
+      "why": "F158 ⑰-d 采集开关自动摘除负路径（b171）：装备采集后 API 删掉该录制，下一次真实业务写（PUT /system/profile/pref 带 X-Record-Into 指向已删录制）经 middleware/op_recording.rs 的采集边界返回 404「录制不存在」，前端响应侧守卫据此自动摘除徽标（不等用户手动停）。msg 只锚「录制不存在」这一条具体理由——该端点其它 404 不算设计内。"
+    },
+    {
+      "method": "POST",
       "url": "^/system/backup$",
       "error": "^HTTP 400$",
       "msg": "^备份操作过于频繁，请稍后再试$",

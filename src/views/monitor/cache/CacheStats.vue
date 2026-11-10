@@ -102,7 +102,7 @@
                 type="primary"
                 icon="Delete"
                 :aria-label="t('common.delete')"
-                @click="handleClearHotKey(scope.row)"
+                @click="handleClearHotKey(scope.row as HotKey)"
               ></el-button>
             </template>
           </el-table-column>

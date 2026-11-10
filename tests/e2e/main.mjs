@@ -21940,7 +21940,9 @@ async function testFeature158(page) {
       // 404 到达后徽标必须自动消失（响应侧守卫），给 UI 一点反应时间再轮询检查
       let badgeGoneAfter404 = false
       for (let i = 0; i < 12 && !badgeGoneAfter404; i += 1) {
-        badgeGoneAfter404 = !(await indicator.isVisible().catch(() => true))
+        // 读不到可见性（detach / 导航中）不得当成「已经消失」：null ⇒ 尚未证伪，继续轮询
+        const visibleNow = await indicator.isVisible().catch(() => null)
+        badgeGoneAfter404 = visibleNow === false
         if (!badgeGoneAfter404) await sleep(300)
       }
       capD = !!badgeOn3 && delR3.body?.code === 200 && !!putResp2 && putResp2.status() === 404 && badgeGoneAfter404
@@ -21954,7 +21956,7 @@ async function testFeature158(page) {
         if (prefNow?.data && prefNow.data.emailNotify !== origEmailNotify) {
           await fetch(`${CONFIG.backendUrl}/system/profile/pref`, {
             method: 'PUT',
-            headers: auth,
+            headers: jsonHeaders,
             body: JSON.stringify({ ...prefNow.data, emailNotify: origEmailNotify })
           }).catch(() => null)
         }

@@ -31,13 +31,13 @@
       <el-table-column :label="t('common.column.remark')" prop="remark" min-width="140" show-overflow-tooltip />
       <el-table-column :label="t('common.column.operation')" width="220" fixed="right">
         <template #default="{ row }">
-          <el-button v-if="canEdit" link type="primary" icon="Edit" @click="openEdit(row)">
+          <el-button v-if="canEdit" link type="primary" icon="Edit" @click="openEdit(row as ReportDataset)">
             {{ t('common.edit') }}
           </el-button>
-          <el-button v-if="canEdit" link type="success" icon="VideoPlay" @click="openPreview(row)">
+          <el-button v-if="canEdit" link type="success" icon="VideoPlay" @click="openPreview(row as ReportDataset)">
             {{ t('rp.preview') }}
           </el-button>
-          <el-button v-if="canEdit" link type="danger" icon="Delete" @click="handleDelete(row)">
+          <el-button v-if="canEdit" link type="danger" icon="Delete" @click="handleDelete(row as ReportDataset)">
             {{ t('common.delete') }}
           </el-button>
         </template>

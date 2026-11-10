@@ -79,7 +79,13 @@
         </el-table-column>
         <el-table-column :label="t('common.column.operation')" width="150" align="center" fixed="right">
           <template #default="{ row }">
-            <el-button v-hasPermi="['system:scimgroup:edit']" link type="primary" icon="Edit" @click="openEdit(row)">
+            <el-button
+              v-hasPermi="['system:scimgroup:edit']"
+              link
+              type="primary"
+              icon="Edit"
+              @click="openEdit(row as ScimGroupAdminRow)"
+            >
               {{ t('common.edit') }}
             </el-button>
             <el-button
@@ -87,7 +93,7 @@
               link
               type="danger"
               icon="Delete"
-              @click="handleDelete(row)"
+              @click="handleDelete(row as ScimGroupAdminRow)"
             >
               {{ t('common.delete') }}
             </el-button>

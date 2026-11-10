@@ -116,13 +116,14 @@
             class-name="small-padding fixed-width"
           >
             <template #default="scope">
+              <!-- :data 是 string[]，EP 仍把 row 松类型化为 DefaultRow；运行时 row 即键字符串 -->
               <el-button
                 v-hasPermi="['monitor:cache:clearKey']"
                 link
                 type="primary"
                 icon="Delete"
                 :aria-label="t('common.delete')"
-                @click.stop="handleClearCacheKey(scope.row)"
+                @click.stop="handleClearCacheKey(scope.row as unknown as string)"
               ></el-button>
             </template>
           </el-table-column>
