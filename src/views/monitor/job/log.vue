@@ -98,7 +98,7 @@
         ref="jobLogTableRef"
         v-loading="loading"
         :data="jobLogList"
-        :row-key="(row: SysJobLog) => row.jobLogId"
+        :row-key="(row: SysJobLog) => String(row.jobLogId)"
         @selection-change="handleSelectionChange"
         :default-sort="sortArrow"
         @sort-change="handleSortChange"

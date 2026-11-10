@@ -167,7 +167,7 @@
         ref="tableRef"
         v-loading="loading"
         :data="dataList"
-        :row-key="(row: SysFrontendError) => row.id"
+        :row-key="(row: SysFrontendError) => String(row.id)"
         @selection-change="handleSelectionChange"
         @sort-change="handleSortChange"
         :default-sort="sortArrow"

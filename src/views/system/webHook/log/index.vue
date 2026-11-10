@@ -96,7 +96,7 @@
         ref="logTableRef"
         v-loading="loading"
         :data="logList"
-        :row-key="(row: SysWebHookLog) => row.id"
+        :row-key="(row: SysWebHookLog) => String(row.id)"
         @selection-change="handleSelectionChange"
         :default-sort="sortArrow"
         @sort-change="handleSortChange"

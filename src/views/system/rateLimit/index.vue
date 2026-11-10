@@ -75,7 +75,7 @@
         v-else
         v-loading="loading"
         :data="dataList"
-        :row-key="(row: SysRateLimit) => row.id"
+        :row-key="(row: SysRateLimit) => String(row.id)"
         @selection-change="handleSelectionChange"
       >
         <el-table-column type="selection" width="55" align="center" />

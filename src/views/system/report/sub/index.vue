@@ -66,7 +66,7 @@
     <el-table
       v-loading="loading"
       :data="dataList"
-      :row-key="(row: SysReportSub) => row.subId"
+      :row-key="(row: SysReportSub) => String(row.subId)"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />

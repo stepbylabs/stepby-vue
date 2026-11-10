@@ -76,7 +76,7 @@
     <el-table
       v-loading="loading"
       :data="dataList"
-      :row-key="(row: OauthProvider) => row.providerId"
+      :row-key="(row: OauthProvider) => String(row.providerId)"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />

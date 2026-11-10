@@ -97,7 +97,7 @@
         v-loading="loading || restoring"
         :element-loading-text="t('backup.tip.restoring')"
         :data="dataList"
-        :row-key="(row: SysBackupLog) => row.backupId"
+        :row-key="(row: SysBackupLog) => String(row.backupId)"
         @selection-change="handleSelectionChange"
       >
         <el-table-column type="selection" width="55" align="center" />

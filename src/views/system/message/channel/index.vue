@@ -66,7 +66,7 @@
     <el-table
       v-loading="loading"
       :data="dataList"
-      :row-key="(row: SysMsgChannel) => row.channelId"
+      :row-key="(row: SysMsgChannel) => String(row.channelId)"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />

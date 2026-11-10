@@ -103,7 +103,7 @@
         ref="roleTableRef"
         v-loading="loading"
         :data="dataList"
-        :row-key="(row: SysRole) => row.roleId"
+        :row-key="(row: SysRole) => String(row.roleId)"
         @selection-change="handleSelectionChange"
         @sort-change="handleSortChange"
         :default-sort="sortArrow"

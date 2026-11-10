@@ -1,6 +1,8 @@
 import type { App, Component } from 'vue'
 import {
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   Back,
   Bell,
@@ -57,6 +59,7 @@ import {
   Odometer,
   OfficeBuilding,
   Operation,
+  PictureFilled,
   PieChart,
   Plus,
   Pointer,
@@ -85,6 +88,7 @@ import {
   TrendCharts,
   Unlock,
   Upload,
+  UploadFilled,
   User,
   UserFilled,
   VideoCamera,
@@ -116,6 +120,8 @@ import {
  */
 export const elementIcons: Record<string, Component> = {
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   Back,
   Bell,
@@ -172,6 +178,7 @@ export const elementIcons: Record<string, Component> = {
   Odometer,
   OfficeBuilding,
   Operation,
+  PictureFilled,
   PieChart,
   Plus,
   Pointer,
@@ -200,6 +207,7 @@ export const elementIcons: Record<string, Component> = {
   TrendCharts,
   Unlock,
   Upload,
+  UploadFilled,
   User,
   UserFilled,
   VideoCamera,

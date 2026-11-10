@@ -120,7 +120,8 @@
           <el-tree-select
             v-model="info.parentMenuId"
             :data="menuOptions"
-            :props="{ value: 'menuId', label: 'menuName', children: 'children' }"
+            :props="{ label: 'menuName', children: 'children' }"
+            value-key="menuId"
             :placeholder="t('gen.genInfo.phParentMenu')"
             :loading="menuTreeLoading"
             check-strictly
@@ -301,9 +302,11 @@
 const { t } = useI18n()
 import { listMenu } from '@/api/system/menu'
 import { handleTree } from '@/utils/stepby'
+import type { GenTable, GenTableColumn } from '@/types/api/tool/gen'
+import type { SysMenu } from '@/types/api/system/menu'
 
-const subColumns = ref([])
-const menuOptions = ref([])
+const subColumns = ref<GenTableColumn[]>([])
+const menuOptions = ref<SysMenu[]>([])
 const menuTreeLoading = ref(false)
 const menuTreeError = ref(false)
 
@@ -316,7 +319,7 @@ const props = defineProps({
     default: null
   },
   tables: {
-    type: Array,
+    type: Array as PropType<GenTable[]>,
     default: null
   }
 })

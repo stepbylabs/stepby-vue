@@ -76,7 +76,6 @@
 </template>
 
 <script setup lang="ts">
-/* eslint-disable vue/no-mutating-props */
 import cache from '@/plugins/cache'
 import { printTable, type PrintColumn } from '@/utils/printTable'
 import { reportPersistUnavailable, reportPersistWrite } from '@/utils/persistResult'
@@ -147,8 +146,8 @@ const props = defineProps({
 
 const emits = defineEmits(['update:showSearch', 'queryTable', 'print'])
 
-// 显隐数据
-const value = ref<number[]>([])
+// 显隐数据（el-transfer 的 key 是 `string | number`，这里如实跟随，不窄化成 number）
+const value = ref<Array<string | number>>([])
 // 是否显示弹出层
 const open = ref(false)
 
@@ -171,11 +170,12 @@ const isIndeterminate = computed(() =>
     ? props.columns.some((col: TableShowColumns) => col.visible) && !isChecked.value
     : Object.values(props.columns).some((col) => (col as TableShowColumns).visible) && !isChecked.value
 )
-const transferData = computed(() =>
-  Array.isArray(props.columns)
-    ? props.columns.map((item: TableShowColumns, index: number) => ({ key: index, label: item.label }))
-    : Object.keys(props.columns).map((key, index) => ({ key: index, label: props.columns[key].label }))
-)
+const transferData = computed(() => {
+  const columns = props.columns as ColumnsProp
+  return Array.isArray(columns)
+    ? columns.map((item: TableColumnItem, index: number) => ({ key: index, label: item.label }))
+    : Object.keys(columns).map((key, index) => ({ key: index, label: columns[key].label }))
+})
 
 // 搜索切换：动画由父组件的 <Transition name="expand-fade"> 接管
 function toggleSearch(): void {
@@ -215,20 +215,22 @@ function handlePrint(): void {
   printTable({
     title: props.printTitle || document.title,
     columns: printColumns,
-    data: props.printData
+    // 运行时声明只能给出 `unknown[]`；printTable 只按列 prop 取字段，无法在这里得到逐行形状
+    data: props.printData as Record<string, unknown>[]
   })
 }
 
 // 右侧列表元素变化
-function dataChange(data: number[]): void {
-  if (Array.isArray(props.columns)) {
-    for (const item in props.columns) {
-      const key = props.columns[item].key
-      props.columns[item].visible = !data.includes(parseInt(key))
+function dataChange(data: Array<string | number>): void {
+  const columns = props.columns as ColumnsProp
+  if (Array.isArray(columns)) {
+    for (const item in columns) {
+      const key = columns[item].key
+      columns[item].visible = !data.includes(parseInt(String(key)))
     }
   } else {
-    Object.keys(props.columns).forEach((key, index) => {
-      props.columns[key].visible = !data.includes(index)
+    Object.keys(columns).forEach((key, index) => {
+      columns[key].visible = !data.includes(index)
     })
   }
   saveStorage()
@@ -262,31 +264,32 @@ if (props.storageKey) {
 }
 if (props.showColumnsType === 'transfer') {
   // transfer穿梭显隐列初始默认隐藏列
-  if (Array.isArray(props.columns)) {
-    for (const item in props.columns) {
-      if (props.columns[item].visible === false) {
+  const columns = props.columns as ColumnsProp
+  if (Array.isArray(columns)) {
+    for (const item in columns) {
+      if (columns[item].visible === false) {
         value.value.push(parseInt(item))
       }
     }
   } else {
-    Object.keys(props.columns).forEach((key, index) => {
-      if (props.columns[key].visible === false) {
+    Object.keys(columns).forEach((key, index) => {
+      if (columns[key].visible === false) {
         value.value.push(index)
       }
     })
   }
 }
 
-// 单勾选
-function checkboxChange(event: boolean, key: string): void {
+// 单勾选（key 由模板 v-for 给出：数组列是下标 number、对象列是键名 string）
+function checkboxChange(event: boolean, key: string | number): void {
   const columns = props.columns as ColumnsProp
   if (Array.isArray(columns)) {
-    const col = columns.filter((item: TableColumnItem) => String(item.key) === key)[0]
+    const col = columns.filter((item: TableColumnItem) => String(item.key) === String(key))[0]
     if (col) {
       col.visible = event
     }
   } else {
-    columns[key].visible = event
+    columns[String(key)].visible = event
   }
   saveStorage()
 }
@@ -306,13 +309,14 @@ function toggleCheckAll(): void {
 function saveStorage(): boolean {
   if (!props.storageKey) return true
   const state: { [key: string]: boolean } = {}
-  if (Array.isArray(props.columns)) {
-    props.columns.forEach((col: TableShowColumns, index: number) => {
+  const columns = props.columns as ColumnsProp
+  if (Array.isArray(columns)) {
+    columns.forEach((col: TableShowColumns, index: number) => {
       state[index] = col.visible
     })
   } else {
-    Object.keys(props.columns).forEach((key) => {
-      state[key] = props.columns[key].visible
+    Object.keys(columns).forEach((key) => {
+      state[key] = columns[key].visible
     })
   }
   // 勾选本身是当场生效的界面态，保留给用户；这里消费的是"下次访问还记不记得"这个承诺（b126 ⑤）：

@@ -107,7 +107,7 @@
         v-else
         v-loading="loading"
         :data="dataList"
-        :row-key="(row: SysDictType) => row.dictId"
+        :row-key="(row: SysDictType) => String(row.dictId)"
         @selection-change="handleSelectionChange"
       >
         <el-table-column type="selection" width="55" align="center" />

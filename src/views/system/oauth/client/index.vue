@@ -78,7 +78,7 @@
     <el-table
       v-loading="loading"
       :data="dataList"
-      :row-key="(row: SsoClient) => row.ssoClientId"
+      :row-key="(row: SsoClient) => String(row.ssoClientId)"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />

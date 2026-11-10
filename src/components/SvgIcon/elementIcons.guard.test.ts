@@ -60,6 +60,23 @@ export interface IconScan {
 }
 
 const TAG_RE = /<([A-Z][A-Za-z0-9]*)(?=[\s/>])/g
+/**
+ * kebab-case 模板标签（`<arrow-left />`）。
+ *
+ * b175 立案：本守卫原先只认 PascalCase，于是 `TagsView` 里两个滚动箭头
+ * `<arrow-left />` / `<arrow-right />` 从未进入采集面——它们是未登记图标，
+ * 运行时是**空白图标**，而门禁一直是绿的（"扫不到"与"干净"同形）。
+ * 转换后仍只与真实导出比对：`<el-button>`→`ElButton`、`<scroll-pane>`→`ScrollPane`
+ * 都不是图标导出，不会被误算。
+ */
+const KEBAB_TAG_RE = /<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)(?=[\s/>])/g
+
+function pascalCase(name: string): string {
+  return name
+    .split('-')
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : part))
+    .join('')
+}
 const ATTR_RE = /(?:^|\s)(?:icon|prefix-icon|suffix-icon)="([A-Z][A-Za-z0-9]*)"/g
 const SCRIPT_RE = /\b(?:icon|titleIcon)\s*:\s*'([A-Z][A-Za-z0-9]*)'/g
 
@@ -73,6 +90,10 @@ export function scanIconNames(src: string): IconScan {
   if (region) {
     for (const m of region.code.matchAll(TAG_RE)) {
       if (ICON_EXPORTS.has(m[1])) out.tags.push(m[1])
+    }
+    for (const m of region.code.matchAll(KEBAB_TAG_RE)) {
+      const name = pascalCase(m[1])
+      if (ICON_EXPORTS.has(name)) out.tags.push(name)
     }
     for (const m of region.code.matchAll(ATTR_RE)) {
       out.attrs.push(m[1])
@@ -135,7 +156,19 @@ describe('Element Plus 图标注册表与使用面对账', () => {
     expect(real.tsCount).toBeGreaterThan(250)
     expect(real.names.size).toBeGreaterThanOrEqual(80)
     // must-hit：这些是真实消费面，任何一个缺席都说明扫描逻辑坏了
-    for (const name of ['Folder', 'Document', 'Refresh', 'Grid', 'Search']) {
+    // `ArrowLeft`/`ArrowRight` 只有 kebab-case 用法（TagsView 的滚动箭头），少一只就证明采集面退回旧形状；
+    // `PictureFilled`/`UploadFilled` 同理（ImagePreview / ExcelImportDialog），登记前它们一直是空白图标
+    for (const name of [
+      'Folder',
+      'Document',
+      'Refresh',
+      'Grid',
+      'Search',
+      'ArrowLeft',
+      'ArrowRight',
+      'PictureFilled',
+      'UploadFilled'
+    ]) {
       expect(real.names.has(name), `采集面缺少 ${name}`).toBe(true)
     }
   })
@@ -181,6 +214,11 @@ describe('Element Plus 图标注册表与使用面对账', () => {
     expect(scanIconNames(sfc('<el-button :icon="Refresh" />')).attrs).toEqual([])
     expect(scanIconNames(sfc('<el-button icon="refresh" />')).attrs).toEqual([])
     expect(scanIconNames(sfc('<el-button icon="Refrehs" />')).unknownAttrs).toEqual(['Refrehs'])
+    // kebab-case 标签：图标名会被解析成 PascalCase，非图标（El* / 普通组件）不误算
+    expect(scanIconNames(sfc('<div><arrow-left /></div>')).tags).toEqual(['ArrowLeft'])
+    expect(scanIconNames(sfc('<div><refresh-right /></div>')).tags).toEqual(['RefreshRight'])
+    expect(scanIconNames(sfc('<div><el-icon /></div>')).tags).toEqual([])
+    expect(scanIconNames(sfc('<div><scroll-pane /></div>')).tags).toEqual([])
     expect(scanScriptIconNames("const a = { icon: 'Grid' }")).toEqual(['Grid'])
     expect(scanScriptIconNames("const a = { icon: 'dashboard' }")).toEqual([])
     expect(scanScriptIconNames("// icon: 'Grid'\nconst a = 1")).toEqual([])

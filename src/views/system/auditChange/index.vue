@@ -83,7 +83,7 @@
     <el-table
       v-loading="loading"
       :data="dataList"
-      :row-key="(row: SysAuditChange) => row.id"
+      :row-key="(row: SysAuditChange) => String(row.id)"
       :default-sort="sortArrow"
       @sort-change="handleSortChange"
     >

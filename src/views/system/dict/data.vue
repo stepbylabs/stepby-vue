@@ -79,7 +79,7 @@
     <el-table
       v-loading="loading"
       :data="dataList"
-      :row-key="(row: SysDictData) => row.dictCode"
+      :row-key="(row: SysDictData) => String(row.dictCode)"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />

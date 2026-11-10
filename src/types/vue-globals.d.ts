@@ -88,6 +88,8 @@ declare module 'vue' {
    */
   interface GlobalComponents {
     ArrowDown: typeof import('@element-plus/icons-vue').ArrowDown
+    ArrowLeft: typeof import('@element-plus/icons-vue').ArrowLeft
+    ArrowRight: typeof import('@element-plus/icons-vue').ArrowRight
     ArrowUp: typeof import('@element-plus/icons-vue').ArrowUp
     Back: typeof import('@element-plus/icons-vue').Back
     Bell: typeof import('@element-plus/icons-vue').Bell
@@ -144,6 +146,7 @@ declare module 'vue' {
     Odometer: typeof import('@element-plus/icons-vue').Odometer
     OfficeBuilding: typeof import('@element-plus/icons-vue').OfficeBuilding
     Operation: typeof import('@element-plus/icons-vue').Operation
+    PictureFilled: typeof import('@element-plus/icons-vue').PictureFilled
     PieChart: typeof import('@element-plus/icons-vue').PieChart
     Plus: typeof import('@element-plus/icons-vue').Plus
     Pointer: typeof import('@element-plus/icons-vue').Pointer
@@ -172,6 +175,7 @@ declare module 'vue' {
     TrendCharts: typeof import('@element-plus/icons-vue').TrendCharts
     Unlock: typeof import('@element-plus/icons-vue').Unlock
     Upload: typeof import('@element-plus/icons-vue').Upload
+    UploadFilled: typeof import('@element-plus/icons-vue').UploadFilled
     User: typeof import('@element-plus/icons-vue').User
     UserFilled: typeof import('@element-plus/icons-vue').UserFilled
     VideoCamera

@@ -59,8 +59,8 @@ defineProps<{
   visible: boolean
   left: number
   top: number
-  selectedTag: View | Record<string, never>
-  isAffixFn: (tag: View | Record<string, never>) => boolean
+  selectedTag: View
+  isAffixFn: (tag: View) => boolean
   isFirstFn: () => boolean
   isLastFn: () => boolean
 }>()

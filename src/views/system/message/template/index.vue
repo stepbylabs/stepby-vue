@@ -76,7 +76,7 @@
     <el-table
       v-loading="loading"
       :data="dataList"
-      :row-key="(row: SysMsgTemplate) => row.templateId"
+      :row-key="(row: SysMsgTemplate) => String(row.templateId)"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />

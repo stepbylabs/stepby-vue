@@ -115,8 +115,8 @@ function handleSelectionChange(selection: SysRole[]) {
 }
 
 /** 保存选中的数据编号 */
-function getRowKey(row: SysRole): number {
-  return row.roleId!
+function getRowKey(row: SysRole): string {
+  return String(row.roleId!)
 }
 
 // 检查角色状态

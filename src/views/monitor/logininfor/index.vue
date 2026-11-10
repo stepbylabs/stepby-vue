@@ -122,7 +122,7 @@
             ref="logininforRef"
             v-loading="loading"
             :data="logininforList"
-            :row-key="(row: SysLogininfor) => row.infoId"
+            :row-key="(row: SysLogininfor) => String(row.infoId)"
             @selection-change="onSelectionChange"
             :default-sort="sortArrow"
             @sort-change="handleSortChange"

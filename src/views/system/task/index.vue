@@ -81,7 +81,7 @@
         ref="taskTableRef"
         v-loading="loading"
         :data="taskList"
-        :row-key="(row: SysTask) => row.taskId"
+        :row-key="(row: SysTask) => String(row.taskId)"
         @selection-change="handleSelectionChange"
         @sort-change="handleSortChange"
         :default-sort="sortArrow"

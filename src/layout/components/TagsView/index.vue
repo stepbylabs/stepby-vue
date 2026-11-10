@@ -44,8 +44,8 @@
           @dragend="onDragEnd"
         >
           <svg-icon
-            v-if="tagsIcon && tag.meta && tag.meta.icon && tag.meta.icon !== '#'"
-            :icon-class="tag.meta.icon"
+            v-if="tagsIcon && tagIcon(tag)"
+            :icon-class="tagIcon(tag)"
             style="margin-right: 3px"
             aria-hidden="true"
           />
@@ -159,6 +159,8 @@
 
 <script setup lang="ts">
 import type { View } from '@/store/modules/tagsView'
+import type { AppRouteRecord } from '@/types/api/menu'
+import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import ScrollPane from './ScrollPane.vue'
 import ContextMenu from './ContextMenu.vue'
 import useTagsViewDrag from './useTagsViewDrag'
@@ -176,7 +178,7 @@ import { isImeComposing } from '@/utils/keyboard'
 const visible = ref<boolean>(false)
 const top = ref<number>(0)
 const left = ref<number>(0)
-const selectedTag = ref<View | Record<string, never>>({})
+const selectedTag = ref<View>({ path: '', meta: {} })
 const affixTags = ref<View[]>([])
 const scrollPaneRef = useTemplateRef<InstanceType<typeof ScrollPane>>('scrollPaneRef')
 const canScrollLeft = ref<boolean>(false)
@@ -247,12 +249,16 @@ function handleKeyDown(event: KeyboardEvent): void {
   }
 }
 
-function isActive(r: View | Record<string, never>): boolean {
+function isActive(r: View): boolean {
   // b131：标签身份 = path（与 store 的 viewKey、AppMain 的组件 key 同一口径）。
   // 原先比较 fullPath —— 筛选写回 URL 后 fullPath 与标签保存的值不同，当前页标签会失去高亮，
   // 同时搜索会不断新增同名标签（身份包含 query 的直接后果）。
-  const view = r as View
-  return !!view.path && view.path === route.path
+  return !!r.path && r.path === route.path
+}
+
+function tagIcon(tag: View): string {
+  const icon = tag.meta?.icon
+  return typeof icon === 'string' && icon !== '#' ? icon : ''
 }
 
 function tagActiveStyle(tag: View): Record<string, string> {
@@ -263,8 +269,8 @@ function tagActiveStyle(tag: View): Record<string, string> {
   }
 }
 
-function isAffix(tag: View | Record<string, never>): boolean {
-  return !!(tag && (tag as View).meta && (tag as View).meta.affix)
+function isAffix(tag: View): boolean {
+  return !!tag?.meta?.affix
 }
 
 function isFirstView(): boolean {
@@ -285,27 +291,42 @@ function isLastView(): boolean {
   }
 }
 
-function filterAffixTags(routes: View[], basePath = ''): View[] {
+function filterAffixTags(routes: AppRouteRecord[], basePath = ''): View[] {
   const tags: View[] = []
   routes.forEach((route) => {
-    if (route.meta && route.meta.affix) {
+    if (route.meta?.affix) {
       const tagPath = getNormalPath(basePath + '/' + route.path)
       tags.push({
         fullPath: tagPath,
         path: tagPath,
-        name: route.name,
-        meta: { ...route.meta }
+        name: typeof route.name === 'string' ? route.name : undefined,
+        meta: { ...route.meta } as View['meta']
       })
     }
-    const routeChildren = (route as View & { children?: View[] }).children
-    if (routeChildren) {
-      const tempTags = filterAffixTags(routeChildren, route.path)
+    if (route.children) {
+      const tempTags = filterAffixTags(route.children, route.path)
       if (tempTags.length >= 1) {
         tags.push(...tempTags)
       }
     }
   })
   return tags
+}
+
+/**
+ * 路由记录 → 标签条目。直接把 `RouteLocationNormalizedLoaded` 当 `View` 传是类型层不允许的
+ * （`name` 可能是 symbol、`meta` 不是标签侧声明的形状），转换器顺带把 `matched` 原样带过去：
+ * `viewKeepAliveName` 靠它解析 keep-alive 身份，丢了就等于把 b151 修好的缓存链路重新弄断。
+ */
+function toView(r: RouteLocationNormalizedLoaded): View {
+  return {
+    path: r.path,
+    fullPath: r.fullPath,
+    name: typeof r.name === 'string' ? r.name : undefined,
+    query: r.query,
+    meta: r.meta as View['meta'],
+    matched: r.matched
+  }
 }
 
 function initTags(): void {
@@ -324,7 +345,7 @@ function initTags(): void {
 function addTags(): void {
   const { name } = route
   if (name) {
-    useTagsViewStore().addView(route)
+    useTagsViewStore().addView(toView(route))
   }
 }
 
@@ -334,7 +355,7 @@ function moveToCurrentTag(): void {
       if (r.path === route.path) {
         scrollPaneRef.value?.moveToTarget(r)
         if (r.fullPath !== route.fullPath) {
-          useTagsViewStore().updateVisitedView(route)
+          useTagsViewStore().updateVisitedView(toView(route))
         }
       }
     }
@@ -413,7 +434,7 @@ function handleDropdownCommand(command: string): void {
 function refreshSelectedTag(view: View): void {
   tab.refreshPage(view).catch(() => {})
   if (route.meta.link) {
-    useTagsViewStore().delIframeView(route)
+    useTagsViewStore().delIframeView(toView(route))
   }
 }
 

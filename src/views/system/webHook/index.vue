@@ -115,7 +115,7 @@
     <el-table
       v-loading="loading"
       :data="dataList"
-      :row-key="(row: SysWebHook) => row.id"
+      :row-key="(row: SysWebHook) => String(row.id)"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />

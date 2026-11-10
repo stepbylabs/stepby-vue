@@ -84,7 +84,7 @@
     <el-table
       v-loading="loading"
       :data="dataList"
-      :row-key="(row: SysAlertRule) => row.id"
+      :row-key="(row: SysAlertRule) => String(row.id)"
       @selection-change="handleSelectionChange"
       :default-sort="sortArrow"
       @sort-change="handleSortChange"

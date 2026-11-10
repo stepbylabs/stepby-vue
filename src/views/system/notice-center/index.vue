@@ -129,7 +129,7 @@
     <el-card shadow="never" class="list-card" v-loading="loading">
       <el-table
         :data="noticeList"
-        :row-key="(row: SysNotice) => row.noticeId"
+        :row-key="(row: SysNotice) => String(row.noticeId)"
         @selection-change="handleSelectionChange"
         @row-click="handleRowClick"
       >

@@ -129,7 +129,7 @@
                 <el-tree-select
                   v-model="form.parentId"
                   :data="deptOptions"
-                  :props="{ value: 'deptId', label: 'deptName', children: 'children' }"
+                  :props="{ label: 'deptName', children: 'children' }"
                   value-key="deptId"
                   :placeholder="t('dept.form.parentDept')"
                   check-strictly

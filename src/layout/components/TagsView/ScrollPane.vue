@@ -37,6 +37,9 @@ function handleScroll(e: WheelEvent): void {
 function smoothScrollTo(target: number): void {
   const $scrollWrapper = scrollWrapper.value
   if (!$scrollWrapper) return
+  // 显式标成 HTMLElement：nested 的 step 回调里对捕获变量的窄化不可靠，
+  // 用 `HTMLElement | undefined` 会在 rAF 闭包里报「possibly undefined」（b175）
+  const wrapper: HTMLElement = $scrollWrapper
   const start: number = $scrollWrapper.scrollLeft
   const distance: number = target - start
   const duration = 300
@@ -52,11 +55,11 @@ function smoothScrollTo(target: number): void {
   function step(timestamp: number): void {
     if (!startTime) startTime = timestamp
     const elapsed = timestamp - startTime
-    $scrollWrapper.scrollLeft = ease(elapsed, start, distance, duration)
+    wrapper.scrollLeft = ease(elapsed, start, distance, duration)
     if (elapsed < duration) {
       requestAnimationFrame(step)
     } else {
-      $scrollWrapper.scrollLeft = target
+      wrapper.scrollLeft = target
       emits('updateArrows')
     }
   }

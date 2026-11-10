@@ -99,7 +99,7 @@
         ref="noticeTableRef"
         v-loading="loading"
         :data="dataList"
-        :row-key="(row: SysNotice) => row.noticeId"
+        :row-key="(row: SysNotice) => String(row.noticeId)"
         @selection-change="handleSelectionChange"
         @sort-change="handleSortChange"
         :default-sort="sortArrow"

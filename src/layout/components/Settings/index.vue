@@ -156,7 +156,7 @@
     <div class="drawer-item theme-mode-item">
       <span>{{ t('theme.modeTitle') }}</span>
       <span class="comp-style theme-mode-group">
-        <el-radio-group :model-value="themeMode" @change="handleThemeModeChange" size="small">
+        <el-radio-group :model-value="themeMode" @change="handleThemeModeChangeRaw" size="small">
           <el-radio-button value="light">
             <svg-icon icon-class="sunny" class="mr-1" />
             {{ t('theme.light') }}
@@ -180,7 +180,11 @@
     <div class="drawer-item">
       <span>{{ t('layout.settings.enableTagsView') }}</span>
       <span class="comp-style">
-        <el-switch v-model="settingsStore.tagsView" class="drawer-switch" />
+        <el-switch
+          :model-value="settingsStore.tagsView"
+          @update:model-value="(v) => setLayoutFlag('tagsView', v)"
+          class="drawer-switch"
+        />
       </span>
     </div>
 
@@ -188,9 +192,9 @@
       <span>{{ t('layout.settings.persistTagsView') }}</span>
       <span class="comp-style">
         <el-switch
-          v-model="settingsStore.tagsViewPersist"
+          :model-value="settingsStore.tagsViewPersist"
           :disabled="!settingsStore.tagsView"
-          @change="tagsViewPersistChange"
+          @update:model-value="(v) => setLayoutFlag('tagsViewPersist', v)"
           class="drawer-switch"
         />
       </span>
@@ -199,14 +203,24 @@
     <div class="drawer-item">
       <span>{{ t('layout.settings.showTagsIcon') }}</span>
       <span class="comp-style">
-        <el-switch v-model="settingsStore.tagsIcon" :disabled="!settingsStore.tagsView" class="drawer-switch" />
+        <el-switch
+          :model-value="settingsStore.tagsIcon"
+          :disabled="!settingsStore.tagsView"
+          @update:model-value="(v) => setLayoutFlag('tagsIcon', v)"
+          class="drawer-switch"
+        />
       </span>
     </div>
 
     <div class="drawer-item">
       <span>{{ t('layout.settings.tagsViewStyle') }}</span>
       <span class="comp-style">
-        <el-radio-group v-model="settingsStore.tagsViewStyle" :disabled="!settingsStore.tagsView" size="small">
+        <el-radio-group
+          :model-value="settingsStore.tagsViewStyle"
+          :disabled="!settingsStore.tagsView"
+          @change="handleTagsViewStyleChange"
+          size="small"
+        >
           <el-radio-button value="card">{{ t('layout.settings.styleCard') }}</el-radio-button>
           <el-radio-button value="chrome">{{ t('layout.settings.styleChrome') }}</el-radio-button>
         </el-radio-group>
@@ -216,28 +230,45 @@
     <div class="drawer-item">
       <span>{{ t('layout.settings.fixedHeader') }}</span>
       <span class="comp-style">
-        <el-switch v-model="settingsStore.fixedHeader" class="drawer-switch" />
+        <el-switch
+          :model-value="settingsStore.fixedHeader"
+          @update:model-value="(v) => setLayoutFlag('fixedHeader', v)"
+          class="drawer-switch"
+        />
       </span>
     </div>
 
     <div class="drawer-item">
       <span>{{ t('layout.settings.showLogo') }}</span>
       <span class="comp-style">
-        <el-switch v-model="settingsStore.sidebarLogo" class="drawer-switch" />
+        <el-switch
+          :model-value="settingsStore.sidebarLogo"
+          @update:model-value="(v) => setLayoutFlag('sidebarLogo', v)"
+          class="drawer-switch"
+        />
       </span>
     </div>
 
     <div class="drawer-item">
       <span>{{ t('layout.settings.dynamicTitle') }}</span>
       <span class="comp-style">
-        <el-switch v-model="settingsStore.dynamicTitle" @change="dynamicTitleChange" class="drawer-switch" />
+        <el-switch
+          :model-value="settingsStore.dynamicTitle"
+          @update:model-value="(v) => setLayoutFlag('dynamicTitle', v)"
+          @change="dynamicTitleChange"
+          class="drawer-switch"
+        />
       </span>
     </div>
 
     <div class="drawer-item">
       <span>{{ t('layout.settings.footerCopyright') }}</span>
       <span class="comp-style">
-        <el-switch v-model="settingsStore.footerVisible" class="drawer-switch" />
+        <el-switch
+          :model-value="settingsStore.footerVisible"
+          @update:model-value="(v) => setLayoutFlag('footerVisible', v)"
+          class="drawer-switch"
+        />
       </span>
     </div>
 
@@ -263,7 +294,7 @@ import { handleThemeStyle, normalizeThemeColor } from '@/utils/theme'
 import modal from '@/plugins/modal'
 import cache from '@/plugins/cache'
 import ThemeEditor from '@/components/ThemeEditor/index.vue'
-import { LAYOUT_SETTING_KEY } from '@/utils/layoutSnapshot'
+import { LAYOUT_SETTING_KEY, type LayoutSettings } from '@/utils/layoutSnapshot'
 import { TAGS_VIEW_PERSIST_KEY } from '@/store/modules/tagsView'
 import { useI18n } from 'vue-i18n'
 
@@ -331,13 +362,32 @@ function handleThemeModeChange(mode: 'light' | 'dark' | 'auto'): void {
   modal.msgSuccess(t('theme.applied'))
 }
 
+/**
+ * `el-radio-group` / `el-switch` 的回调值域比 store 字段宽（EP 支持任意 active/inactive 值）。
+ * 两个入口都做窄化而不是把 store 字段放宽：字段一宽，`:disabled="!settingsStore.tagsView"`
+ * 这类消费点与持久化快照会同时把"存了个字符串 true"当成合法值。
+ */
+type BooleanLayoutKey = {
+  [K in keyof LayoutSettings]-?: LayoutSettings[K] extends boolean ? K : never
+}[keyof LayoutSettings]
+
+function setLayoutFlag(key: BooleanLayoutKey, value: string | number | boolean): void {
+  settingsStore[key] = value === true
+}
+
+/** 主题模式的宽回调：值域外一律忽略（fail-safe，不猜） */
+function handleThemeModeChangeRaw(value: string | number | boolean | undefined): void {
+  if (value === 'light' || value === 'dark' || value === 'auto') handleThemeModeChange(value)
+}
+
+/** 页签样式的宽回调：只认字符串（值域由 store 白名单与 `card|chrome` 两个按钮共同约束） */
+function handleTagsViewStyleChange(value: string | number | boolean | undefined): void {
+  if (typeof value === 'string') settingsStore.tagsViewStyle = value
+}
+
 /** 是否需要dynamicTitle */
 function dynamicTitleChange(): void {
   useSettingsStore().setTitle(useSettingsStore().title)
-}
-
-function tagsViewPersistChange(val: boolean): void {
-  settingsStore.tagsViewPersist = val
 }
 
 function themeChange(val: string | null): void {

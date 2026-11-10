@@ -85,7 +85,7 @@
         v-else
         v-loading="loading"
         :data="dataList"
-        :row-key="(row: SysPost) => row.postId"
+        :row-key="(row: SysPost) => String(row.postId)"
         @selection-change="handleSelectionChange"
       >
         <el-table-column type="selection" width="55" align="center" />

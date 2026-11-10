@@ -11,7 +11,7 @@
     <el-table
       v-loading="eventCatalogLoading"
       :data="eventCatalog"
-      :row-key="(row: WebhookEventVo) => row.id"
+      :row-key="(row: WebhookEventVo) => String(row.id)"
       @sort-change="handleEventCatalogSortChange"
       :default-sort="sortArrow"
     >

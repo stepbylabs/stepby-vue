@@ -107,7 +107,7 @@
     <el-table
       v-else
       :data="dataList"
-      :row-key="(row: SysConfig) => row.configId"
+      :row-key="(row: SysConfig) => String(row.configId)"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />

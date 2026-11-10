@@ -100,7 +100,7 @@
       ref="tableRef"
       v-loading="loading"
       :data="dataList"
-      :row-key="(row: SysMsgSendLog) => row.logId"
+      :row-key="(row: SysMsgSendLog) => String(row.logId)"
       @selection-change="handleSelectionChange"
       :default-sort="sortArrow"
       @sort-change="handleSortChange"

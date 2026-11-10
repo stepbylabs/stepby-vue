@@ -24,7 +24,7 @@
             <el-tree-select
               v-model="form.deptId"
               :data="enabledDeptOptions"
-              :props="{ value: 'id', label: 'label', children: 'children' }"
+              :props="{ label: 'label', children: 'children' }"
               value-key="id"
               :placeholder="t('common.form.selectPlaceholder')"
               clearable
@@ -41,7 +41,7 @@
             <el-tree-select
               v-model="form.deptIds"
               :data="secondaryDeptOptions"
-              :props="{ value: 'id', label: 'label', children: 'children' }"
+              :props="{ label: 'label', children: 'children' }"
               value-key="id"
               :placeholder="t('common.form.selectPlaceholder')"
               multiple

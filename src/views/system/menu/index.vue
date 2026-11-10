@@ -158,7 +158,7 @@
               <el-tree-select
                 v-model="form.parentId"
                 :data="translatedMenuOptions"
-                :props="{ value: 'menuId', label: 'menuName', children: 'children' }"
+                :props="{ label: 'menuName', children: 'children' }"
                 value-key="menuId"
                 :placeholder="t('menuModule.form.phParentMenu')"
                 check-strictly

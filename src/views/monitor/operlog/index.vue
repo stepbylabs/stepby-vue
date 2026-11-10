@@ -170,7 +170,7 @@
         class="operlog-table"
         v-loading="loading"
         :data="operlogList"
-        :row-key="(row: SysOperLog) => row.operId"
+        :row-key="(row: SysOperLog) => String(row.operId)"
         @selection-change="handleSelectionChange"
         :default-sort="sortArrow"
         @sort-change="handleSortChange"

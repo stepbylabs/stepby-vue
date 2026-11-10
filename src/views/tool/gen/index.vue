@@ -95,7 +95,7 @@
       ref="genRef"
       v-loading="loading"
       :data="tableList"
-      :row-key="(row: GenTable) => row.tableId"
+      :row-key="(row: GenTable) => String(row.tableId)"
       @selection-change="handleSelectionChange"
       :default-sort="sortArrow"
       @sort-change="handleSortChange"

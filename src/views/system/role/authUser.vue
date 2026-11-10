@@ -58,7 +58,7 @@
     <el-table
       v-loading="loading"
       :data="userList"
-      :row-key="(row: SysUser) => row.userId"
+      :row-key="(row: SysUser) => String(row.userId)"
       @selection-change="handleSelectionChange"
     >
       <template #empty>

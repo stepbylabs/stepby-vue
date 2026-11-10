@@ -3,7 +3,7 @@ import type { View } from '@/store/modules/tagsView'
 import useTagsViewStore from '@/store/modules/tagsView'
 
 interface UseTagsViewDragOptions {
-  isAffix: (tag: View | Record<string, never>) => boolean
+  isAffix: (tag: View) => boolean
   visitedViews: ComputedRef<View[]>
 }
 
