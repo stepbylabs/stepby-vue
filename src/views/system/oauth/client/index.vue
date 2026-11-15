@@ -78,7 +78,7 @@
     <el-table
       v-loading="loading"
       :data="dataList"
-      :row-key="(row: SsoClient) => String(row.ssoClientId)"
+      :row-key="(row: SsoClientForm) => String(row.ssoClientId)"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />
@@ -301,14 +301,14 @@
           </el-col>
           <el-col :span="12">
             <el-form-item :label="t('sso.consentRequired')" prop="consentRequired">
-              <el-radio-group v-model="form.consentRequired">
+              <el-radio-group :model-value="form.consentRequired" @update:model-value="setConsentRequired">
                 <el-radio v-for="dict in sys_yes_no" :key="dict.value" :value="dict.value">{{ dict.label }}</el-radio>
               </el-radio-group>
             </el-form-item>
           </el-col>
           <el-col :span="12">
             <el-form-item :label="t('sso.enabled')" prop="enabled">
-              <el-radio-group v-model="form.enabled">
+              <el-radio-group :model-value="form.enabled" @update:model-value="setEnabled">
                 <el-radio v-for="dict in sys_yes_no" :key="dict.value" :value="dict.value">{{ dict.label }}</el-radio>
               </el-radio-group>
             </el-form-item>
@@ -395,6 +395,7 @@ import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { copyText as writeClipboard } from '@/utils/clipboard'
 import modal from '@/plugins/modal'
+import { writeRefField } from '@/utils/epModel'
 
 const { t } = useI18n()
 const { sys_yes_no } = useDict('sys_yes_no')
@@ -415,6 +416,12 @@ const data = reactive({
   } as SsoClientQueryParams
 })
 const { queryParams, form } = toRefs(data)
+
+// EP radio-group 写回是宽联合（sys_yes_no 的 'Y'/'N'），表单字段是字符串：
+// 只接受字典的两档，越界值丢弃
+const isYesNo = (v: unknown): v is string => v === 'Y' || v === 'N'
+const setConsentRequired = writeRefField(form, 'consentRequired', isYesNo)
+const setEnabled = writeRefField(form, 'enabled', isYesNo)
 
 const isEdit = ref(false)
 

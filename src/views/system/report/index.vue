@@ -233,11 +233,12 @@
         </el-form-item>
         <el-form-item :label="t('report.form.status')">
           <el-switch
-            v-model="form.status"
-            active-value="0"
-            inactive-value="1"
+            :model-value="form.status"
+            :active-value="'0'"
+            :inactive-value="'1'"
             :active-text="t('common.enabled')"
             :inactive-text="t('common.disabled')"
+            @update:model-value="setStatus"
           />
         </el-form-item>
         <el-form-item :label="t('report.form.remark')" prop="remark">
@@ -353,12 +354,13 @@ import {
   changeReportStatus,
   previewReport
 } from '@/api/system/report'
-import type { SysReport, ReportSnapshot } from '@/types/api/system/report'
+import type { SysReport, ReportSnapshot, ReportQueryParams } from '@/types/api/system/report'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import modal from '@/plugins/modal'
 import SubReportSection from './SubReportSection.vue'
+import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
 const reportRefRef = useTemplateRef('reportRef')
@@ -392,13 +394,14 @@ function reportTypeTag(type?: string): 'success' | 'primary' | 'warning' | 'info
 
 const data = reactive({
   form: {} as SysReport,
+  // 查询参数按后端契约标注（不标时 undefined 被推断成字面量类型，输入框写回会全报类型错）
   queryParams: {
     pageNum: 1,
     pageSize: 10,
     reportName: undefined,
     reportType: undefined,
     status: undefined
-  },
+  } as ReportQueryParams,
   rules: {
     reportCode: [{ required: true, message: t('report.validate.reportCodeRequired'), trigger: 'blur' }],
     reportName: [{ required: true, message: t('report.validate.reportNameRequired'), trigger: 'blur' }],
@@ -408,6 +411,9 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+
+// EP switch 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
+const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
 
 const {
   dataList,
@@ -432,7 +438,7 @@ const {
   handleUpdate,
   submitForm,
   handleDelete
-} = useCrudTable<SysReport, { pageNum: number; pageSize: number; [key: string]: unknown }>({
+} = useCrudTable<SysReport, ReportQueryParams>({
   listApi: listReport,
   getApi: getReport,
   addApi: addReport,
@@ -497,9 +503,14 @@ const snapshotIsObject = computed(
     snapshot.value.data !== null &&
     !Array.isArray(snapshot.value.data)
 )
-const snapshotDataArray = computed(() =>
-  Array.isArray(snapshot.value?.data) ? (snapshot.value!.data as unknown[]) : []
-)
+const snapshotDataArray = computed<Record<string, unknown>[]>(() => {
+  // 表格行必须是"记录"：数组成员的标量包成 { value }，与快照列推导的兜底 'value' 列一致
+  const data = snapshot.value?.data
+  if (!Array.isArray(data)) return []
+  return data.map((row) =>
+    typeof row === 'object' && row !== null ? (row as Record<string, unknown>) : { value: row }
+  )
+})
 const snapshotArrayColumns = computed(() => {
   const rows = snapshotDataArray.value
   if (rows.length === 0) return []
@@ -519,14 +530,13 @@ const snapshotScalarFields = computed(() => {
   return out
 })
 const snapshotTableFields = computed(() => {
-  const out: Array<{ key: string; rows: unknown[]; columns: string[] }> = []
+  const out: Array<{ key: string; rows: Record<string, unknown>[]; columns: string[] }> = []
   for (const [key, value] of Object.entries(snapshotObjectData.value)) {
     if (!Array.isArray(value)) continue
-    const rows = value as unknown[]
+    // 只保留记录行（标量行没有列可渲染；混排时跳过标量而不是把整张表按对象渲染）
+    const rows = value.filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null)
     if (rows.length === 0) continue
-    const first = rows[0]
-    if (typeof first !== 'object' || first === null) continue
-    out.push({ key, rows, columns: Object.keys(first as object) })
+    out.push({ key, rows, columns: Object.keys(rows[0]) })
   }
   return out
 })
@@ -551,8 +561,9 @@ const subOpen = ref(false)
 const subReport = ref<SysReport>({})
 
 function openSubDialog() {
-  const selectedId = ids.value[0]
-  const report = dataList.value.find((r: SysReport) => r.reportId === selectedId) ?? { reportId: selectedId }
+  const rid = Number(ids.value[0])
+  if (!Number.isFinite(rid)) return
+  const report: SysReport = dataList.value.find((r: SysReport) => r.reportId === rid) ?? { reportId: rid }
   subReport.value = report
   subOpen.value = true
 }

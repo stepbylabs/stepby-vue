@@ -114,7 +114,7 @@
       </template>
 
       <template v-if="errorMsg">
-        <el-alert type="danger" :title="errorMsg" :closable="false" show-icon />
+        <el-alert type="error" :title="errorMsg" :closable="false" show-icon />
       </template>
 
       <template v-else-if="result">

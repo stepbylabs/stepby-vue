@@ -230,11 +230,12 @@
           <el-col :span="12">
             <el-form-item :label="t('msg.template.form.status')">
               <el-switch
-                v-model="form.status"
+                :model-value="form.status"
                 active-value="0"
                 inactive-value="1"
                 :active-text="t('msg.template.form.statusNormal')"
                 :inactive-text="t('msg.template.form.statusDisabled')"
+                @update:model-value="setStatus"
               />
             </el-form-item>
           </el-col>
@@ -329,6 +330,7 @@ import type { SysMsgChannel, SysMsgTemplate, TemplateQueryParams } from '@/types
 import { useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRemoteOptions } from '@/composables/useRemoteOptions'
+import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
 const templateRefRef = useTemplateRef('templateRef')
@@ -395,6 +397,9 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+
+// EP switch 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
+const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
 
 const {
   dataList,

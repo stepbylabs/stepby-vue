@@ -121,13 +121,18 @@
         />
       </el-form-item>
       <el-form-item :label="t('tenantDomain.domainType')" prop="domainType">
-        <el-radio-group v-model="addForm.domainType">
+        <el-radio-group :model-value="addForm.domainType" @update:model-value="setDomainType">
           <el-radio v-if="allowSubdomain" value="0">{{ t('tenantDomain.typeSub') }}</el-radio>
           <el-radio value="1">{{ t('tenantDomain.typeCustom') }}</el-radio>
         </el-radio-group>
       </el-form-item>
       <el-form-item :label="t('tenantDomain.isPrimary')" prop="isPrimary">
-        <el-switch v-model="addForm.isPrimary" active-value="0" inactive-value="1" />
+        <el-switch
+          :model-value="addForm.isPrimary"
+          active-value="0"
+          inactive-value="1"
+          @update:model-value="setIsPrimary"
+        />
         <span class="ml-2 text-xs text-text-placeholder">{{ t('tenantDomain.isPrimaryTip') }}</span>
       </el-form-item>
       <el-form-item :label="t('tenant.remark')" prop="remark">
@@ -188,6 +193,7 @@ import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { validateForm } from '@/utils/formValidate'
 import { copyText as writeClipboard } from '@/utils/clipboard'
 import useUserStore from '@/store/modules/user'
+import { writeReactiveField } from '@/utils/epModel'
 
 /**
  * 租户域名管理面板（平台抽屉 / 租户自助页面共用）
@@ -231,10 +237,13 @@ const addVisible = ref(false)
 const addFormRef = ref()
 const addForm = reactive({
   domain: '',
-  domainType: '0',
-  isPrimary: '1' as string,
+  domainType: '0' as '0' | '1',
+  isPrimary: '1' as '0' | '1',
   remark: ''
 })
+// EP 控件写回是宽联合，本表单两字段都是 '0'/'1'：越界值丢弃
+const setDomainType = writeReactiveField(addForm, 'domainType', (v): v is '0' | '1' => v === '0' || v === '1')
+const setIsPrimary = writeReactiveField(addForm, 'isPrimary', (v): v is '0' | '1' => v === '0' || v === '1')
 
 const verifyVisible = ref(false)
 const verifyResult = ref<TenantDomainVerifyVo | null>(null)

@@ -323,7 +323,7 @@
           </div>
         </el-form-item>
         <el-form-item :label="t('webHook.form.contentType')" prop="contentType">
-          <el-radio-group v-model="form.contentType">
+          <el-radio-group :model-value="form.contentType" @update:model-value="setContentType">
             <el-radio v-for="opt in contentTypeOptions" :key="opt" :value="opt">{{ opt }}</el-radio>
           </el-radio-group>
         </el-form-item>
@@ -340,7 +340,8 @@
         </el-form-item>
         <el-form-item :label="t('webHook.form.status')">
           <el-switch
-            v-model="form.status"
+            :model-value="form.status"
+            @update:model-value="setStatus"
             active-value="0"
             inactive-value="1"
             :active-text="t('common.enabled')"
@@ -453,7 +454,7 @@ import {
   testWebHook,
   testSendByEvent
 } from '@/api/system/webHook'
-import type { SysWebHook, DeliveryResult } from '@/types/api/system/webHook'
+import type { SysWebHook, DeliveryResult, WebHookQueryParams } from '@/types/api/system/webHook'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useMobileFilter } from '@/composables/useMobileFilter'
@@ -462,6 +463,7 @@ import { decideSubscribedPayload, parseSubscribedEvents } from '@/utils/webhookS
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import modal from '@/plugins/modal'
 import { useRouter } from 'vue-router'
+import { writeRefField, writeRefWithin } from '@/utils/epModel'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -524,13 +526,15 @@ function eventTypeLabel(value: string): string {
 
 const data = reactive({
   form: {} as SysWebHook,
+  // 查询参数按后端契约标注：不标的话 `undefined` 会被推断成字面量 undefined，
+  // 输入框/事件类型的写回方向会全部报"string 不可赋给 undefined"
   queryParams: {
     pageNum: 1,
     pageSize: 10,
     hookName: undefined,
     eventTypes: undefined,
     status: undefined
-  },
+  } as WebHookQueryParams,
   rules: {
     hookName: [{ required: true, message: t('webHook.validate.hookNameRequired'), trigger: 'blur' }],
     targetUrl: [
@@ -541,6 +545,10 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+
+// EP 控件写回是宽联合，本页两个字段是窄值域：越界值丢弃
+const setContentType = writeRefField(form, 'contentType', (v): v is string => v === 'json' || v === 'form-urlencoded')
+const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
 
 const {
   dataList,
@@ -567,7 +575,7 @@ const {
   submitForm: crudSubmitForm,
   handleExport,
   handleDelete
-} = useCrudTable<SysWebHook, { pageNum: number; pageSize: number; [key: string]: unknown }>({
+} = useCrudTable<SysWebHook, WebHookQueryParams>({
   listApi: listWebHook,
   getApi: getWebHook,
   addApi: addWebHook,

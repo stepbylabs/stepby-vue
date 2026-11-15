@@ -182,13 +182,13 @@
           <span class="ml-2 text-xs text-text-placeholder">{{ t('tenantNav.orderNumTip') }}</span>
         </el-form-item>
         <el-form-item :label="t('tenantNav.visible')" prop="visible">
-          <el-radio-group v-model="form.visible">
+          <el-radio-group :model-value="form.visible" @update:model-value="setVisible">
             <el-radio value="0">{{ t('tenantNav.show') }}</el-radio>
             <el-radio value="1">{{ t('tenantNav.hide') }}</el-radio>
           </el-radio-group>
         </el-form-item>
         <el-form-item v-if="isEdit" :label="t('tenantNav.status')" prop="status">
-          <el-radio-group v-model="form.status">
+          <el-radio-group :model-value="form.status" @update:model-value="setStatus">
             <el-radio value="0">{{ t('tenantNav.statusNormal') }}</el-radio>
             <el-radio value="1">{{ t('tenantNav.statusDisabled') }}</el-radio>
           </el-radio-group>
@@ -217,6 +217,7 @@ import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { validateForm } from '@/utils/formValidate'
 import { httpStatusOf } from '@/utils/requestError'
 import useUserStore from '@/store/modules/user'
+import { writeReactiveField } from '@/utils/epModel'
 
 /**
  * 租户自建导航 L3 页面（批次 3 / MT-1）
@@ -266,9 +267,12 @@ const form = reactive({
   refMenuId: undefined as number | undefined,
   parentId: 0,
   orderNum: 0,
-  visible: '0',
-  status: '0'
+  visible: '0' as '0' | '1',
+  status: '0' as '0' | '1'
 })
+// EP radio-group 写回是宽联合，本页两字段都是 '0'/'1'：越界值丢弃
+const setVisible = writeReactiveField(form, 'visible', (v): v is '0' | '1' => v === '0' || v === '1')
+const setStatus = writeReactiveField(form, 'status', (v): v is '0' | '1' => v === '0' || v === '1')
 
 const rules = {
   refMenuId: [{ required: true, message: () => t('common.inputText'), trigger: 'change' }]

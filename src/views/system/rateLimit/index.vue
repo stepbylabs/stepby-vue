@@ -340,9 +340,16 @@ function handleAdd() {
 /** 修改按钮操作 */
 function handleUpdate(row?: SysRateLimit) {
   reset()
-  const id = row?.id || ids.value[0]
+  // 主键在 ids 里是 string|number 的通用形态，本页 API 只收 number
+  const id = Number(row?.id ?? ids.value[0])
+  if (!Number.isFinite(id)) return
   getRateLimit(id)
     .then((response) => {
+      if (!response.data) {
+        // 200 无载荷：不打开表单（空表单保存会把记录覆盖成空值）
+        modal.msgError(t('common.loadDetailFailed'))
+        return
+      }
       form.value = response.data
       snapshotForm(form.value)
       open.value = true

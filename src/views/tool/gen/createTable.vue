@@ -35,9 +35,10 @@
         <el-col :span="8">
           <el-form-item :label="t('gen.createTable.importToGen')">
             <el-switch
-              v-model="form.importToGen"
+              :model-value="form.importToGen"
               :active-text="t('gen.createTable.importToGenAuto')"
               :inactive-text="t('gen.createTable.importToGenOnly')"
+              @update:model-value="setImportToGen"
             />
           </el-form-item>
         </el-col>
@@ -220,6 +221,7 @@ import { createTable, type CreateTableDto, type CreateTableColumnDto, type Colum
 import modal from '@/plugins/modal'
 import { validateForm } from '@/utils/formValidate'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { writeRefField } from '@/utils/epModel'
 
 interface CreateTableForm {
   tableName: string
@@ -238,6 +240,8 @@ const form = ref<CreateTableForm>({
   importToGen: true,
   columns: []
 })
+// EP switch 写回是宽联合（string|number|boolean），本字段是 boolean：越界值丢弃
+const setImportToGen = writeRefField(form, 'importToGen', (v): v is boolean => typeof v === 'boolean')
 
 const rules = {
   tableName: [

@@ -172,7 +172,7 @@
           <el-input-number v-model="form.postSort" controls-position="right" :min="0" />
         </el-form-item>
         <el-form-item :label="t('post.form.status')" prop="status">
-          <el-radio-group v-model="form.status">
+          <el-radio-group :model-value="form.status" @update:model-value="setStatus">
             <el-radio v-for="dict in sys_normal_disable" :key="dict.value" :value="dict.value">
               {{ dict.label }}
             </el-radio>
@@ -205,6 +205,7 @@ import type { SysPost, PostQueryParams } from '@/types/api/system/post'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
+import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
 const postRefRef = useTemplateRef('postRef')
@@ -227,6 +228,9 @@ const data = reactive({
   }
 })
 const { queryParams, form, rules } = toRefs(data)
+
+// EP radio-group 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
+const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
 
 const {
   dataList,

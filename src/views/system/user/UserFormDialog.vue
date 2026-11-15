@@ -133,7 +133,7 @@
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('user.form.status')">
-            <el-radio-group v-model="form.status">
+            <el-radio-group :model-value="form.status" @update:model-value="setStatus">
               <el-radio v-for="dict in sys_normal_disable" :key="dict.value" :value="dict.value">
                 {{ dict.label }}
               </el-radio>
@@ -150,13 +150,14 @@
               multiple
               :placeholder="t('common.form.selectPlaceholder')"
             >
-              <el-option
-                v-for="item in postOptions"
-                :key="item.postId"
-                :label="item.postName"
-                :value="item.postId"
-                :disabled="item.status === '1'"
-              ></el-option>
+              <template v-for="item in postOptions" :key="item.postId">
+                <el-option
+                  v-if="item.postId != null"
+                  :label="item.postName"
+                  :value="item.postId"
+                  :disabled="item.status === '1'"
+                ></el-option>
+              </template>
             </el-select>
           </el-form-item>
         </el-col>
@@ -168,17 +169,18 @@
               multiple
               :placeholder="t('common.form.selectPlaceholder')"
             >
-              <el-option
-                v-for="item in roleOptions"
-                :key="item.roleId"
-                :label="
-                  scimRoleIds.includes(item.roleId as number)
-                    ? item.roleName + '（' + t('user.form.scimRoleSuffix') + '）'
-                    : item.roleName
-                "
-                :value="item.roleId"
-                :disabled="item.status === '1' || scimRoleIds.includes(item.roleId as number)"
-              ></el-option>
+              <template v-for="item in roleOptions" :key="item.roleId">
+                <el-option
+                  v-if="item.roleId != null"
+                  :label="
+                    scimRoleIds.includes(item.roleId)
+                      ? item.roleName + '（' + t('user.form.scimRoleSuffix') + '）'
+                      : item.roleName
+                  "
+                  :value="item.roleId"
+                  :disabled="item.status === '1' || scimRoleIds.includes(item.roleId)"
+                ></el-option>
+              </template>
             </el-select>
           </el-form-item>
         </el-col>
@@ -216,6 +218,7 @@ import type { SysPost } from '@/types/api/system/post'
 import type { TreeSelect } from '@/types/api/common'
 import modal from '@/plugins/modal'
 import { usePasswordRule } from '@/utils/passwordRule'
+import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
 
@@ -295,6 +298,9 @@ const form = ref<SysUser>({
   roleIds: [],
   deptIds: []
 })
+
+// EP radio-group 写回是宽联合，status 值域是 '0'/'1'：越界值丢弃
+const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
 
 // M1: rules 改为 computed 以响应语言切换；el-form 通过 :rules 绑定读取最新值，validate 仍可正常工作
 const rules = computed(() => ({

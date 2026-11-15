@@ -459,7 +459,7 @@ function handleBatchDelete(): void {
     () => modal.confirm(t('file.tip.confirmBatchDelete', { count: ids.value.length })),
     async () => {
       // 使用 allSettled：部分失败时仍能正确统计成功/失败数，避免整体 reject 掩盖部分成功
-      const results = await Promise.allSettled(ids.value.map((fileName: string) => deleteFile(fileName)))
+      const results = await Promise.allSettled(ids.value.map((fileName) => deleteFile(String(fileName))))
       const successCount = results.filter((r: PromiseSettledResult<unknown>) => r.status === 'fulfilled').length
       const failCount = results.length - successCount
       if (failCount === 0) {

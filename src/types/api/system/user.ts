@@ -128,7 +128,7 @@ export interface UserFormDataResult extends AjaxResult {
 }
 
 /** 用户个人资料响应 */
-export interface UserProfileResult extends AjaxResult {
+export interface UserProfileResult extends AjaxResult<SysUser> {
   /** 角色分组 */
   roleGroup: string
   /** 岗位分组 */

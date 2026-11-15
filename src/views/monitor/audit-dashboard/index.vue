@@ -16,7 +16,7 @@
                 {{ t('auditDashboard.chart.trendRange', { days }) }}
               </span>
               <div class="header-actions flex items-center gap-3">
-                <el-radio-group v-model="days" size="small">
+                <el-radio-group :model-value="days" size="small" @update:model-value="setDays">
                   <el-radio-button :value="7">{{ t('auditDashboard.btn.days7') }}</el-radio-button>
                   <el-radio-button :value="14">{{ t('auditDashboard.btn.days14') }}</el-radio-button>
                   <el-radio-button :value="30">{{ t('auditDashboard.btn.days30') }}</el-radio-button>
@@ -208,6 +208,7 @@
 <script setup lang="ts" name="AuditDashboard">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useChart, readCssVar } from '@/composables/useChart'
+import { writeWithin } from '@/utils/epModel'
 import { useWindowResize } from '@/composables/useWindowResize'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useMotionPresets } from '@/composables/useMotion'
@@ -238,6 +239,8 @@ const { sys_oper_type } = useDict('sys_oper_type')
 
 // 批次十九 P2（福哥拍板）：大屏默认 7 天窗（与后端 stats 默认对齐，聚合量收敛到窗口内）
 const days = ref(7)
+// EP radio-group 写回是宽联合（string|number|boolean|undefined），本字段是数字：越界值丢弃
+const setDays = writeWithin(days, [7, 14, 30] as const)
 const loading = ref(false)
 const chartError = ref(false)
 /** 是否至少成功取过一次统计（失败时区分"留旧图 + 时刻"与"从未加载成功"） */

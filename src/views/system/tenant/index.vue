@@ -25,7 +25,7 @@
           </el-form-item>
           <!-- 生命周期视角切换（回收站仅平台可见；租户操作者列表恒为本租户在册行） -->
           <el-form-item v-if="isPlatform" :label="t('tenant.lifecycle')">
-            <el-radio-group v-model="queryForm.delFlag" @change="handleQuery">
+            <el-radio-group :model-value="queryForm.delFlag" @update:model-value="setDelFlag" @change="handleQuery">
               <el-radio-button value="0">{{ t('tenant.inRegister') }}</el-radio-button>
               <el-radio-button value="2">{{ t('tenant.recycleBin') }}</el-radio-button>
             </el-radio-group>
@@ -275,7 +275,7 @@
           <span class="ml-2 text-xs text-text-placeholder">{{ t('tenant.accountUnlimitedTip') }}</span>
         </el-form-item>
         <el-form-item v-if="!isEdit && isPlatform" :label="t('common.status')" prop="status">
-          <el-radio-group v-model="form.status">
+          <el-radio-group :model-value="form.status" @update:model-value="setStatus">
             <el-radio value="0">{{ t('common.normal') }}</el-radio>
             <el-radio value="1">{{ t('common.disabled') }}</el-radio>
           </el-radio-group>
@@ -410,6 +410,7 @@ import { confirmAction } from '@/utils/confirm'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { validateForm } from '@/utils/formValidate'
 import useUserStore from '@/store/modules/user'
+import { writeReactiveField } from '@/utils/epModel'
 
 const { t } = useI18n()
 const { proxy } = getCurrentInstance() as ComponentInternalInstance
@@ -437,7 +438,9 @@ const tenantList = ref<TenantVo[]>([])
 const packageOptions = ref<TenantPackageOption[]>([])
 /** 套餐候选读取失败（b141）：下拉为空不得冒充"系统里没有套餐" */
 const packageOptionsFailed = ref(false)
-const queryForm = reactive({ tenantName: '', tenantCode: '', delFlag: '0' })
+const queryForm = reactive({ tenantName: '', tenantCode: '', delFlag: '0' as '0' | '2' })
+// EP radio-group 写回是宽联合：只接受"在册 / 回收站"两档，越界值丢弃
+const setDelFlag = writeReactiveField(queryForm, 'delFlag', (v): v is '0' | '2' => v === '0' || v === '2')
 
 const formVisible = ref(false)
 const isEdit = ref(false)
@@ -470,13 +473,16 @@ const form = reactive({
   packageId: undefined as number | undefined,
   expireTime: undefined as string | undefined,
   accountCount: 0 as number | undefined,
-  status: '0',
+  status: '0' as '0' | '1',
   orderNum: 0 as number | undefined,
   contactName: '',
   contactPhone: '',
   contactEmail: '',
   remark: ''
 })
+
+// EP radio-group 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
+const setStatus = writeReactiveField(form, 'status', (v): v is '0' | '1' => v === '0' || v === '1')
 
 const isRecycleView = computed(() => queryForm.delFlag === '2')
 

@@ -37,7 +37,7 @@
           {{ t('reportBoard.deleteBoard') }}
         </el-button>
 
-        <el-radio-group v-model="range" size="small" @change="onRangeChange">
+        <el-radio-group :model-value="range" size="small" @update:model-value="setRange" @change="onRangeChange">
           <el-radio-button value="7d">{{ t('reportBoard.range7d') }}</el-radio-button>
           <el-radio-button value="30d">{{ t('reportBoard.range30d') }}</el-radio-button>
         </el-radio-group>
@@ -167,7 +167,7 @@
           />
         </el-form-item>
         <el-form-item :label="t('reportBoard.chartType')" required>
-          <el-radio-group v-model="form.chartType">
+          <el-radio-group :model-value="form.chartType" @update:model-value="setChartType">
             <el-radio-button value="line">{{ t('reportBoard.chartLine') }}</el-radio-button>
             <el-radio-button value="bar">{{ t('reportBoard.chartBar') }}</el-radio-button>
             <el-radio-button value="pie">{{ t('reportBoard.chartPie') }}</el-radio-button>
@@ -184,7 +184,7 @@
           </el-select>
         </el-form-item>
         <el-form-item :label="t('reportBoard.size')" required>
-          <el-radio-group v-model="form.sizeKey">
+          <el-radio-group :model-value="form.sizeKey" @update:model-value="setSizeKey">
             <el-radio-button value="1x1">{{ t('reportBoard.sizeSmall') }}</el-radio-button>
             <el-radio-button value="2x1">{{ t('reportBoard.sizeWide') }}</el-radio-button>
             <el-radio-button value="2x2">{{ t('reportBoard.sizeLarge') }}</el-radio-button>
@@ -224,7 +224,7 @@ import {
   type SourceRange
 } from '@/api/tool/reportBoard'
 import { addCard, genCardId, parseConfig, removeCard, sizeToGridClass, validateConfig } from '@/utils/reportBoard'
-import { writeBoolean } from '@/utils/epModel'
+import { writeBoolean, writeIf, writeReactiveField } from '@/utils/epModel'
 
 const { t } = useI18n()
 
@@ -271,6 +271,8 @@ const config = ref<ReportBoardConfig>({ cards: [] })
 const sources = ref<SourceMeta[]>([])
 /** 时间范围 */
 const range = ref<SourceRange>('7d')
+// EP radio-group 写回是宽联合：只接受两个时间范围
+const setRange = writeIf(range, (v): v is SourceRange => v === '7d' || v === '30d')
 /** 查看 / 编辑模式 */
 const editing = ref(false)
 // EP switch 写回宽域 → boolean（越界丢弃；switch 实测会回弹）
@@ -292,6 +294,17 @@ const form = reactive<{
   sourceKey: string
   sizeKey: '1x1' | '2x1' | '2x2'
 }>({ title: '', chartType: 'line', sourceKey: '', sizeKey: '1x1' })
+// EP radio-group 写回是宽联合：三档图表 / 三档尺寸即全部值域
+const setChartType = writeReactiveField(
+  form,
+  'chartType',
+  (v): v is ChartType => v === 'line' || v === 'bar' || v === 'pie'
+)
+const setSizeKey = writeReactiveField(
+  form,
+  'sizeKey',
+  (v): v is '1x1' | '2x1' | '2x2' => v === '1x1' || v === '2x1' || v === '2x2'
+)
 // 关闭语义（b135）：卡片参数填一半按 Esc / 点遮罩原先会静默丢弃
 const { beforeClose: beforeAddClose, cancel: cancelAdd } = useDialogDirtyGuard(dialogVisible, form)
 

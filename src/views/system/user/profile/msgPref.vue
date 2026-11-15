@@ -29,15 +29,30 @@
       </el-divider>
 
       <el-form-item :label="t('profile.pref.email')">
-        <el-switch v-model="form.emailNotify" active-value="1" inactive-value="0" />
+        <el-switch
+          :model-value="form.emailNotify"
+          active-value="1"
+          inactive-value="0"
+          @update:model-value="setEmailNotify"
+        />
       </el-form-item>
 
       <el-form-item :label="t('profile.pref.sysmsg')">
-        <el-switch v-model="form.sysmsgNotify" active-value="1" inactive-value="0" />
+        <el-switch
+          :model-value="form.sysmsgNotify"
+          active-value="1"
+          inactive-value="0"
+          @update:model-value="setSysmsgNotify"
+        />
       </el-form-item>
 
       <el-form-item :label="t('profile.pref.announce')">
-        <el-switch v-model="form.announceNotify" active-value="1" inactive-value="0" />
+        <el-switch
+          :model-value="form.announceNotify"
+          active-value="1"
+          inactive-value="0"
+          @update:model-value="setAnnounceNotify"
+        />
       </el-form-item>
 
       <el-divider content-position="left">
@@ -48,10 +63,11 @@
         <div class="dnd-box">
           <div class="flex items-center gap-[12px]">
             <el-switch
-              v-model="form.dndEnabled"
+              :model-value="form.dndEnabled"
               :aria-label="t('profile.pref.dnd')"
               active-value="1"
               inactive-value="0"
+              @update:model-value="setDndEnabled"
             />
             <span>{{ t('profile.pref.dnd') }}</span>
           </div>
@@ -94,6 +110,7 @@ import { ElMessage } from 'element-plus'
 import { getMessagePref, updateMessagePref } from '@/api/system/pref'
 import type { MessagePrefForm } from '@/types'
 import { errorHub } from '@/utils/errorHub'
+import { writeReactiveField } from '@/utils/epModel'
 
 const { t } = useI18n()
 const formRef = ref()
@@ -111,6 +128,13 @@ const form = reactive<MessagePrefForm & { dndEnabled: string; dndStart: string; 
   dndStart: '',
   dndEnd: ''
 })
+
+// EP switch 写回是宽联合，本表单四个开关都是 '1'/'0'：越界值丢弃
+const isOnOff = (v: unknown): v is '1' | '0' => v === '1' || v === '0'
+const setEmailNotify = writeReactiveField(form, 'emailNotify', isOnOff)
+const setSysmsgNotify = writeReactiveField(form, 'sysmsgNotify', isOnOff)
+const setAnnounceNotify = writeReactiveField(form, 'announceNotify', isOnOff)
+const setDndEnabled = writeReactiveField(form, 'dndEnabled', isOnOff)
 
 function load(): void {
   loading.value = true

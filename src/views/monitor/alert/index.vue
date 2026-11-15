@@ -315,7 +315,12 @@
           </div>
         </el-form-item>
         <el-form-item :label="t('alert.form.enabled')">
-          <el-switch v-model="form.enabled" active-value="1" inactive-value="0" />
+          <el-switch
+            :model-value="form.enabled ?? undefined"
+            active-value="1"
+            inactive-value="0"
+            @update:model-value="setEnabled"
+          />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -379,6 +384,7 @@ import type { FormInstance, FormRules } from 'element-plus'
 import modal from '@/plugins/modal'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { useRemoteOptions } from '@/composables/useRemoteOptions'
+import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
 const queryRef = useTemplateRef('queryRef')
@@ -472,6 +478,8 @@ const defaultForm = (): AlertRuleSaveDto => ({
 })
 
 const form = ref<SysAlertRule>(defaultForm() as unknown as SysAlertRule)
+// EP switch 写回是宽联合（string|number|boolean），本字段是 '1'/'0'：越界值丢弃
+const setEnabled = writeRefWithin(form, 'enabled', ['1', '0'] as const)
 
 const rules = computed<FormRules>(() => ({
   name: [{ required: true, message: t('alert.rule.nameRequired'), trigger: 'blur' }],
@@ -542,7 +550,7 @@ function loadTemplates(): void {
 function channelName(channelId: number | null): string | null {
   if (channelId == null) return null
   const hit = channelList.value.find((ch: SysMsgChannel) => ch.channelId === channelId)
-  return hit ? hit.channelName : String(channelId)
+  return hit?.channelName ?? String(channelId)
 }
 
 /** 新增按钮操作（弹窗前加载渠道/模板下拉） */

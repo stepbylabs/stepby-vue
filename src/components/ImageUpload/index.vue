@@ -58,7 +58,8 @@ import { uploadViaRequest } from '@/utils/uploadRequest'
 const { t } = useI18n()
 
 interface UploadImageItem {
-  uid?: number | string
+  // EP `UploadFile.uid` 是 number（`file-list` 的契约）
+  uid?: number
   name: string
   url: string
 }
@@ -120,10 +121,14 @@ const showTip = computed(() => props.isShowTip && (props.fileType || props.fileS
 
 watch(
   () => props.modelValue,
-  (val: string | string[] | undefined) => {
+  // modelValue 的运行时声明是 [String, Object, Array] ⇒ 读侧按 unknown 收，
+  // 再归一到「字符串 / 数组」两种真实形态（旧实现直接 String(val).split(',')，非字符串会拼出 [object Object]）
+  (val: unknown) => {
     if (val) {
       // 首先将值转为数组
-      const list: (string | UploadImageItem)[] = Array.isArray(val) ? val : String(val).split(',')
+      const list: (string | UploadImageItem)[] = Array.isArray(val)
+        ? (val as (string | UploadImageItem)[])
+        : String(val).split(',')
       // 然后将数组转为对象数组
       fileList.value = list.map((item: string | UploadImageItem) => {
         let normalized: UploadImageItem

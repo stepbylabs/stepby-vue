@@ -146,7 +146,7 @@
         </div>
       </el-form-item>
       <el-form-item :label="t('report.sub.form.channels')" prop="channels">
-        <el-checkbox-group v-model="subChannels">
+        <el-checkbox-group :model-value="subChannels" @update:model-value="setSubChannels">
           <el-checkbox value="email">{{ t('report.sub.channel.email') }}</el-checkbox>
           <el-checkbox value="site">{{ t('report.sub.channel.site') }}</el-checkbox>
         </el-checkbox-group>
@@ -175,11 +175,12 @@
       </el-form-item>
       <el-form-item :label="t('report.sub.form.status')">
         <el-switch
-          v-model="subForm.status"
+          :model-value="subForm.status"
           active-value="0"
           inactive-value="1"
           :active-text="t('common.enabled')"
           :inactive-text="t('common.disabled')"
+          @update:model-value="setSubStatus"
         />
       </el-form-item>
       <el-form-item :label="t('report.sub.form.lastRunTime')" v-if="subForm.subId">
@@ -207,6 +208,7 @@ import { fetchAllPages } from '@/utils/paging'
 import { recipientRule } from '@/utils/emailRecipients'
 import modal from '@/plugins/modal'
 import type { FormRules } from 'element-plus'
+import { writeIf, writeRefWithin } from '@/utils/epModel'
 
 const props = defineProps<{ report: SysReport }>()
 
@@ -239,6 +241,12 @@ const subFormRef = useTemplateRef('subFormRef')
 
 const subChannels = ref<string[]>([])
 const subForm = ref<SysReportSub>({})
+// EP checkbox/switch 写回是宽联合：本组件两处字段都是窄值域，越界值丢弃
+const setSubChannels = writeIf(
+  subChannels,
+  (v): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
+)
+const setSubStatus = writeRefWithin(subForm, 'status', ['0', '1'] as const)
 const subRules: FormRules = {
   subName: [{ required: true, message: t('report.sub.validate.subNameRequired'), trigger: 'blur' }],
   cron: [{ required: true, message: t('report.sub.validate.cronRequired'), trigger: 'blur' }],

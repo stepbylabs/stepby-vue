@@ -146,6 +146,7 @@ function handleCheckedTreeExpand(value: boolean, type: string) {
   if (type == 'dept') {
     // H4: 改用公共 getNode API 替代 store.nodesMap 私有 API，避免依赖内部实现
     for (const node of props.deptOptions) {
+      if (node.id === undefined) continue
       const treeNode = deptRef.value?.getNode(node.id)
       if (treeNode) {
         treeNode.expanded = value
@@ -157,8 +158,15 @@ function handleCheckedTreeExpand(value: boolean, type: string) {
 /** 树权限（全选/全不选） */
 function handleCheckedTreeNodeAll(value: boolean, type: string) {
   if (type == 'dept') {
-    deptRef.value?.setCheckedNodes(value ? props.deptOptions : [])
+    // setCheckedNodes 的 d.ts 要求 EP 内部 Node[]，而这里只有业务树数据（TreeSelect[]）：
+    // setCheckedKeys(顶层 id) 走同一条 _setCheckedKeys，父节点会级联选中整棵子树（与角色页同口径）
+    deptRef.value?.setCheckedKeys(value ? deptTopLevelIds() : [])
   }
+}
+
+/** 顶层部门 id（node-key="id"；缺 id 的节点对 setCheckedKeys 无意义，跳过） */
+function deptTopLevelIds(): number[] {
+  return props.deptOptions.flatMap((node) => (node.id === undefined ? [] : [node.id]))
 }
 
 /** 树权限（父子联动） */
@@ -170,10 +178,10 @@ function handleCheckedTreeConnect(value: boolean, type: string) {
 
 /** 所有部门节点数据 */
 function getDeptAllCheckedKeys(): number[] {
-  // 目前被选中的部门节点
-  const checkedKeys = deptRef.value?.getCheckedKeys() ?? []
+  // 目前被选中的部门节点（el-tree 的 key 值域是 string|number，本页 node-key="id" 是数字）
+  const checkedKeys = (deptRef.value?.getCheckedKeys() ?? []).map(Number)
   // 半选中的部门节点
-  const halfCheckedKeys = deptRef.value?.getHalfCheckedKeys() ?? []
+  const halfCheckedKeys = (deptRef.value?.getHalfCheckedKeys() ?? []).map(Number)
   // L3: 使用 spread 替代 unshift.apply 老式写法
   checkedKeys.unshift(...halfCheckedKeys)
   return checkedKeys

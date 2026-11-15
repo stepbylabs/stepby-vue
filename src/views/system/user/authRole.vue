@@ -71,7 +71,6 @@
 
 <script setup lang="ts" name="AuthRole">
 import { getAuthRole, updateAuthRole } from '@/api/system/user'
-import type { SysRole } from '@/types/api/system/role'
 import type { SysUser, SysRoleWithFlag } from '@/types/api/system/user'
 import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
@@ -103,24 +102,24 @@ const form = ref<SysUser>({
 })
 
 /** 单击选中行数据 */
-function clickRow(row: SysRole) {
+function clickRow(row: SysRoleWithFlag) {
   if (checkSelectable(row)) {
     roleRefRef.value?.toggleRowSelection(row)
   }
 }
 
 /** 多选框选中数据 */
-function handleSelectionChange(selection: SysRole[]) {
+function handleSelectionChange(selection: SysRoleWithFlag[]) {
   roleIds.value = selection.map((item) => item.roleId!)
 }
 
 /** 保存选中的数据编号 */
-function getRowKey(row: SysRole): string {
+function getRowKey(row: SysRoleWithFlag): string {
   return String(row.roleId!)
 }
 
 // 检查角色状态
-function checkSelectable(row: SysRole): boolean {
+function checkSelectable(row: SysRoleWithFlag): boolean {
   return row.status === '0'
 }
 

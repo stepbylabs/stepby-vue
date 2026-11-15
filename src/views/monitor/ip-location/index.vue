@@ -199,7 +199,7 @@
     >
       <el-form ref="configFormRef" :model="configForm" :rules="configRules" label-width="160px">
         <el-form-item :label="t('ipLocation.field.updateSource')" prop="updateSource">
-          <el-radio-group v-model="configForm.updateSource">
+          <el-radio-group :model-value="configForm.updateSource" @update:model-value="setConfigUpdateSource">
             <el-radio value="p3terx">P3TERX {{ t('ipLocation.source.mirror') }}</el-radio>
             <el-radio value="maxmind">MaxMind {{ t('ipLocation.source.official') }}</el-radio>
           </el-radio-group>
@@ -292,7 +292,7 @@
     >
       <el-form label-width="120px">
         <el-form-item :label="t('ipLocation.field.updateSource')">
-          <el-radio-group v-model="updateSource">
+          <el-radio-group :model-value="updateSource" @update:model-value="setUpdateSource">
             <el-radio value="p3terx">P3TERX {{ t('ipLocation.source.mirror') }}</el-radio>
             <el-radio value="maxmind">MaxMind {{ t('ipLocation.source.official') }}</el-radio>
           </el-radio-group>
@@ -325,7 +325,7 @@ import modal from '@/plugins/modal'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { credentialTagState, type CredentialTagState } from '@/utils/ipCredentialState'
-import { isBoolean, writeReactiveField } from '@/utils/epModel'
+import { isBoolean, writeIf, writeReactiveField } from '@/utils/epModel'
 
 const { t } = useI18n()
 const configFormRef = useTemplateRef('configFormRef')
@@ -440,6 +440,8 @@ function sourceTagLabel(): string {
 const configOpen = ref(false)
 const updateOpen = ref(false)
 const updateSource = ref('p3terx')
+// EP radio-group 写回是宽联合，本字段是字符串值域：只接受两个来源
+const setUpdateSource = writeIf(updateSource, (v): v is string => v === 'p3terx' || v === 'maxmind')
 
 // 配置表单
 const configForm = reactive<SaveConfigDto>({
@@ -451,6 +453,12 @@ const configForm = reactive<SaveConfigDto>({
 })
 // EP switch 写回宽域 → boolean（越界丢弃；switch 实测会回弹）
 const setAutoUpdateEnabled = writeReactiveField(configForm, 'autoUpdateEnabled', isBoolean)
+// 来源单选：同一份值域（p3terx / maxmind）在表单里也要守卫写回
+const setConfigUpdateSource = writeReactiveField(
+  configForm,
+  'updateSource',
+  (v): v is string => v === 'p3terx' || v === 'maxmind'
+)
 
 const configRules = {
   updateSource: [{ required: true, message: t('ipLocation.validate.sourceRequired'), trigger: 'change' }]

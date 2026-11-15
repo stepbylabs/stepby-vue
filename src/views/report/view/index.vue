@@ -158,7 +158,9 @@ onMounted(() => void refreshAll())
 const designerRef = ref<{ hasUnsavedChanges: () => boolean }>()
 const modeEpoch = ref(0)
 
-async function onModeChange(next: 'view' | 'design'): Promise<void> {
+async function onModeChange(next: unknown): Promise<void> {
+  // EP radio-group 的 change 值域是宽联合：本页只有两个合法模式
+  if (next !== 'view' && next !== 'design') return
   if (next === mode.value) return
   if (next === 'view' && designerRef.value?.hasUnsavedChanges()) {
     if (!(await confirmAction(t('rp.unsavedDiscardConfirm')))) {

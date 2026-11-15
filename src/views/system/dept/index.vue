@@ -169,7 +169,7 @@
           </el-col>
           <el-col :span="12">
             <el-form-item :label="t('dept.form.status')">
-              <el-radio-group v-model="form.status">
+              <el-radio-group :model-value="form.status" @update:model-value="setStatus">
                 <el-radio v-for="dict in sys_normal_disable" :key="dict.value" :value="dict.value">
                   {{ dict.label }}
                 </el-radio>
@@ -206,6 +206,7 @@ import modal from '@/plugins/modal'
 import { handleTree } from '@/utils/stepby'
 import { useTreeTableSort } from '@/composables/useTreeTableSort'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
 const deptRefRef = useTemplateRef('deptRef')
@@ -235,6 +236,9 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+
+// EP radio-group 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
+const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
 
 const {
   dataList,

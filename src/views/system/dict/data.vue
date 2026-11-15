@@ -4,7 +4,12 @@
       <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
         <el-form-item :label="t('dict.search.dictName')" prop="dictType">
           <el-select :aria-label="t('dict.search.dictName')" v-model="queryParams.dictType" class="w-[200px]">
-            <el-option v-for="item in typeOptions" :key="item.dictId" :label="item.dictName" :value="item.dictType" />
+            <el-option
+              v-for="item in typeOptions"
+              :key="item.dictId"
+              :label="item.dictName ?? ''"
+              :value="item.dictType ?? ''"
+            />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('dict.data.label')" prop="dictLabel">
@@ -215,7 +220,7 @@
           </el-select>
         </el-form-item>
         <el-form-item :label="t('dict.data.status')" prop="status">
-          <el-radio-group v-model="form.status">
+          <el-radio-group :model-value="form.status" @update:model-value="setStatus">
             <el-radio v-for="dict in sys_normal_disable" :key="dict.value" :value="dict.value">
               {{ dict.label }}
             </el-radio>
@@ -256,6 +261,7 @@ import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
 import { toPositiveInt } from '@/utils/validate'
 import { useExport } from '@/composables/useExport'
+import { writeRefWithin } from '@/utils/epModel'
 
 interface ListClassOption {
   value: string
@@ -315,6 +321,9 @@ const data = reactive({
 
 const { queryParams, form, rules } = toRefs(data)
 
+// EP radio-group 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
+const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
+
 /**
  * 关闭语义（b135）：X / 遮罩 / Esc 三条通道在 Element Plus 里统一汇入 before-close，
  * 取消了原来的「点遮罩静默丢弃」。详情是异步取的，赋值后补 snapshot() 标定基准。
@@ -355,7 +364,8 @@ function initPage() {
 function getTypeList() {
   getDictOptionselect()
     .then((response) => {
-      typeOptions.value = response.data
+      // 200 无载荷按"没有可选字典类型"处理；失败分支保持既有语义（不清空已加载的选项）
+      typeOptions.value = response.data ?? []
     })
     .catch(() => {})
 }

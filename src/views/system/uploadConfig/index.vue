@@ -81,7 +81,7 @@
           <el-input v-model="form.bucket" class="w-[280px]" />
         </el-form-item>
         <el-form-item :label="t('uploadConfig.field.pathStyle')">
-          <el-switch v-model="form.pathStyle" />
+          <el-switch :model-value="form.pathStyle" @update:model-value="setPathStyle" />
           <div class="text-xs text-text-secondary ml-3">{{ t('uploadConfig.tip.pathStyle') }}</div>
         </el-form-item>
         <el-form-item :label="t('uploadConfig.field.publicEndpoint')">
@@ -102,6 +102,7 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Upload } from '@element-plus/icons-vue'
+import { writeRefField } from '@/utils/epModel'
 import {
   buildCredentialPatch,
   getUploadConfig,
@@ -131,6 +132,8 @@ const form = ref({
   pathStyle: true,
   publicEndpoint: ''
 })
+// EP switch 写回是宽联合（string|number|boolean），本字段是 boolean：越界值丢弃
+const setPathStyle = writeRefField(form, 'pathStyle', (v): v is boolean => typeof v === 'boolean')
 
 async function load() {
   loading.value = true

@@ -128,7 +128,11 @@
           <el-input :model-value="editRow?.externalId || '-'" disabled />
         </el-form-item>
         <el-form-item :label="t('scimGroup.mappingType')">
-          <el-radio-group v-model="editForm.mappingType" :disabled="hasBindings">
+          <el-radio-group
+            :model-value="editForm.mappingType"
+            :disabled="hasBindings"
+            @update:model-value="setMappingType"
+          >
             <el-radio value="role">role（{{ t('scimGroup.typeRole') }}）</el-radio>
             <el-radio value="dept">dept（{{ t('scimGroup.typeDept') }}）</el-radio>
           </el-radio-group>
@@ -144,7 +148,9 @@
             filterable
             class="w-full"
           >
-            <el-option v-for="r in roleOptions" :key="r.roleId" :label="r.roleName" :value="r.roleId" />
+            <template v-for="r in roleOptions" :key="r.roleId">
+              <el-option v-if="r.roleId != null" :label="r.roleName" :value="r.roleId" />
+            </template>
           </el-select>
           <div v-if="roleOptionsTruncated" class="el-form-item__tip" data-test="scim-role-truncated">
             {{ t('common.optionsTruncated', { count: roleOptions.length, total: roleOptionsTotal }) }}
@@ -159,7 +165,9 @@
             filterable
             class="w-full"
           >
-            <el-option v-for="d in deptOptions" :key="d.deptId" :label="d.deptName" :value="d.deptId" />
+            <template v-for="d in deptOptions" :key="d.deptId">
+              <el-option v-if="d.deptId != null" :label="d.deptName" :value="d.deptId" />
+            </template>
           </el-select>
           <div class="el-form-item__tip">{{ t('scimGroup.bindDeptTip') }}</div>
         </el-form-item>
@@ -189,6 +197,7 @@ import type { ComponentInternalInstance } from 'vue'
 import type { ScimGroupAdminRow, ScimGroupAdminDetail, SysRole, SysDept } from '@/types'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { writeReactiveField } from '@/utils/epModel'
 import { confirmAction } from '@/utils/confirm'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { createLatestGuard } from '@/composables/latestRequest'
@@ -220,10 +229,16 @@ const queryForm = reactive({
 const editVisible = ref(false)
 const editRow = ref<ScimGroupAdminRow | null>(null)
 const detail = ref<ScimGroupAdminDetail | null>(null)
-const editForm = reactive<{ mappingType: string; bindingTargetIds: number[] }>({
+const editForm = reactive<{ mappingType: 'role' | 'dept'; bindingTargetIds: number[] }>({
   mappingType: 'role',
   bindingTargetIds: []
 })
+// EP radio-group 写回是宽联合：映射类型只有两档，越界值丢弃
+const setMappingType = writeReactiveField(
+  editForm,
+  'mappingType',
+  (v): v is 'role' | 'dept' => v === 'role' || v === 'dept'
+)
 const roleOptions = ref<SysRole[]>([])
 const roleOptionsTotal = ref(0)
 const roleOptionsTruncated = ref(false)
@@ -290,13 +305,13 @@ async function openEdit(row: ScimGroupAdminRow) {
     // 映射类型与绑定 ⇒ 用户点保存即把 A 的绑定写进 B（写侧事故，不只是显示错位）。
     if (!detailGuard.isCurrent(ticket)) return
     detail.value = res.data ?? null
-    editForm.mappingType = detail.value?.mappingType ?? 'role'
+    editForm.mappingType = detail.value?.mappingType === 'dept' ? 'dept' : 'role'
     editForm.bindingTargetIds = [...(detail.value?.bindingTargetIds ?? [])]
     // 并行加载角色 / 部门候选
     if (roleOptions.value.length === 0) {
       // b134：后端把 pageSize 钳到 100（此前请求 500 只会拿到 100，截断检查 `>=500` 永不成立）；
       // 角色全集按 total 分页拉齐，超过硬上限则如实提示，不让"少了几项"冒充全量
-      const all = await fetchAllPages((pageNum, pageSize) => listRole({ pageNum, pageSize }))
+      const all = await fetchAllPages<SysRole>((pageNum, pageSize) => listRole({ pageNum, pageSize }))
       if (!detailGuard.isCurrent(ticket)) return
       roleOptions.value = all.rows
       roleOptionsTotal.value = all.total

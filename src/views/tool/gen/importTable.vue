@@ -42,7 +42,7 @@
         @row-click="clickRow"
         ref="table"
         :data="dbTableList"
-        :row-key="(row: { tableName: string }) => row.tableName"
+        :row-key="(row: GenTable) => row.tableName ?? ''"
         @selection-change="handleSelectionChange"
         height="260px"
       >
@@ -129,7 +129,7 @@ function show(): void {
 }
 
 /** 单击选择行（点击复选框列不重复切换，避免与 checkbox 原生切换叠加导致抖动，G8） */
-function clickRow(row: GenTable, column: { type?: string }, event: Event) {
+function clickRow(row: GenTable, column: { type?: string } | null, event: PointerEvent) {
   const target = event.target as HTMLElement | null
   if (column?.type === 'selection' || target?.closest('.el-table-column--selection')) {
     return
@@ -139,7 +139,8 @@ function clickRow(row: GenTable, column: { type?: string }, event: Event) {
 
 /** 多选框选中数据 */
 function handleSelectionChange(selection: GenTable[]) {
-  tables.value = selection.map((item) => item.tableName)
+  // 表名可缺省的行不进入选中集合（生成/导入都要按表名定位）
+  tables.value = selection.flatMap((item) => (item.tableName ? [item.tableName] : []))
 }
 
 /** 查询表数据 */

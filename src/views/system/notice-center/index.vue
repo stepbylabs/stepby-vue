@@ -55,7 +55,7 @@
     <el-card shadow="never" class="toolbar-card mb-4">
       <div class="toolbar flex justify-between items-center flex-wrap gap-3">
         <div class="toolbar-left flex items-center">
-          <el-radio-group v-model="filterType" @change="handleFilterChange">
+          <el-radio-group :model-value="filterType" @update:model-value="setFilterType" @change="handleFilterChange">
             <el-radio-button value="all">{{ t('noticeCenter.filterAll') }}</el-radio-button>
             <el-radio-button value="unread">
               {{ t('noticeCenter.filterUnread') }}
@@ -252,6 +252,7 @@ import { useMotionPresets } from '@/composables/useMotion'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { sanitizeHtml } from '@/utils/index'
 import { toPositiveInt } from '@/utils/validate'
+import { writeIf } from '@/utils/epModel'
 import type { SysNotice } from '@/types'
 import type { NoticeQueryParams } from '@/types/api/system/notice'
 import type { FormInstance } from 'element-plus'
@@ -322,6 +323,12 @@ const readCount = computed(() => noticeStore.readCount)
 // 订阅 store 的 readIds（跨组件同步已读状态）
 const readIds = computed(() => noticeStore.readIds)
 const filterType = ref<'all' | 'unread' | 'notice' | 'announcement'>('all')
+// EP radio-group 写回是宽联合：四档筛选即全部值域，越界值丢弃
+const setFilterType = writeIf(
+  filterType,
+  (v): v is 'all' | 'unread' | 'notice' | 'announcement' =>
+    v === 'all' || v === 'unread' || v === 'notice' || v === 'announcement'
+)
 const selectedIds = ref<number[]>([])
 const detailVisible = ref(false)
 const currentNotice = ref<SysNotice | null>(null)
@@ -447,6 +454,10 @@ async function handleMarkAllRead() {
 async function handleViewDetail(row: SysNotice) {
   try {
     const res = await getNotice(row.noticeId!)
+    if (!res.data) {
+      // 200 无载荷：没有可展示的正文，不打开空详情（也不把该条标成已读）
+      return
+    }
     currentNotice.value = res.data
     detailVisible.value = true
     // 如果未读，自动标记为已读
@@ -459,7 +470,7 @@ async function handleViewDetail(row: SysNotice) {
 }
 
 // 点击行查看详情（排除 checkbox 列点击，避免与选择冲突）
-function handleRowClick(row: SysNotice, column: { property?: string; label?: string }) {
+function handleRowClick(row: SysNotice, column: { property?: string; label?: string } | null) {
   // 点击选择列（property 为 undefined）或操作列时不触发详情查看
   if (!column || column.property === undefined) return
   handleViewDetail(row)

@@ -272,7 +272,7 @@
           />
         </el-form-item>
         <el-form-item :label="t('flow.formMode')" prop="flowMode">
-          <el-radio-group v-model="submitForm.flowMode">
+          <el-radio-group :model-value="submitForm.flowMode" @update:model-value="setFlowMode">
             <el-radio value="single">{{ t('flow.typeSingle') }}</el-radio>
             <el-radio value="countersign">{{ t('flow.typeCountersign') }}</el-radio>
             <el-radio value="or_sign">{{ t('flow.typeOrSign') }}</el-radio>
@@ -415,6 +415,8 @@ import {
 import { listUser } from '@/api/system/user'
 import type { DictOption, SysUser } from '@/types'
 import type { FlowActionForm } from '@/api/flow'
+import type { TabPaneName } from 'element-plus'
+import { writeRefField } from '@/utils/epModel'
 
 const { t } = useI18n()
 const userStore = useUserStore()
@@ -423,7 +425,7 @@ const userId = computed(() => Number(userStore.id ?? 0))
 // 处理超管 `*:*:*`，前端不得各自手写 includes——两处口径必然漂移）
 const isManager = computed(() => checkPermi(['system:flow:list']))
 
-const activeTab = ref('todo')
+const activeTab = ref<TabPaneName>('todo')
 // 四个 tab 共用一张表，但**可能并发加载**（切页签 + 翻页 + 提交后刷新）：
 // 共享布尔量会被先完成的那条清掉，让另一张表在飞时转圈消失。改计数为 0 才熄灭。
 const pendingLoads = ref(0)
@@ -551,7 +553,7 @@ const loadDone = () =>
 const loadAll = () =>
   loadList('all', () => listFlowAll(allQuery.value), allRows, allTotal, allLoadError, allLastSuccessAt)
 
-function handleTabChange(tab: string) {
+function handleTabChange(tab: TabPaneName) {
   if (tab === 'todo') loadTodo()
   else if (tab === 'mine') loadMine()
   else if (tab === 'done') loadDone()
@@ -590,6 +592,13 @@ const submitForm = ref({
   reason: '',
   flowMode: 'single' as 'single' | 'countersign' | 'or_sign' | 'weighted'
 })
+// EP radio-group 写回是宽联合：只接受引擎的四种任务类型
+const setFlowMode = writeRefField(
+  submitForm,
+  'flowMode',
+  (v): v is 'single' | 'countersign' | 'or_sign' | 'weighted' =>
+    v === 'single' || v === 'countersign' || v === 'or_sign' || v === 'weighted'
+)
 const submitRules = {
   title: [{ required: true, message: t('flow.rules.title'), trigger: 'blur' }],
   days: [{ required: true, message: t('flow.rules.days'), trigger: 'blur' }]
@@ -766,6 +775,10 @@ const detail = ref<FlowTaskDetail | null>(null)
 async function openDetail(row: SysFlowTask) {
   try {
     const res = await getFlowTaskDetail(row.taskId)
+    if (!res.data) {
+      // 200 无载荷：没有可展示的详情，不打开空抽屉
+      return
+    }
     detail.value = res.data
     detailOpen.value = true
   } catch (e) {

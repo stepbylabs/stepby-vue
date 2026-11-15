@@ -197,7 +197,7 @@
           />
         </el-form-item>
         <el-form-item v-if="form.recordingId" :label="t('recording.status')" prop="status">
-          <el-radio-group v-model="form.status">
+          <el-radio-group :model-value="form.status" @update:model-value="setStatus">
             <el-radio-button value="draft">{{ t('recording.statusDraft') }}</el-radio-button>
             <el-radio-button value="ready">{{ t('recording.statusReady') }}</el-radio-button>
             <el-radio-button value="archived">{{ t('recording.statusArchived') }}</el-radio-button>
@@ -407,7 +407,11 @@
     >
       <el-form label-width="130px">
         <el-form-item :label="t('recording.replayStopOnError')">
-          <el-switch v-model="replayForm.stopOnError" :aria-label="t('recording.replayStopOnError')" />
+          <el-switch
+            :model-value="replayForm.stopOnError"
+            :aria-label="t('recording.replayStopOnError')"
+            @update:model-value="setReplayStopOnError"
+          />
           <span class="ml-2 text-xs text-gray-500">{{ t('recording.replayStopOnErrorTip') }}</span>
         </el-form-item>
         <el-form-item :label="t('recording.replayMaxSteps')">
@@ -430,7 +434,11 @@
           <div class="mt-1 text-xs text-gray-500">{{ t('recording.replayVarsTip') }}</div>
         </el-form-item>
         <el-form-item :label="t('recording.replayDryRun')">
-          <el-switch v-model="replayForm.dryRun" :aria-label="t('recording.replayDryRun')" />
+          <el-switch
+            :model-value="replayForm.dryRun"
+            :aria-label="t('recording.replayDryRun')"
+            @update:model-value="setReplayDryRun"
+          />
           <span class="ml-2 text-xs text-gray-500">{{ t('recording.replayDryRunTip') }}</span>
         </el-form-item>
       </el-form>
@@ -621,6 +629,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { writeReactiveField, writeRefField } from '@/utils/epModel'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { checkPermi } from '@/utils/permission'
@@ -669,6 +678,9 @@ const data = reactive({
   }
 })
 const { queryParams, form, rules } = toRefs(data)
+
+// EP 控件写回是宽联合，本页字段是窄值域：越界值丢弃
+const setStatus = writeRefField(form, 'status', (v): v is string => v === 'draft' || v === 'ready' || v === 'archived')
 
 const {
   dataList,
@@ -1213,6 +1225,9 @@ const replayForm = reactive({
   varsText: '',
   dryRun: false
 })
+// EP switch 写回是宽联合（string|number|boolean），两个字段都是 boolean：越界值丢弃
+const setReplayStopOnError = writeReactiveField(replayForm, 'stopOnError', (v): v is boolean => typeof v === 'boolean')
+const setReplayDryRun = writeReactiveField(replayForm, 'dryRun', (v): v is boolean => typeof v === 'boolean')
 
 // 回放对话框里是手写 JSON 变量表：误触遮罩 / Esc / × 会静默丢掉整段输入，
 // 所以走 useDialogDirtyGuard（三条关闭通道汇入同一个 before-close）。

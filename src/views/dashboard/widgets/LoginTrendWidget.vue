@@ -1,7 +1,7 @@
 <template>
   <WidgetCard :title="t('dashboard.loginTrend')" icon="TrendCharts">
     <template #header-actions>
-      <el-radio-group v-model="loginChartType" size="small">
+      <el-radio-group :model-value="loginChartType" size="small" @update:model-value="setLoginChartType">
         <el-radio-button value="success">{{ t('dashboard.buttonSuccess') }}</el-radio-button>
         <el-radio-button value="fail">{{ t('dashboard.buttonFail') }}</el-radio-button>
         <el-radio-button value="all">{{ t('dashboard.buttonAll') }}</el-radio-button>
@@ -47,6 +47,7 @@ import { Download } from '@element-plus/icons-vue'
 import { formatClockTime } from '@/utils'
 import request from '@/utils/request'
 import { readCssVar } from '@/composables/useChart'
+import { writeIf } from '@/utils/epModel'
 import { useEchartsWidget } from '@/composables/useEchartsWidget'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import WidgetCard from '../WidgetCard.vue'
@@ -59,6 +60,11 @@ interface LoginTrendItem {
 
 const { t } = useI18n()
 const loginChartType = ref<'success' | 'fail' | 'all'>('all')
+// EP radio-group 写回是宽联合：越界值丢弃（三个静态取值即全部值域）
+const setLoginChartType = writeIf(
+  loginChartType,
+  (v): v is 'success' | 'fail' | 'all' => v === 'success' || v === 'fail' || v === 'all'
+)
 
 const { el, loading, error, empty, loaded, lastSuccessAt, refresh, render, download } = useEchartsWidget<
   LoginTrendItem[]

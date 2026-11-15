@@ -163,6 +163,7 @@ import { Check } from '@element-plus/icons-vue'
 import logo from '@/assets/logo/logo.svg'
 import { errorHub } from '@/utils/errorHub'
 import { copyText as writeClipboard } from '@/utils/clipboard'
+import type { TabPaneName } from 'element-plus'
 
 const { t } = useI18n()
 
@@ -175,7 +176,8 @@ const epVersion = ref('2.14.3')
 const viteVersion = ref('8.1.5')
 const nodeVersion = ref('18+')
 
-const activeTab = ref('frontend')
+// el-tabs 自持内部状态（守卫写回被丢弃时不回弹）⇒ 保持 v-model，类型取 EP 的 TabPaneName
+const activeTab = ref<TabPaneName>('frontend')
 
 // 技术栈（computed 以响应语言切换，名称走 i18n key）
 const techStack = computed(() => [

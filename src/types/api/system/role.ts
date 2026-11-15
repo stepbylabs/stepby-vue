@@ -19,8 +19,14 @@ export interface RoleQueryParams extends PageDomain {
 export interface AuthUserSelectParams {
   /** 角色编号 */
   roleId: number
-  /** 用户编号列表 */
-  userIds: number[]
+  /**
+   * 用户编号列表。
+   *
+   * **线上形状是逗号分隔字符串**（后端 `AuthUserSelectDto.user_ids: String`，服务端
+   * `parse_id_list` 再解析），不是数组——写成 `number[]` 会让调用点被迫 join 后报类型错，
+   * 也会让人误以为可以传数组（axios 默认序列化成 `userIds[]=1&userIds[]=2`，后端收不到）。
+   */
+  userIds: string
 }
 
 /** 用户和角色关联信息 */
@@ -35,8 +41,13 @@ export interface SysUserRole {
 export interface SysUserRoles {
   /** 用户编号 */
   userId?: number
-  /** 角色编号组 */
-  roleIds?: number[]
+  /**
+   * 角色编号组。
+   *
+   * **线上形状是逗号分隔字符串**（后端 `AssignAuthRoleDto.role_ids: String`，服务端
+   * `parse_id_list` 再解析）；调用方按 `roleIds.join(',')` 传。
+   */
+  roleIds?: string
 }
 
 /**

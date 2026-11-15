@@ -65,7 +65,8 @@ import type { UploadFileResult } from '@/types/api/common'
 const { t } = useI18n()
 
 interface UploadFileItem {
-  uid?: number | string
+  // EP `UploadFile.uid` 是 number（`file-list` 的契约），本组件内部生成的也是递增数字
+  uid?: number
   name: string
   url: string
 }
@@ -125,11 +126,14 @@ const showTip = computed(() => props.isShowTip && (props.fileType || props.fileS
 
 watch(
   () => props.modelValue,
-  (val: string | string[] | undefined) => {
+  // modelValue 的运行时声明是 [String, Object, Array]：读侧按 unknown 收再归一
+  (val: unknown) => {
     if (val) {
       let temp = 1
       // 首先将值转为数组
-      const list: (string | UploadFileItem)[] = Array.isArray(val) ? val : String(val).split(',')
+      const list: (string | UploadFileItem)[] = Array.isArray(val)
+        ? (val as (string | UploadFileItem)[])
+        : String(val).split(',')
       // 然后将数组转为对象数组
       fileList.value = list.map((item: string | UploadFileItem) => {
         const normalized: UploadFileItem = typeof item === 'string' ? { name: item, url: item } : { ...item }
@@ -138,7 +142,6 @@ watch(
       })
     } else {
       fileList.value = []
-      return []
     }
   },
   { deep: true, immediate: true }
@@ -296,7 +299,9 @@ function setupSortable(): void {
   }
   if (!props.drag || props.disabled) return
   nextTick(() => {
-    const element = uploadFileListRef.value?.$el || (uploadFileListRef.value as HTMLElement)
+    // TransitionGroup 的模板 ref 是组件实例：Sortable 要的是它挂载后的根 DOM 节点
+    const el = uploadFileListRef.value?.$el
+    const element = el instanceof HTMLElement ? el : null
     if (element) {
       sortableInstance = Sortable.create(element, {
         animation: 200,

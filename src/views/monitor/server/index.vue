@@ -315,12 +315,18 @@ async function loadServer(immediate = false): Promise<void> {
   if (!immediate && !server.value) loading.value = true
   try {
     const res = await getServer()
-    server.value = res.data
+    const data = res.data
+    if (!data) {
+      // 200 但无载荷不等于"读到了服务器状态"：按失败处理，不把上一帧当作最新采样
+      loadError.value = true
+      return
+    }
+    server.value = data
     loadError.value = false
     // 采样入曲线，维护最近 MAX_POINTS 个点
     times.value.push(tickLabel())
-    cpuSerie.value.push(Number((res.data?.cpu?.used ?? 0).toFixed(1)))
-    memSerie.value.push(Number((res.data?.mem?.usage ?? 0).toFixed(1)))
+    cpuSerie.value.push(Number((data.cpu?.used ?? 0).toFixed(1)))
+    memSerie.value.push(Number((data.mem?.usage ?? 0).toFixed(1)))
     if (times.value.length > MAX_POINTS) {
       times.value.shift()
       cpuSerie.value.shift()

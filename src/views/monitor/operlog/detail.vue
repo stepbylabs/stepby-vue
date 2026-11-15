@@ -249,7 +249,8 @@ const props = defineProps<{
   row: SysOperLog
 }>()
 
-const dialogVisible = defineModel<boolean>('visible')
+// 带默认值：无选项时 defineModel 的 prop 与回写值都含 undefined，而父层用 `ref<boolean>(false)` 承接回写
+const dialogVisible = defineModel<boolean>('visible', { default: false })
 
 const { sys_oper_type } = useDict('sys_oper_type')
 

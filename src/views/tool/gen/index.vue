@@ -103,7 +103,7 @@
       <el-table-column type="selection" align="center" width="55"></el-table-column>
       <el-table-column :label="t('common.column.sort')" type="index" width="50" align="center">
         <template #default="scope">
-          <span>{{ (queryParams.pageNum - 1) * queryParams.pageSize + scope.$index + 1 }}</span>
+          <span>{{ ((queryParams.pageNum ?? 1) - 1) * (queryParams.pageSize ?? 10) + scope.$index + 1 }}</span>
         </template>
       </el-table-column>
       <el-table-column :label="t('gen.column.tableName')" align="center" prop="tableName" show-overflow-tooltip />
@@ -278,8 +278,9 @@ void isMobileFilter
 const tableNames = ref<string[]>([])
 
 onActivated(() => {
-  const time = route.query.t
-  if (time != null && time != uniqueId.value) {
+  const raw = route.query.t
+  const time = Array.isArray(raw) ? raw[0] : raw
+  if (time != null && time !== uniqueId.value) {
     uniqueId.value = time
     const backPageNum = toPositiveInt(route.query.pageNum)
     if (backPageNum) queryParams.value.pageNum = backPageNum
@@ -307,8 +308,9 @@ function handlePreview(row: GenTable) {
 
 // 多选框选中数据（写入 useCrudTable 的 ids/single/multiple，并额外维护 tableNames 供生成/编辑用）
 function handleSelectionChange(selection: GenTable[]) {
-  ids.value = selection.map((item) => item.tableId)
-  tableNames.value = selection.map((item) => item.tableName)
+  // 缺主键/表名的行不进选中集合（生成、预览、编辑都要按它们定位）
+  ids.value = selection.flatMap((item) => (item.tableId == null ? [] : [item.tableId]))
+  tableNames.value = selection.flatMap((item) => (item.tableName ? [item.tableName] : []))
   single.value = selection.length != 1
   multiple.value = !selection.length
 }

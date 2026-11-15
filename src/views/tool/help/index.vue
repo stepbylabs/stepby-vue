@@ -180,7 +180,7 @@
                   {{ t('help.sections.faq.title') }}
                 </h3>
                 <div class="section-body pl-2 text-sm leading-[1.7] text-text-regular">
-                  <el-collapse v-model="activeFaq">
+                  <el-collapse :model-value="activeFaq" @update:model-value="setActiveFaq">
                     <el-collapse-item v-for="i in 6" :key="i" :title="t(`help.sections.faq.q${i}`)" :name="String(i)">
                       <p class="faq-answer m-0 text-text-regular text-[13px] leading-[1.7]">
                         {{ t(`help.sections.faq.a${i}`) }}
@@ -241,6 +241,7 @@ import { ref, computed, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { isExternal, isHttp } from '@/utils/validate'
+import { writeIf } from '@/utils/epModel'
 import {
   QuestionFilled,
   Search,
@@ -262,6 +263,8 @@ const scrollbarRef = ref<InstanceType<(typeof import('element-plus'))['ElScrollb
 const searchKeyword = ref('')
 const activeSection = ref('quickStart')
 const activeFaq = ref<string[]>([])
+// EP collapse 的写回是 Arrayable<string|number>（可单值）：本页只需要字符串数组，越界形状丢弃
+const setActiveFaq = writeIf(activeFaq, (v): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string'))
 
 const allSections = [
   { id: 'quickStart' },

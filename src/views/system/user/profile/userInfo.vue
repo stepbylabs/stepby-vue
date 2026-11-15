@@ -25,7 +25,7 @@
       <el-input v-model.trim="form.email" maxlength="50" />
     </el-form-item>
     <el-form-item :label="t('user.form.sex')">
-      <el-radio-group v-model="form.sex">
+      <el-radio-group :model-value="form.sex" @update:model-value="setSex">
         <el-radio value="0">{{ t('profile.sex.male') }}</el-radio>
         <el-radio value="1">{{ t('profile.sex.female') }}</el-radio>
       </el-radio-group>
@@ -44,6 +44,7 @@ import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
 import useUserStore from '@/store/modules/user'
 import { REGION_OPTIONS, isValidPhoneByRegion, normalizePhoneNumber } from '@/utils/phone'
+import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
 interface Props {
@@ -62,6 +63,8 @@ const userRefRef = useTemplateRef('userRef')
 const submitLoading = ref(false)
 
 const form = ref<SysUser>({})
+// EP radio-group 写回是宽联合，性别值域是 '0'/'1'/'2'：越界值丢弃
+const setSex = writeRefWithin(form, 'sex', ['0', '1', '2'] as const)
 const rules = {
   nickName: [{ required: true, message: t('user.validate.nickNameRequired'), trigger: 'blur' }],
   email: [
@@ -113,7 +116,7 @@ function submit() {
           }
           // 同步到 userStore，确保 Navbar 等全局位置显示最新昵称
           if (userStore.nickName !== form.value.nickName) {
-            userStore.nickName = form.value.nickName
+            userStore.nickName = form.value.nickName ?? ''
           }
         })
         .catch(() => {})
@@ -132,7 +135,7 @@ function close() {
 // 回显当前登录用户信息
 watch(
   () => props.user,
-  (user: SysUser) => {
+  (user: SysUser | undefined) => {
     if (user) {
       form.value = {
         nickName: user.nickName,

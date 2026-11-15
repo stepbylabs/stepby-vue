@@ -75,8 +75,9 @@ describe('views/system/file/index.vue 接线守卫（b70 双轨漂移修复）',
   })
 
   it('批量删除走 deleteFile（Promise.allSettled 部分失败统计保留）', () => {
+    // ids 是通用主键集合（string|number），deleteFile 只收 string：映射时必须显式归一
     expect(PAGE_SRC).toMatch(
-      /Promise\.allSettled\(\s*ids\.value\.map\(\(fileName: string\) => deleteFile\(fileName\)\)/
+      /Promise\.allSettled\(\s*ids\.value\.map\(\(fileName\) => deleteFile\(String\(fileName\)\)\)/
     )
   })
 })

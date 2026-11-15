@@ -404,7 +404,7 @@ function handleLogin(): void {
       // 勾选了"记住用户名"则在 cookie 中保存用户名（不再保存密码）
       if (loginForm.value.rememberMe) {
         Cookies.set('username', loginForm.value.username, { expires: 30 })
-        Cookies.set('rememberMe', loginForm.value.rememberMe, { expires: 30 })
+        Cookies.set('rememberMe', String(loginForm.value.rememberMe), { expires: 30 })
       } else {
         // 否则移除
         Cookies.remove('username')

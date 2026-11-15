@@ -117,19 +117,16 @@
                     filterable
                     :placeholder="t('common.form.selectPlaceholder')"
                   >
-                    <el-option
-                      v-for="dict in dictOptions"
-                      :key="dict.dictType"
-                      :label="dict.dictName"
-                      :value="dict.dictType"
-                    >
-                      <div class="flex w-full items-center justify-between gap-3">
-                        <span>{{ dict.dictName }}</span>
-                        <span class="shrink-0 text-[13px] text-[var(--el-text-color-secondary)]">
-                          {{ dict.dictType }}
-                        </span>
-                      </div>
-                    </el-option>
+                    <template v-for="dict in dictOptions" :key="dict.dictType">
+                      <el-option v-if="dict.dictType != null" :label="dict.dictName" :value="dict.dictType">
+                        <div class="flex w-full items-center justify-between gap-3">
+                          <span>{{ dict.dictName }}</span>
+                          <span class="shrink-0 text-[13px] text-[var(--el-text-color-secondary)]">
+                            {{ dict.dictType }}
+                          </span>
+                        </div>
+                      </el-option>
+                    </template>
                   </el-select>
                 </template>
               </el-table-column>
@@ -165,7 +162,7 @@ import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
 import { toPositiveInt } from '@/utils/validate'
 import { clonePlain } from '@/utils/clone'
-import type { FormInstance } from 'element-plus'
+import type { TabPaneName } from 'element-plus'
 import type { GenTable, GenTableColumn, GenTableInfoResult } from '@/types/api/tool/gen'
 import type { SysDictType } from '@/types/api/system/dict'
 import BasicInfoForm from './basicInfoForm.vue'
@@ -177,7 +174,7 @@ const basicInfoRef = useTemplateRef('basicInfo')
 const genInfoRef = useTemplateRef('genInfo')
 const dragTableRef = useTemplateRef('dragTable')
 
-const activeName = ref<string>('columnInfo')
+const activeName = ref<TabPaneName>('columnInfo')
 const submitLoading = ref(false)
 // H3: 使用 window.innerHeight（视口高度）而非 document.documentElement.scrollHeight（文档总高度），
 // 后者在内容超出视口时会随内容增长，导致表格高度异常膨胀
@@ -247,13 +244,16 @@ async function submitForm(): Promise<void> {
     })
 }
 
-function getFormPromise(form: FormInstance | undefined): Promise<boolean> {
+function getFormPromise(form: unknown): Promise<boolean> {
   return new Promise((resolve) => {
-    if (!form) {
+    // 子表单 ref 是组件实例（暴露的 basicInfoFormRef/genInfoFormRef 可能还没挂载）：
+    // 这里按运行时能力判定，拿不到 validate 就按"校验失败"处理，不开空口子
+    const candidate = form as { validate?: (cb: (valid: boolean) => void) => void } | null | undefined
+    if (!candidate || typeof candidate.validate !== 'function') {
       resolve(false)
       return
     }
-    form.validate((res: boolean) => {
+    candidate.validate((res: boolean) => {
       resolve(res)
     })
   })
@@ -285,7 +285,7 @@ onMounted(() => {
     /** 查询字典下拉列表 */
     getDictOptionselect()
       .then((response) => {
-        dictOptions.value = response.data
+        dictOptions.value = response.data ?? []
       })
       // M3: 字典选项加载失败不影响主流程，仅记录日志
       .catch((e) => {
@@ -303,7 +303,9 @@ function createSortable(): void {
     sortableInstance.destroy()
     sortableInstance = null
   }
-  const element = (dragTableRef.value?.$el as HTMLElement | undefined)?.querySelector('.el-table__body > tbody')
+  // el-table 的公开类型不带 $el（模板 ref 在运行时是组件实例）：这里按"可能带 $el 的组件实例"收窄
+  const host = (dragTableRef.value as { $el?: unknown } | null)?.$el
+  const element = host instanceof HTMLElement ? host.querySelector('.el-table__body > tbody') : null
   if (element) {
     sortableInstance = Sortable.create(element as HTMLElement, {
       handle: '.allowDrag',
@@ -323,7 +325,7 @@ function createSortable(): void {
 }
 
 // activeName 切换回 columnInfo 时 el-table 重新挂载，需重新绑定 Sortable 实例
-watch(activeName, (val: string) => {
+watch(activeName, (val: TabPaneName) => {
   if (val === 'columnInfo') {
     nextTick(createSortable)
   }

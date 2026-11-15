@@ -116,12 +116,13 @@ import patToken from './patToken.vue'
 import { getUserProfile } from '@/api/system/user'
 import type { SysUser } from '@/types/api/system/user'
 import useUserStore from '@/store/modules/user'
+import type { TabPaneName } from 'element-plus'
 
 const route = useRoute()
 const { t } = useI18n()
 // 「通行密钥」页签是否可见由后端能力位判定（getInfo 下发 showPasskey），前端只消费不推断
 const userStore = useUserStore()
-const selectedTab = ref<string>('userinfo')
+const selectedTab = ref<TabPaneName>('userinfo')
 
 interface ProfileTab {
   name: string
@@ -180,6 +181,11 @@ function getUser() {
   loadError.value = false
   getUserProfile()
     .then((response) => {
+      if (!response.data) {
+        // 200 无载荷：不把空对象当成"读到资料"（后续保存会把昵称等覆盖成空）
+        loadError.value = true
+        return
+      }
       state.user = response.data
       state.roleGroup = response.roleGroup
       state.postGroup = response.postGroup

@@ -81,7 +81,7 @@
                 <div class="dict-cell-val flex items-center text-[13px] break-all py-[9px] px-3.5">
                   <el-tag
                     v-if="item.listClass && item.listClass !== 'default'"
-                    :type="item.listClass === 'primary' ? undefined : item.listClass"
+                    :type="tagType(item.listClass)"
                     size="small"
                   >
                     {{ item.dictLabel }}
@@ -120,6 +120,16 @@ import { fetchAllPages } from '@/utils/paging'
 const { t } = useI18n()
 
 const props = defineProps<{ row: SysDictType | null }>()
+
+/**
+ * 字典数据里的 `listClass` 是后端投递的自由字符串（EP 的 el-tag 只认五个值）。
+ * 值域外的值不能让 `:type` 收到——el-tag 会把它当未知类型渲染；这里按"没有类型"（默认色）处理。
+ */
+function tagType(listClass: string | undefined): 'primary' | 'success' | 'info' | 'warning' | 'danger' | undefined {
+  if (listClass === 'primary' || listClass === 'success' || listClass === 'info') return listClass
+  if (listClass === 'warning' || listClass === 'danger') return listClass
+  return undefined
+}
 
 const visible = defineModel<boolean>('visible', { default: false })
 

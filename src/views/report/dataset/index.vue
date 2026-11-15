@@ -92,7 +92,7 @@
           />
         </el-form-item>
         <el-form-item :label="t('common.status')">
-          <el-radio-group v-model="form.status">
+          <el-radio-group :model-value="form.status" @update:model-value="setStatus">
             <el-radio value="0">{{ t('common.enabled') }}</el-radio>
             <el-radio value="1">{{ t('common.disabled') }}</el-radio>
           </el-radio-group>
@@ -161,6 +161,7 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
+import { writeRefWithin } from '@/utils/epModel'
 import {
   addDataset,
   editDataset,
@@ -195,6 +196,8 @@ const form = ref<DatasetUpsertForm>({
   sqlTemplate: '',
   status: '0'
 })
+// EP radio-group 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
+const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
 // 数据集页无 el-form rules 校验（保存前手工校验），formRef 仅为契约占位
 const formRef = ref<unknown>(null)
 const queryRef = ref<unknown>(null)

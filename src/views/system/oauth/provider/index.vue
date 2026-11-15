@@ -76,7 +76,7 @@
     <el-table
       v-loading="loading"
       :data="dataList"
-      :row-key="(row: OauthProvider) => String(row.providerId)"
+      :row-key="(row: OauthProviderForm) => String(row.providerId)"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />
@@ -308,14 +308,14 @@
           </el-col>
           <el-col :span="24">
             <el-form-item :label="t('oauth.autoCreateUser')" prop="autoCreateUser">
-              <el-radio-group v-model="form.autoCreateUser">
+              <el-radio-group :model-value="form.autoCreateUser" @update:model-value="setAutoCreateUser">
                 <el-radio v-for="dict in sys_yes_no" :key="dict.value" :value="dict.value">{{ dict.label }}</el-radio>
               </el-radio-group>
             </el-form-item>
           </el-col>
           <el-col :span="24">
             <el-form-item :label="t('oauth.enabled')" prop="enabled">
-              <el-radio-group v-model="form.enabled">
+              <el-radio-group :model-value="form.enabled" @update:model-value="setEnabled">
                 <el-radio v-for="dict in sys_yes_no" :key="dict.value" :value="dict.value">{{ dict.label }}</el-radio>
               </el-radio-group>
               <div class="el-form-item__tip">{{ t('oauth.status.enabledTip') }}</div>
@@ -356,6 +356,7 @@ import {
   toggleOauthProvider
 } from '@/api/oauth'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { writeRefField } from '@/utils/epModel'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import modal from '@/plugins/modal'
 import useUserStore from '@/store/modules/user'
@@ -389,6 +390,12 @@ const data = reactive({
   } as OauthProviderQueryParams
 })
 const { queryParams, form } = toRefs(data)
+
+// EP radio-group 写回是宽联合（sys_yes_no 的 'Y'/'N'），表单字段是字符串：
+// 只接受字典的两档，越界值丢弃
+const isYesNo = (v: unknown): v is string => v === 'Y' || v === 'N'
+const setAutoCreateUser = writeRefField(form, 'autoCreateUser', isYesNo)
+const setEnabled = writeRefField(form, 'enabled', isYesNo)
 
 const isEdit = ref(false)
 

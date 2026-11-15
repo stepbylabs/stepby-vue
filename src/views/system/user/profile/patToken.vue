@@ -173,7 +173,7 @@
         </el-form-item>
         <el-form-item :label="t('pat.form.withAk')" prop="withAk">
           <div class="w-full">
-            <el-switch v-model="form.withAk" />
+            <el-switch :model-value="form.withAk" @update:model-value="setWithAk" />
             <div class="form-tip-block">{{ t('pat.form.withAkTip') }}</div>
           </div>
         </el-form-item>
@@ -240,6 +240,7 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
+import { writeReactiveField } from '@/utils/epModel'
 
 const { t } = useI18n()
 
@@ -275,6 +276,8 @@ const form = reactive<{ name: string; scopes: string[]; expireDays: number; with
   expireDays: 90,
   withAk: false
 })
+// EP switch 写回是宽联合（string|number|boolean），本字段是 boolean：越界值丢弃
+const setWithAk = writeReactiveField(form, 'withAk', (v): v is boolean => typeof v === 'boolean')
 const rules = computed<FormRules>(() => ({
   name: [{ required: true, message: t('pat.rule.nameRequired'), trigger: 'blur' }],
   scopes: [{ required: true, type: 'array', min: 1, message: t('pat.rule.scopesRequired'), trigger: 'change' }]

@@ -28,11 +28,17 @@ export interface WebHookLogQueryParams extends PageDomain {
  * - 新增：非空则设置密钥，留空则未配置；
  * - 修改：非空则覆盖，**留空保持原值**（与后端 edit 语义一致）。
  */
-export type SysWebHook = import('@/types/api/generated/WebHookVo').WebHookVo & {
+export type SysWebHook = Omit<import('@/types/api/generated/WebHookVo').WebHookVo, 'subscribedEvents'> & {
   /** 仅表单输入用：签名密钥明文；后端永不回传 */
   secret?: string | null
-  /** 仅表单输入用：订阅事件键数组（方案 C 提交路径只写新字段，空数组 = 订阅全部）；
-   *  列表/详情回传仍为 JSON 数组字符串（generated 类型） */
+  /**
+   * 订阅事件键。
+   *
+   * 出参是 JSON 数组字符串（`WebHookVo.subscribed_events: Option<String>`），
+   * 而**入参**后端接受三种形态（JSON 数组 / JSON 数组字符串 / 逗号分隔串，见
+   * `SysWebHookSaveDto::subscribed_events: SubscribedEventsInput`）⇒ 提交时可以直接给数组。
+   * 旧类型把它与出参的 `string | null` 交叉，结果把"提交数组"这条正当路径标成了类型错。
+   */
   subscribedEvents?: string | null | string[]
 }
 

@@ -226,7 +226,7 @@
           </template>
         </el-form-item>
         <el-form-item :label="t('dict.form.status')" prop="status">
-          <el-radio-group v-model="form.status">
+          <el-radio-group :model-value="form.status" @update:model-value="setStatus">
             <el-radio v-for="dict in sys_normal_disable" :key="dict.value" :value="dict.value">
               {{ dict.label }}
             </el-radio>
@@ -267,6 +267,7 @@ import modal from '@/plugins/modal'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import tab from '@/plugins/tab'
 import { addDateRange } from '@/utils/stepby'
+import { writeRefWithin } from '@/utils/epModel'
 
 const dictRefRef = useTemplateRef('dictRef')
 const queryRefRef = useTemplateRef('queryRef')
@@ -293,6 +294,9 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+
+// EP radio-group 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
+const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
 
 const {
   dataList,

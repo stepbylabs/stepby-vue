@@ -268,7 +268,7 @@
           </el-col>
           <el-col :span="24">
             <el-form-item :label="t('notice.form.status')">
-              <el-radio-group v-model="form.status">
+              <el-radio-group :model-value="form.status" @update:model-value="setStatus">
                 <el-radio v-for="dict in sys_notice_status" :key="dict.value" :value="dict.value">
                   {{ dict.label }}
                 </el-radio>
@@ -278,9 +278,10 @@
           <el-col :span="24">
             <el-form-item :label="t('notice.form.emailNotify')">
               <el-switch
-                v-model="form.notifyEmail"
+                :model-value="form.notifyEmail"
                 :active-text="t('notice.form.emailTip')"
                 :inactive-text="t('notice.form.emailInactive')"
+                @update:model-value="setNotifyEmail"
               />
               <span class="ml-3 text-text-secondary text-xs">{{ t('notice.form.emailOnlyEnabled') }}</span>
             </el-form-item>
@@ -314,6 +315,7 @@ import type { SysNotice, NoticeQueryParams } from '@/types/api/system/notice'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import useNoticeStore from '@/store/modules/notice'
+import { writeRefField, writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
 const noticeRefRef = useTemplateRef('noticeRef')
@@ -345,6 +347,10 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+
+// EP 控件写回是宽联合，本页字段是窄值域：越界值丢弃
+const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
+const setNotifyEmail = writeRefField(form, 'notifyEmail', (v): v is boolean => typeof v === 'boolean')
 
 // TierA-4: 是否有查询条件（用于空状态 CTA 切换文案）
 const hasQueryFilter = computed(() => {

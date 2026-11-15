@@ -12,7 +12,7 @@ import type {
 } from '@/types'
 
 // 查询角色列表
-export function listRole(query: RoleQueryParams): Promise<TableDataInfo<SysRole[]>> {
+export function listRole(query: RoleQueryParams): Promise<TableDataInfo<SysRole>> {
   return request({
     url: '/system/role/list',
     method: 'get',
@@ -77,7 +77,7 @@ export function delRole(roleId: number | string | Array<number | string>): Promi
 }
 
 // 查询角色已授权用户列表
-export function allocatedUserList(query: AuthUserQueryParams): Promise<TableDataInfo<SysUser[]>> {
+export function allocatedUserList(query: AuthUserQueryParams): Promise<TableDataInfo<SysUser>> {
   return request({
     url: '/system/role/authUser/allocatedList',
     method: 'get',

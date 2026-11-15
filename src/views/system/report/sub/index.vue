@@ -189,12 +189,9 @@
               :remote-method="searchReports"
               class="w-full"
             >
-              <el-option
-                v-for="opt in reportOptions"
-                :key="opt.reportId"
-                :label="opt.reportName"
-                :value="opt.reportId"
-              />
+              <template v-for="opt in reportOptions" :key="opt.reportId">
+                <el-option v-if="opt.reportId != null" :label="opt.reportName" :value="opt.reportId" />
+              </template>
             </el-select>
             <div
               v-if="reportOptionsError"
@@ -227,7 +224,7 @@
           </div>
         </el-form-item>
         <el-form-item :label="t('report.sub.form.channels')" prop="channels">
-          <el-checkbox-group v-model="channels">
+          <el-checkbox-group :model-value="channels" @update:model-value="setChannels">
             <el-checkbox value="email">{{ t('report.sub.channel.email') }}</el-checkbox>
             <el-checkbox value="site">{{ t('report.sub.channel.site') }}</el-checkbox>
           </el-checkbox-group>
@@ -256,11 +253,12 @@
         </el-form-item>
         <el-form-item :label="t('report.sub.form.status')">
           <el-switch
-            v-model="form.status"
+            :model-value="form.status"
             active-value="0"
             inactive-value="1"
             :active-text="t('common.enabled')"
             :inactive-text="t('common.disabled')"
+            @update:model-value="setStatus"
           />
         </el-form-item>
       </el-form>
@@ -286,7 +284,8 @@ import {
   runSub,
   listReport
 } from '@/api/system/report'
-import type { SysReportSub, SysReport } from '@/types/api/system/report'
+import type { SysReportSub, SysReport, SubQueryParams } from '@/types/api/system/report'
+import { writeIf, writeRefWithin } from '@/utils/epModel'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
@@ -332,15 +331,18 @@ async function ensureReportOption(): Promise<void> {
 }
 
 const channels = ref<string[]>([])
+// EP checkbox-group 写回是 CheckboxGroupValueType（可含 number/boolean）：本字段只收字符串数组
+const setChannels = writeIf(channels, (v): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string'))
 
 const data = reactive({
   form: {} as SysReportSub,
+  // 查询参数按后端契约标注（不标时 undefined 被推断成字面量类型，输入框写回会全报类型错）
   queryParams: {
     pageNum: 1,
     pageSize: 10,
     subName: undefined,
     status: undefined
-  },
+  } as SubQueryParams,
   rules: {
     subName: [{ required: true, message: t('report.sub.validate.subNameRequired'), trigger: 'blur' }],
     reportId: [{ required: true, message: t('report.sub.validate.reportRequired'), trigger: 'change' }],
@@ -356,6 +358,9 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+
+// EP switch 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
+const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
 
 const {
   dataList,
@@ -379,7 +384,7 @@ const {
   handleUpdate,
   submitForm: crudSubmitForm,
   handleDelete
-} = useCrudTable<SysReportSub, { pageNum: number; pageSize: number; [key: string]: unknown }>({
+} = useCrudTable<SysReportSub, SubQueryParams>({
   listApi: listSub,
   getApi: getSub,
   addApi: addSub,

@@ -260,12 +260,13 @@
                 :placeholder="t('common.form.selectPlaceholder')"
                 @change="subSelectChange"
               >
-                <el-option
-                  v-for="table in tables"
-                  :key="table.tableName"
-                  :label="table.tableName + '：' + table.tableComment"
-                  :value="table.tableName"
-                ></el-option>
+                <template v-for="table in tables" :key="table.tableName">
+                  <el-option
+                    v-if="table.tableName != null"
+                    :label="table.tableName + '：' + table.tableComment"
+                    :value="table.tableName"
+                  ></el-option>
+                </template>
               </el-select>
             </el-form-item>
           </el-col>
@@ -282,12 +283,13 @@
                 v-model="info.subTableFkName"
                 :placeholder="t('common.form.selectPlaceholder')"
               >
-                <el-option
-                  v-for="column in subColumns"
-                  :key="column.columnName"
-                  :label="column.columnName + '：' + column.columnComment"
-                  :value="column.columnName"
-                ></el-option>
+                <template v-for="column in subColumns" :key="column.columnName">
+                  <el-option
+                    v-if="column.columnName != null"
+                    :label="column.columnName + '：' + column.columnComment"
+                    :value="column.columnName"
+                  ></el-option>
+                </template>
               </el-select>
             </el-form-item>
           </el-col>
