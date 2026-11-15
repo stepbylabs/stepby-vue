@@ -156,6 +156,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import useUserStore from '@/store/modules/user'
 import { listMySessions as listOnline, logoutMySession as forceLogout } from '@/api/monitor/online'
+import type { SysUserOnline } from '@/types'
 import { getToken } from '@/utils/auth'
 import { identifyToken } from '@/utils/sessionToken'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
@@ -175,6 +176,21 @@ interface SessionRow {
   browser: string
   os: string
   loginTime: number
+}
+
+// 接口的 SysUserOnline 各字段皆可空，本组件按必填展示态消费：
+// 缺字段一律归一为空串/0，不放宽 SessionRow 的业务字段类型。
+function toSessionRow(row: SysUserOnline): SessionRow {
+  return {
+    tokenId: row.tokenId ?? '',
+    deptName: row.deptName ?? '',
+    userName: row.userName ?? '',
+    ipaddr: row.ipaddr ?? '',
+    loginLocation: row.loginLocation ?? '',
+    browser: row.browser ?? '',
+    os: row.os ?? '',
+    loginTime: row.loginTime ?? 0
+  }
 }
 
 const loading = ref(false)
@@ -266,7 +282,7 @@ async function getList() {
     // 仅当本次请求是最新的才更新结果，避免旧请求覆盖新请求
     if (requestGuard.isCurrent(ticket)) {
       loadError.value = false
-      sessionList.value = res.rows || []
+      sessionList.value = (res.rows || []).map(toSessionRow)
     }
   } catch {
     // 失败必须与"没有其它会话"可区分（b105）；仅最新请求可改状态，旧请求的失败不得污染
@@ -289,7 +305,7 @@ async function silentRefresh() {
     const res = await listOnline({ ipaddr: undefined, userName: userStore.name })
     if (requestGuard.isCurrent(ticket)) {
       loadError.value = false
-      sessionList.value = res.rows || []
+      sessionList.value = (res.rows || []).map(toSessionRow)
     }
   } catch {
     // 静默刷新失败不打扰用户：保留上一次成功的数据与状态（不置 loadError）

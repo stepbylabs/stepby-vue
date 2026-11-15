@@ -120,16 +120,16 @@ describe('utils/passwordRule 密码强度规则', () => {
       expect(fn('abc123|x')).toBe('T:passwordRule.illegalChars')
     })
 
-    it('合法密码 → 返回 undefined（通过）', () => {
+    it('合法密码 → 返回 true（通过；EP 契约要求 boolean）', () => {
       const fn = mod.usePasswordRule().pwdPromptValidator
-      expect(fn('abc123')).toBeUndefined()
+      expect(fn('abc123')).toBe(true)
     })
 
     it('固定使用 rules[0]，不随 pwdChrType 变化', () => {
       mod.setPwdChrType('1') // 即便全局策略是纯数字
       const fn = mod.usePasswordRule().pwdPromptValidator
       // 纯数字对 rules[0] 是合法的（无非法字符）
-      expect(fn('123456')).toBeUndefined()
+      expect(fn('123456')).toBe(true)
     })
   })
 

@@ -62,9 +62,10 @@
         <div class="flex-1" />
 
         <el-switch
-          v-model="autoRefresh"
+          :model-value="autoRefresh"
           :aria-label="t('logTail.autoRefresh')"
           :active-text="t('logTail.autoRefresh')"
+          @update:model-value="setAutoRefresh"
         />
         <span v-if="total" class="total text-text-secondary text-xs">{{ t('logTail.total', { total }) }}</span>
       </div>
@@ -121,6 +122,7 @@ import { useVisiblePolling } from '@/composables/useVisiblePolling'
 import { listLogFiles, tailLogFile } from '@/api/monitor/logtail'
 import type { LogFileInfo, LogLine } from '@/api/monitor/logtail'
 import type { AjaxResult } from '@/types'
+import { writeBoolean } from '@/utils/epModel'
 
 const { t } = useI18n()
 
@@ -139,6 +141,8 @@ const tailLoadError = ref(false)
 // 陈旧横幅的截止时刻（b108）：失败时不清空，否则"是几点的数据"无从说起
 const tailLastSuccessAt = ref<number | null>(null)
 const autoRefresh = ref(false)
+// EP switch 写回宽域 → boolean（越界丢弃；switch 实测会回弹）
+const setAutoRefresh = writeBoolean(autoRefresh)
 const logArea = ref<HTMLElement | null>(null)
 /** 自动刷新的节律（原来是散在 `scheduleRefresh` 里的字面量 10000） */
 const AUTO_REFRESH_INTERVAL_MS = 10_000

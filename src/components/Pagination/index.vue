@@ -17,6 +17,7 @@
 <script setup lang="ts">
 import { scrollTo } from '@/utils/scroll-to'
 import { useWindowSize } from '@vueuse/core'
+import type { PropType } from 'vue'
 
 const props = defineProps({
   total: {
@@ -32,7 +33,8 @@ const props = defineProps({
     default: 20
   },
   pageSizes: {
-    type: Array,
+    // 裸 `Array` 推出 `unknown[]`，而 `el-pagination` 的 `:page-sizes` 只接受 `number[]`
+    type: Array as PropType<number[]>,
     default() {
       return [10, 20, 30, 50]
     }

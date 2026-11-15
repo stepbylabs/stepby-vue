@@ -26,7 +26,7 @@
         <span class="form-tip ml-2 text-text-secondary text-xs">{{ t('themeEditor.customTip') }}</span>
       </el-form-item>
       <el-form-item :label="t('themeEditor.sideTheme')">
-        <el-radio-group v-model="sideTheme" @change="handleSideTheme">
+        <el-radio-group :model-value="sideTheme" @update:model-value="setSideTheme" @change="handleSideTheme">
           <el-radio value="theme-auto">{{ t('themeEditor.sideAuto') }}</el-radio>
           <el-radio value="theme-dark">{{ t('themeEditor.sideDark') }}</el-radio>
           <el-radio value="theme-light">{{ t('themeEditor.sideLight') }}</el-radio>
@@ -37,7 +37,7 @@
         <span class="form-tip ml-2 text-text-secondary text-xs">{{ t('themeEditor.darkModeTip') }}</span>
       </el-form-item>
       <el-form-item :label="t('themeEditor.followSystem')">
-        <el-switch v-model="followSystem" @change="handleFollowSystem" />
+        <el-switch :model-value="followSystem" @update:model-value="setFollowSystem" @change="handleFollowSystem" />
         <span class="form-tip ml-2 text-text-secondary text-xs">{{ t('themeEditor.followSystemTip') }}</span>
       </el-form-item>
       <el-form-item>
@@ -53,6 +53,7 @@ import useSettingsStore from '@/store/modules/settings'
 import { DEFAULT_PRIMARY_COLOR, handleThemeStyle, normalizeThemeColor } from '@/utils/theme'
 import modal from '@/plugins/modal'
 import { DEFAULT_SIDE_THEME } from '@/utils/sideTheme'
+import { isString, writeBoolean, writeIf } from '@/utils/epModel'
 
 const { t } = useI18n()
 const settingsStore = useSettingsStore()
@@ -61,6 +62,10 @@ const theme = computed(() => settingsStore.theme)
 const isDark = computed(() => settingsStore.isDark)
 const sideTheme = ref(settingsStore.sideTheme)
 const followSystem = ref(settingsStore.userPrefs.followSystemDark)
+// EP 的 `update:modelValue` 是宽域回写（radio-group = string|number|boolean|undefined，switch = string|number|boolean），
+// 直接 `v-model` 会把宽域值写进窄类型 ref 而不报错。收窄统一走 utils/epModel 的守卫（越界值丢弃 + DEV 留痕）。
+const setSideTheme = writeIf(sideTheme, isString)
+const setFollowSystem = writeBoolean(followSystem)
 // 色板可被「清空」（emit null）⇒ 本地 ref 也必须承认这个取值，
 // 否则清空后 ref 被 EP 写成 null 而声明是 string（类型撒谎），显示与 store 还可能分叉
 const customColor = ref<string | null>(theme.value)
@@ -92,7 +97,8 @@ function handleCustomColor(color: string | null) {
   handleThemeChange(normalizeThemeColor(color))
 }
 
-function handleSideTheme(val: string) {
+function handleSideTheme(val: unknown) {
+  if (typeof val !== 'string') return
   settingsStore.changeSetting({ key: 'sideTheme', value: val })
   // 本地 ref 取 store 的**回读值**而不是入参：值域外的入参会被 store 拒掉，
   // 若这里照抄入参，单选框会显示成"选中了一个没生效的值"（假反馈）
@@ -104,7 +110,8 @@ function toggleDark() {
   settingsStore.toggleTheme()
 }
 
-function handleFollowSystem(val: boolean) {
+function handleFollowSystem(val: unknown) {
+  if (typeof val !== 'boolean') return
   settingsStore.updateUserPrefs({ followSystemDark: val })
   if (val) {
     modal.msgSuccess(t('themeEditor.followSystemEnabled'))

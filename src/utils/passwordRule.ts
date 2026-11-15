@@ -89,7 +89,10 @@ export function usePasswordRule() {
     ]
   })
   // 校验prompt的inputValidator函数
-  const pwdPromptValidator = (value: string) => {
+  // `ElMessageBox.prompt` 的 inputValidator 契约是 `(value: string) => string | boolean`：
+  // 只有 false 与字符串算失败，通过时必须显式返回 true（返回 undefined 运行时也能过，
+  // 但类型上不符契约，所有调用点都会在 vue-tsc 里报 TS2769）。
+  const pwdPromptValidator = (value: string): string | true => {
     const rules = getPwdRules()
     const rule = rules['0']
     if (!value || value.length < 6 || value.length > 20) {
@@ -98,6 +101,7 @@ export function usePasswordRule() {
     if (!rule.pattern.test(value)) {
       return rule.message
     }
+    return true
   }
   // 个人中心密码校验
   const infoPwdValidator = computed<PwdFormRules>(() => {

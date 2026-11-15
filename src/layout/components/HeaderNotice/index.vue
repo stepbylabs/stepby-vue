@@ -1,10 +1,12 @@
 <template>
   <div>
+    <!-- 手动开关走 v-model:visible（受控模式）：EP 的 trigger 枚举里没有 'manual'，
+         而受控模式下 trigger 本来就不参与判定（tooltip trigger.d.ts:23 "not valid in controlled mode"）。
+         开关逻辑见 toggleNotice / onNoticeEnter / onNoticeLeave。 -->
     <el-popover
       ref="noticePopover"
       placement="bottom-end"
       :width="320"
-      trigger="manual"
       v-model:visible="noticeVisible"
       popper-class="notice-popover"
     >
@@ -148,7 +150,9 @@ const noticeLeaveTimer = ref<ReturnType<typeof setTimeout> | null>(null)
 let boundPopper: PopperElement | null = null
 
 // 通知类型与 DetailView 三元分类保持一致：1=通知、2=公告、3=消息
-type ElTagType = '' | 'success' | 'info' | 'warning' | 'danger'
+// 类型刻意**不带** `''`：EP 的 ElTagType 含空串（走默认色），而本函数只有三种结局，
+// 留着空串会让 `:type` 收到比 el-tag 允许值更宽的联合（b176）。
+type ElTagType = 'success' | 'info' | 'warning' | 'danger'
 function noticeTagType(noticeType: string | undefined): ElTagType {
   if (noticeType === '1') return 'warning'
   if (noticeType === '2') return 'success'
@@ -271,8 +275,11 @@ function onNoticeLeave(): void {
 
 // 预览公告详情
 async function previewNotice(item: SysNotice): Promise<void> {
+  // 无 id 的条目无法定位详情（后端 `noticeId` 是可选的）：不打开空白抽屉，
+  // 也不把 `undefined` 塞给 open() 让它自己决定（b176）
+  if (item.noticeId == null) return
   // P1 修复: 通过 store 标记已读（乐观更新 + 失败回滚由 store 处理）
-  if (!item.isRead && item.noticeId) {
+  if (!item.isRead) {
     try {
       await noticeStore.markRead(item.noticeId)
     } catch {

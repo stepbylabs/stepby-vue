@@ -302,20 +302,20 @@
           <el-input-number v-model="form.roleSort" controls-position="right" :min="0" />
         </el-form-item>
         <el-form-item :label="t('role.form.status')">
-          <el-radio-group v-model="form.status">
+          <el-radio-group :model-value="form.status" @change="handleStatusChangeRaw">
             <el-radio v-for="dict in sys_normal_disable" :key="dict.value" :value="dict.value">
               {{ dict.label }}
             </el-radio>
           </el-radio-group>
         </el-form-item>
         <el-form-item :label="t('role.form.menuTree')">
-          <el-checkbox v-model="menuExpand" @change="handleCheckedTreeExpand($event, 'menu')">
+          <el-checkbox :model-value="menuExpand" @change="handleTreeExpandChange">
             {{ t('common.expand') }}/{{ t('common.collapse') }}
           </el-checkbox>
-          <el-checkbox v-model="menuNodeAll" @change="handleCheckedTreeNodeAll($event, 'menu')">
+          <el-checkbox :model-value="menuNodeAll" @change="handleTreeAllChange">
             {{ t('role.label.selectAll') }}
           </el-checkbox>
-          <el-checkbox v-model="form.menuCheckStrictly" @change="handleCheckedTreeConnect($event, 'menu')">
+          <el-checkbox :model-value="form.menuCheckStrictly" @change="handleTreeConnectChange">
             {{ t('role.label.linkage') }}
           </el-checkbox>
           <el-tree
@@ -605,7 +605,7 @@ function handleAuthUser(row: SysRole) {
 async function getMenuTreeselect(): Promise<boolean> {
   try {
     const response = await menuTreeselect()
-    menuOptions.value = response.data
+    menuOptions.value = response.data ?? []
     menuTreeLoaded.value = true
     return true
   } catch {
@@ -651,7 +651,9 @@ async function handleAdd() {
 // M5: 用 async/await + Promise.all 重构嵌套 then + nextTick，提升可读性
 async function handleUpdate(row?: SysRole) {
   reset()
-  const roleId = row?.roleId || ids.value[0]
+  // ids 是 useCrudTable 的通用主键集合（string|number），本页 API 收 number
+  const roleId = Number(row?.roleId ?? ids.value[0])
+  if (!Number.isFinite(roleId)) return
   try {
     const [roleRes, menuRes] = await Promise.all([getRole(roleId), getRoleMenuTreeselect(roleId)])
     // 菜单树没拿到就不开对话框（b133）：空树 + 保存会把该角色的 menuIds 写成 []，
@@ -706,11 +708,36 @@ async function getDeptTree(roleId: number): Promise<RoleDeptTreeResult | null> {
   }
 }
 
+/**
+ * EP 两向绑定的回调值域比业务字段宽（radio-group 回 `string|number|boolean|undefined`、
+ * checkbox 回 `CheckboxValueType`）。这里一律在回调里窄化，而不是把字段放宽——
+ * 字段一宽，`status === '0'` 这类消费点与提交给后端的载荷会同时失去约束。
+ */
+function handleStatusChangeRaw(value: string | number | boolean | undefined): void {
+  if (value === '0' || value === '1') form.value.status = value
+}
+
+function handleTreeExpandChange(value: string | number | boolean): void {
+  menuExpand.value = value === true
+  handleCheckedTreeExpand(value === true, 'menu')
+}
+
+function handleTreeAllChange(value: string | number | boolean): void {
+  menuNodeAll.value = value === true
+  handleCheckedTreeNodeAll(value === true, 'menu')
+}
+
+function handleTreeConnectChange(value: string | number | boolean): void {
+  form.value.menuCheckStrictly = value === true
+  handleCheckedTreeConnect(value === true, 'menu')
+}
+
 /** 树权限（展开/折叠）*/
 function handleCheckedTreeExpand(value: boolean, type: string) {
   if (type == 'menu') {
     // H4: 改用公共 getNode API 替代 store.nodesMap 私有 API，避免依赖内部实现
     for (const node of menuOptions.value) {
+      if (node.id === undefined) continue
       const treeNode = menuRef.value?.getNode(node.id)
       if (treeNode) {
         treeNode.expanded = value
@@ -722,8 +749,18 @@ function handleCheckedTreeExpand(value: boolean, type: string) {
 /** 树权限（全选/全不选） */
 function handleCheckedTreeNodeAll(value: boolean, type: string) {
   if (type == 'menu') {
-    menuRef.value?.setCheckedNodes(value ? menuOptions.value : [])
+    // setCheckedNodes 的 d.ts 要求 EP 内部 Node[]，而这里只有业务树数据（TreeSelect[]）。
+    // 原写法 setCheckedNodes(menuOptions.value) 运行时其实只取顶层节点的 id 建 checkedKeys，
+    // 再由 _setCheckedKeys 对非叶父节点 setChecked(true, true) 级联选中整棵子树。
+    // setCheckedKeys(顶层 id) 走的是同一条 _setCheckedKeys、同一份 checkedKeys，可见结果一致，
+    // 且类型正确、不依赖内部节点类型（tree-store.mjs:208/216 实证两者都归约到 _setCheckedKeys）。
+    menuRef.value?.setCheckedKeys(value ? menuTopLevelIds() : [])
   }
+}
+
+/** 顶层菜单 id（node-key="id"；数据里缺 id 的节点对 setCheckedKeys 无意义，跳过） */
+function menuTopLevelIds(): number[] {
+  return menuOptions.value.flatMap((node) => (node.id === undefined ? [] : [node.id]))
 }
 
 /** 树权限（父子联动） */
@@ -736,9 +773,9 @@ function handleCheckedTreeConnect(value: boolean, type: string) {
 /** 所有菜单节点数据 */
 function getMenuAllCheckedKeys(): number[] {
   // 目前被选中的菜单节点
-  const checkedKeys = menuRef.value?.getCheckedKeys() ?? []
+  const checkedKeys = (menuRef.value?.getCheckedKeys() ?? []).map(Number)
   // 半选中的菜单节点
-  const halfCheckedKeys = menuRef.value?.getHalfCheckedKeys() ?? []
+  const halfCheckedKeys = (menuRef.value?.getHalfCheckedKeys() ?? []).map(Number)
   // L3: 使用 spread 替代 unshift.apply 老式写法
   checkedKeys.unshift(...halfCheckedKeys)
   return checkedKeys

@@ -126,7 +126,8 @@
 </template>
 
 <script setup lang="ts">
-import type { TreeInstance } from 'element-plus'
+import type { ComponentInternalInstance, PropType } from 'vue'
+import type { TreeInstance, TreeKey } from 'element-plus'
 import cache from '@/plugins/cache'
 
 /** 树节点数据结构（最小约束：label 用于过滤，children 用于层级） */
@@ -147,7 +148,7 @@ const { t } = useI18n()
 const props = defineProps({
   // 树形数据
   treeData: {
-    type: Array,
+    type: Array as PropType<TreeNodeData[]>,
     default: () => []
   },
   // 标题
@@ -210,7 +211,7 @@ const props = defineProps({
   },
   // 默认展开的节点的key数组
   defaultExpandedKeys: {
-    type: Array,
+    type: Array as PropType<TreeKey[]>,
     default: () => []
   },
   // 默认宽度
@@ -437,7 +438,15 @@ const handleRefresh = (): void => {
 }
 
 // 节点点击事件
-const onNodeClick = (data: TreeNodeData, node: unknown, e: Event): void => {
+// el-tree 的 emit 签名是 (data, node, nodeInstance, evt)：第三参是组件实例而不是 DOM 事件。
+// 旧实现把第三参写成了 `e: Event`，实际收到的是 nodeInstance（对外抛出的事件因此名不副实）。
+// 这里按真实形状接四个参数，对外只抛 (data, node, evt)。
+const onNodeClick = (
+  data: TreeNodeData,
+  node: unknown,
+  _nodeInstance: ComponentInternalInstance | null,
+  e: MouseEvent
+): void => {
   emit('node-click', data, node, e)
 }
 
@@ -446,17 +455,17 @@ const onCheck = (data: TreeNodeData, checkedInfo: unknown): void => {
   emit('check', data, checkedInfo)
 }
 
-// 节点展开事件
-const onNodeExpand = (data: TreeNodeData, node: unknown, e: Event): void => {
-  emit('node-expand', data, node, e)
+// 节点展开/折叠事件：el-tree 只提供三个参数（没有事件对象，见 tree.d.ts:97-98），
+// 第三个仍是组件实例而非 MouseEvent —— 对外只抛 (data, node)，调用方拿不到也不该拿到 evt。
+const onNodeExpand = (data: TreeNodeData, node: unknown, _nodeInstance: ComponentInternalInstance | null): void => {
+  emit('node-expand', data, node)
 }
 
-// 节点折叠事件
-const onNodeCollapse = (data: TreeNodeData, node: unknown, e: Event): void => {
-  emit('node-collapse', data, node, e)
+const onNodeCollapse = (data: TreeNodeData, node: unknown, _nodeInstance: ComponentInternalInstance | null): void => {
+  emit('node-collapse', data, node)
 }
 
-const setCurrentKey = (key: string | number): void => {
+const setCurrentKey = (key: TreeKey | null): void => {
   if (treeRef.value) {
     treeRef.value.setCurrentKey(key)
   }

@@ -246,7 +246,7 @@
         </Transition>
 
         <el-form-item :label="t('ipLocation.field.autoUpdateEnabled')" prop="autoUpdateEnabled">
-          <el-switch v-model="configForm.autoUpdateEnabled" />
+          <el-switch :model-value="configForm.autoUpdateEnabled" @update:model-value="setAutoUpdateEnabled" />
           <div class="form-tip mt-1 leading-normal">
             <el-text type="info" size="small">
               {{ t('ipLocation.hint.autoUpdateTip', { cron: status?.autoUpdateCron || '-' }) }}
@@ -325,6 +325,7 @@ import modal from '@/plugins/modal'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { credentialTagState, type CredentialTagState } from '@/utils/ipCredentialState'
+import { isBoolean, writeReactiveField } from '@/utils/epModel'
 
 const { t } = useI18n()
 const configFormRef = useTemplateRef('configFormRef')
@@ -448,6 +449,8 @@ const configForm = reactive<SaveConfigDto>({
   autoUpdateEnabled: false,
   clearCredentials: false
 })
+// EP switch 写回宽域 → boolean（越界丢弃；switch 实测会回弹）
+const setAutoUpdateEnabled = writeReactiveField(configForm, 'autoUpdateEnabled', isBoolean)
 
 const configRules = {
   updateSource: [{ required: true, message: t('ipLocation.validate.sourceRequired'), trigger: 'change' }]

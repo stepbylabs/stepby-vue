@@ -124,7 +124,7 @@
           </div>
         </el-form-item>
         <el-form-item :label="t('dataRule.status')">
-          <el-switch v-model="form.enabled" />
+          <el-switch :model-value="form.enabled" @update:model-value="setEnabled" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -145,6 +145,7 @@ import request from '@/utils/request'
 import { confirmAction } from '@/utils/confirm'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { isBoolean, writeReactiveField } from '@/utils/epModel'
 
 interface DataRuleRow {
   ruleId: number
@@ -192,6 +193,8 @@ const form = reactive({
   roleIds: [] as number[],
   enabled: true
 })
+// EP switch 写回宽域 → boolean（越界丢弃；switch 实测会回弹）
+const setEnabled = writeReactiveField(form, 'enabled', isBoolean)
 
 /** 关闭语义（b135）：填一半按 Esc / 点遮罩原先会静默丢弃 */
 const { beforeClose, cancel } = useDialogDirtyGuard(dialogVisible, form)

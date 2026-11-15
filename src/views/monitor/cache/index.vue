@@ -26,11 +26,16 @@ import CacheKeys from './CacheKeys.vue'
 import CacheStats from './CacheStats.vue'
 import { useI18n } from 'vue-i18n'
 import { ref } from 'vue'
+import type { TabPaneName } from 'element-plus'
 
 const { t } = useI18n()
 
 // ====== Tab 切换 ======
-const activeTab = ref<'overview' | 'keys' | 'stats'>('overview')
+// 类型取 EP 自己的 `TabPaneName`，**不用 utils/epModel 的守卫写回**：el-tabs 自持内部
+// currentName，写回被丢弃时它不回弹（实测：模型停在旧值而页签与 pane 都已切换）。
+// 本页值域由模板里三个静态 `name` 封闭，运行时守卫买不到任何保证，只会制造脱节。
+// 判据与取证见 src/utils/epModel.test.ts 的 el-tabs 两条腿。
+const activeTab = ref<TabPaneName>('overview')
 </script>
 
 <style scoped lang="scss">

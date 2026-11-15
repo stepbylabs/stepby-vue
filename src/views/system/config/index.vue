@@ -133,7 +133,7 @@
             :model-value="scope.row.configValue"
             :maxlength="500"
             :validate="validateConfigValue"
-            @commit="(nv: string, ov: string) => onConfigValueCommit(scope.row, nv, ov)"
+            @commit="(nv, ov) => onConfigValueCommit(scope.row, nv, ov)"
           />
           <span v-else class="block truncate">{{ scope.row.configValue }}</span>
         </template>
@@ -247,7 +247,7 @@
           />
         </el-form-item>
         <el-form-item :label="t('config.form.configType')" prop="configType">
-          <el-radio-group v-model="form.configType">
+          <el-radio-group :model-value="form.configType" @update:model-value="setConfigType">
             <el-radio v-for="dict in sys_yes_no" :key="dict.value" :value="dict.value">{{ dict.label }}</el-radio>
           </el-radio-group>
         </el-form-item>
@@ -281,7 +281,8 @@
           </el-form-item>
           <el-form-item :label="t('config.governance.tenantEditable')">
             <el-switch
-              v-model="tenantEditableOn"
+              :model-value="tenantEditableOn"
+              @update:model-value="setTenantEditableOn"
               :disabled="isLockedKey || form.scope === 'platform_only'"
               active-value="1"
               inactive-value="0"
@@ -292,7 +293,8 @@
           </el-form-item>
           <el-form-item :label="t('config.governance.visibleToTenant')">
             <el-switch
-              v-model="visibleToTenantOn"
+              :model-value="visibleToTenantOn"
+              @update:model-value="setVisibleToTenantOn"
               :disabled="isLockedKey || form.scope === 'platform_only'"
               active-value="1"
               inactive-value="0"
@@ -352,6 +354,7 @@ import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { addDateRange } from '@/utils/stepby'
 import { checkPermi } from '@/utils/permission'
+import { writeRefField, writeWithin } from '@/utils/epModel'
 import modal from '@/plugins/modal'
 import request from '@/utils/request'
 import useUserStore from '@/store/modules/user'
@@ -494,6 +497,10 @@ void isMobileFilter
 /** E-04 治理表单状态：switch 与 scope 联动（platform_only 强制 '0'/'0'）+ 变更快照（二次确认） */
 const tenantEditableOn = ref<'0' | '1'>('0')
 const visibleToTenantOn = ref<'0' | '1'>('0')
+// EP 控件写回是宽联合（string|number|boolean），本仓字段是窄值域：越界值丢弃，不放宽字段类型
+const setConfigType = writeRefField(form, 'configType', (v): v is 'Y' | 'N' => v === 'Y' || v === 'N')
+const setTenantEditableOn = writeWithin(tenantEditableOn, ['0', '1'] as const)
+const setVisibleToTenantOn = writeWithin(visibleToTenantOn, ['0', '1'] as const)
 let governanceSnapshot = ''
 
 function syncSwitchesFromForm() {
@@ -601,8 +608,9 @@ function isGovernanceRestricted(row: { scope?: string; visibleToTenant?: string 
   return row.scope === 'platform_only' || row.visibleToTenant === '0'
 }
 
-/** 行内校验：参数值必填（与对话框 configValue 规则同源） */
-function validateConfigValue(v: string): string | true {
+/** 行内校验：参数值必填（与对话框 configValue 规则同源）。
+ *  入参取 unknown：单元格值域是 string|number|boolean|null|undefined，校验只需"是不是空"。 */
+function validateConfigValue(v: unknown): string | true {
   if (v === null || v === undefined || String(v).trim() === '') {
     return t('config.validate.configValueRequired')
   }
@@ -614,20 +622,26 @@ function validateConfigValue(v: string): string | true {
  * dataList 为 shallowRef（行非深层响应），故乐观写与失败回滚都必须通过
  * 整体重新赋值数组触发单元格重渲染；直接改 row.configValue 不会刷新视图。
  */
-async function onConfigValueCommit(row: SysConfig, newVal: string, oldVal: string): Promise<void> {
+async function onConfigValueCommit(
+  row: SysConfig,
+  newVal: string | number | boolean | null | undefined,
+  oldVal: string | number | boolean | null | undefined
+): Promise<void> {
+  const next = newVal == null ? '' : String(newVal)
+  const prev = oldVal == null ? '' : String(oldVal)
   const patch = (value: string): void => {
     dataList.value = dataList.value.map((r: SysConfig) =>
       r.configId === row.configId ? { ...r, configValue: value } : r
     )
   }
-  patch(newVal)
+  patch(next)
   try {
-    await updateConfig({ ...row, configValue: newVal })
+    await updateConfig({ ...row, configValue: next })
     invalidateConfigCache()
     refreshCache().catch(() => {})
     modal.msgSuccess(t('config.inlineEdit.saveSuccess'))
   } catch {
-    patch(oldVal)
+    patch(prev)
     modal.msgError(t('config.inlineEdit.saveFailed'))
   }
 }

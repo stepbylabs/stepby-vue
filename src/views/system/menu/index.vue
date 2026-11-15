@@ -167,7 +167,7 @@
           </el-col>
           <el-col :span="24">
             <el-form-item :label="t('menuModule.form.menuType')" prop="menuType">
-              <el-radio-group v-model="form.menuType">
+              <el-radio-group :model-value="form.menuType" @update:model-value="setMenuType">
                 <el-radio value="M">{{ t('menuModule.tip.menuTypeDir') }}</el-radio>
                 <el-radio value="C">{{ t('menuModule.tip.menuTypeMenu') }}</el-radio>
                 <el-radio value="F">{{ t('menuModule.tip.menuTypeButton') }}</el-radio>
@@ -257,7 +257,7 @@
                     {{ t('menuModule.form.isFrame') }}
                   </span>
                 </template>
-                <el-radio-group v-model="form.isFrame">
+                <el-radio-group :model-value="form.isFrame" @update:model-value="setIsFrame">
                   <el-radio value="0">{{ t('common.yes') }}</el-radio>
                   <el-radio value="1">{{ t('common.no') }}</el-radio>
                 </el-radio-group>
@@ -340,7 +340,7 @@
                     {{ t('menuModule.form.cache') }}
                   </span>
                 </template>
-                <el-radio-group v-model="form.isCache">
+                <el-radio-group :model-value="form.isCache" @update:model-value="setIsCache">
                   <el-radio value="0">{{ t('menuModule.tip.cache') }}</el-radio>
                   <el-radio value="1">{{ t('menuModule.tip.noCache') }}</el-radio>
                 </el-radio-group>
@@ -358,7 +358,7 @@
                     {{ t('menuModule.form.visible') }}
                   </span>
                 </template>
-                <el-radio-group v-model="form.visible">
+                <el-radio-group :model-value="form.visible" @update:model-value="setVisible">
                   <el-radio v-for="dict in sys_show_hide" :key="dict.value" :value="dict.value">
                     {{ dict.label }}
                   </el-radio>
@@ -376,7 +376,7 @@
                   {{ t('menuModule.form.status') }}
                 </span>
               </template>
-              <el-radio-group v-model="form.status">
+              <el-radio-group :model-value="form.status" @update:model-value="setStatus">
                 <el-radio v-for="dict in sys_normal_disable" :key="dict.value" :value="dict.value">
                   {{ dict.label }}
                 </el-radio>
@@ -415,6 +415,7 @@ import { useMenuTitle } from '@/composables/useMenuTitle'
 import { useTreeTableSort } from '@/composables/useTreeTableSort'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { resetQueryDefaults, useCrudTable, type CrudPageQuery } from '@/composables/useCrudTable'
+import { writeRefField } from '@/utils/epModel'
 
 const { t } = useI18n()
 const { translateTitle } = useMenuTitle()
@@ -449,6 +450,14 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+
+// EP radio-group 写回是宽联合，本仓字段是窄值域：越界值丢弃，不放宽字段类型
+const isYesNo = (v: unknown): v is '0' | '1' => v === '0' || v === '1'
+const setMenuType = writeRefField(form, 'menuType', (v): v is 'M' | 'C' | 'F' => v === 'M' || v === 'C' || v === 'F')
+const setIsFrame = writeRefField(form, 'isFrame', isYesNo)
+const setIsCache = writeRefField(form, 'isCache', isYesNo)
+const setVisible = writeRefField(form, 'visible', isYesNo)
+const setStatus = writeRefField(form, 'status', isYesNo)
 
 // 树形页接入 useCrudTable：列表/弹窗表单流程（loading/重置/未保存守卫/提交）由
 // composable 承载；listApi 返回 handleTree 后的树形结构（rows/total 适配）。

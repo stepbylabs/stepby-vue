@@ -268,7 +268,9 @@ const props = defineProps<{
   type?: DetailType
 }>()
 
-const dialogVisible = defineModel<boolean>('visible')
+// 带默认值：defineModel 无选项时 prop 与回写值都会带 undefined，
+// 而父组件用 `v-model:visible="ref<boolean>(false)"` 承接回写 ⇒ 需要非空布尔。
+const dialogVisible = defineModel<boolean>('visible', { default: false })
 
 const { sys_job_group } = useDict('sys_job_group')
 

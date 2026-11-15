@@ -106,8 +106,9 @@
         </el-form-item>
         <el-form-item :label="t('frontendError.search.includeVital')" prop="includeVital">
           <el-switch
-            v-model="includeVital"
+            :model-value="includeVital"
             :aria-label="t('frontendError.search.includeVital')"
+            @update:model-value="setIncludeVital"
             @change="handleQuery"
           />
         </el-form-item>
@@ -317,6 +318,7 @@ import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useChart } from '@/composables/useChart'
 import type { SysFrontendError, FrontendErrorQueryParams, FrontendErrorStats } from '@/types/api/monitor/frontendError'
 import type { EChartsOption } from '@/utils/echarts'
+import { writeBoolean } from '@/utils/epModel'
 
 const { t, te } = useI18n()
 const queryRef = useTemplateRef('queryRef')
@@ -394,6 +396,8 @@ const includeVital = computed({
     queryParams.value.excludeSource = v ? undefined : 'vital'
   }
 })
+// EP switch 的写回是宽域 string|number|boolean，收窄成 boolean（越界丢弃；实测 switch 会回弹）
+const setIncludeVital = writeBoolean(includeVital)
 const formRef = ref<FormInstance | null>(null)
 
 const {

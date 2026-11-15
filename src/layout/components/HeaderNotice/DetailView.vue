@@ -143,7 +143,9 @@ function fetchDetail(id: number | string): void {
   detail.value = null
   getNotice(id)
     .then((res) => {
-      detail.value = res.data
+      // `AjaxResult.data` 可空：200 但无载荷按"没读到"处理，与 catch 同一结局
+      detail.value = res.data ?? null
+      loadError.value = res.data == null
     })
     .catch(() => {
       detail.value = null

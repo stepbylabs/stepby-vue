@@ -186,7 +186,7 @@
 
 <script setup lang="ts" name="Online">
 import { forceLogout, batchForceLogout, list as initData } from '@/api/monitor/online'
-import type { FormInstance } from 'element-plus'
+import type { FormInstance, TabPaneName } from 'element-plus'
 import type { SysUserOnline, OnlineQueryParams } from '@/types/api/monitor/online'
 import modal from '@/plugins/modal'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
@@ -224,8 +224,10 @@ const isPlatform = computed(() => (userStore.tenantId ?? 0) === 0)
 const hasOnlinePerm = computed(() => checkPermi(['monitor:online:list']))
 const hasSessionPerm = computed(() => checkPermi(['monitor:session:list']))
 
-// 默认激活 tab：有管理员权限则显示 admin，否则显示 user
-const activeTab = ref<'admin' | 'user'>(hasOnlinePerm.value ? 'admin' : 'user')
+// 默认激活 tab：有管理员权限则 admin，否则 mySession；两者都无权限时页面只渲染 `empty` 提示页签，
+// 初值必须跟着落在那一项上——否则 modelValue 匹配不到任何 pane，页签栏一个都不高亮（b176 实测）。
+// 类型取 EP 的 TabPaneName：el-tabs 自持内部状态，守卫写回被丢弃时它不回弹，会把模型钉在旧值。
+const activeTab = ref<TabPaneName>(hasOnlinePerm.value ? 'admin' : hasSessionPerm.value ? 'user' : 'empty')
 
 // 复用 useCrudTable：列表数据 / loading / total / 选中态 / 查询 / 重置 等样板逻辑
 const {

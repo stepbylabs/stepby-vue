@@ -7,9 +7,9 @@
         !item.alwaysShow
       "
     >
-      <app-link v-if="onlyOneChild && onlyOneChild.meta" :to="resolvePath(onlyOneChild.path, onlyOneChild.query)">
+      <app-link v-if="onlyOneChild && onlyOneChild.meta" :to="resolveLink(onlyOneChild.path, onlyOneChild.query)">
         <el-menu-item :index="resolvePath(onlyOneChild.path)" :class="{ 'submenu-title-noDropdown': !isNest }">
-          <svg-icon :icon-class="onlyOneChild.meta.icon || (item.meta && item.meta.icon)" />
+          <svg-icon :icon-class="iconClassOf(onlyOneChild) || iconClassOf(item)" />
           <template #title>
             <span class="menu-title" :title="hasTitle(translateTitle(onlyOneChild.meta))">
               {{ translateTitle(onlyOneChild.meta) }}
@@ -21,7 +21,7 @@
 
     <el-sub-menu v-else ref="subMenu" :index="resolvePath(item.path)" teleported>
       <template v-if="item.meta" #title>
-        <svg-icon :icon-class="item.meta && item.meta.icon" />
+        <svg-icon :icon-class="iconClassOf(item)" />
         <span class="menu-title" :title="hasTitle(translateTitle(item.meta))">{{ translateTitle(item.meta) }}</span>
       </template>
 
@@ -86,27 +86,41 @@ function hasOneShowingChild(children: AppRouteRecord[] = [], parent: AppRouteRec
   return false
 }
 
-function resolvePath(
-  routePath: string,
-  routeQuery?: string
-): string | { path: string; query: Record<string, unknown> } {
+function resolvePath(routePath: string): string {
   if (isExternal(routePath)) {
     return routePath
   }
   if (isExternal(props.basePath)) {
     return props.basePath
   }
+  return getNormalPath(props.basePath + '/' + routePath)
+}
+
+// `app-link` 的 `to` 除了字符串还接受 `{ path, query }`（菜单 query 走这里）；
+// `el-menu-item` / `el-sub-menu` 的 `index` 与 `base-path` 只接受字符串，
+// 所以两个入口分开：带 query 的那份只在 `app-link` 上使用。
+function resolveLink(
+  routePath: string,
+  routeQuery?: string
+): string | { path: string; query: Record<string, unknown> } {
   if (routeQuery) {
     // P1 修复: JSON.parse 在 routeQuery 非法时会抛错导致侧边栏渲染崩溃
     // 解析失败时回退为不传 query，并记录警告
     try {
-      const query = JSON.parse(routeQuery)
-      return { path: getNormalPath(props.basePath + '/' + routePath), query: query }
+      const query = JSON.parse(routeQuery) as Record<string, unknown>
+      return { path: resolvePath(routePath), query }
     } catch (e) {
       if (import.meta.env.DEV) console.warn('[SidebarItem] routeQuery JSON parse failed, query ignored:', routeQuery, e)
     }
   }
-  return getNormalPath(props.basePath + '/' + routePath)
+  return resolvePath(routePath)
+}
+
+// `RouteMeta` 是 `Record<PropertyKey, unknown>`（vue-router），`meta.icon` 因此是 unknown。
+// 图标名只有字符串才有意义，其余形状一律按"没有图标"处理（保留 1em 占位，版式与本改动前一致）。
+function iconClassOf(record: AppRouteRecord | null | undefined): string {
+  const icon = record?.meta?.icon
+  return typeof icon === 'string' ? icon : ''
 }
 
 function hasTitle(title: string): string {

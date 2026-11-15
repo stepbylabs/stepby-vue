@@ -278,6 +278,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import modal from '@/plugins/modal'
 import { createLatestGuard } from '@/composables/latestRequest'
+import type { TabPaneName } from 'element-plus'
 import {
   listSlowSql,
   slowSqlStats,
@@ -298,7 +299,8 @@ import {
 const { t } = useI18n()
 
 // ====== Tab 切换 ======
-const activeTab = ref<'slow' | 'error'>('slow')
+// 类型取 EP 的 TabPaneName（el-tabs 自持内部状态，守卫写回不回弹；值域由静态 name 封闭）
+const activeTab = ref<TabPaneName>('slow')
 
 // ====== 慢请求 ======
 const slowList = ref<SlowRequestRecord[]>([])
@@ -355,7 +357,7 @@ function getSlowStats(): Promise<boolean> {
   return slowSqlStats()
     .then((response) => {
       if (!slowStatsGuard.isCurrent(ticket)) return false
-      slowStats.value = response.data
+      slowStats.value = response.data ?? null
       slowStatsError.value = false
       return true
     })
@@ -448,7 +450,7 @@ function getErrorStats(): Promise<boolean> {
   return errorLogStats()
     .then((response) => {
       if (!errorStatsGuard.isCurrent(ticket)) return false
-      errorStats.value = response.data
+      errorStats.value = response.data ?? null
       errorStatsError.value = false
       return true
     })
@@ -515,7 +517,7 @@ function getRedisStats(): Promise<boolean> {
   return redisStats()
     .then((response) => {
       if (!redisGuard.isCurrent(ticket)) return false
-      redis.value = response.data
+      redis.value = response.data ?? null
       redisError.value = false
       return true
     })

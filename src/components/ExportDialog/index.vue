@@ -11,7 +11,7 @@
   >
     <el-form label-width="80px" label-position="left">
       <el-form-item :label="t('exportDialog.range')">
-        <el-radio-group v-model="exportRange" @change="handleRangeChange">
+        <el-radio-group :model-value="exportRange" @update:model-value="setExportRange" @change="handleRangeChange">
           <el-radio-button value="all">{{ t('exportDialog.allFields') }}</el-radio-button>
           <el-radio-button value="selected">{{ t('exportDialog.selectedFields') }}</el-radio-button>
         </el-radio-group>
@@ -19,7 +19,7 @@
       <Transition name="expand-fade">
         <div v-if="exportRange === 'selected'">
           <el-form-item :label="t('exportDialog.selectField')">
-            <el-checkbox-group v-model="selectedFields">
+            <el-checkbox-group :model-value="selectedFields" @update:model-value="setSelectedFields">
               <el-checkbox v-for="col in columns" :key="col.field" :value="col.field" class="w-[140px] mb-2">
                 {{ col.label }}
               </el-checkbox>
@@ -55,6 +55,7 @@
 import { errorHub } from '@/utils/errorHub'
 import { useI18n } from 'vue-i18n'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { writeIf } from '@/utils/epModel'
 
 const { t } = useI18n()
 
@@ -112,7 +113,15 @@ const { beforeClose, cancel } = useDialogDirtyGuard(visible, () => ({
   fields: selectedFields.value
 }))
 
-function handleRangeChange(val: 'all' | 'selected') {
+// EP 的 radio-group updater / change 都是宽写回（string|number|boolean|undefined），
+// 值域由本页的 'all' | 'selected' 决定：越界值丢弃并留 DEV 告警（与 b133 写入口守卫同源）
+const setExportRange = writeIf(exportRange, (v): v is 'all' | 'selected' => v === 'all' || v === 'selected')
+const setSelectedFields = writeIf(
+  selectedFields,
+  (v): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
+)
+
+function handleRangeChange(val: unknown) {
   if (val === 'all') {
     selectedFields.value = props.columns.map((c: ExportField) => c.field)
   }

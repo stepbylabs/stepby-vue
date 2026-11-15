@@ -45,10 +45,11 @@
         <el-button icon="Refresh" @click="refreshData">{{ t('reportBoard.refresh') }}</el-button>
 
         <el-switch
-          v-model="editing"
+          :model-value="editing"
           :active-text="t('reportBoard.modeEdit')"
           :inactive-text="t('reportBoard.modeView')"
           :aria-label="t('reportBoard.modeToggle')"
+          @update:model-value="setEditing"
           v-hasPermi="['tool:reportBoard:save']"
         />
 
@@ -223,6 +224,7 @@ import {
   type SourceRange
 } from '@/api/tool/reportBoard'
 import { addCard, genCardId, parseConfig, removeCard, sizeToGridClass, validateConfig } from '@/utils/reportBoard'
+import { writeBoolean } from '@/utils/epModel'
 
 const { t } = useI18n()
 
@@ -271,6 +273,8 @@ const sources = ref<SourceMeta[]>([])
 const range = ref<SourceRange>('7d')
 /** 查看 / 编辑模式 */
 const editing = ref(false)
+// EP switch 写回宽域 → boolean（越界丢弃；switch 实测会回弹）
+const setEditing = writeBoolean(editing)
 /** 数据缓存：sourceKey → 数据点（同一 sourceKey 的卡片共享一次请求） */
 const dataMap = ref<Map<string, SourcePoint[]>>(new Map())
 /** 加载失败的数据源（对应卡片显示局部失败占位或"陈旧快照"徽标） */

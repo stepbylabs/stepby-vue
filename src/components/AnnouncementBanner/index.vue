@@ -110,7 +110,9 @@ async function loadAnnouncement() {
       hideBanner()
       return
     }
-    noticeId.value = notice.noticeId
+    // 公告行是 200 且带行（上一行已判 !notice），但 `noticeId?: number` 在类型上仍可缺省；
+    // 缺省即"这条公告没有 id"，与"没有公告"在后续判定里必须同形（dismiss/handleLink 都按 falsy 处理）。
+    noticeId.value = notice.noticeId ?? null
     message.value = notice.noticeTitle || notice.noticeContent || ''
     // 简单判断严重级别（标题含"紧急/重要/警告"使用 warning）
     severity.value = /紧急|重要|警告|alert|urgent|important|warning|critical/i.test(notice.noticeTitle || '')

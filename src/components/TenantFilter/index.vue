@@ -18,7 +18,7 @@
   -->
   <el-input
     v-if="visible"
-    v-model="model"
+    v-model="text"
     class="tenant-filter"
     :placeholder="t('common.tenantFilterPlaceholder')"
     clearable
@@ -30,8 +30,30 @@
 <script setup lang="ts" name="TenantFilter">
 import useUserStore from '@/store/modules/user'
 
-/** 租户号（v-model）；空串 / undefined 表示不按租户筛选 */
-const model = defineModel<string | number | undefined>()
+/**
+ * 租户号（v-model）；`undefined` 表示不按租户筛选。
+ *
+ * 语义是数字：消费页的 `tenantId?: number`、后端按 i64 解析。UI 却是文本框，所以
+ * 字符串↔数字的换算收在这一层——直接把输入文本写回 model 会让 `tenantId=abc`
+ * 出网，换回一句「请求参数解析失败」，那不是筛选器该有的行为。非法输入不写回
+ * （显示保持上一次合法值），空串才表示清空筛选。
+ */
+const model = defineModel<number | undefined>()
+
+const text = computed<string>({
+  get: () => (model.value === undefined ? '' : String(model.value)),
+  set: (value: string) => {
+    const trimmed = value.trim()
+    if (trimmed === '') {
+      model.value = undefined
+      return
+    }
+    if (/^\d{1,15}$/.test(trimmed)) {
+      const parsed = Number(trimmed)
+      if (Number.isSafeInteger(parsed)) model.value = parsed
+    }
+  }
+})
 
 /** 回车 / 清空时通知父组件触发查询（与页面搜索栏行为一致） */
 const emit = defineEmits<{ search: [] }>()

@@ -326,9 +326,10 @@
     <!-- 自动刷新 -->
     <div class="auto-refresh mt-5 flex items-center gap-5 justify-end">
       <el-switch
-        v-model="autoRefresh"
+        :model-value="autoRefresh"
         :aria-label="t('health.form.autoRefresh')"
         :active-text="t('health.form.autoRefresh')"
+        @update:model-value="setAutoRefresh"
       />
       <span v-if="lastUpdate" class="last-update text-text-secondary text-xs">
         {{ t('health.form.lastUpdate') }}{{ lastUpdate }}
@@ -355,6 +356,7 @@ import { useMotionPresets } from '@/composables/useMotion'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useUptimeClock } from '@/composables/useUptimeClock'
 import type { AjaxResult } from '@/types/api/common'
+import { writeBoolean } from '@/utils/epModel'
 
 const { t } = useI18n()
 const { fadeInUp, staggerChildren } = useMotionPresets()
@@ -436,6 +438,8 @@ const metricsData = ref<MetricsSnapshot>({
   vmsBytes: null
 })
 const autoRefresh = ref(false)
+// EP switch 写回宽域 → boolean（越界丢弃；switch 实测会回弹）
+const setAutoRefresh = writeBoolean(autoRefresh)
 const lastUpdate = ref('')
 /**
  * 运行时长读数（b156）：由「/metrics 采样值 + 墙钟差」算出，不再本地数 tick。

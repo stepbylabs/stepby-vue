@@ -41,9 +41,17 @@ watch(
 )
 
 function addIframe(): void {
-  if (route.meta.link) {
-    tagsViewStore.addIframeView(route)
-  }
+  const link = route.meta.link
+  if (!link) return
+  // 投影成 tagsView 的 View 形状：路由名可能是 symbol（`RouteRecordName`），
+  // 而页签身份/持久化只认字符串名 —— 收窄放在这里，而不是把 View 放宽成 symbol（b176）
+  tagsViewStore.addIframeView({
+    path: route.path,
+    fullPath: route.fullPath,
+    name: typeof route.name === 'string' ? route.name : undefined,
+    query: route.query,
+    meta: { ...route.meta, link }
+  })
 }
 </script>
 

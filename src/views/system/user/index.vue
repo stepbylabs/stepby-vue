@@ -682,8 +682,10 @@ const hasQueryFilter = computed(() => {
     q.phonenumber ||
     q.status ||
     q.deptId ||
-    q.beginTime ||
-    q.endTime ||
+    // 日期区间由 `addDateRange()` 注入到 `params`（后端按 `params[beginTime]` 接收），
+    // 读顶层 `beginTime` 永远读不到 —— 那会让"已按创建时间筛选"的空列表显示"新建"入口。
+    q.params?.beginTime ||
+    q.params?.endTime ||
     (dateRange.value && dateRange.value.length > 0)
   )
 })
@@ -787,8 +789,9 @@ function getDeptTree() {
   deptTreeSelect()
     .then((response) => {
       treeError.value = false
-      deptOptions.value = response.data
-      enabledDeptOptions.value = filterDisabledDept(JSON.parse(JSON.stringify(response.data)))
+      const tree = response.data ?? []
+      deptOptions.value = tree
+      enabledDeptOptions.value = filterDisabledDept(JSON.parse(JSON.stringify(tree)))
     })
     // 树加载失败置 treeError：侧栏显示「加载失败 + 重试」，不再与"没有部门"同形（静默空树）
     .catch(() => {

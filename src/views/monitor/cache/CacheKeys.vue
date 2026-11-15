@@ -99,15 +99,15 @@
           :data="cacheKeys"
           :height="listTableHeight"
           highlight-current-row
-          @row-click="handleCacheValue"
+          @row-click="onKeyRowClick"
           class="w-full"
         >
           <el-table-column :label="t('cache.list.keyColumn.id')" width="60" type="index"></el-table-column>
           <el-table-column
             :label="t('cache.list.keyColumn.key')"
+            prop="key"
             align="center"
             show-overflow-tooltip
-            :formatter="keyFormatte"
           ></el-table-column>
           <el-table-column
             :label="t('cache.list.keyColumn.operation')"
@@ -116,14 +116,13 @@
             class-name="small-padding fixed-width"
           >
             <template #default="scope">
-              <!-- :data 是 string[]，EP 仍把 row 松类型化为 DefaultRow；运行时 row 即键字符串 -->
               <el-button
                 v-hasPermi="['monitor:cache:clearKey']"
                 link
                 type="primary"
                 icon="Delete"
                 :aria-label="t('common.delete')"
-                @click.stop="handleClearCacheKey(scope.row as unknown as string)"
+                @click.stop="handleClearCacheKey((scope.row as CacheKeyRow).key)"
               ></el-button>
             </template>
           </el-table-column>
@@ -215,9 +214,11 @@ const keysGuard = createLatestGuard()
 const valueGuard = createLatestGuard()
 
 // ====== 键管理数据 ======
-interface CacheName {
-  cacheName: string
-  [key: string]: unknown
+// 键列表的一行：EP 的表格行是"记录"（`DefaultRow = Record<PropertyKey, any>`），
+// 裸字符串在类型上不是记录，`:data` / `@row-click` / `:formatter` 三处都会失效。
+// 数据形状因此在这里与组件契约对齐：接口给 `string[]`，进表格时映射成记录，语义不变。
+interface CacheKeyRow {
+  key: string
 }
 
 interface CacheForm {
@@ -226,8 +227,8 @@ interface CacheForm {
   cacheValue?: string
 }
 
-const cacheNames = shallowRef<CacheName[]>([])
-const cacheKeys = shallowRef<string[]>([])
+const cacheNames = shallowRef<SysCache[]>([])
+const cacheKeys = shallowRef<CacheKeyRow[]>([])
 // 失败态与"暂无数据"分形（网络故障时不能显示"没有缓存"）
 const listError = ref(false)
 const keysError = ref(false)
@@ -242,9 +243,6 @@ const lastValueKey = ref('')
 // 默认渲染，行为=原样显示 prop/行值）。补上等价显式实现，消除悬空引用。
 function nameFormatte(row: SysCache): string {
   return row?.cacheName ?? ''
-}
-function keyFormatte(row: string): string {
-  return row ?? ''
 }
 const cacheForm = ref<CacheForm>({})
 const listLoading = ref<boolean>(false)
@@ -295,19 +293,21 @@ async function refreshCacheNames(): Promise<void> {
 const { guarded: guardClear } = useRowActionGuard<string>()
 
 function handleClearCacheName(row: SysCache): void {
+  const name = row.cacheName ?? ''
+  if (name === '') return
   void guardClear(
-    `name:${row.cacheName}`,
-    () => modal.confirm(t('cache.list.tip.confirmClearName', { name: row.cacheName })),
+    `name:${name}`,
+    () => modal.confirm(t('cache.list.tip.confirmClearName', { name })),
     async () => {
-      await clearCacheName(row.cacheName as string)
-      modal.msgSuccess(t('cache.list.tip.clearNameSuccess', { name: row.cacheName }))
+      await clearCacheName(name)
+      modal.msgSuccess(t('cache.list.tip.clearNameSuccess', { name }))
       getCacheKeys()
     }
   )
 }
 
 function getCacheKeys(row?: SysCache): Promise<boolean> {
-  const cacheName = row !== undefined ? row.cacheName : nowCacheName.value
+  const cacheName = (row !== undefined ? row.cacheName : nowCacheName.value) ?? ''
   if (cacheName === '') {
     return Promise.resolve(false)
   }
@@ -327,7 +327,7 @@ function getCacheKeys(row?: SysCache): Promise<boolean> {
       // （"看见 A 的键、清除按钮作用在 B 上"就是这一族）。
       if (!keysGuard.isCurrent(ticket)) return false
       keysError.value = false
-      cacheKeys.value = response.data!
+      cacheKeys.value = (response.data ?? []).map((key) => ({ key }))
       return true
     })
     .catch(() => {
@@ -357,6 +357,10 @@ function handleClearCacheKey(cacheKey: string): void {
       getCacheKeys()
     }
   )
+}
+
+function onKeyRowClick(row: CacheKeyRow): void {
+  handleCacheValue(row.key)
 }
 
 function handleCacheValue(cacheKey: string): void {

@@ -1,6 +1,6 @@
 <template>
   <inner-link
-    v-for="(item, index) in tagsViewStore.iframeViews"
+    v-for="(item, index) in iframeViews"
     :key="item.path"
     :iframeId="'iframe' + index"
     v-show="route.path === item.path"
@@ -9,14 +9,20 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import InnerLink from '../InnerLink/index.vue'
-import useTagsViewStore from '@/store/modules/tagsView'
+import useTagsViewStore, { isIframeView } from '@/store/modules/tagsView'
 import { isAbsoluteUrl } from '@/utils/validate'
+import type { LocationQueryRaw } from 'vue-router'
 
 const route = useRoute()
 const tagsViewStore = useTagsViewStore()
 
-function iframeUrl(url: string, query: Record<string, unknown>): string {
+// 只有带外链的条目才渲染：`ViewMeta.link` 可空，直接塞进 `iframeUrl(url: string)` 会
+// 生成 `src=""`（浏览器把空 src 当成"当前文档"再请求一遍）——运行时先收窄（b176）
+const iframeViews = computed(() => tagsViewStore.iframeViews.filter(isIframeView))
+
+function iframeUrl(url: string, query: LocationQueryRaw = {}): string {
   // F5：用 URL + URLSearchParams 合并 query，避免 url 已含 ?/# 时拼坏（保留 hash）
   try {
     const isAbs = isAbsoluteUrl(url)

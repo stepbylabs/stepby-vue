@@ -61,7 +61,10 @@ const stubs = {
     props: ['data'],
     template: '<div class="table-stub"><slot /><slot v-if="!data || data.length === 0" name="empty" /></div>'
   },
-  'el-table-column': { template: '<div />' },
+  'el-table-column': {
+    props: ['prop', 'formatter'],
+    template: '<div class="col-stub" :data-prop="prop" :data-formatter="formatter ? 1 : 0" />'
+  },
   'el-empty': { props: ['description'], template: '<div class="empty-stub">{{ description }}</div>' },
   'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}<slot /></div>' },
   'el-form': { template: '<div><slot /></div>' },
@@ -99,7 +102,7 @@ function mountPage(component: typeof CacheKeys | typeof CacheStats) {
 
 interface KeysVm {
   cacheNames: Array<{ cacheName: string }>
-  cacheKeys: string[]
+  cacheKeys: Array<{ key: string }>
   listError: boolean
   keysError: boolean
   listErrorBar: boolean
@@ -178,8 +181,14 @@ describe('CacheKeys：刷新失败不得骗人', () => {
     hoisted.listCacheKey.mockResolvedValueOnce({ data: ['a:1', 'a:2'] })
     await vm.getCacheKeys({ cacheName: 'A' })
     await flushPromises()
-    expect(vm.cacheKeys).toEqual(['a:1', 'a:2'])
+    expect(vm.cacheKeys).toEqual([{ key: 'a:1' }, { key: 'a:2' }])
     expect(vm.nowCacheName).toBe('A')
+    // 形状对齐还不够：列的 prop 必须命中数据行上真实存在的字段。
+    // 桩不渲染行（el-table 被 stub），所以判"prop ↔ 数据字段"这条可证伪的不变式：
+    // 把数据字段改名而不动 prop（或反过来）时，上面那条形状断言仍绿，这一条必红。
+    const keyCol = w.findAll('.col-stub').find((c) => c.attributes('data-prop') === 'key')
+    expect(keyCol, '键列必须用 prop="key" 绑定').toBeTruthy()
+    expect(vm.cacheKeys.every((r) => typeof r.key === 'string')).toBe(true)
 
     hoisted.listCacheKey.mockRejectedValueOnce(new Error('net down'))
     await vm.getCacheKeys({ cacheName: 'B' })
@@ -198,7 +207,7 @@ describe('CacheKeys：刷新失败不得骗人', () => {
     await vm.getCacheKeys()
     await flushPromises()
     expect(vm.keysError).toBe(false)
-    expect(vm.cacheKeys).toEqual(['b:1'])
+    expect(vm.cacheKeys).toEqual([{ key: 'b:1' }])
   })
 
   it('同一缓存刷新失败：保留旧键 + 顶部错误条（重试目标是同一个缓存）', async () => {
@@ -212,7 +221,7 @@ describe('CacheKeys：刷新失败不得骗人', () => {
     hoisted.listCacheKey.mockRejectedValueOnce(new Error('net down'))
     await vm.getCacheKeys({ cacheName: 'A' })
     await flushPromises()
-    expect(vm.cacheKeys).toEqual(['a:1'])
+    expect(vm.cacheKeys).toEqual([{ key: 'a:1' }])
     expect(vm.keysError).toBe(true)
     expect(vm.nowCacheName).toBe('A')
     const bars = w.findAll('.cache-error-bar')

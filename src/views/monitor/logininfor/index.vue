@@ -232,7 +232,7 @@ import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import TenantColumn from '@/components/TenantColumn/index.vue'
 import TenantFilter from '@/components/TenantFilter/index.vue'
 import { list, delLogininfor, cleanLogininfor, unlockLogininfor } from '@/api/monitor/logininfor'
-import type { FormInstance } from 'element-plus'
+import type { FormInstance, TabPaneName } from 'element-plus'
 import modal from '@/plugins/modal'
 import { addDateRange } from '@/utils/stepby'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
@@ -357,8 +357,9 @@ const formRef = ref<FormInstance | null>(null)
 const hasLogininforPerm = computed(() => checkPermi(['monitor:logininfor:list']))
 const hasMyLoginPerm = computed(() => checkPermi(['monitor:mylogin:list']))
 
-// 默认激活 tab
-const activeTab = ref<'admin' | 'user'>(hasLogininforPerm.value ? 'admin' : 'user')
+// 默认激活 tab。类型取 EP 的 TabPaneName：el-tabs 自持内部状态，守卫写回被丢弃时不回弹
+// （实测见 utils/epModel.test.ts），值域由模板两个静态 name 封闭，故不加运行时守卫。
+const activeTab = ref<TabPaneName>(hasLogininforPerm.value ? 'admin' : 'user')
 
 const {
   dataList: logininforList,
@@ -452,7 +453,7 @@ function handleUnlock() {
     modal.msgWarning(t('common.selectOneToUnlock'))
     return
   }
-  const username = selectName.value
+  const username = selectName.value[0]
   void guardLockAction(
     `unlock:${username}`,
     () => modal.confirm(t('logininfor.tip.confirmUnlock', { name: username })),

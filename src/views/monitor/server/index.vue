@@ -131,9 +131,10 @@
               </span>
               <div class="card-header-actions flex items-center gap-3">
                 <el-switch
-                  v-model="autoRefresh"
+                  :model-value="autoRefresh"
                   :aria-label="t('server.chart.autoRefresh')"
                   :active-text="t('server.chart.autoRefresh')"
+                  @update:model-value="setAutoRefresh"
                   @change="toggleAutoRefresh"
                 />
                 <el-button type="primary" link icon="Refresh" :loading="loading" @click="loadServer(true)">
@@ -248,6 +249,7 @@ import { useVisiblePolling } from '@/composables/useVisiblePolling'
 import useSettingsStore from '@/store/modules/settings'
 import { getServer, type ServerInfo } from '@/api/monitor/server'
 import type { ECharts, EChartsOption } from '@/utils/echarts'
+import { writeBoolean } from '@/utils/epModel'
 
 const { t } = useI18n()
 const { fadeInUp, staggerChildren } = useMotionPresets()
@@ -259,6 +261,8 @@ const MAX_POINTS = 60
 
 const loading = ref(false)
 const autoRefresh = ref(true)
+// EP switch 写回宽域 → boolean（越界丢弃；switch 实测会回弹）
+const setAutoRefresh = writeBoolean(autoRefresh)
 const lastUpdate = ref('')
 const server = ref<ServerInfo | null>(null)
 // 数据源加载失败标记（与 useCrudTable.loadError 同语义，本页手写轮询故为本地 ref）：

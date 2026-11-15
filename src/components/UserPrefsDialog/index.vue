@@ -18,13 +18,13 @@
         </el-select>
       </el-form-item>
       <el-form-item :label="t('userPrefs.defaultSort')">
-        <el-radio-group v-model="form.defaultSortOrder">
+        <el-radio-group :model-value="form.defaultSortOrder" @change="handleSortOrderChange">
           <el-radio value="asc">{{ t('userPrefs.sortAsc') }}</el-radio>
           <el-radio value="desc">{{ t('userPrefs.sortDesc') }}</el-radio>
         </el-radio-group>
       </el-form-item>
       <el-form-item :label="t('userPrefs.tableDensity')">
-        <el-radio-group v-model="form.tableDensity">
+        <el-radio-group :model-value="form.tableDensity" @change="handleDensityChange">
           <el-radio value="comfortable">{{ t('userPrefs.densityComfortable') }}</el-radio>
           <el-radio value="default">{{ t('userPrefs.densityDefault') }}</el-radio>
           <el-radio value="compact">{{ t('userPrefs.densityCompact') }}</el-radio>
@@ -43,19 +43,19 @@
         <span class="form-tip ml-2 text-text-secondary text-xs">{{ t('userPrefs.autoRefreshTip') }}</span>
       </el-form-item>
       <el-form-item :label="t('userPrefs.mobileTableCards')">
-        <el-switch v-model="form.mobileTableCards" />
+        <el-switch :model-value="form.mobileTableCards" @change="handleBooleanPref('mobileTableCards', $event)" />
         <span class="form-tip ml-2 text-text-secondary text-xs">{{ t('userPrefs.mobileTableCardsTip') }}</span>
       </el-form-item>
 
       <el-divider content-position="left">{{ t('userPrefs.appearance') }}</el-divider>
       <el-form-item :label="t('userPrefs.followSystemDark')">
-        <el-switch v-model="form.followSystemDark" />
+        <el-switch :model-value="form.followSystemDark" @change="handleBooleanPref('followSystemDark', $event)" />
         <span class="form-tip ml-2 text-text-secondary text-xs">{{ t('userPrefs.followSystemDarkTip') }}</span>
       </el-form-item>
 
       <el-divider content-position="left">{{ t('userPrefs.security') }}</el-divider>
       <el-form-item :label="t('userPrefs.watermark')">
-        <el-switch v-model="form.watermarkEnabled" />
+        <el-switch :model-value="form.watermarkEnabled" @change="handleBooleanPref('watermarkEnabled', $event)" />
         <span class="form-tip ml-2 text-text-secondary text-xs">{{ t('userPrefs.watermarkTip') }}</span>
       </el-form-item>
       <el-form-item :label="t('userPrefs.sessionTimeout')">
@@ -106,6 +106,26 @@ watch(visible, (v: boolean) => {
 
 // 关闭语义（b135）：偏好改了一半按 Esc / 点遮罩 / 点 × 原先会静默丢弃（保存成功走程序内关闭，不经此处）
 const { beforeClose, cancel } = useDialogDirtyGuard(visible, form)
+
+/**
+ * EP 的回调值域比字段本身宽（radio-group 回 `string|number|boolean|undefined`、
+ * switch 回 `string|number|boolean`），而偏好字段都是精确类型。
+ * 窄化放在回调里：字段类型保持精确，未识别的值不写回（那不是本控件的选择）。
+ */
+function handleSortOrderChange(value: string | number | boolean | undefined): void {
+  if (value === 'asc' || value === 'desc') form.value.defaultSortOrder = value
+}
+
+function handleDensityChange(value: string | number | boolean | undefined): void {
+  if (value === 'comfortable' || value === 'default' || value === 'compact') form.value.tableDensity = value
+}
+
+function handleBooleanPref(
+  key: 'mobileTableCards' | 'followSystemDark' | 'watermarkEnabled',
+  value: string | number | boolean
+): void {
+  form.value[key] = value === true
+}
 
 const timezoneOptions = computed(() => [
   { value: 'Asia/Shanghai', label: `(UTC+8) ${t('userPrefs.tzShanghai')}` },

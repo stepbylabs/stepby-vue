@@ -325,7 +325,11 @@ function lockScreen() {
 // P2 修复: 跟踪主题切换锁释放定时器，组件卸载时清理，避免内存泄漏
 let themeLockTimer: ReturnType<typeof setTimeout> | null = null
 
-async function toggleTheme(event?: MouseEvent): Promise<void> {
+// 参数类型必须是 `Event`：本函数同时挂在 `@click`（MouseEvent）与 `@keydown.enter` /
+// `@keydown.space`（KeyboardEvent）上。旧实现声明成 `MouseEvent` 是**类型撒谎**——
+// 键盘触发时 `clientX/clientY` 根本不存在（靠 `|| 中心点` 兜底才没出错），
+// 而 Vue 的 `HTMLAttributes['onKeydown']` 看到 `(e?: MouseEvent)` 会直接判不兼容。
+async function toggleTheme(event?: Event): Promise<void> {
   const wasDark = settingsStore.isDark
 
   const isReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -344,8 +348,10 @@ async function toggleTheme(event?: MouseEvent): Promise<void> {
   document.__themeTransitionInProgress = true
 
   try {
-    const x = event?.clientX || window.innerWidth / 2
-    const y = event?.clientY || window.innerHeight / 2
+    // 只有指针事件才携带坐标；键盘触发按窗口中心扩散（`instanceof` 是运行时判据，不是断言）
+    const origin = event instanceof MouseEvent ? event : null
+    const x = origin?.clientX || window.innerWidth / 2
+    const y = origin?.clientY || window.innerHeight / 2
 
     const transition = document.startViewTransition!(() => {
       settingsStore.toggleTheme()

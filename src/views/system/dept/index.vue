@@ -202,7 +202,6 @@ import {
 } from '@/api/system/dept'
 import { refreshDeptTreeSelect } from '@/api/system/user'
 import type { SysDept, DeptQueryParams } from '@/types/api/system/dept'
-import type { TreeSelect } from '@/types/api/common'
 import modal from '@/plugins/modal'
 import { handleTree } from '@/utils/stepby'
 import { useTreeTableSort } from '@/composables/useTreeTableSort'
@@ -213,7 +212,7 @@ const deptRefRef = useTemplateRef('deptRef')
 const queryRefRef = useTemplateRef('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
-const deptOptions = ref<TreeSelect[]>([])
+const deptOptions = ref<SysDept[]>([])
 
 // 树形页查询参数（无分页语义，分页键只是 useCrudTable 的形状要求，后端 listDept 忽略）：
 // 分页键取自组合子导出的 `CrudPageQuery`，不再手写一份 `{pageNum?: number; pageSize?: number}`——

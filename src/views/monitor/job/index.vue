@@ -276,7 +276,7 @@
           <Transition name="expand-fade">
             <el-col :span="24" v-if="form.jobId !== undefined">
               <el-form-item :label="t('job.form.status')">
-                <el-radio-group v-model="form.status">
+                <el-radio-group :model-value="form.status" @change="handleJobStatusChangeRaw">
                   <el-radio v-for="dict in sys_job_status" :key="dict.value" :value="dict.value">
                     {{ dict.label }}
                   </el-radio>
@@ -286,7 +286,7 @@
           </Transition>
           <el-col :span="12">
             <el-form-item :label="t('job.form.misfirePolicy')" prop="misfirePolicy">
-              <el-radio-group v-model="form.misfirePolicy">
+              <el-radio-group :model-value="form.misfirePolicy" @change="handleMisfirePolicyChangeRaw">
                 <el-radio-button value="1">{{ t('job.tip.executeImmediate') }}</el-radio-button>
                 <el-radio-button value="2">{{ t('job.tip.executeOnce') }}</el-radio-button>
                 <el-radio-button value="3">{{ t('job.tip.abandon') }}</el-radio-button>
@@ -295,7 +295,7 @@
           </el-col>
           <el-col :span="12">
             <el-form-item :label="t('job.form.concurrent')" prop="concurrent">
-              <el-radio-group v-model="form.concurrent">
+              <el-radio-group :model-value="form.concurrent" @change="handleConcurrentChangeRaw">
                 <el-radio-button value="0">{{ t('job.tip.allowConcurrent') }}</el-radio-button>
                 <el-radio-button value="1">{{ t('job.tip.forbidConcurrent') }}</el-radio-button>
               </el-radio-group>
@@ -422,6 +422,23 @@ void isMobileFilter
  * 界面终态与服务端终态可能相反（b106 立项取证）。
  */
 const { runningIds: statusLoadingIds, guarded } = useRowActionGuard<number>()
+
+/**
+ * 表单里的三组单选：EP 的 change 回调值域是 `string|number|boolean|undefined`，而
+ * `SysJob` 的这三个字段是字面量联合。回调里窄化，字段本身保持窄 —— 放宽字段会让
+ * `status === '0'` 这类消费点与提交给后端的载荷一起失去约束。
+ */
+function handleJobStatusChangeRaw(value: string | number | boolean | undefined): void {
+  if (value === '0' || value === '1') form.value.status = value
+}
+
+function handleMisfirePolicyChangeRaw(value: string | number | boolean | undefined): void {
+  if (value === '1' || value === '2' || value === '3') form.value.misfirePolicy = value
+}
+
+function handleConcurrentChangeRaw(value: string | number | boolean | undefined): void {
+  if (value === '0' || value === '1') form.value.concurrent = value
+}
 
 async function handleStatusChange(row: SysJob): Promise<void> {
   const oldVal = row.status === '0' ? '1' : '0'

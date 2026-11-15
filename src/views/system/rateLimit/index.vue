@@ -206,7 +206,12 @@
           <span class="ml-2.5 text-text-placeholder text-xs">{{ t('rateLimit.form.refillTip') }}</span>
         </el-form-item>
         <el-form-item :label="t('rateLimit.form.enabled')" prop="enabled">
-          <el-switch v-model="form.enabled" :active-value="true" :inactive-value="false" />
+          <el-switch
+            :model-value="form.enabled"
+            :active-value="true"
+            :inactive-value="false"
+            @update:model-value="setEnabled"
+          />
         </el-form-item>
         <el-form-item :label="t('rateLimit.form.description')" prop="description">
           <el-input
@@ -239,6 +244,7 @@ import modal from '@/plugins/modal'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import { useExport } from '@/composables/useExport'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { isBoolean, writeRefField } from '@/utils/epModel'
 
 const rateLimitRefRef = useTemplateRef('rateLimitRef')
 const queryRefRef = useTemplateRef('queryRef')
@@ -266,6 +272,9 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+
+// EP switch 写回是宽联合（string|number|boolean），本字段是 boolean：越界值丢弃，不放宽字段类型
+const setEnabled = writeRefField(form, 'enabled', isBoolean)
 
 const {
   dataList,

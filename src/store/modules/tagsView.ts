@@ -79,9 +79,21 @@ export interface View {
   [key: string]: unknown
 }
 
+/**
+ * iframe 视图：`meta.link` 就是它存在的理由（`AppMain` 只在 `route.meta.link` 为真时入栈）。
+ *
+ * 单独立一个类型而不是把 `ViewMeta.link` 改成必填：普通页面视图本来就没有外链，
+ * 让 `link` 必填等于逼所有视图捏造一个空串（b176）。
+ */
+export type IframeView = View & { meta: ViewMeta & { link: string } }
+
+/** 运行时收窄：外链缺失/空串的条目不该被渲染成 `src=""` 的空 iframe */
+export function isIframeView(view: View): view is IframeView {
+  return typeof view.meta?.link === 'string' && view.meta.link.length > 0
+}
+
 /** 父级容器组件名：它们不是"页面"，把它们的名字当缓存键会让整棵子树共用一个实例 */
 const SHELL_COMPONENT_NAMES = new Set(['Layout', 'ParentView'])
-
 /**
  * 视图的 keep-alive 身份 = **路由叶子组件自己的 `name`**，不是 `route.name`（b151）。
  *

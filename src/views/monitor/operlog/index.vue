@@ -261,7 +261,7 @@
               link
               type="primary"
               icon="View"
-              @click="handleDetail(scope.row, scope.index)"
+              @click="handleDetail(scope.row)"
               v-hasPermi="['monitor:operlog:query']"
             >
               {{ t('operlog.btn.detail') }}

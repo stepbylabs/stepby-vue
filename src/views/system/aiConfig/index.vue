@@ -37,7 +37,7 @@
 
       <el-form label-width="180px" class="max-w-[720px]" :disabled="!loaded">
         <el-form-item :label="t('aiConfig.field.enabled')">
-          <el-switch v-model="form.enabled" />
+          <el-switch :model-value="form.enabled" @update:model-value="setEnabled" />
         </el-form-item>
         <el-form-item :label="t('aiConfig.field.provider')">
           <el-select v-model="form.provider" class="w-[280px]">
@@ -93,6 +93,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Setting } from '@element-plus/icons-vue'
 import { getAiConfig, testAiConfig, updateAiConfig } from '@/api/system/aiConfig'
+import { isBoolean, writeRefField } from '@/utils/epModel'
 
 const { t } = useI18n()
 const loading = ref(false)
@@ -123,6 +124,8 @@ const form = ref({
   allowedTables: [] as string[]
 })
 const apiKeyInput = ref('')
+// EP switch 写回宽域 → boolean（越界丢弃；switch 实测会回弹）
+const setEnabled = writeRefField(form, 'enabled', isBoolean)
 
 async function load() {
   loading.value = true

@@ -16,53 +16,57 @@
       <div v-if="editing" key="edit" class="flex-1 min-w-0">
         <el-input
           v-if="type === 'text'"
-          v-model="localValue"
+          :model-value="textValue"
           :maxlength="maxlength"
           size="small"
           ref="inputRef"
+          @update:model-value="setText"
           @blur="commit"
           @keyup.enter="commit"
           @keyup.esc="cancel"
         />
         <el-input-number
           v-else-if="type === 'number'"
-          v-model="localValue"
+          :model-value="numberValue"
           size="small"
           :min="min"
           :max="max"
           :step="step"
           ref="inputRef"
+          @update:model-value="setNumber"
           @blur="commit"
           @keyup.enter="commit"
           @keyup.esc="cancel"
         />
         <el-select
           v-else-if="type === 'select'"
-          v-model="localValue"
+          :model-value="selectValue"
           size="small"
           ref="inputRef"
           :filterable="filterable"
           :aria-label="cellAriaLabel"
-          @blur="commit"
+          @update:model-value="setSelect"
           @change="commit"
+          @blur="commit"
         >
           <el-option v-for="opt in options" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
         <el-date-picker
           v-else-if="type === 'date'"
-          v-model="localValue"
+          :model-value="dateValue"
           size="small"
           type="date"
           value-format="YYYY-MM-DD"
           ref="inputRef"
+          @update:model-value="onDateChange"
           @blur="commit"
-          @change="commit"
         />
         <el-switch
           v-else-if="type === 'switch'"
-          v-model="localValue"
+          :model-value="switchValue"
           :active-value="activeValue"
           :inactive-value="inactiveValue"
+          @update:model-value="setSwitch"
           @change="commit"
         />
       </div>
@@ -79,23 +83,31 @@
   </div>
 </template>
 
-<script setup lang="ts" generic="TValue">
-// EditableCell 是可复用行内编辑组件，通过泛型 TValue 由调用方决定值类型，
-// 避免内部使用 any 导致类型信息丢失；value/activeValue 等默认宽松约束为 unknown。
-import { ref, computed, watch, nextTick } from 'vue'
-import { Edit } from '@element-plus/icons-vue'
+<script setup lang="ts">
+// EditableCell 是可复用行内编辑组件。
+//
+// 值域刻意写成**显式联合**而不是泛型：泛型 `TValue` 在五个 EP 控件上只能得到
+// `DistributeRef<TValue>`，与每个控件各自的写回类型（el-input 只回 string、el-input-number 回
+// `number|undefined`、el-switch 回 `string|number|boolean`…）逐一不兼容，最终只能靠 cast 收场。
+// 这里按"单元格能装什么"建模，再为每个控件各给一个**窄化 computed**：读侧把不适用于该控件的
+// 类型折成该控件的合法空值，写侧原样落回 union —— 类型由运行时语义给出，不是标注出来的。
 import modal from '@/plugins/modal'
 
-const { t } = useI18n()
+type CellValue = string | number | boolean | null | undefined
+/** switch 的活跃/非活跃值：与 el-switch 自己的 modelValue 值域一致 */
+type SwitchValue = boolean | string | number
 
 interface Option {
   label: string
-  value: unknown
+  /** option 要同时用作 v-for 的 key 与 select 的取值，故只收可作 key 的标量 */
+  value: string | number
 }
+
+const { t } = useI18n()
 
 const props = withDefaults(
   defineProps<{
-    modelValue: TValue
+    modelValue: CellValue
     type?: 'text' | 'number' | 'select' | 'date' | 'switch'
     readonly?: boolean
     options?: Option[]
@@ -105,14 +117,14 @@ const props = withDefaults(
     step?: number
     /** 文本输入最大长度（默认 100；后端无上限的字段应由调用方显式放宽，避免静默截断致数据损坏） */
     maxlength?: number
-    activeValue?: TValue
-    inactiveValue?: TValue
+    activeValue?: SwitchValue
+    inactiveValue?: SwitchValue
     /** 显示值格式化函数 */
-    formatter?: (val: TValue) => string
+    formatter?: (val: CellValue) => string
     /** 无障碍标签：select 类型编辑时的 aria-label（建议调用方传入列头语义） */
     ariaLabel?: string
     /** 提交前校验函数，返回 string(错误信息) 或 true(通过) */
-    validate?: (val: TValue) => string | true
+    validate?: (val: CellValue) => string | true
   }>(),
   {
     type: 'text',
@@ -120,23 +132,23 @@ const props = withDefaults(
     options: () => [],
     filterable: false,
     maxlength: 100,
-    activeValue: true as TValue,
-    inactiveValue: false as TValue
+    activeValue: true,
+    inactiveValue: false
   }
 )
 
 const emit = defineEmits<{
-  (e: 'update:modelValue', v: TValue): void
-  (e: 'commit', newVal: TValue, oldVal: TValue): void
+  (e: 'update:modelValue', v: CellValue): void
+  (e: 'commit', newVal: CellValue, oldVal: CellValue): void
 }>()
 
 const editing = ref(false)
-const localValue = ref<TValue>(props.modelValue)
+const localValue = ref<CellValue>(props.modelValue)
 const inputRef = ref<{ focus?: () => void } | null>(null)
 
 watch(
   () => props.modelValue,
-  (v: TValue) => {
+  (v: CellValue) => {
     if (!editing.value) localValue.value = v
   }
 )
@@ -147,6 +159,68 @@ const isEmpty = computed(() => {
 
 // select 类型编辑框的无障碍标签：优先用调用方传入的列语义，兜底用通用文案
 const cellAriaLabel = computed(() => props.ariaLabel ?? t('common.form.selectPlaceholder'))
+
+// —— 各控件各自的窄化视图（读侧只交出该控件认识的类型，写侧落回 union） ——
+
+/** el-input 只认 string|number；布尔按文本语义显示，空值显示为空串 */
+const textValue = computed<string | number>(() => {
+  const v = localValue.value
+  if (v === null || v === undefined) return ''
+  return typeof v === 'boolean' ? String(v) : v
+})
+
+/** el-input-number 只认 number|null|undefined；数字串按数值解析，解析不出视为清空 */
+const numberValue = computed<number | null | undefined>(() => {
+  const v = localValue.value
+  if (typeof v === 'number') return v
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v)
+    return Number.isFinite(n) ? n : undefined
+  }
+  return undefined
+})
+
+/** el-select 的 prop 类型不含 undefined（默认值即"未选"），空值统一折成 null */
+const selectValue = computed<string | number | boolean | null>(() => localValue.value ?? null)
+
+/** el-date-picker + value-format="YYYY-MM-DD" ⇒ 运行时值恒为日期串或空 */
+const dateValue = computed<string | null | undefined>(() => {
+  const v = localValue.value
+  return typeof v === 'string' ? v : undefined
+})
+
+/** el-switch 的值域是 string|number|boolean，别的类型视为未设置 */
+const switchValue = computed<SwitchValue | undefined>(() => {
+  const v = localValue.value
+  return typeof v === 'boolean' || typeof v === 'string' || typeof v === 'number' ? v : undefined
+})
+
+function setText(v: string): void {
+  localValue.value = v
+}
+
+function setNumber(v: number | undefined): void {
+  localValue.value = v
+}
+
+function setSelect(v: string | number | boolean): void {
+  localValue.value = v
+}
+
+// EP `ElDatePicker` 的 d.ts 只声明 `update:modelValue` 一个 emit（date-picker.mjs:16 `emits:[UPDATE_MODEL_EVENT]`），
+// `change`/`blur` 是 attrs 透传到内层 common picker 后才发的（picker.mjs 的 emits 含 CHANGE_EVENT/"blur"），
+// 故 `@change` 在 vue-tsc 里报 TS2353。这里改用唯一被声明的 `update:modelValue` 落值并提交：
+// 单选日期时 onPick 先把 pickerVisible 置 false 再 emitInput（use-common-picker.mjs:52-58），值落地时面板已在关闭，
+// 与改造前挂 `change`（pickerVisible watcher 的 nextTick 里发，仅晚一拍）的卸载时机几乎一致，不会多闪断。
+// `@blur` 保留：点开面板后不选日期直接点别处时靠它退出编辑态（与 text/number 分支一致）。
+function onDateChange(v: string | null | undefined): void {
+  localValue.value = v
+  void commit()
+}
+
+function setSwitch(v: SwitchValue): void {
+  localValue.value = v
+}
 
 const displayText = computed(() => {
   const val = props.modelValue

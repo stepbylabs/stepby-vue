@@ -173,7 +173,8 @@ export function updateAuthRole(data: SysUserRoles): Promise<AjaxResult> {
 export const DEPT_TREE_CACHE_KEY = 'system:user:deptTree'
 
 // 查询部门下拉树结构（带 30s TTL 内存缓存 + 并发请求去重，对调用方透明）
-export const deptTreeSelect = cachedApi(DEPT_TREE_CACHE_KEY, (): Promise<AjaxResult<TreeSelect>> =>
+// 后端返回的是部门树数组（`AjaxResult<Vec<TreeSelectVo>>`），单个 `TreeSelect` 与响应体不符。
+export const deptTreeSelect = cachedApi(DEPT_TREE_CACHE_KEY, (): Promise<AjaxResult<TreeSelect[]>> =>
   request({
     url: '/system/user/deptTree',
     method: 'get'

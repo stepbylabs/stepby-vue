@@ -29,7 +29,6 @@
 <script setup lang="ts">
 import { QuillEditor } from '@vueup/vue-quill'
 import '@vueup/vue-quill/dist/vue-quill.snow.css'
-import type Quill from 'quill'
 import type { UploadRequestOptions } from 'element-plus'
 import request from '@/utils/request'
 import { isSessionExpiryError, uploadViaRequest } from '@/utils/uploadRequest'
@@ -38,13 +37,18 @@ import { verifyImageMagicBytes } from '@/utils/validate'
 import type { UploadFileResult } from '@/types/api/common'
 import { getLanguage } from '@/i18n'
 
+// 不从 'quill' 直接取类型：`resolutions.quill=2.0.2` 而直接依赖是 ^2.0.3，node_modules 里两版并存，
+// 两者的 `default` 是名义不兼容的两个声明（实为同一份运行时）。实例类型从组件自身的 `getQuill` 派生，
+// 与 `QuillEditor` 实际持有的那份 d.ts 同源。
+type QuillInstance = ReturnType<InstanceType<typeof QuillEditor>['getQuill']>
+
 const { t } = useI18n()
 const quillEditorRef = useTemplateRef<InstanceType<typeof QuillEditor>>('quillEditorRef')
 // 这个 ref 挂在 `<el-upload>` 内的 `<i>` 上（点击热区），运行时是 DOM 元素而不是 Upload 实例：
 // 标成 UploadInstance 会让 `uploadRef.value?.click()` 在类型层"合法"地调一个不存在的方法。
 const uploadRef = useTemplateRef<HTMLElement>('uploadRef')
-// P3-4：将 quillInstance 类型从 any 收窄为 Quill | null，便于静态分析与重构
-let quillInstance: Quill | null = null
+// P3-4：将 quillInstance 类型从 any 收窄为组件实际持有的 Quill 实例类型，便于静态分析与重构
+let quillInstance: QuillInstance | null = null
 
 // FE-001：使用 defineModel 替代 props.modelValue + watch + $emit('update:modelValue')
 const modelValue = defineModel<string>()
@@ -72,7 +76,8 @@ const {
 const options = computed(() => ({
   theme: 'snow',
   bounds: document.body,
-  debug: 'warn',
+  // `as const`：EP/vue-quill 的 `debug` 是 `DebugLevel | boolean`，不加则字面量被推宽成 string
+  debug: 'warn' as const,
   modules: {
     // 工具栏配置
     toolbar: [
@@ -396,8 +401,8 @@ async function handleHttpRequest(options: UploadRequestOptions): Promise<void> {
   if (outcome.failed && !outcome.sessionExpired) modal.msgError(t('editor.imageInsertFailed'))
 }
 
-// 上传成功处理
-function handleUploadSuccess(res: UploadFileResult, _file: File) {
+// 上传成功处理（`el-upload` 的 `on-success` 会传三参，这里只消费响应体）
+function handleUploadSuccess(res: UploadFileResult, _file?: unknown) {
   // 复用已存储的 quillInstance，避免重复调用 getQuill()
   const quill = quillInstance
   if (!quill) return
