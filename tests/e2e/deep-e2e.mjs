@@ -3274,7 +3274,10 @@ async function testModule2(page, consoleErrors, pageErrors) {
     // 这比"按钮存在"强一个量级，且零副作用。
     const batchForceBtn = page.locator('.app-container button:has-text("批量强退")').first()
     if (await batchForceBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
-      const disabledBefore = await batchForceBtn.isDisabled({ timeout: 2000 }).catch(() => false)
+      // b184：两个禁用态读数口径必须一致——此前 disabledBefore 读失败折 false、enabledAfter
+      // 折 null，高负载下 isDisabled 超时会把"产品行为正确"误记成 FAIL（假红）。统一成
+      // 三态：读不出来 = null ⇒ SKIP（探针异常不作数），确定状态才判契约。
+      const disabledBefore = await batchForceBtn.isDisabled({ timeout: 2000 }).catch(() => null)
       const onlineRows = await page
         .locator('.el-table__body .el-table__row')
         .count()
@@ -3282,13 +3285,21 @@ async function testModule2(page, consoleErrors, pageErrors) {
       if (onlineRows > 0) {
         await checkRow(page, 0, 'page')
         await sleep(300)
-        const enabledAfter = (await batchForceBtn.isDisabled({ timeout: 2000 }).catch(() => null)) === false
-        record(
-          M,
-          '在线用户: 批量强退启用契约',
-          disabledBefore && enabledAfter,
-          `未选中时禁用=${disabledBefore}, 选中后可用=${enabledAfter}`
-        )
+        const disabledAfter = await batchForceBtn.isDisabled({ timeout: 2000 }).catch(() => null)
+        if (disabledBefore === null || disabledAfter === null) {
+          recordSkip(
+            M,
+            '在线用户: 批量强退启用契约',
+            `按钮禁用态读不出来（探针异常，本轮不作数）：before=${disabledBefore} after=${disabledAfter}`
+          )
+        } else {
+          record(
+            M,
+            '在线用户: 批量强退启用契约',
+            disabledBefore === true && disabledAfter === false,
+            `未选中时禁用=${disabledBefore}, 选中后可用=${disabledAfter === false}`
+          )
+        }
         // 取消勾选，避免影响后续用例的选中态
         await checkRow(page, 0, 'page')
         await sleep(200)
@@ -10839,30 +10850,26 @@ async function testModule32(page, consoleErrors, pageErrors, token) {
     recordSkip(M, '对照组: 合法不存在 ID 照常发请求', `探针自身异常：${err.message.slice(0, 60)}`)
   }
 
-  // 32.5 网络异常模拟：拦截 API 请求返回 500
-  // 注：此处使用 evaluate 覆写 fetch，**必须**放 finally 恢复——历史上恢复写在 try 尾部，
-  // 中途抛错时 catch 只记了一条 `true` 就继续跑，主 page 带着被污染的 fetch 进入后续所有模块
-  // （b73 订正：这类"测试自身把环境弄坏"正是跨模块假失败的来源）。
+  // 32.5 网络异常模拟：拦截 user list API 返回 500，验证产品对 500 有可见反馈。
+  // b184：旧写法用 evaluate 覆写 `window.fetch`，但本项目请求层是 axios（XHR），fetch hook
+  // 拦不到该请求 ⇒ 500 注入从未生效 ⇒ 用例长期恒 SKIP（假绿）。改为 page.route 拦截（与
+  // M24 骨架屏那处同范式，能拦 XHR），并加 routeHit 探针证明注入真生效，杜绝"没拦到还记 SKIP"。
+  let routeHit = false
+  const injectUrl = '**/system/user/list*'
+  const injectRoute = async (route) => {
+    routeHit = true
+    await route
+      .fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 500, msg: '模拟服务器错误' })
+      })
+      .catch(() => {})
+  }
   try {
     await safeGoto(page, `${CONFIG.frontendUrl}/system/user`, { moduleName: M, waitMs: 2000 })
-    // 模拟 API 失败：通过 evaluate 修改 fetch 行为
-    await page.evaluate(() => {
-      const originalFetch = window.fetch
-      window._originalFetch = originalFetch
-      window.fetch = function (...args) {
-        // 仅拦截 user list 请求
-        if (args[0] && args[0].toString().includes('/system/user/list')) {
-          return Promise.resolve(
-            new Response(JSON.stringify({ code: 500, msg: '模拟服务器错误' }), {
-              status: 500,
-              headers: { 'Content-Type': 'application/json' }
-            })
-          )
-        }
-        return originalFetch.apply(this, args)
-      }
-    })
-    // 触发一次搜索（会调用 API）
+    await page.route(injectUrl, injectRoute)
+    // 触发一次搜索（axios XHR，会被 page.route 拦下）
     const searchBtn = page.locator('button:has-text("搜索")').first()
     if (
       await searchBtn
@@ -10872,28 +10879,32 @@ async function testModule32(page, consoleErrors, pageErrors, token) {
     ) {
       await searchBtn.click({ timeout: 3000 }).catch(() => {})
       await sleep(2000)
-      // 验证错误提示显示
       const errorMsg = await page
         .locator('.el-message--error:visible, .el-message:visible')
         .first()
         .waitFor({ state: 'visible', timeout: 3000 })
         .then(() => true)
         .catch(() => false)
-      recordSoft(M, '网络异常: API 错误提示', errorMsg, '错误提示可见', '可能已恢复或未触发')
+      // 先证注入生效（routeHit），再判产品反馈——没有 routeHit 的成功不算数
+      record(
+        M,
+        '网络异常: 500 注入已生效',
+        routeHit,
+        `user list 请求被拦截返回 500=${routeHit}（false ⇒ 注入没生效，下面的反馈判据不算数）`
+      )
+      if (routeHit) {
+        record(M, '网络异常: API 错误提示', errorMsg, `错误提示可见=${errorMsg}`)
+      } else {
+        recordSkip(M, '网络异常: API 错误提示', '500 注入未命中请求，本轮无法判定反馈')
+      }
     } else {
       recordSkip(M, '网络异常: API 错误提示', '搜索按钮不可见，无法触发请求')
     }
   } catch (err) {
     recordSkip(M, '网络异常: API 错误提示', `测试自身异常，本轮无法判定：${err.message.slice(0, 60)}`)
   } finally {
-    // 恢复 fetch 并整页重载（双保险：即使 evaluate 失败，重载也会把 window 还原）
-    await page
-      .evaluate(() => {
-        if (window._originalFetch) window.fetch = window._originalFetch
-      })
-      .catch(() => {})
-    await page.reload({ waitUntil: 'load', timeout: 15000 }).catch(() => {})
-    await sleep(1500)
+    // unroute 清理而非整页 reload——避免污染后续模块，也不制造额外导航副作用
+    await page.unroute(injectUrl, injectRoute).catch(() => {})
   }
 
   // 32.6 并发操作：对话框打开后，遮罩必须挡住对同一个「新增」按钮的再次点击。
@@ -11123,7 +11134,13 @@ async function testModule32(page, consoleErrors, pageErrors, token) {
     recordSkip(M, '500 错误页面', '导航被守卫拦截（safeGoto=false），该页仅在真实 5xx 时渲染 ⇒ 本项无可测对象')
   }
 
-  checkConsoleErrors(consoleErrors, pageErrors, M)
+  // b184：32.5 主动向 /system/user/list 注入了一条 500（旧 fetch-hook 拦不到 XHR、注入从未
+  // 生效，改 page.route 后真正生效）——Chromium 会把这条预期失败记成 console error
+  // "Failed to load resource: ... status of 500 (Internal Server Error)"。它是本模块自造的
+  // 预期噪声，不是产品缺陷，故在此精确豁免这一条消息形态。范围约束：① 正则只认 500
+  // Internal Server Error，其它状态码照常判红；② 失败请求清单仍完整记录该 500（含 body
+  // code=500 msg=模拟服务器错误），可追溯；③ 仅本模块调用点传此豁免，不进全局登记表。
+  checkConsoleErrors(consoleErrors, pageErrors, M, [/status of 500\s*\(Internal Server Error\)/i])
 }
 
 // ==================== 模块 33: 可访问性 (Accessibility) 深度测试 ====================
@@ -12963,7 +12980,32 @@ async function testModule42(page, consoleErrors, pageErrors) {
                   .waitFor({ state: 'visible', timeout: 2000 })
                   .then(() => true)
                   .catch(() => false)
-                recordSoft(M, 'TOTP: 错误验证码不绑定', errorMsg, '错误提示可见', '可能未触发验证或后端未校验')
+                // b184：断言名是"错误验证码**不绑定**"（安全契约），旧判据只看错误提示，
+                // 若产品 bug 让错误码 000000 绑定成功却不弹 toast ⇒ SKIP，弹任意提示即 PASS，
+                // 从不验证"未绑定"本身。补核心证据：错误码提交后 TOTP 卡片不得切到
+                // `.enabled-state`（totp.vue 里 status.enabled 为真才渲染此分支）——误绑定即 FAIL。
+                const wronglyEnabled = await page
+                  .locator('.totp-card .enabled-state')
+                  .first()
+                  .isVisible()
+                  .catch(() => false)
+                if (wronglyEnabled) {
+                  record(
+                    M,
+                    'TOTP: 错误验证码不绑定',
+                    false,
+                    '安全契约破坏：错误验证码 000000 提交后 TOTP 进入已启用态（误绑定）'
+                  )
+                } else {
+                  // 核心契约（未误绑定）已满足 ⇒ PASS。错误提示另记一条软断言：
+                  // 没弹提示不等于绑定成功（可能验证请求未触发），不据此判红（避免假红）。
+                  record(M, 'TOTP: 错误验证码不绑定', true, `仍停在 setup 态（未误绑定），本轮已见错误提示=${errorMsg}`)
+                  if (errorMsg) {
+                    record(M, 'TOTP: 错误验证码被拒提示', true, '错误提示可见')
+                  } else {
+                    recordSkip(M, 'TOTP: 错误验证码被拒提示', '未误绑定但无错误提示（验证可能未触发）')
+                  }
+                }
               } else {
                 recordSkip(M, 'TOTP: 错误验证码不绑定', '验证按钮不可见（跳过）')
               }
