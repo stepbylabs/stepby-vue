@@ -23,18 +23,21 @@ vi.mock('element-plus', () => ({
 }))
 vi.mock('@/utils/navigation', () => ({ goLogin: h.goLogin }))
 
-import service, { isRelogin } from '@/utils/request'
+import service, { isRelogin, __testables } from '@/utils/request'
 import { registerReloginHandler } from '@/utils/reloginHandler'
 import { errorHub } from '@/utils/errorHub'
+import i18n from '@/i18n'
+
+type TracedErr = Error & { httpStatus?: number; traceId?: string }
 
 /** 让一次请求以 HTTP 401 结束（走错误拦截器的"其他页面重新登录"分支） */
-async function request401(): Promise<void> {
+async function request401(headers: Record<string, string> = {}): Promise<TracedErr> {
   const prev = service.defaults.adapter
   service.defaults.adapter = async (config) => {
     const response = {
       status: 401,
       statusText: 'Unauthorized',
-      headers: {},
+      headers,
       config,
       request: {},
       data: { code: 401, msg: '会话已过期' }
@@ -43,8 +46,9 @@ async function request401(): Promise<void> {
   }
   try {
     await service.get('/__relogin_probe__')
-  } catch {
-    /* 期望被拒 */
+    throw new Error('unreachable: 401 must reject')
+  } catch (e) {
+    return e as TracedErr
   } finally {
     service.defaults.adapter = prev
   }
@@ -53,6 +57,9 @@ async function request401(): Promise<void> {
 beforeEach(() => {
   h.confirm.mockReset()
   h.goLogin.mockReset()
+  // b186：401 队列是模块级状态，跨用例必须复位，否则上一例挂起的 reloginPromise
+  // 会让下一例的 waitFor(show) 恒假（半成品两例连坐超时的第二个根因）。
+  __testables.resetReloginState()
   isRelogin.show = false
   errorHub.clear()
   errorHub.setToastHandler(() => {})
@@ -105,5 +112,65 @@ describe('401 重新登录对话框：登出动作由 user store 注入', () => 
     await new Promise((r) => setTimeout(r, 20))
     expect(logout).not.toHaveBeenCalled()
     expect(h.goLogin).not.toHaveBeenCalled()
+  })
+
+  // ---- b186 401 并发队列两个契约（取消语义 + 追踪号）的证伪测试 ----
+
+  it('并发 401 + 用户取消 ⇒ 排队请求以 reloginCanceled 拒绝，不得冒充会话已过期(b186)', async () => {
+    // getReloginHandler 存在、confirm 取消；用可延迟的 confirm 让第二个请求先入队
+    let release!: (v: unknown) => void
+    h.confirm.mockImplementation(
+      () =>
+        new Promise((_res, rej) => {
+          release = rej
+        })
+    )
+    registerReloginHandler(async () => {})
+
+    const first = request401() // 第一个：触发对话框
+    await vi.waitFor(() => expect(isRelogin.show).toBe(true))
+    const second = request401() // 第二个：进入队列
+    // release 早于入队会触发二次对话框（旧半成品两例超时的根因）——两个 401 都会入队，
+    // 等到队列实际有 2 项（错误拦截器有 await readBlobErrorBody 微任务边界）再释放。
+    await vi.waitFor(() => expect(__testables.pending401Count()).toBe(2))
+
+    release('cancel') // 用户取消
+    const [e1, e2] = await Promise.all([first, second])
+    const msg = (e: TracedErr) => e?.message ?? ''
+    // 核心：两个错误都必须是"取消"语义，不是"会话已过期"（用译文比较，避免绑定具体语言）
+    const canceledText = i18n.global.t('common.reloginCanceled')
+    const expiredText = i18n.global.t('common.sessionExpired')
+    expect(msg(e1)).toBe(canceledText)
+    expect(msg(e2)).toBe(canceledText)
+    expect(msg(e1)).not.toBe(expiredText)
+    // 取消不是会话失效：不得带 httpStatus=401（否则 permission.ts 会强制登出）
+    expect(e1?.httpStatus).toBeUndefined()
+    expect(e2?.httpStatus).toBeUndefined()
+  })
+
+  it('并发 401 ⇒ 排队请求各保留自己的 traceId，不串项(b186)', async () => {
+    // 两项用**不同** traceId：这正是"共享 error 对象原地 attach"缺陷的证伪点——
+    // 若复用同一个 error，两个 reject 都会读到最后一项的 traceId。
+    const TRACE1 = 'b186-queued-trace-ONE'
+    const TRACE2 = 'b186-queued-trace-TWO'
+    let release!: (v: unknown) => void
+    h.confirm.mockImplementation(
+      () =>
+        new Promise((res) => {
+          release = res
+        })
+    )
+    registerReloginHandler(async () => {})
+
+    const first = request401({ 'X-Request-Id': TRACE1 })
+    await vi.waitFor(() => expect(isRelogin.show).toBe(true))
+    const second = request401({ 'X-Request-Id': TRACE2 })
+    await vi.waitFor(() => expect(__testables.pending401Count()).toBe(2))
+
+    release('confirm')
+    const [e1, e2] = await Promise.all([first, second])
+    // 各自带各自的追踪号（第一项 TRACE1、排队项 TRACE2），不得串成同一个
+    expect(e1?.traceId).toBe(TRACE1)
+    expect(e2?.traceId).toBe(TRACE2)
   })
 })

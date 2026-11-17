@@ -640,6 +640,9 @@ function reset() {
 
 /** 添加角色 */
 async function handleAdd() {
+  // b187：作废在飞的「修改/分配权限」详情——若 handleUpdate(A) 的 getRole(A) 在途，
+  // 它后到会覆盖"新增"的空白表单并以 A 的主键写回（写错对象）。
+  detailGuard.invalidate()
   reset()
   // 树没加载成功就不开对话框：空树 + 保存 = 创建出一个没有任何菜单授权的角色
   if (!(await getMenuTreeselect())) return
@@ -650,12 +653,17 @@ async function handleAdd() {
 /** 修改角色 */
 // M5: 用 async/await + Promise.all 重构嵌套 then + nextTick，提升可读性
 async function handleUpdate(row?: SysRole) {
+  // b187：换详情身份先作废在飞请求，再取票；每个落地处（数据/开框/菜单勾选）判票，
+  // 先发的旧响应后到时 isCurrent=false ⇒ 整机丢弃，不得覆盖新角色的表单与授权勾选。
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
   reset()
   // ids 是 useCrudTable 的通用主键集合（string|number），本页 API 收 number
   const roleId = Number(row?.roleId ?? ids.value[0])
   if (!Number.isFinite(roleId)) return
   try {
     const [roleRes, menuRes] = await Promise.all([getRole(roleId), getRoleMenuTreeselect(roleId)])
+    if (!detailGuard.isCurrent(ticket)) return
     // 菜单树没拿到就不开对话框（b133）：空树 + 保存会把该角色的 menuIds 写成 []，
     // 一次加载失败就静默清空全部菜单授权——失败必须是失败，不能变成一次破坏性写入。
     if (!menuRes) return
@@ -664,6 +672,7 @@ async function handleUpdate(row?: SysRole) {
     open.value = true
     title.value = t('common.edit')
     await nextTick()
+    if (!detailGuard.isCurrent(ticket)) return
     // 等待 el-tree 渲染完成后统一设置选中节点
     for (const v of menuRes.checkedKeys) {
       menuRef.value?.setChecked(v, true, false)
@@ -830,16 +839,22 @@ function cancel() {
 
 /** 分配数据权限操作 */
 async function handleDataScope(row: SysRole) {
+  // b187：与 handleUpdate 共用 detailGuard（两弹窗共用 form、互斥打开）——换身份作废在飞
+  // 详情，落地的 form/开框/部门勾选处判票，防止把 A 的数据范围写到 B 角色（越权/漏权）。
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
   reset()
   // 两路都拿到才开对话框（b133）：部门树失败时若照开，屏幕上是一棵空树，
   // 点确定就会把该角色的 deptIds 覆盖成空——读失败变成了写破坏。
   try {
     const [roleRes, treeRes] = await Promise.all([getRole(row.roleId!), getDeptTree(row.roleId!)])
+    if (!detailGuard.isCurrent(ticket)) return
     if (!treeRes) return
     form.value = roleRes.data!
     title.value = t('role.form.deptTree')
     openDataScope.value = true
     await nextTick()
+    if (!detailGuard.isCurrent(ticket)) return
     dataScopeRef.value?.setCheckedKeys(treeRes.checkedKeys)
   } catch {
     // 角色详情请求失败：拦截器已提示，不打开对话框（拒绝不得逸出事件处理器）
@@ -885,6 +900,15 @@ const {
  * （b119：先发的响应后到，屏幕上是 A 的勾选而标题写着 B，点保存即写错角色）。
  */
 const fieldPermGuard = createLatestGuard()
+
+/**
+ * b187：「修改」与「分配数据权限」两枚弹窗共用同一个 `form`，且 `open/openDataScope`
+ * 都排在异步取数之后——取数期间遮罩未起、表格行仍可点。连点两行时先发的响应后到会把
+ * A 角色（含 roleId）连同它的菜单/部门勾选写进表单，而保存用的正是 `form.roleId`
+ * ⇒ 一次操作同时污染两个角色（写侧事故，不是显示错位）。二者互斥打开、共用一条时间线，
+ * 因此共用一枚 detailGuard；与字段权限矩阵（fieldPermGuard）是独立时间线，各持一枚。
+ */
+const detailGuard = createLatestGuard()
 
 /** 打开字段权限矩阵：加载该角色当前隐藏态（开关未开启时接口报业务错误，由全局拦截器提示） */
 function handleFieldPerm(row: SysRole) {

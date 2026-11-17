@@ -431,7 +431,13 @@ const { dataList, listRequestId } = useCrudTable<Row>({ listApi })
   const WIRED_TARGETS: Array<{ rel: string; fns: string[] }> = [
     { rel: 'views/system/tenant/index.vue', fns: ['openEdit'] },
     { rel: 'views/system/scimGroup/index.vue', fns: ['openEdit'] },
-    { rel: 'views/system/role/index.vue', fns: ['handleFieldPerm'] },
+    // b187：角色页「修改」与「分配数据权限」两枚弹窗共用 form，都在异步取数后才开框，
+    // 落地写 roleId/菜单勾选/部门勾选（写侧事故面）；此前只登记了字段权限，这两处
+    // 手写取数不在任何承诺面，连点两行必然串数据。两者互斥，共用 detailGuard。
+    {
+      rel: 'views/system/role/index.vue',
+      fns: ['handleFieldPerm', 'handleUpdate', 'handleDataScope']
+    },
     { rel: 'views/monitor/cache/CacheKeys.vue', fns: ['getCacheNames', 'getCacheKeys', 'handleCacheValue'] },
     { rel: 'views/monitor/cache/CacheStats.vue', fns: ['loadPrefixStats', 'loadHotKeys'] },
     {
@@ -666,7 +672,9 @@ function getList(key) {
       // handleAdd/handleSubAdd 此前漏 invalidate，在飞详情后到会以「新增」身份写回（写错对象）。
       { rel: 'views/system/menu/index.vue', fn: 'handleAdd', guard: 'detailGuard' },
       { rel: 'views/monitor/job/index.vue', fn: 'handleAdd', guard: 'detailGuard' },
-      { rel: 'views/system/report/SubReportSection.vue', fn: 'handleSubAdd', guard: 'subDetailGuard' }
+      { rel: 'views/system/report/SubReportSection.vue', fn: 'handleSubAdd', guard: 'subDetailGuard' },
+      // b187：角色「新增」作废在飞的修改/分配权限详情（共用 form），防止以 A 的主键写回。
+      { rel: 'views/system/role/index.vue', fn: 'handleAdd', guard: 'detailGuard' }
     ] as const
     for (const site of INVALIDATE_SITES) {
       const abs = resolve(SRC_DIR, site.rel)

@@ -30304,11 +30304,13 @@ async function testFeature118(page) {
       // gitleaks full-history 已实证拦截），未注入时 /scim/v2 必 401。此前直接 record(false)
       // 使"缺可选集成凭据"被计为硬失败（本轮全量 1206/1207 的唯一失败即此）——改为 SKIP，
       // 消除环境耦合；注入凭据时仍走真实 provisioning 链路。
+      // b187：未注入凭据时没有发出任何兜底 API，apiOk 必须 null——传 true 会打印
+      // "兜底 API=200 ✓" 把一次从未发生的请求写成通过证据（SKIP 冒充 PASS）。
       recordSkip(
         118,
         '② 前置 SCIM provisioning 建组',
         '未注入 SCIM_BEARER_TOKEN（IdP 凭据，不入库）——注入后可跑真实 provisioning 链路',
-        true
+        null
       )
     } else {
       const groupName = 'e2e_scim_grp_' + String(Date.now()).slice(-8)
@@ -30352,7 +30354,9 @@ async function testFeature118(page) {
 
   if (!hasRows) {
     // 行级操作（编辑/删除）需要真实组行——组由 IdP 同步产生，e2e 环境无数据时按 SKIP 兜底
-    recordSkip(118, '② 行内编辑/删除负路径', '当前环境无 SCIM 组数据行（组由 IdP 同步产生，e2e 不构造）', true)
+    // b187：无数据分支没有任何兜底 API 调用，apiOk 必须传 null（"无"）——传 true 会在
+    // 明细里打印"兜底 API=200 ✓"，把一次从未发出的请求写成通过证据（伪证/SKIP 冒充 PASS）。
+    recordSkip(118, '② 行内编辑/删除负路径', '当前环境无 SCIM 组数据行（组由 IdP 同步产生，e2e 不构造）', null)
     await dismissAllOverlays(page)
     return
   }
@@ -30504,7 +30508,8 @@ async function testFeature119(page) {
     }
   }
   if ((await rows.count()) === 0) {
-    recordSkip(119, '② openEdit 异常健壮性', '当前环境无 SCIM 组数据行可点击（组由 IdP 同步产生）', true)
+    // b187：同上，无数据分支没有兜底 API，传 null 而非 true（不伪造"200 ✓"证据）。
+    recordSkip(119, '② openEdit 异常健壮性', '当前环境无 SCIM 组数据行可点击（组由 IdP 同步产生）', null)
     await dismissAllOverlays(page)
     return
   }

@@ -12,7 +12,7 @@
  * 用法：node tests/e2e/skip-ratchet-selftest.mjs
  * 退出码：0=SYNTH_OK，1=比较式不可信（此时禁用收紧入口）
  */
-import { skipRatchet, skipTightenFromLog, applySkipBaselineFromLog } from './e2e/run/runner.mjs'
+import { skipRatchet, skipTightenFromLog, applySkipBaselineFromLog, isToolBrokenSkip } from './e2e/run/runner.mjs'
 
 const cases = [
   // [说明, 基线, 本轮, 期望 ratchetBroken, 期望 writeAllowed]
@@ -116,8 +116,40 @@ if (lbad) {
   console.error(`❌ SYNTH_FAIL：由日志收紧基线 ${lbad} 条不符——禁用 --update-skip-baseline-from`)
   process.exit(1)
 }
+
+// ==================== b187：SKIP 工具自曝分类（真实 harness catch 理由）====================
+// 旧实现穷举六个前缀，漏判 deep-e2e 里真实的 `测试自身异常，本轮无法判定` 与
+// `验证异常（跳过）`——harness 崩溃被洗成业务 SKIP 进棘轮基线。这里按语义双向锁：
+// 真工具异常必须报，业务性"无法判定"（无数据/环境受限/未触发）不得误报。
+const toolBrokenCases = [
+  ['测试自身异常，本轮无法判定：xxx', true],
+  ['验证异常（跳过）: boom', true],
+  ['探针自身异常：selector gone', true],
+  ['导航自身异常，无法判定：timeout', true],
+  ['evaluate 失败: not a function', true],
+  ['harness crashed', true],
+  ['按钮已点击但无成功提示：headless 剪贴板权限受限，无法判定复制结果', false],
+  ['该对话框需先添加带选项的组件才触发，本模块未触发，无法判定', false],
+  ['500 注入未命中请求，本轮无法判定反馈', false],
+  ['当前环境无 SCIM 组数据行（组由 IdP 同步产生）', false],
+  ['能力位 auth.webauthn 关闭', false]
+]
+let tbad = 0
+for (const [reason, want] of toolBrokenCases) {
+  const got = isToolBrokenSkip(reason)
+  if (got !== want) {
+    tbad++
+    console.log(`  ✘ [MISMATCH] isToolBrokenSkip(${JSON.stringify(reason)}) 期望 ${want} 实得 ${got}`)
+  }
+}
+if (tbad) {
+  console.error(`❌ SYNTH_FAIL：工具自曝分类 ${tbad}/${toolBrokenCases.length} 条不符——harness 崩溃会被洗成 SKIP`)
+  process.exit(1)
+}
+console.log(`  ✅ [OK] 工具自曝分类 ${toolBrokenCases.length} 条双向（6 真 / 5 业务跳过不误报）`)
 console.log(
   `SYNTH_OK SKIP 棘轮比较式 ${cases.length} 条双向（退步/持平/收紧/首建/断电）` +
-    ` + 由日志收紧 ${logCases.length} 条双向 + 先比后写 3 条（拒绝不落盘 / 合法落盘 / 读不到=EXIT2）`
+    ` + 由日志收紧 ${logCases.length} 条双向 + 先比后写 3 条（拒绝不落盘 / 合法落盘 / 读不到=EXIT2)` +
+    ` + 工具自曝分类 ${toolBrokenCases.length} 条`
 )
 process.exit(0)

@@ -59,10 +59,21 @@ export const isRelogin = { show: false }
 // 当首个 401 触发"重新登录"对话框时，后续并发 401 请求不再立即 reject，
 // 而是挂起等待对话框决策，避免并发请求错误处理不一致。
 // 对话框确认/取消后，统一 resolve/reject 队列中的所有请求。
-let pending401Queue: Array<{ resolve: (v: void) => void; reject: (e: unknown) => void }> = []
-let reloginPromise: Promise<void> | null = null
+// b186：每个排队项带着自己的 traceId——flush 时按项挂回，不能让并发 401 的错误丢失追踪号
+// （单发 401 的分支都 attachTraceId，队列分支过去全丢，破坏"每个失败出口都带 ID"契约）。
+type Pending401 = {
+  resolve: (v: void) => void
+  reject: (e: unknown) => void
+  traceId: string | undefined
+}
+let pending401Queue: Pending401[] = []
+// b186：对话框结果显式回传 'confirm' | 'cancel'，不再靠 promise 的 resolve/reject 猜——
+// 旧实现 `.catch(()=>{})` 吞掉取消 ⇒ 返回的 promise 永不 reject ⇒ 调用方"取消"分支是死代码，
+// 用户明确选择留在当前页却把队列请求以"会话已过期"(httpStatus=401) reject，语义相反。
+type ReloginDecision = 'confirm' | 'cancel'
+let reloginPromise: Promise<ReloginDecision> | null = null
 
-function triggerReloginDialog(): Promise<void> {
+function triggerReloginDialog(): Promise<ReloginDecision> {
   // 若已有进行中的对话框 Promise，直接复用（队列合并）
   if (reloginPromise) return reloginPromise
   isRelogin.show = true
@@ -71,30 +82,31 @@ function triggerReloginDialog(): Promise<void> {
     cancelButtonText: t('common.cancel'),
     type: 'warning'
   })
-    .then(() => {
+    .then(async (): Promise<ReloginDecision> => {
       // b124：登出动作由 user store 注册（见 utils/reloginHandler 的循环依赖说明）。
       // 未注册时直接去登录页——与 logOut 失败时的既有结局一致。
       const logout = getReloginHandler()
       if (!logout) {
         goLogin()
-        return
+        return 'confirm'
       }
-      return Promise.resolve(logout())
-        .then(() => {
-          // P1 修复: logOut 后应跳 /login 而非 /index，避免二次重定向
-          goLogin()
-        })
-        .catch(() => {
-          goLogin()
-        })
+      try {
+        await logout()
+        // P1 修复: logOut 后应跳 /login 而非 /index，避免二次重定向
+        goLogin()
+      } catch {
+        goLogin()
+      }
+      return 'confirm'
     })
-    .catch(() => {
-      // 用户取消，保持当前页面
+    .catch((): ReloginDecision => {
+      // b186：用户取消是显式结果，不再吞成 resolve——调用方据此把队列以 reloginCanceled 收场
+      return 'cancel'
     })
     .finally(() => {
       isRelogin.show = false
       reloginPromise = null
-    }) as Promise<void>
+    })
   return reloginPromise
 }
 
@@ -106,7 +118,10 @@ function triggerReloginDialog(): Promise<void> {
  * 用户只能反复点击直到别的请求把他踢出去）。
  */
 export function notifySessionExpired(): Promise<void> {
-  return triggerReloginDialog()
+  // b186：显式把对话框决策映射回 void——公开契约仍是 Promise<void>（blobRequest / 下载
+  // 通道的调用方只 await 不读结果，两个 mock 也都是 mockResolvedValue(undefined)），
+  // 不能因为内部改成回传决策就把签名泄露出去。
+  return triggerReloginDialog().then(() => undefined)
 }
 
 /**
@@ -128,9 +143,9 @@ function sessionExpiredError(message: string): Error & { httpStatus?: number } {
 }
 
 /** U19 优化：将一个 401 请求加入等待队列，返回挂起 Promise */
-function enqueue401Request(): Promise<void> {
+function enqueue401Request(traceId: string | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
-    const item = { resolve, reject }
+    const item: Pending401 = { resolve, reject, traceId }
     pending401Queue.push(item)
     // P1 修复：队列挂起超时兜底（60s）。若"重新登录"对话框弹出后用户既不确认也不取消
     // （或切换标签页导致对话框未处理），排队的请求将永久 pending，页面 loading 卡死。
@@ -139,19 +154,37 @@ function enqueue401Request(): Promise<void> {
       const idx = pending401Queue.indexOf(item)
       if (idx >= 0) {
         pending401Queue.splice(idx, 1)
-        reject(sessionExpiredError(t('common.sessionExpired')))
+        // b186：超时出口同样挂回本项 traceId（每个失败出口都带 ID）
+        reject(attachTraceId(sessionExpiredError(t('common.sessionExpired')), item.traceId))
       }
     }, 60 * 1000)
   })
 }
 
-/** U19 优化：清空 401 等待队列，按结果统一 resolve/reject */
-function flush401Queue(rejectAll: boolean, error: Error): void {
+/**
+ * b186：把对话框决策编译成"按项新建拒绝错误"的工厂。
+ *
+ * 为什么必须是工厂而不是一个共享 Error：attachTraceId 是**原地改写**（`err.traceId = id`），
+ * 若把同一个 error 传给队列每一项，并发 401（各自 traceId 不同）最终都会读到**最后一项**
+ * 的 traceId——半成品那版正是如此，只是当时测试给两项喂了同一个 TRACE 才没暴露。
+ * 每项独立 new 一个错误，traceId 才真正一一对应。
+ */
+function queueRejectionFor(decision: ReloginDecision): (traceId: string | undefined) => Error {
+  return (traceId) => {
+    const base =
+      decision === 'confirm' ? sessionExpiredError(t('common.sessionExpired')) : new Error(t('common.reloginCanceled'))
+    return attachTraceId(base, traceId)
+  }
+}
+
+/** U19 优化：清空 401 等待队列，按结果统一 resolve/reject（错误逐项构造，traceId 不串项） */
+function flush401Queue(rejectAll: boolean, makeError: (traceId: string | undefined) => Error): void {
   const queue = pending401Queue
   pending401Queue = []
   queue.forEach((item) => {
     if (rejectAll) {
-      item.reject(error)
+      // b186：按项挂回各自 traceId（见 queueRejectionFor 的共享对象说明）。
+      item.reject(makeError(item.traceId))
     } else {
       item.resolve()
     }
@@ -358,21 +391,17 @@ service.interceptors.response.use(
     if (code === 401) {
       // U19 优化：首个 401 触发对话框，后续并发 401 进入队列等待统一处理
       if (!isRelogin.show && !reloginPromise) {
-        triggerReloginDialog()
-          .then(() => {
-            // 用户确认重新登录（SPA 不整页跳转：清理队列并 reject 后续请求）
-            flush401Queue(true, sessionExpiredError(t('common.sessionExpired')))
-          })
-          .catch(() => {
-            // 用户取消，统一 reject 队列中的请求
-            flush401Queue(true, new Error(t('common.reloginCanceled')))
-          })
+        triggerReloginDialog().then((decision) => {
+          // b186：按显式决策收场——取消不再被吞成"会话已过期"(httpStatus=401)，
+          // 用户选择留在当前页就用 reloginCanceled（不带 httpStatus）reject 队列。
+          flush401Queue(true, queueRejectionFor(decision))
+        })
       }
       if (reloginPromise) {
-        // 队列等待：挂起当前请求，等对话框决策后统一 reject
-        // H5: 使用 then 第二参数处理 reject，避免冗余的链式 .catch(e => Promise.reject(e))
-        return enqueue401Request().then(
-          () => Promise.reject(attachTraceId(new Error(t('common.reloginCanceled')), traceId)),
+        // 队列等待：挂起当前请求，等对话框决策后由 flush401Queue 统一 reject（已按项挂 traceId）
+        // 缓存本次 traceId 进队列项，避免过去"唯一挂 ID 的回调不可达"导致追踪号丢失。
+        return enqueue401Request(traceId).then(
+          () => Promise.reject(new Error(t('common.reloginCanceled'))),
           (e) => Promise.reject(e)
         )
       }
@@ -460,19 +489,15 @@ service.interceptors.response.use(
       // 其他页面的 401 是 token 过期，弹出"重新登录"对话框
       // U19 优化：首个 401 触发对话框，后续并发 401 进入队列等待统一处理
       if (!isRelogin.show && !reloginPromise) {
-        triggerReloginDialog()
-          .then(() => {
-            flush401Queue(true, sessionExpiredError(t('common.sessionExpired')))
-          })
-          .catch(() => {
-            flush401Queue(true, new Error(t('common.reloginCanceled')))
-          })
+        triggerReloginDialog().then((decision) => {
+          // b186：同 response 拦截器——显式决策收场，取消用 reloginCanceled（不带 httpStatus）
+          flush401Queue(true, queueRejectionFor(decision))
+        })
       }
       if (reloginPromise) {
-        // 队列等待：挂起当前请求，等对话框决策后统一 reject
-        // H5: 使用 then 第二参数处理 reject，避免冗余的链式 .catch(e => Promise.reject(e))
-        return enqueue401Request().then(
-          () => Promise.reject(attachTraceId(new Error(t('common.reloginCanceled')), traceId)),
+        // 队列等待：挂起当前请求，等对话框决策后由 flush401Queue 统一 reject（按项挂 traceId）
+        return enqueue401Request(traceId).then(
+          () => Promise.reject(new Error(t('common.reloginCanceled'))),
           (e) => Promise.reject(e)
         )
       }
@@ -681,11 +706,25 @@ export function download(
     })
 }
 
+/**
+ * 仅供单测的可观测/复位点：401 并发队列是模块级可变状态，测试必须能确定性地等到
+ * "N 个请求都已入队"再释放对话框，否则 release() 会早于异步拦截器的入队发生，
+ * 触发二次对话框而非被测路径（b186 半成品两例超时的根因）。生产路径零调用。
+ */
+export const __testables = {
+  pending401Count: (): number => pending401Queue.length,
+  resetReloginState: (): void => {
+    pending401Queue = []
+    reloginPromise = null
+    isRelogin.show = false
+  }
+}
+
 export default service
 
 // M3: HMR 热更新时清理 401 等待队列，避免模块级 pending401Queue 跨实例残留导致挂起请求泄漏
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
-    flush401Queue(true, new Error('HMR'))
+    flush401Queue(true, () => new Error('HMR'))
   })
 }

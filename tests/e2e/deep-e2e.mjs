@@ -12984,24 +12984,40 @@ async function testModule42(page, consoleErrors, pageErrors) {
                 // 若产品 bug 让错误码 000000 绑定成功却不弹 toast ⇒ SKIP，弹任意提示即 PASS，
                 // 从不验证"未绑定"本身。补核心证据：错误码提交后 TOTP 卡片不得切到
                 // `.enabled-state`（totp.vue 里 status.enabled 为真才渲染此分支）——误绑定即 FAIL。
-                const wronglyEnabled = await page
-                  .locator('.totp-card .enabled-state')
-                  .first()
-                  .isVisible()
-                  .catch(() => false)
-                if (wronglyEnabled) {
+                // b186 修正两处 b184 遗留：
+                // ① 旧 `.catch(()=>false)` 把 locator 查询异常与"确实不可见"折成同一态 ⇒
+                //    选择器改版/页面卡住时安全契约直接判 PASS（fail-open）。改为三态：
+                //    查询抛错记 null ⇒ 走 recordSkip 工具自曝，绝不冒充"未绑定"的证据。
+                // ② 旧两条 `record(..., true, ...)` 是恒真断言（assertscan --strict 实测 FAIL +2）。
+                //    改为可证伪表达式：未绑定 = 启用态未出现 **且** setup 向导仍在（正向证据），
+                //    错误提示 = 直接以 errorMsg（可为 false 的变量）为判据。
+                const visibleTri = async (selector) => {
+                  try {
+                    return await page.locator(selector).first().isVisible()
+                  } catch {
+                    return null // 查询异常：第三态，不是"没看到"
+                  }
+                }
+                const enabledVisible = await visibleTri('.totp-card .enabled-state')
+                const setupStillVisible = await visibleTri('.totp-card .verify-section')
+                if (enabledVisible === null || setupStillVisible === null) {
+                  // 检测机制自己没跑成功 ⇒ 本轮对安全契约不作数（fail-closed）
+                  recordSkip(
+                    M,
+                    'TOTP: 错误验证码不绑定',
+                    `启用态/向导态查询异常，安全契约本轮不作数（enabled=${enabledVisible}, setup=${setupStillVisible}）`
+                  )
+                } else {
+                  const notBound = !enabledVisible && setupStillVisible
                   record(
                     M,
                     'TOTP: 错误验证码不绑定',
-                    false,
-                    '安全契约破坏：错误验证码 000000 提交后 TOTP 进入已启用态（误绑定）'
+                    notBound,
+                    `错误码提交后启用态可见=${enabledVisible}、setup 向导仍可见=${setupStillVisible}（未误绑定=${notBound}）`
                   )
-                } else {
-                  // 核心契约（未误绑定）已满足 ⇒ PASS。错误提示另记一条软断言：
-                  // 没弹提示不等于绑定成功（可能验证请求未触发），不据此判红（避免假红）。
-                  record(M, 'TOTP: 错误验证码不绑定', true, `仍停在 setup 态（未误绑定），本轮已见错误提示=${errorMsg}`)
+                  // 错误提示是软断言：以 errorMsg 变量为判据（可证伪），不加 || true
                   if (errorMsg) {
-                    record(M, 'TOTP: 错误验证码被拒提示', true, '错误提示可见')
+                    record(M, 'TOTP: 错误验证码被拒提示', errorMsg, '错误提示可见')
                   } else {
                     recordSkip(M, 'TOTP: 错误验证码被拒提示', '未误绑定但无错误提示（验证可能未触发）')
                   }

@@ -74,6 +74,20 @@ function readSkipBaseline() {
  * 若在退步轮上照样回写，基线文件本身就被抬高了，下一轮读到的是被放松后的新天花板。
  * 非数值一律视为退步（"取不到数"不得读成"没有退步"）。
  */
+/**
+ * b187：判断一条 SKIP 的 reason 是否属于"工具自曝"（harness/断言工具自己坏了）。
+ *
+ * 立的案：旧实现穷举六个前缀（`探针自身异常|导航自身异常|...`），而 deep-e2e 里
+ * `测试自身异常，本轮无法判定`、`验证异常（跳过）` 两种真实 catch 理由都不在表内 ⇒
+ * harness 崩溃被洗成业务 SKIP、被棘轮基线吸收（与 b186 TOTP `.catch(()=>false)` 同族）。
+ * 改按**共同语义**判：`自身异常` / `验证异常` / `evaluate 失败` / `工具异常` / `harness`；
+ * 业务性的"无法判定"（无数据、headless 剪贴板受限、未触发）不含这些词，不会被误判成工具坏。
+ * 抽成导出纯函数，让分类这一步本身可被 selftest 双向证伪（此前零覆盖）。
+ */
+export function isToolBrokenSkip(reason) {
+  return /自身异常|验证异常|evaluate 失败|工具异常|harness/.test(String(reason ?? ''))
+}
+
 export function skipRatchet(baseline, now) {
   if (typeof now !== 'number') {
     // 本轮取不到数 = 判据断电 ⇒ fail-closed，不得读成"没有退步"
@@ -512,8 +526,8 @@ export async function runMain({ testFns, config, helpers, state }) {
   //   · 业务跳过（无数据 / 能力位关 / 环境未启用）⇒ 计入 SKIP 棘轮基线。
   // 棘轮只在**全量跑批**上强制：分段跑的 skip 数是子集，与全量基线不可比（比较即假信号）。
   const skipRows = results.filter((r) => r.passed === null)
-  const TOOL_BROKEN_RE = /探针自身异常|导航自身异常|断言工具异常|evaluate 失败|工具异常|harness/
-  const toolBroken = skipRows.filter((r) => TOOL_BROKEN_RE.test(String(r.detail || '')))
+  // b187：分类走导出的纯函数 isToolBrokenSkip（selftest 双向锁），不再内联穷举前缀
+  const toolBroken = skipRows.filter((r) => isToolBrokenSkip(r.detail))
   const businessSkip = skipRows.length - toolBroken.length
   const isFullRun = !config.featureFilter && !config.featureRange && !(config.except && config.except.length > 0)
   log(
