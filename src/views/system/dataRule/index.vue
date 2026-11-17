@@ -286,7 +286,10 @@ async function submitRule() {
         valueType: form.valueType,
         ruleValue: form.ruleValue || undefined,
         status: form.enabled ? '0' : '1',
-        roleIds: form.roleIds.length > 0 ? form.roleIds : undefined
+        // b181：始终发完整选择集（含空数组）。后端 role_ids=Some([]) 会 delete_many 清空
+        // 全部绑定，正是"取消全选"的预期；传 undefined → None → 跳过覆盖 → 旧绑定残留，
+        // 用户以为已解绑实际未解绑。"空集"与"未提供"是两个事实，不得用 length 折叠。
+        roleIds: form.roleIds
       }
     })
     ElMessage.success(t('common.success'))

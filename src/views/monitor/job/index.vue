@@ -328,6 +328,7 @@ import dayjs from 'dayjs'
 import { nextFireTimes } from '@/utils/cronPreview'
 import { listJob, getJob, delJob, addJob, updateJob, runJob, changeJobStatus } from '@/api/monitor/job'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import modal from '@/plugins/modal'
@@ -407,6 +408,10 @@ const {
   formRef: jobRef,
   queryRef: queryRef
 })
+
+// b181：详情取数（handleUpdate）与列表是两条独立时间线，连点两行「修改」时
+// 先发的响应后到会把 A 任务（含 jobId/invokeTarget）填进 B 的表单，保存/执行即错对象。
+const detailGuard = createLatestGuard()
 
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
@@ -558,8 +563,13 @@ function handleUpdate(row?: SysJob) {
     modal.msgWarning(t('common.selectToEdit'))
     return
   }
+  // b181：连点两行「修改」时先发的响应后到会把 A 任务（含 jobId）填进 B 的表单，
+  // 保存/执行即错对象。取票后仅在仍是最新一票时落地。
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
   getJob(jobId)
     .then((response) => {
+      if (!detailGuard.isCurrent(ticket)) return
       form.value = response.data!
       open.value = true
       title.value = t('job.titleEdit')

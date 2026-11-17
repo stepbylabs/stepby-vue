@@ -125,6 +125,20 @@ function seedFiles(): string[] {
   return files
 }
 
+/**
+ * b180 / N-177-B 余项：后端启动期对账用的精灵图名快照（menu.rs 的 SPRITE_ICON_NAMES）。
+ * 静态种子守卫只能覆盖写进源码的名字，手工建菜单/直改库的未知名靠运行时回退兜住；
+ * 后端启动期 DISTINCT 对账用这份硬编码快照。此函数把快照从 Rust 源码解析出来，
+ * 与 svg 目录**双向**对账——快照漂移（新增/删除 sprite 忘了同步后端）即刻判红。
+ */
+export function spriteIconSnapshot(): Set<string> {
+  const src = readFileSync(resolve(AXUM_ROOT, 'src', 'initialize', 'menu.rs'), 'utf8')
+  const m = /SPRITE_ICON_NAMES:\s*&\[&str\]\s*=\s*&\[([\s\S]*?)\]/.exec(src)
+  if (!m) throw new Error('menu.rs 里找不到 SPRITE_ICON_NAMES 常量——后端启动期对账快照丢失')
+  const names = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1])
+  return new Set(names)
+}
+
 describe('后端菜单种子的页面图标必须在精灵图里存在', () => {
   const sprites = spriteNames()
   const seedTexts = seedFiles().map((f) => ({ f, src: readFileSync(f, 'utf8') }))
@@ -221,5 +235,27 @@ describe('后端菜单种子的页面图标必须在精灵图里存在', () => {
     expect(scan.map((s) => s.source)).toEqual(['literal', 'array', 'array', 'array'])
     const missing = scan.filter((s) => !sprites.has(s.icon)).map((s) => s.icon)
     expect(missing).toEqual(['definitely-missing-update'])
+  })
+
+  // ---- b180 / N-177-B 余项：后端启动期对账快照 ↔ svg 目录双向对账 ----
+
+  it('后端精灵图快照与 svg 目录逐名双向相等（新增/删 sprite 忘了同步后端即红）', () => {
+    const snapshot = spriteIconSnapshot()
+    expect(snapshot.size, '后端快照图标数（采集面下限）').toBeGreaterThanOrEqual(100)
+    // must-hit：回退图标自身与真实页面图标必须在快照里
+    for (const icon of ['component', 'dashboard', 'peoples']) {
+      expect(snapshot.has(icon), `后端快照缺少 must-hit ${icon}`).toBe(true)
+    }
+    // 双向集合差：svg 有而快照没有（后端会对合法图标误告警）/ 快照有而 svg 没有（后端漏检）
+    const missingInBackend = [...sprites].filter((s) => !snapshot.has(s)).sort()
+    const missingInSprites = [...snapshot].filter((s) => !sprites.has(s)).sort()
+    expect(
+      missingInBackend,
+      `svg 目录有但后端快照缺失（启动期会对这些合法图标误告警）：${missingInBackend.join(', ')}`
+    ).toEqual([])
+    expect(
+      missingInSprites,
+      `后端快照有但 svg 目录缺失（快照漂移，前端渲染会空白）：${missingInSprites.join(', ')}`
+    ).toEqual([])
   })
 })

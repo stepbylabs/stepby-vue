@@ -174,7 +174,10 @@ function formatTime(ts: number): string {
   border-radius: 8px;
   background: var(--el-color-warning);
   color: #fff;
-  font-size: 10px;
+  /* b180 / a11y 全量：角标数字 10px 被"正文文本字号≥12px"规则判违规（/system/menu 实测）。
+     提到 12px 后仍落在 16px 高、min-width 16px 的圆形角标内（12px 字 + 左右各 4px padding
+     ≈ 15px），布局不变、可读性提升——不放宽判据、不豁免，直接修样式。 */
+  font-size: 12px;
   line-height: 16px;
   text-align: center;
   box-sizing: border-box;

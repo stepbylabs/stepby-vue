@@ -755,6 +755,9 @@ authority = useQueryUrlAuthority({
 
 /** 查询用户列表（UX-6：同步查询条件到 URL，刷新/分享不丢失） */
 const listGuard = createLatestGuard()
+// b181：详情取数（handleUpdate）与列表是两条独立时间线，共用 listGuard 会把
+// 在飞的列表请求也判成过期；单独一枚只管"屏上该是哪一行的用户详情"。
+const detailGuard = createLatestGuard()
 function getList() {
   // 快速切部门/翻页时先发后到的响应会把旧结果盖在新条件上（页面显示 A 部门的行，
   // 而筛选器写着 B）。只让最后一次请求落地；失败/收尾也必须按同一序号判定，
@@ -1094,8 +1097,13 @@ function handleAdd() {
 function handleUpdate(row?: SysUser) {
   const userId = row?.userId || ids.value[0]
   title.value = t('common.edit')
+  // b181：连点两行「修改」时先发的响应后到会把 A 用户（含主键/角色/岗位）填进 B 的表单，
+  // 保存即改错用户。取票后仅在仍是最新一票时落地；详情与列表是两条独立时间线。
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
   getUser(userId)
     .then((response) => {
+      if (!detailGuard.isCurrent(ticket)) return
       postOptions.value = response.posts
       roleOptions.value = response.roles
       editUser.value = {

@@ -415,10 +415,14 @@ import { useMenuTitle } from '@/composables/useMenuTitle'
 import { useTreeTableSort } from '@/composables/useTreeTableSort'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { resetQueryDefaults, useCrudTable, type CrudPageQuery } from '@/composables/useCrudTable'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { writeRefField } from '@/utils/epModel'
 
 const { t } = useI18n()
 const { translateTitle } = useMenuTitle()
+// b181：连点两行「修改」时先发的详情响应可能后到，把 A 的菜单填进 B 的表单，
+// 保存即改错对象。详情取数与列表是两条独立时间线，故单独一枚守卫。
+const detailGuard = createLatestGuard()
 const menuRefRef = useTemplateRef('menuRef')
 const queryRefRef = useTemplateRef('queryRef')
 const tableRef = useTemplateRef('tableRef')
@@ -612,8 +616,13 @@ async function handleUpdate(row: SysMenu) {
     modal.msgError(t('menuModule.tip.parentTreeLoadFailed'))
     return
   }
+  // b181：连点两行「修改」时先发的响应后到会把 A 的菜单（含 menuId）填进 B 的表单，
+  // 保存即改错对象。取票后仅在仍是最新一票时落地；换详情身份先 invalidate 让在飞请求作废。
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
   getMenu(row.menuId!)
     .then((response) => {
+      if (!detailGuard.isCurrent(ticket)) return
       form.value = response.data!
       snapshotForm(form.value)
       open.value = true

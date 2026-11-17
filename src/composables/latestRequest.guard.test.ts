@@ -444,7 +444,13 @@ const { dataList, listRequestId } = useCrudTable<Row>({ listApi })
     // b144 新接：设计器/数据集的「编辑」是把详情**派生成可编辑态**（写侧事故面），
     // 失败还会让拒绝逸出点击处理器（asyncApiRejection 第二腿同批立案）。
     { rel: 'views/flow/designer/index.vue', fns: ['load', 'openEdit'] },
-    { rel: 'views/report/dataset/index.vue', fns: ['openEdit'] }
+    { rel: 'views/report/dataset/index.vue', fns: ['openEdit'] },
+    // b181 新接：三个高频管理页的「修改」弹窗详情取数。它们的 handleUpdate 落地处会写
+    // 主键/角色/岗位/任务目标（写侧事故面），且 open 在 .then 里才置位——弹窗未开时表格
+    // 仍可点击，连点两行必然并发。此前不在任何承诺面/派生面内，守卫恒绿（白名单盲区）。
+    { rel: 'views/system/menu/index.vue', fns: ['handleUpdate'] },
+    { rel: 'views/system/user/index.vue', fns: ['handleUpdate'] },
+    { rel: 'views/monitor/job/index.vue', fns: ['handleUpdate'] }
   ]
 
   /** 纯函数：单个承诺站点的判据（真实树与合成夹具共用同一份实现） */

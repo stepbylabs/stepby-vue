@@ -30118,8 +30118,12 @@ async function testFeature114(page) {
   // ③ 错误反馈呈现：响应区 danger 告警（errorMsg → el-alert）或错误 Toast
   //    后端形态：400 校验拒绝，或 200 + data.error（transport 连接失败）——均属错误反馈前提
   await page.waitForTimeout(1000)
+  // 组件渲染的是 <el-alert type="error">，Element Plus 2.14 的实类名是 `el-alert--error`
+  // （同文件功能 32636 处即用此名）。此前只找 `--danger` 是选择器笔误：产品告警明明已渲染，
+  // 断言却按一个 EP 不产出的类名采样，导致全量轮 F114 ③ 稳定假红（b180 根因）。
+  // 保留 danger 两个旧名做兼容，新增正确的 --error。
   const alertErr = await page
-    .locator('.el-alert--danger, .el-alert.is-type-danger')
+    .locator('.el-alert--error, .el-alert--danger, .el-alert.is-type-danger')
     .first()
     .waitFor({ state: 'visible', timeout: 2000 })
     .then(() => true)
