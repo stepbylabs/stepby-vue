@@ -591,6 +591,9 @@ function selected(name: string) {
 
 /** 新增按钮操作 */
 async function handleAdd(row?: SysMenu) {
+  // b185：作废在飞的「修改」详情——handleUpdate(A) 的 getMenu(A) 若在途，弹窗未开时表格
+  // 仍可点「新增」；不作废则 A 的响应后到会把 form 写成 A 并以「修改」标题打开，保存即改错菜单。
+  detailGuard.invalidate()
   reset()
   // b134：上级树没加载成功就打开表单，parentId 只能落到 0（或显示为空）⇒ 保存即建到根层级
   if (!(await getTreeselect())) {

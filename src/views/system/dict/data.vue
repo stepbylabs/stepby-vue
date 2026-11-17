@@ -281,6 +281,10 @@ const listGuard = createLatestGuard()
 // b183：详情取数与列表是两条独立时间线——连点两行「修改」时先发的详情响应后到会把 A 的
 // 字典数据（含 dictCode）填进 B 的表单，保存即改错对象（写侧事故）。单独一枚守卫。
 const detailGuard = createLatestGuard()
+// b185：字典类型详情是**第三条**独立时间线。getTypes 由路由参数 watcher（含 keep-alive
+// 失活期仍在跑）触发，旧响应后到会把 queryParams.dictType/defaultDictType 串值、并把
+// loadError 置成与新字典相反的结局。与列表/详情分开，单独一枚守卫。
+const typeGuard = createLatestGuard()
 // 列表加载失败标记：失败置真（空态显示"加载失败 + 重试"），成功置假
 const loadError = ref<boolean>(false)
 const submitLoading = ref<boolean>(false)
@@ -342,13 +346,18 @@ const {
 /** 查询字典类型详细（失败必须可见：否则列表既不加载、页面又显示"暂无数据"） */
 function getTypes(dictId: number) {
   loadError.value = false
+  // b185：路由参数快切 / keep-alive 失活期 watcher 仍触发本函数，旧响应后到会串值。
+  typeGuard.invalidate()
+  const ticket = typeGuard.begin()
   getType(dictId)
     .then((response) => {
+      if (!typeGuard.isCurrent(ticket)) return
       queryParams.value.dictType = response.data!.dictType
       defaultDictType.value = response.data!.dictType!
       getList()
     })
     .catch(() => {
+      if (!typeGuard.isCurrent(ticket)) return
       // 类型详情没拿到 ⇒ 无 dictType 可查；落失败态而不是空列表（b110）
       loadError.value = true
       dataList.value = []

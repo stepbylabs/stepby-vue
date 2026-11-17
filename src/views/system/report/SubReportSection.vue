@@ -308,6 +308,9 @@ const {
 } = useDialogDirtyGuard(subFormOpen, () => ({ ...subForm.value, channels: subChannels.value }))
 
 function handleSubAdd() {
+  // b185：作废在飞的「编辑订阅」详情——handleSubEdit(A) 的 getSub(A) 若在途，点「新增订阅」
+  // 后 A 的响应后到会把 subForm 写成 A（含 subId）并以编辑标题打开，保存即改错订阅。
+  subDetailGuard.invalidate()
   const reportId = props.report.reportId
   if (!reportId) return
   subForm.value = {

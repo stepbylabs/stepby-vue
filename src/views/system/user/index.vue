@@ -1080,6 +1080,10 @@ function handleViewData(row: SysUser) {
 
 /** 新增按钮操作 */
 function handleAdd() {
+  // b185：切到「新增」身份时作废在飞的「修改」详情——handleUpdate(A) 的 getUser(A)
+  // 若在途，弹窗尚未打开、列表「新增」仍可点；不 invalidate 的话 A 的响应后到会把
+  // editUser 写成 A 并以「新增」标题打开弹窗，保存即改错用户（写侧事故）。
+  detailGuard.invalidate()
   editUser.value = undefined
   scimRoleIds.value = []
   scimDeptIds.value = []

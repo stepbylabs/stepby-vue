@@ -455,7 +455,9 @@ const { dataList, listRequestId } = useCrudTable<Row>({ listApi })
     // （保存即改错对象），流程任务 openDetail 连点两行显示错对象。三处都新建独立
     // detailGuard（与各自列表时间线分离），取票 + 落地判票 + 切换身份 invalidate。
     { rel: 'views/system/rateLimit/index.vue', fns: ['handleUpdate'] },
-    { rel: 'views/system/dict/data.vue', fns: ['handleUpdate'] },
+    // b185：dict/data 的字典类型详情是第三条时间线（路由参数 watcher 触发），
+    // 与列表/详情各自独立；旧响应后到会串 dictType/defaultDictType/loadError。
+    { rel: 'views/system/dict/data.vue', fns: ['handleUpdate', 'getTypes'] },
     { rel: 'views/system/flow/index.vue', fns: ['openDetail'] },
     // b184 新接：通知中心 handleViewDetail 异步取详情后写 currentNotice + 打开弹窗
     // （行点击 / 工作台深链两条入口共用），此前不在承诺面、无守卫，连点两行显示错对象。
@@ -652,7 +654,19 @@ function getList(key) {
     const INVALIDATE_SITES = [
       { rel: 'views/system/tenant/index.vue', fn: 'openAdd', guard: 'detailGuard' },
       { rel: 'views/flow/designer/index.vue', fn: 'openEdit', guard: 'detailGuard' },
-      { rel: 'views/report/dataset/index.vue', fn: 'openEdit', guard: 'detailGuard' }
+      { rel: 'views/report/dataset/index.vue', fn: 'openEdit', guard: 'detailGuard' },
+      // b185：用户管理「新增」同族——handleUpdate(A) 的在飞详情若不作废会以「新增」身份写回，
+      // 保存即改错用户。rateLimit/dict/data 的 handleAdd 在 b183 已补这句但一直未进承诺面，
+      // 一并上锁：修一处不是修一类，四站点同一刀。
+      { rel: 'views/system/user/index.vue', fn: 'handleAdd', guard: 'detailGuard' },
+      { rel: 'views/system/rateLimit/index.vue', fn: 'handleAdd', guard: 'detailGuard' },
+      { rel: 'views/system/dict/data.vue', fn: 'handleAdd', guard: 'detailGuard' },
+      // b185 深审补漏：同族三个「新增」站点——menu/job 的 handleUpdate 已在 WIRED_TARGETS
+      // （有 detailGuard），SubReportSection 的 handleSubEdit 亦然（有 subDetailGuard）；三处
+      // handleAdd/handleSubAdd 此前漏 invalidate，在飞详情后到会以「新增」身份写回（写错对象）。
+      { rel: 'views/system/menu/index.vue', fn: 'handleAdd', guard: 'detailGuard' },
+      { rel: 'views/monitor/job/index.vue', fn: 'handleAdd', guard: 'detailGuard' },
+      { rel: 'views/system/report/SubReportSection.vue', fn: 'handleSubAdd', guard: 'subDetailGuard' }
     ] as const
     for (const site of INVALIDATE_SITES) {
       const abs = resolve(SRC_DIR, site.rel)

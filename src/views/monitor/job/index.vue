@@ -550,6 +550,9 @@ function handleJobLog(row?: SysJob) {
 
 /** 新增按钮操作 - 覆盖以使用 job.titleAdd */
 function handleAdd() {
+  // b185：作废在飞的「修改」详情——handleUpdate(A) 的 getJob(A) 若在途，点「新增」后 A 的
+  // 响应后到会把 form 写成 A 并以「修改」标题打开，保存/执行即改错任务。
+  detailGuard.invalidate()
   reset()
   open.value = true
   title.value = t('job.titleAdd')

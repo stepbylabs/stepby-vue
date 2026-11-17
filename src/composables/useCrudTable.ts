@@ -377,8 +377,13 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
   // 列表请求失败标记：失败置真 / 成功置假（供空态区分「加载失败」与「暂无数据」）
   const loadError = ref(false)
 
-  // 请求版本守卫：防止并发请求时旧响应覆盖新数据（列表专用；详情请求由 updateBusy 保证单飞）
+  // 请求版本守卫：防止并发请求时旧响应覆盖新数据（列表专用）
   const listGuard = createLatestGuard()
+  // b185：详情身份守卫。updateBusy 只保证「详情单飞」（同一时刻一条 GET），但不处理
+  // 「详情在途时点新增」——handleAdd 把表单重置成新模板后，旧详情响应后到会以「修改」身份
+  // 把 A 的数据写回表单并打开弹窗，保存即改错对象（30+ 个 useCrudTable 消费页共用这一条链）。
+  // 取票 + 落地判票 + 新增作废，与手写页的 detailGuard 同构。
+  const detailGuard = createLatestGuard()
 
   // 同步可重入闸（b105）：`validate()` 与 `modal.confirm()` 都是**异步**的，
   // 而 `submitLoading` 要到校验通过之后才置位 ⇒ 两者之间的窗口里第二次点击
@@ -573,6 +578,9 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
       reportMissingCapability()
       return
     }
+    // b185：切到「新增」身份，作废在飞的详情 GET——否则旧响应后到会把 A 的数据写进新模板，
+    // 并以「修改」标题打开（写错对象）。必须在 reset 之前，确保旧 .then 的判票立即失效。
+    detailGuard.invalidate()
     reset()
     snapshotForm(form.value)
     open.value = true
@@ -602,8 +610,13 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     // 区别只在 `pickId` 是**运行时判定**，而 `as string | number` 是"我先假定它成立"。
     const targetId = row ? (pickId(row[idField]) ?? ids.value[0]) : ids.value[0]
     updateBusy = true
+    // b185：详情身份与列表分离——每次「修改」作废上一张票，落地处只认最新一张。
+    // 与 handleAdd 的 invalidate 同源：切换身份后旧详情无权再写表单。
+    detailGuard.invalidate()
+    const ticket = detailGuard.begin()
     getApi(targetId)
       .then((response) => {
+        if (!detailGuard.isCurrent(ticket)) return
         const resp = response as { data?: T } | null | undefined
         const data = resp?.data
         if (!data || typeof data !== 'object') {

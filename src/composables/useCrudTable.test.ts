@@ -473,6 +473,27 @@ describe('composables/useCrudTable', () => {
       await flush()
       expect(ctx.open.value).toBe(true)
     })
+
+    it('详情在途时点「新增」⇒ 旧详情响应后到不得写回（b185 写错对象回归）', async () => {
+      const { ctx, getApi, form } = makeCtx()
+      const d = deferred<{ data: Row }>()
+      getApi.mockReturnValueOnce(d.promise)
+      // ① 点修改 A：详情 GET 在途
+      ctx.handleUpdate({ postId: 1 })
+      // ② 弹窗未开时点新增：重置成新模板 + 新增标题
+      ctx.handleAdd()
+      expect(ctx.title.value).toBe('common.addpost.title')
+      // ③ A 的响应后到：旧票已作废，不得把 A 写回表单、不得改成「修改」标题
+      d.resolve({ data: { postId: 1, postName: 'fetched-A' } })
+      await flush()
+      expect(form.value).toEqual({ postId: undefined, postName: '' })
+      expect(ctx.title.value).toBe('common.addpost.title')
+      // ④ 作废不是卡死：新一轮详情照常可加载（新票生效）
+      ctx.handleUpdate({ postId: 2 })
+      await flush()
+      expect(form.value).toEqual({ postId: 2, postName: 'fetched' })
+      expect(ctx.title.value).toBe('common.editpost.title')
+    })
   })
 
   // ===== 提交 =====
