@@ -614,15 +614,19 @@ async function handleAdd(row?: SysMenu) {
 
 /** 修改按钮操作 */
 async function handleUpdate(row: SysMenu) {
+  // b188：取票必须在第一个 await 之前——b181 把 begin 放在 getTreeselect() 之后，取票顺序
+  // 变成"树加载完成顺序"而非"点击顺序"：先点 A（树慢）再点 B（树快）时，B 先 begin 取票，
+  // 随后 A 的树返回执行 invalidate 作废 B 的票 ⇒ 最终写入 A 的菜单，用户以为在改 B。
+  // 树只用于下拉选项、不参与"看的是哪条详情"的身份判定，因此取票同步紧跟点击。
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
   reset()
   if (!(await getTreeselect())) {
     modal.msgError(t('menuModule.tip.parentTreeLoadFailed'))
     return
   }
-  // b181：连点两行「修改」时先发的响应后到会把 A 的菜单（含 menuId）填进 B 的表单，
-  // 保存即改错对象。取票后仅在仍是最新一票时落地；换详情身份先 invalidate 让在飞请求作废。
-  detailGuard.invalidate()
-  const ticket = detailGuard.begin()
+  // 连点两行「修改」时先发的响应后到会把 A 的菜单（含 menuId）填进 B 的表单，
+  // 保存即改错对象。仅在仍是最新一票时落地。
   getMenu(row.menuId!)
     .then((response) => {
       if (!detailGuard.isCurrent(ticket)) return

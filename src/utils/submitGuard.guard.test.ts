@@ -88,10 +88,12 @@ export function auditCallbackValidateGates(raw: string, rel: string): SubmitGuar
     const outer = ranges.filter((r) => at >= r.start && at < r.end).sort((a, b) => a.start - b.start)[0] // 最内层含该调用的函数
     if (!outer) continue
     const before = script.slice(outer.start, at) // validate 之前的外层函数体
-    const after = script.slice(at, outer.end) // 含回调的部分
+    const body = script.slice(outer.start, outer.end) // 整个函数体
     for (const g of gateNames) {
-      // 只在"回调内确实占了这个闸"时才要求同步闸（避免把无关的 loading 绑定也拉进来）
-      if (!new RegExp(`\\b${g}\\.value\\s*=\\s*true\\b`).test(after)) continue
+      // b188：闸的置位可以在 validate 之前（TreeNodeDialog/CodeTypeDialog 的首行
+      // `submitLoading.value = true`），旧判据只查 after（回调段）⇒ 这类恒绿。改为查整个
+      // 函数体：只要该函数确实占了这个闸就要求同步闸，不关心 =true 在 validate 哪一侧。
+      if (!new RegExp(`\\b${g}\\.value\\s*=\\s*true\\b`).test(body)) continue
       // 同步闸：`if (g.value) return` —— 只要 validate 之前出现即合规
       const syncGate = new RegExp(`\\bif\\s*\\(\\s*${g}\\.value\\s*\\)[\\s\\S]{0,24}?\\breturn\\b`).test(before)
       if (!syncGate) {
@@ -154,6 +156,34 @@ describe('回调式 validate 提交必须有同步防重入闸（b179）', () =>
     expect(auditCallbackValidateGates(bad, '<bad>').map((f) => f.gate)).toEqual(['submitLoading'])
     expect(auditCallbackValidateGates(good, '<good>')).toEqual([])
     expect(auditCallbackValidateGates(nonGate, '<nonGate>')).toEqual([])
+  })
+
+  it('b188 合成双向：置位在 validate 之前也必须纳入判据（旧只查回调段恒绿）', () => {
+    const tpl = '<el-button :loading="submitLoading">提交</el-button>\n'
+    // TreeNodeDialog/CodeTypeDialog 的形状：submitLoading=true 在 validate 之前，回调内只有 false
+    const badBefore =
+      tpl +
+      `
+      <script setup>
+      function handleConfirm() {
+        submitLoading.value = true
+        formRef.value?.validate((valid: boolean) => {
+          if (!valid) { submitLoading.value = false; return }
+          emit('confirm', { ...form })
+          submitLoading.value = false
+        })
+      }
+      </script>
+    `
+    const goodBefore = badBefore.replace(
+      'function handleConfirm() {\n        submitLoading.value = true',
+      'function handleConfirm() {\n        if (submitLoading.value) return\n        submitLoading.value = true'
+    )
+    expect(
+      auditCallbackValidateGates(badBefore, '<badBefore>').map((f) => f.gate),
+      '置位在 validate 前、无同步闸 ⇒ 必报'
+    ).toEqual(['submitLoading'])
+    expect(auditCallbackValidateGates(goodBefore, '<goodBefore>'), '加了同步闸 ⇒ 不报').toEqual([])
   })
 
   it('b184 合成双向：async 回调形态必须同样被抓（旧 \\(valid 正则漏采 passkeys 的假绿）', () => {

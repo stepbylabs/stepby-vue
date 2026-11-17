@@ -106,6 +106,8 @@ function onClose(): void {
   open.value = false
 }
 function handleConfirm(): void {
+  // b188：同步闸（同 TreeNodeDialog，防回调未落地时连点 emit 两次）
+  if (submitLoading.value) return
   submitLoading.value = true
   codeTypeForm.value?.validate((valid: boolean) => {
     if (!valid) {

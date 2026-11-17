@@ -353,3 +353,32 @@ describe('G-10 分片上传 · 直连请求必须带显式超时', () => {
     expect(fnBlock('initChunk')).toContain('timeout: CONTROL_REQUEST_TIMEOUT')
   })
 })
+
+// ============================================================================
+// b188：会话失效（401）必须与小文件上传一致地弹"重新登录"框（静态守卫 + 纯函数双向）
+// ============================================================================
+
+describe('G-10 分片上传 · 会话失效 401 一致性', () => {
+  it('isSessionExpiredError：只读 e.response.status===401，其它为假（双向）', async () => {
+    const { isSessionExpiredError } = await import('./upload')
+    expect(isSessionExpiredError({ response: { status: 401 } })).toBe(true)
+    expect(isSessionExpiredError({ response: { status: 400 } })).toBe(false)
+    expect(isSessionExpiredError({ response: { status: 503 } })).toBe(false)
+    expect(isSessionExpiredError(null)).toBe(false)
+    expect(isSessionExpiredError(new Error('401'))).toBe(false) // 文案不是事实
+  })
+
+  it('init 与前哨 catch、最终 catch 两处都必须识别 401（缺一即恒有通道漏提示）', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const { fileURLToPath } = await import('node:url')
+    const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'upload.ts'), 'utf8')
+    // 两处 401 识别点：init 单独 catch（此时无 sessionId 可 abort）+ 编排器最终 catch
+    const checks = src.match(/if \(isSessionExpiredError\(err\)\) void notifyChunkSessionExpired\(\)/g) ?? []
+    expect(checks.length, 'init 与最终 catch 两处都必须触发会话失效提示').toBe(2)
+    const notifies = src.match(/void notifyChunkSessionExpired\(\)/g) ?? []
+    expect(notifies.length).toBe(2)
+    // 动态导入避开循环依赖（与 blobRequest 同口径），不得静态 import request
+    expect(src).toContain("await import('@/utils/request')")
+  })
+})

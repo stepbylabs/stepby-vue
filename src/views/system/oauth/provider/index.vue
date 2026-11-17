@@ -132,7 +132,7 @@
           <el-switch
             :aria-label="`${scope.row.providerName} ${t('oauth.enabled')}`"
             :model-value="scope.row.enabled === '1'"
-            :disabled="toggleLoading !== 0 && toggleLoading !== scope.row.providerId"
+            :disabled="toggleLoadingIds.includes(scope.row.providerId)"
             @change="(val: string | number | boolean) => handleToggle(scope.row as OauthProvider, val)"
           />
         </template>
@@ -356,6 +356,7 @@ import {
   toggleOauthProvider
 } from '@/api/oauth'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { writeRefField } from '@/utils/epModel'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import modal from '@/plugins/modal'
@@ -414,7 +415,11 @@ const rules = computed(() => ({
   ]
 }))
 
-const toggleLoading = ref(0)
+// b188：行内开关改用 useRowActionGuard 的按行互斥。旧全局单值 toggleLoading 有三处缺陷：
+// ① 当前行在途时 disabled 条件放行自身 ⇒ 同行可连点双投；② 另一行的 finally 无条件清 0 ⇒
+// 抹掉本行在途标志；③ 全局值无法表达"多行各自在途"。busy Set 同步占位 + runningIds 响应式
+// 禁用当前行，行与行互不影响（与 alert/job 等页同口径）。
+const { runningIds: toggleLoadingIds, guarded: guardToggle } = useRowActionGuard<number>()
 
 const {
   dataList,
@@ -492,18 +497,19 @@ function resetQuery() {
 }
 
 /** 启停提供商 */
-function handleToggle(row: OauthProvider, val: string | number | boolean): void {
+async function handleToggle(row: OauthProvider, val: string | number | boolean): Promise<void> {
   const enabled = val ? '1' : '0'
-  toggleLoading.value = row.providerId
-  toggleOauthProvider(row.providerId, enabled)
-    .then(() => {
+  await guardToggle(
+    row.providerId,
+    () => Promise.resolve(), // 无确认框：直接进动作；busy Set 已在同步段占位挡连点
+    async () => {
+      // 接口失败：拦截器已提示，行状态保持原值（:model-value 未改），不重复弹。
+      // 错误交给 useRowActionGuard 的 onError 默认 DEV 留痕，不在 action 里空 catch 再抛。
+      await toggleOauthProvider(row.providerId, enabled)
       row.enabled = enabled
       modal.msgSuccess(t('common.operationSuccess'))
-    })
-    .catch(() => {})
-    .finally(() => {
-      toggleLoading.value = 0
-    })
+    }
+  )
 }
 
 getList()

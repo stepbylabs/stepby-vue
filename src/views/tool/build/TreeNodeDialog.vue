@@ -134,6 +134,10 @@ function onClose(): void {
 }
 
 function handleConfirm(): void {
+  // b188：同步闸必须在 validate 之前——两次点击时回调尚未执行、按钮 :loading 的 DOM 更新也
+  // 未完成，回调体会各自 emit 一次 ⇒ 生成两个不同 id 的重复节点。submitLoading 在首行置位，
+  // 第二点击进来时它已为 true，直接返回。
+  if (submitLoading.value) return
   submitLoading.value = true
   treeNodeForm.value?.validate((valid: boolean) => {
     if (!valid) {

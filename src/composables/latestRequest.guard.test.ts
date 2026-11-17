@@ -488,6 +488,15 @@ const { dataList, listRequestId } = useCrudTable<Row>({ listApi })
     if (known.length === 0 && foreign.length === 0) {
       out.push(`${rel}::${fn}: 未取票（没有任何本文件守卫实例的 .begin()）`)
     }
+    // b188：取票必须在第一个 await 之前。begin 落在 await 之后时，取票顺序变成"响应到达顺序"
+    // 而非"点击顺序"——先点 A（await 慢）后点 B（await 快），B 先 begin，随后 A 的 await 返回
+    // 执行 invalidate 作废 B 的票 ⇒ 最终写入 A 的详情（写错对象）。b181 在 menu/handleUpdate
+    // 就把 begin 放在 getTreeselect() 之后而恒绿：旧判据只验"有 begin + 落地判票"，不验位置。
+    const beginAt = body.search(/\.begin\(\)/)
+    const awaitAt = body.search(/\bawait\b/)
+    if (beginAt >= 0 && awaitAt >= 0 && awaitAt < beginAt) {
+      out.push(`${rel}::${fn}: 取票(.begin)在首个 await 之后——票序与点击序相反，旧响应会作废新票`)
+    }
     for (const block of landingBlocks(body)) {
       if (!/\.value\s*=/.test(block)) continue
       if (!blockJudgedBy(block, known)) {

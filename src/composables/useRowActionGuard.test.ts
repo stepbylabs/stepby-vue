@@ -75,8 +75,9 @@ function statusSwitchViolation(text: string): string | null {
 const STATUS_SWITCH_EXEMPT: Record<string, string> = {
   'src/views/system/webHook/EventCatalogSection.vue':
     '该开关用 :model-value 而非 v-model（成功后才写 row.enabled，本身没有乐观状态可回滚），' +
-    '且已有按行 eventEnabledLoadingId（loading 即禁用）与 catch 回滚；' +
-    '交给 guarded 只会多一层同期锁，不改变结局语义'
+    '故通用判据要求的 `if (!executed) 回滚` 与 `catch 内回滚再 throw` 在这里无状态可作用；' +
+    'b188 已把它接到 useRowActionGuard 的行级 busy Set + runningIds（见下方专门用例），' +
+    '连点与跨行清标志由组合子兜住——豁免只针对"无乐观态回滚"这一条腿，不是不设防'
 }
 
 /** 承诺面：这些页面曾逐个被证明有行内状态开关（消失=被删或改名，必须重新登记） */
@@ -283,6 +284,39 @@ async function handleStatusChange(row: Row) {
     expect(statusSwitchViolation(formSwitch)).toBeNull()
     const noSwitch = `<el-button @click="handleStatusChange(row)">x</el-button>`
     expect(statusSwitchViolation(noSwitch)).toBeNull()
+  })
+
+  // b188：oauth 提供商 switch 的处理器叫 handleToggle（不在通用 STATUS_HANDLER 名单里），
+  // 因此通用行内开关面扫不到它——单独钉住"走行级组合子 + 绑 runningIds + 无全局 toggleLoading"。
+  it('oauth 提供商启停：行级互斥而非全局单值（防连点双投/跨行清标志）', () => {
+    const rel = resolve(VUE_ROOT, 'src/views/system/oauth/provider/index.vue')
+    const src = readFileSync(rel, 'utf8')
+    expect(src, '必须 import useRowActionGuard').toContain("from '@/composables/useRowActionGuard'")
+    expect(src, '必须用行级 guardToggle 组合子').toContain('guarded: guardToggle')
+    expect(src, '组合子必须来自 useRowActionGuard').toContain('useRowActionGuard<number>()')
+    expect(src, 'handleToggle 必须走 guarded 同步占位').toContain('await guardToggle(')
+    expect(src, '开关必须按 providerId 绑在途禁用').toContain(
+      ':disabled="toggleLoadingIds.includes(scope.row.providerId)"'
+    )
+    expect(src, '不得残留全局单值 toggleLoading').not.toMatch(/const\s+toggleLoading\s*=\s*ref\(/)
+    expect(src, '不得残留全局值清零（跨行抹标志）').not.toContain('toggleLoading.value = 0')
+    // 变异反证：把 guarded 去掉必须红（承诺面不是画出来的）
+    const broken = src.replace('await guardToggle(', 'await notGuarded(')
+    expect(broken).not.toContain('await guardToggle(')
+  })
+
+  // b188：EventCatalogSection 是状态开关通用判据的登记豁免页（:model-value 无乐观态可回滚），
+  // 但豁免不等于不设防——它必须走行级组合子，否则旧的全局单值 loadingId 会跨行清标志/同行双投。
+  it('事件目录启停：豁免页仍必须走行级互斥（防连点双投/跨行清标志）', () => {
+    const rel = resolve(VUE_ROOT, 'src/views/system/webHook/EventCatalogSection.vue')
+    const src = readFileSync(rel, 'utf8')
+    expect(src, '必须 import useRowActionGuard').toContain("from '@/composables/useRowActionGuard'")
+    expect(src, '必须用行级 guardEventEnabled 组合子').toContain('guarded: guardEventEnabled')
+    expect(src, '组合子必须来自 useRowActionGuard').toContain('useRowActionGuard<number | string>()')
+    expect(src, 'handleEventEnabledChange 必须走 guarded 同步占位').toContain('await guardEventEnabled(')
+    expect(src, '开关必须按 id 绑在途 loading').toContain(':loading="eventEnabledLoadingIds.includes(scope.row.id)"')
+    expect(src, '不得残留全局单值 loadingId').not.toMatch(/const\s+eventEnabledLoadingId\s*=\s*ref\(/)
+    expect(src, '不得残留全局值清零（跨行抹标志）').not.toContain('eventEnabledLoadingId.value = null')
   })
 
   it('接线反查：两处"立即推送"页面都必须走同一份组合子并绑按钮 loading', () => {

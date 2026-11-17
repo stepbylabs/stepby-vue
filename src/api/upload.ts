@@ -172,6 +172,27 @@ export function isRetryableCompleteError(e: unknown): boolean {
   return status === 429 || status === 503
 }
 
+/**
+ * b188：会话失效判据（401）——分片链走裸 axios（见文件头 b138 理由），没有全局拦截器弹
+ * "重新登录"框。init/单片/查询/complete 任一环节令牌过期都会以裸 AxiosError 冒到编排器，
+ * 最终被 FileUpload 吞成一句笼统的"上传失败"：用户不会去重登，反复上传反复失败。
+ * 与 `isRetryableCompleteError` 同源只读 `e.response.status`（纯函数可单测）。
+ */
+export function isSessionExpiredError(e: unknown): boolean {
+  return (e as { response?: { status?: number } } | null)?.response?.status === 401
+}
+
+/** 触发会话失效对话框（动态导入避开 utils/request → upload 的循环依赖，同 blobRequest 口径）。 */
+async function notifyChunkSessionExpired(): Promise<void> {
+  try {
+    const { notifySessionExpired } = await import('@/utils/request')
+    await notifySessionExpired()
+  } catch {
+    // 会话失效链路自身不可用（极早 401/模块加载失败）不得吞掉上传失败结局：
+    // 调用方仍拿到 401 错误并提示，用户刷新后自然落回登录页。
+  }
+}
+
 export interface ChunkUploadOptions {
   /** 上传进度回调（0-100，按已传字节计） */
   onProgress?: (percent: number) => void
@@ -191,7 +212,15 @@ export async function uploadFileChunked(file: File, opts: ChunkUploadOptions = {
   const partSize = opts.partSize ?? CHUNK_PART_SIZE
   const totalParts = calcParts(totalSize, partSize)
 
-  const initVo = await initChunk(file.name, totalParts, totalSize, partSize)
+  // b188：init 在 try 之前（此时还没有 sessionId 可 abort），令牌过期会以裸 401 直接冒出——
+  // 这里单独识别并弹"重新登录"框，与后续环节的最终 catch 同一口径。
+  let initVo: Awaited<ReturnType<typeof initChunk>>
+  try {
+    initVo = await initChunk(file.name, totalParts, totalSize, partSize)
+  } catch (err) {
+    if (isSessionExpiredError(err)) void notifyChunkSessionExpired()
+    throw err
+  }
   const sessionId = initVo.sessionId
   const parts = sliceParts(file, totalParts, partSize)
 
@@ -255,6 +284,10 @@ export async function uploadFileChunked(file: File, opts: ChunkUploadOptions = {
     if (opts.onProgress) opts.onProgress(100)
     return result
   } catch (err) {
+    // b188：会话失效（401）必须与小文件上传一致地弹"重新登录"框——小文件走 EP 内置通道由
+    // 拦截器统一弹，分片链走裸 axios 过去只报"上传失败"，用户不知要重登。
+    // 用动态导入避免循环依赖；不 await 对话框结果（与 blobRequest 同口径，用户取消也照常失败）。
+    if (isSessionExpiredError(err)) void notifyChunkSessionExpired()
     // 最终失败：清理服务端会话与暂存分片（best-effort；孤儿由 chunk_cleanup 定时任务兜底）
     await abortChunk(sessionId).catch(() => {})
     throw err

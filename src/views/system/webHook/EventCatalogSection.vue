@@ -45,7 +45,7 @@
           <el-switch
             v-if="checkPermi(['system:webhook:event:edit'])"
             :model-value="scope.row.enabled === '1'"
-            :loading="eventEnabledLoadingId === scope.row.id"
+            :loading="eventEnabledLoadingIds.includes(scope.row.id)"
             @change="(val: string | number | boolean) => handleEventEnabledChange(scope.row as WebhookEventVo, val)"
           />
           <el-tag v-else :type="scope.row.enabled === '1' ? 'success' : 'info'" size="small">
@@ -79,6 +79,7 @@ import { listWebhookEvents, changeWebhookEventEnabled } from '@/api/system/webHo
 import type { WebhookEventVo, WebhookEventQueryParams } from '@/types/api/system/webHook'
 import { checkPermi } from '@/utils/permission'
 import { fetchAllPages } from '@/utils/paging'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import modal from '@/plugins/modal'
 
 const { t } = useI18n()
@@ -185,23 +186,26 @@ loadEventOptionsFull()
 
 // ==================== 事件目录停用/启用（system:webhook:event:edit） ====================
 // 语义：停用 = 目录下架展示并拒绝新订阅与测试发送；存量 hook 投递不中断
-const eventEnabledLoadingId = ref<number | string | null>(null)
+// b188：改用行级互斥组合子。旧实现用单个 eventEnabledLoadingId：① 同行在途时开关未真正
+// 禁止连点（:loading 只显示，不挡第二次 change）⇒ 可双投；② 另一行的 finally 无条件清
+// null ⇒ 抹掉本行在途标志、本行开关被提前放开。busy Set 同步占位 + runningIds 按行在途，
+// 行与行互不影响。因本页用 :model-value（成功后才写 row.enabled，无乐观状态可回滚），
+// confirmed 恒 resolve、action 内失败只留痕不写行，故仍登记为状态开关通用判据的豁免页。
+const { runningIds: eventEnabledLoadingIds, guarded: guardEventEnabled } = useRowActionGuard<number | string>()
 
 async function handleEventEnabledChange(row: WebhookEventVo, val: string | number | boolean): Promise<void> {
   const target = val === true || val === '1' ? '1' : '0'
-  const prev = row.enabled
-  eventEnabledLoadingId.value = row.id
-  try {
-    await changeWebhookEventEnabled(row.id, target)
-    row.enabled = target
-    // 目录状态变化影响测试发送下拉的可用项，重新拉取
-    await loadEventOptionsFull()
-    modal.msgSuccess(t('common.success'))
-  } catch {
-    row.enabled = prev
-  } finally {
-    eventEnabledLoadingId.value = null
-  }
+  await guardEventEnabled(
+    row.id,
+    () => Promise.resolve(), // 无确认框：直接进动作；busy Set 已在同步段占位挡连点
+    async () => {
+      await changeWebhookEventEnabled(row.id, target)
+      row.enabled = target
+      // 目录状态变化影响测试发送下拉的可用项，重新拉取
+      await loadEventOptionsFull()
+      modal.msgSuccess(t('common.success'))
+    }
+  )
 }
 
 defineExpose({
