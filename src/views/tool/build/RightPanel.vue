@@ -483,9 +483,12 @@
               "
             >
               <el-divider>{{ t('build.rightPanel.options') }}</el-divider>
-              <draggable v-bind="optionSortable" :list="activeData.options" item-key="label">
+              <draggable v-bind="optionSortable" :list="activeData.options" :item-key="stableRowKey">
                 <template #item="{ element, index }">
-                  <div :key="element.label" class="select-item flex border border-dashed box-border">
+                  <!-- b189：键必须按对象身份发号，不能用就地编辑的 label——否则每敲一键就重建
+                       整个选项行导致失焦，两个空 label 还会撞重复 key。stableRowKey 不写对象
+                       属性，不进 JSON.stringify，生成代码/存档形状零漂移。 -->
+                  <div :key="stableRowKey(element)" class="select-item flex border border-dashed box-border">
                     <div
                       class="select-line-icon option-drag leading-8 text-[22px] px-1 text-text-secondary cursor-move"
                     >
@@ -801,9 +804,10 @@
 
             <template v-if="activeData.layout === 'colFormItem'">
               <el-divider>{{ t('build.rightPanel.regexValidate') }}</el-divider>
+              <!-- b189：同选项列表——pattern 是在这里就地编辑的字段，不能当 key。 -->
               <div
                 v-for="(item, index) in activeData.regList"
-                :key="item.pattern"
+                :key="stableRowKey(item)"
                 class="reg-item py-3 px-1.5 relative rounded"
               >
                 <span
@@ -879,6 +883,7 @@ import {
 import { inputComponents, selectComponents } from '@/utils/generator/config'
 import { useTreeNode } from './useTreeNode'
 import { asBoolean, asNumber, asString, assignDomain, assignSwitch } from './activeValue'
+import { stableRowKey } from './stableRowKey'
 import {
   ALIGN_OPTIONS,
   CONTROLS_POSITION_OPTIONS,
