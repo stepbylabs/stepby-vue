@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => {
     useRouter: vi.fn(() => ({ currentRoute: { value: { fullPath: '/dashboard' } } })),
     goLogin: vi.fn(),
     confirm: vi.fn(),
+    close: vi.fn(), // b179：登出时显式关闭警告框
     t: vi.fn((key: string) => `T:${key}`)
   }
 })
@@ -26,7 +27,7 @@ vi.mock('vue-router', () => ({ useRouter: mocks.useRouter }))
 vi.mock('@/store/modules/user', () => ({ default: () => mocks.userStore }))
 vi.mock('@/store/modules/settings', () => ({ default: () => mocks.settingsStore }))
 vi.mock('@/utils/navigation', () => ({ goLogin: mocks.goLogin }))
-vi.mock('element-plus', () => ({ ElMessageBox: { confirm: mocks.confirm } }))
+vi.mock('element-plus', () => ({ ElMessageBox: { confirm: mocks.confirm, close: mocks.close } }))
 vi.mock('@/i18n', () => ({ default: { global: { t: mocks.t } } }))
 
 import { useSessionTimeout } from './useSessionTimeout'
@@ -55,6 +56,7 @@ describe('composables/useSessionTimeout', () => {
     mocks.settingsStore.userPrefs.sessionTimeout = 2
     mocks.goLogin.mockClear()
     mocks.confirm.mockReset().mockReturnValue(new Promise(() => {})) // dialog stays open
+    mocks.close.mockClear() // b179
     mocks.t.mockClear()
   })
 
@@ -120,6 +122,30 @@ describe('composables/useSessionTimeout', () => {
     await vi.advanceTimersByTimeAsync(500)
     expect(mocks.goLogin).toHaveBeenCalledTimes(1)
     expect(mocks.goLogin).toHaveBeenCalledWith({ redirect: '/dashboard', reason: 'session-timeout' })
+  })
+
+  // b179：警告框仍开着时到点登出，必须显式关框，否则 MessageBox（append 到 body）在路由切换后残留。
+  it('closes a still-open warning dialog when inactivity timeout logs out', async () => {
+    mountComposable()
+    await vi.advanceTimersByTimeAsync(WARNING_MS) // warning shown, never answered
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+    expect(mocks.close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(DEFAULT_MS - WARNING_MS + 1000) // full timeout reached
+    expect(mocks.userStore.logOut).toHaveBeenCalledTimes(1)
+    expect(mocks.close).toHaveBeenCalledTimes(1)
+  })
+
+  // b179：警告框显示期间的用户活动（点在框内会冒泡）不再偷清 warningShown —— 否则框还在、
+  // 标志已清 ⇒ 下一拍 checkTimeout 会再弹一个（叠框）。标志只能由 handleWarning 的结局复位。
+  it('does not clear the warning flag on activity while the dialog is open (no stacked dialogs)', async () => {
+    mountComposable()
+    await vi.advanceTimersByTimeAsync(WARNING_MS) // warning shown (promise pending)
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+    // 点在对话框按钮上会冒泡 click/mousedown 到 window；这些事件不得把标志清掉
+    window.dispatchEvent(new Event('mousedown'))
+    window.dispatchEvent(new Event('click'))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(mocks.confirm).toHaveBeenCalledTimes(1) // 没有第二个框
   })
 
   it('resetting activity via a user event delays the timeout', async () => {

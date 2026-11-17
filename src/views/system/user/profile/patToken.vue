@@ -373,6 +373,8 @@ const {
 } = useDialogDirtyGuard(createVisible, form)
 
 function submitCreate(): void {
+  // b179：占闸在 validate 的异步回调里，回调执行前连点会双投（重复建令牌）；同步闸必须在 validate 之前
+  if (creating.value) return
   // 写侧安全边界（b133 ①）：按钮的 :disabled 只是 UI 约定，函数首行必须自己判「读成功」——
   // 目录没读到时提交，得到的是**零权限令牌**（`scopes` 为空），而用户以为是自己没选。
   if (!scopesReady.value) {

@@ -526,6 +526,8 @@ const revealVisible = ref(false)
 const revealed = ref<{ clientId: string; clientSecret: string }>({ clientId: '', clientSecret: '' })
 
 function submitForm(): void {
+  // b179：占闸在 validate 的异步回调里，回调执行前连点会双投；同步闸必须在 validate 之前
+  if (submitLoading.value) return
   formRef.value?.validate((valid: boolean) => {
     if (!valid) return
     submitLoading.value = true

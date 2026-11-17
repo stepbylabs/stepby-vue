@@ -783,6 +783,8 @@ function getMenuAllCheckedKeys(): number[] {
 
 /** 提交按钮 */
 function submitForm() {
+  // b179：占闸在 validate 的异步回调里，回调执行前连点会双投；同步闸必须在 validate 之前
+  if (submitLoading.value) return
   roleRefRef.value?.validate((valid: boolean) => {
     if (valid) {
       // 纵深防御（b133）：即便某个入口在树未就绪时把对话框打开了，也不许把空树写进数据库

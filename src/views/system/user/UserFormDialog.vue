@@ -310,7 +310,8 @@ const rules = computed(() => ({
   ],
   nickName: [{ required: true, message: t('user.validate.nickNameRequired'), trigger: 'blur' }],
   email: [{ type: 'email', message: t('user.validate.emailFormat'), trigger: ['blur', 'change'] }],
-  phonenumber: [{ pattern: /^1[3|4|5|6|7|8|9][0-9]\d{8}$/, message: t('user.validate.phoneFormat'), trigger: 'blur' }]
+  // b179：字符类里写 [3|4|…] 的 `|` 是字面竖线，会放行 1|123456789；改为区间 [3-9]。
+  phonenumber: [{ pattern: /^1[3-9]\d{9}$/, message: t('user.validate.phoneFormat'), trigger: 'blur' }]
 }))
 
 /** 重置操作表单 */
@@ -363,6 +364,8 @@ async function cancel(): Promise<void> {
 
 /** 提交按钮 */
 function submitForm() {
+  // b179：占闸在 validate 的异步回调里，回调执行前连点/连按回车会双投；同步闸必须在 validate 之前
+  if (submitLoading.value) return
   userRef.value?.validate((valid: boolean) => {
     if (valid) {
       submitLoading.value = true

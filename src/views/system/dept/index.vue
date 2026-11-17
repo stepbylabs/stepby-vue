@@ -231,7 +231,8 @@ const data = reactive({
     deptName: [{ required: true, message: t('dept.validate.deptNameRequired'), trigger: 'blur' }],
     orderNum: [{ required: true, message: t('dept.validate.orderNumRequired'), trigger: 'blur' }],
     email: [{ type: 'email', message: t('dept.validate.emailFormat'), trigger: ['blur', 'change'] }],
-    phone: [{ pattern: /^1[3|4|5|6|7|8|9][0-9]\d{8}$/, message: t('dept.validate.phoneFormat'), trigger: 'blur' }]
+    // b179：字符类里写 [3|4|…] 的 `|` 是字面竖线，会放行 1|123456789；改为区间 [3-9]。
+    phone: [{ pattern: /^1[3-9]\d{9}$/, message: t('dept.validate.phoneFormat'), trigger: 'blur' }]
   }
 })
 

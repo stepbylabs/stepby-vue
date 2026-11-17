@@ -569,6 +569,8 @@ function handleUpdate(row?: SysJob) {
 
 /** 提交按钮 */
 function submitForm() {
+  // b179：占闸在 validate 的异步回调里，回调执行前连点会双投；同步闸必须在 validate 之前
+  if (submitLoading.value) return
   jobRef.value?.validate((valid: boolean) => {
     if (valid) {
       submitLoading.value = true

@@ -178,6 +178,8 @@ const registerRules = computed(() => ({
 }))
 
 function handleRegister(): void {
+  // b179：占闸在 validate 的异步回调里，回调执行前连点会双投（重复注册累加后端限流）；同步闸必须在 validate 之前
+  if (loading.value) return
   registerRefRef.value?.validate((valid: boolean) => {
     if (valid) {
       loading.value = true

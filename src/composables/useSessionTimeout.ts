@@ -61,10 +61,9 @@ export function useSessionTimeout(): void {
   /** 用户活动事件处理 */
   function handleUserActivity(): void {
     lastActivity = Date.now()
-    // 用户有操作时重置警告状态
-    if (warningShown.value) {
-      warningShown.value = false
-    }
+    // b179：不再在这里清 warningShown。它此前同时表达"弹过警告"与"弹框正在显示"两种语义，
+    // 而点在警告框按钮上的 click 也会冒泡到这里 ⇒ 框还在、标志却被清 ⇒ 下一拍再弹一个（叠框）。
+    // 警告框的生死只由 handleWarning 的 resolve/reject 与 handleLogout 管，单一事实源。
   }
 
   /** 检查是否超时 */
@@ -129,6 +128,11 @@ export function useSessionTimeout(): void {
       clearInterval(intervalTimer)
       intervalTimer = null
     }
+    // b179：超时登出可能发生在警告框仍开着时（用户一直没点），此前只清定时器 + 登出 + 跳转，
+    // MessageBox 默认 append 到 body，路由切换不会移除它 ⇒ 登录页上残留"会话即将超时"框。
+    // 显式关闭（无框时是 no-op），并把标志复位，避免残留框与状态脱节。
+    ElMessageBox.close()
+    warningShown.value = false
     try {
       await userStore.logOut()
     } catch {
