@@ -39,7 +39,10 @@ import { scanFunctionRanges } from '@/utils/e2eSuiteScanKit'
 
 const VUE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SRC_DIR = resolve(VUE_ROOT, 'src')
-const VALIDATE_RE = /\.validate\(\s*\(\s*valid\b/g
+// b184：回调可带 `async` 前缀（`validate(async (valid) => …`）——旧式 `\(valid` 漏采，
+// passkeys.vue 的 handleAdd 正是这个形状，让"回调内占闸、回调前无闸"的双投缺陷藏在面外
+// （守卫恒绿的假绿）。`\s*async\s*` 覆盖 `async(valid` / `async (valid` 两种排版。
+const VALIDATE_RE = /\.validate\(\s*(?:async\s*)?\(\s*valid\b/g
 
 function collectVue(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -151,6 +154,40 @@ describe('回调式 validate 提交必须有同步防重入闸（b179）', () =>
     expect(auditCallbackValidateGates(bad, '<bad>').map((f) => f.gate)).toEqual(['submitLoading'])
     expect(auditCallbackValidateGates(good, '<good>')).toEqual([])
     expect(auditCallbackValidateGates(nonGate, '<nonGate>')).toEqual([])
+  })
+
+  it('b184 合成双向：async 回调形态必须同样被抓（旧 \\(valid 正则漏采 passkeys 的假绿）', () => {
+    const tpl = '<el-button :loading="submitLoading">提交</el-button>\n'
+    // async 回调 + 回调内占闸 + 回调前无闸 ⇒ 必须判红（这就是 passkeys 修前的形状）
+    const badAsync =
+      tpl +
+      `
+      <script setup>
+      function submitForm() {
+        formRef.value?.validate(async (valid: boolean) => {
+          if (valid) { submitLoading.value = true; await save(form.value) }
+        })
+      }
+      </script>
+    `
+    // async 回调 + 回调前已有同步闸 ⇒ 不得误报（修后形状）
+    const goodAsync =
+      tpl +
+      `
+      <script setup>
+      function submitForm() {
+        if (submitLoading.value) return
+        formRef.value?.validate(async (valid: boolean) => {
+          if (valid) { submitLoading.value = true; await save(form.value) }
+        })
+      }
+      </script>
+    `
+    expect(
+      auditCallbackValidateGates(badAsync, '<badAsync>').map((f) => f.gate),
+      'async 回调缺闸必须判红'
+    ).toEqual(['submitLoading'])
+    expect(auditCallbackValidateGates(goodAsync, '<goodAsync>'), 'async 回调有闸不得误报').toEqual([])
   })
 
   it('真实树：所有回调式 validate 提交都有同步闸', () => {

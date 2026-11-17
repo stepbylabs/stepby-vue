@@ -149,6 +149,10 @@ function openDialog(): void {
 const { beforeClose: beforeFormClose, cancel: cancelForm, markSaved } = useDialogDirtyGuard(dialogVisible, form)
 
 function handleAdd(): void {
+  // b184：同步防重入闸——validate 的 async 回调可能延迟执行（异步校验器/主线程繁忙），
+  // 回调前连点会让两次都越过 :loading="adding" 进入 registerStart ⇒ 双投。
+  // 闸必须在 validate 调用之前占住（与 b179 的 10 页同范式）。
+  if (adding.value) return
   formRef.value?.validate(async (valid: boolean) => {
     if (!valid) return
     adding.value = true

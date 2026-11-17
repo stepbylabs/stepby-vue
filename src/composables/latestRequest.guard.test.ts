@@ -456,7 +456,10 @@ const { dataList, listRequestId } = useCrudTable<Row>({ listApi })
     // detailGuard（与各自列表时间线分离），取票 + 落地判票 + 切换身份 invalidate。
     { rel: 'views/system/rateLimit/index.vue', fns: ['handleUpdate'] },
     { rel: 'views/system/dict/data.vue', fns: ['handleUpdate'] },
-    { rel: 'views/system/flow/index.vue', fns: ['openDetail'] }
+    { rel: 'views/system/flow/index.vue', fns: ['openDetail'] },
+    // b184 新接：通知中心 handleViewDetail 异步取详情后写 currentNotice + 打开弹窗
+    // （行点击 / 工作台深链两条入口共用），此前不在承诺面、无守卫，连点两行显示错对象。
+    { rel: 'views/system/notice-center/index.vue', fns: ['handleViewDetail'] }
   ]
 
   /** 纯函数：单个承诺站点的判据（真实树与合成夹具共用同一份实现） */

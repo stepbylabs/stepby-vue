@@ -250,6 +250,7 @@ import { listNotice, getNotice } from '@/api/system/notice'
 import useNoticeStore from '@/store/modules/notice'
 import { useMotionPresets } from '@/composables/useMotion'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { sanitizeHtml } from '@/utils/index'
 import { toPositiveInt } from '@/utils/validate'
 import { writeIf } from '@/utils/epModel'
@@ -332,6 +333,10 @@ const setFilterType = writeIf(
 const selectedIds = ref<number[]>([])
 const detailVisible = ref(false)
 const currentNotice = ref<SysNotice | null>(null)
+// b184：详情取数竞态守卫（b181/b183 同族）——handleViewDetail 异步 getNotice 后写
+// currentNotice + 打开弹窗，连点两行/深链快速切换时先发后到会把 A 的正文显示成 B 的。
+// 与列表时间线分离，只判"详情落地"这一条链（行点击 / 深链 watcher 都汇入 handleViewDetail）。
+const detailGuard = createLatestGuard()
 // P1 修复: 加载状态绑定到按钮，防止重复点击
 const markAllLoading = ref(false)
 const batchReadLoading = ref(false)
@@ -452,8 +457,13 @@ async function handleMarkAllRead() {
 
 // 查看详情
 async function handleViewDetail(row: SysNotice) {
+  // b184：每次进入详情都是一次新身份切换——作废在飞详情并取票；落地处判票，
+  // 旧响应后到直接丢弃，不会把弹窗正文写成另一条公告（行点击/深链共用这条链）。
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
   try {
     const res = await getNotice(row.noticeId!)
+    if (!detailGuard.isCurrent(ticket)) return
     if (!res.data) {
       // 200 无载荷：没有可展示的正文，不打开空详情（也不把该条标成已读）
       return
