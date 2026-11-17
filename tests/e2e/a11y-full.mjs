@@ -164,7 +164,15 @@ async function login(page) {
   await page.waitForURL((url) => !/\/login(?:[/?#]|$)/.test(url.pathname), { timeout: 25000 }).catch(() => {})
   // 登录后的这一等同样要由事实判：布局树 + 首屏路由 chunk 都在这一刻加载，"等 1.2 秒"既不保证
   // 挂载完成，也不保证不多等（与 scanRoute 共用同一条实现，㉘）。
-  await waitRenderSettled(page)
+  // b183：落定失败不改变"登录成功与否"（那由上面的 waitForURL 事实判），但会让紧随的
+  // dismissTour 作用在尚未挂载的引导层上——静默失败等于给首屏留一层遮挡。这里 fail-loud：
+  // 记 WARNING，让"证不了终态"在日志里可见，而不是被 waitRenderSettled 的丢弃吞掉。
+  const loginSettle = await waitRenderSettled(page)
+  if (!loginSettle.settled) {
+    log(
+      `  ⚠ 登录后页面未落定（${loginSettle.waitedMs}ms / ${loginSettle.rounds} 拍）：引导层跳过可能落空，首屏扫描可能受影响`
+    )
+  }
   await dismissTour(page)
   return !/\/login(?:[/?#]|$)/.test(new URL(page.url()).pathname)
 }
@@ -507,7 +515,10 @@ async function scanRoute(page, route) {
   // 落定由事实判，不由秒表判（㉞ 第③洞；b154 收 ㉘ 的第二断面——主套件已换成落定轮询，
   // 这一侧仍每条路由固定等 1200ms ⇒ 58 条路由每轮空等约 70 秒，且"等了 1.2 秒"既不证明
   // 页面到终态（动态表格可能还没渲染，axe 于是漏判该页控件），也不保证不多等）。
-  await waitRenderSettled(page)
+  // b183：落定结果此前被丢弃 ⇒ 页面若始终在变（readout 未稳），下面仍照常 axe 扫描并把
+  // "页面加载"记 PASS，而控件可能压根没渲染出来 ⇒ 假绿。这里接住 settled 并纳入 pagePassed，
+  // 证据带轮数/等待时长，让"证不了终态"成为可见的 FAIL 而不是伪装成通过。
+  const settle = await waitRenderSettled(page)
   await dismissTour(page)
 
   // 错误页读数与两套件同源（b154 收 N-150-F 的第三份拷贝）：判定用哪些形状由 `page-state.mjs`
@@ -528,13 +539,15 @@ async function scanRoute(page, route) {
   // 注意：登录页判定必须用 pathname 精确匹配。若用 url.includes('/login')，
   // /monitor/logininfor 这类路由会因前缀撞上 "/login" 子串被误判为未登录。
   const isLoginPage = /\/login(?:[/?#]|$)/.test(new URL(pageState.url).pathname)
-  const pagePassed = !navigationError && pageState.hasBody && !pageState.is404 && !isLoginPage
+  // b183：settle.settled 为假 ⇒ 页面在截止前未达稳定读数，控件可能未渲染完 ⇒ axe 会漏判，
+  // 不得记 PASS。与其它三态判据同源："证不了终态"就是证不了，不折叠成通过。
+  const pagePassed = !navigationError && pageState.hasBody && !pageState.is404 && !isLoginPage && settle.settled
   setIssueCount(route, '页面加载', pagePassed ? 0 : 1)
   record(
     route,
     '页面加载',
     pagePassed,
-    `异常=${pagePassed ? 0 : 1}；证据：body => url=${JSON.stringify(pageState.url)} title=${JSON.stringify(pageState.title)} class=${JSON.stringify(pageState.bodyClass)} 错误页读数=${JSON.stringify(copy)}${navigationError ? ` navigationError=${JSON.stringify(navigationError.message)}` : ''}`
+    `异常=${pagePassed ? 0 : 1}；证据：body => url=${JSON.stringify(pageState.url)} title=${JSON.stringify(pageState.title)} class=${JSON.stringify(pageState.bodyClass)} 错误页读数=${JSON.stringify(copy)} 落定=${settle.settled}（${settle.waitedMs}ms / ${settle.rounds} 拍）${navigationError ? ` navigationError=${JSON.stringify(navigationError.message)}` : ''}`
   )
   if (!pagePassed) {
     recordUnavailableChecks(

@@ -61,6 +61,7 @@ import { ElMessage } from 'element-plus'
 import request from '@/utils/request'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { saveBlob } from '@/utils/saveBlob'
+import { parseTime } from '@/utils/stepby'
 import { blobRequest, failureText } from '@/utils/blobRequest'
 import { FILE_DOWNLOAD_TIMEOUT } from '@/utils/timeouts'
 import { errorHub } from '@/utils/errorHub'
@@ -173,7 +174,8 @@ async function exportHistory() {
       errorHub.report('error', 'download', text, res.failure.traceId)
       return
     }
-    const fileName = `ai_history_${new Date().toISOString().slice(0, 10)}.xlsx`
+    // 用本地日期命名（toISOString 取的是 UTC，东八区凌晨导出会得到昨天的文件名）。
+    const fileName = `ai_history_${parseTime(new Date(), '{y}-{m}-{d}')}.xlsx`
     if (!saveBlob(res.data, fileName)) {
       errorHub.report('error', 'download', t('aiHistory.exportFailed'))
       return

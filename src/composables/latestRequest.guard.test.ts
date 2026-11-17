@@ -450,7 +450,13 @@ const { dataList, listRequestId } = useCrudTable<Row>({ listApi })
     // 仍可点击，连点两行必然并发。此前不在任何承诺面/派生面内，守卫恒绿（白名单盲区）。
     { rel: 'views/system/menu/index.vue', fns: ['handleUpdate'] },
     { rel: 'views/system/user/index.vue', fns: ['handleUpdate'] },
-    { rel: 'views/monitor/job/index.vue', fns: ['handleUpdate'] }
+    { rel: 'views/monitor/job/index.vue', fns: ['handleUpdate'] },
+    // b183 新接：同族写侧/展示侧事故面——限流配置与字典数据的「修改」落地写主键
+    // （保存即改错对象），流程任务 openDetail 连点两行显示错对象。三处都新建独立
+    // detailGuard（与各自列表时间线分离），取票 + 落地判票 + 切换身份 invalidate。
+    { rel: 'views/system/rateLimit/index.vue', fns: ['handleUpdate'] },
+    { rel: 'views/system/dict/data.vue', fns: ['handleUpdate'] },
+    { rel: 'views/system/flow/index.vue', fns: ['openDetail'] }
   ]
 
   /** 纯函数：单个承诺站点的判据（真实树与合成夹具共用同一份实现） */

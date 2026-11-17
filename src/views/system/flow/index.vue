@@ -439,6 +439,9 @@ const listGuards = {
   done: createLatestGuard(),
   all: createLatestGuard()
 }
+// b183：连点两行「详情」时先发的响应后到会把 A 的任务详情填进 B 的抽屉（显示错对象）。
+// 详情与四个列表是独立时间线，单独一枚守卫。
+const detailGuard = createLatestGuard()
 
 // W-17 移动端：窄屏下取消操作列右侧固定，避免遮挡内容
 const isNarrow = ref(false)
@@ -773,8 +776,12 @@ const detailOpen = ref(false)
 const detail = ref<FlowTaskDetail | null>(null)
 
 async function openDetail(row: SysFlowTask) {
+  // b183：换详情身份先作废在飞请求并取票，仅最新一票可落地（连点两行不显示错对象）
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
   try {
     const res = await getFlowTaskDetail(row.taskId)
+    if (!detailGuard.isCurrent(ticket)) return
     if (!res.data) {
       // 200 无载荷：没有可展示的详情，不打开空抽屉
       return

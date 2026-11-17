@@ -18,6 +18,7 @@ import { errorHub } from '@/utils/errorHub'
 import { exportElementToPdf } from '@/utils/pdf'
 import { getComplianceReport } from '@/api/monitor/operlog'
 import { escapeHtml } from '@/utils'
+import { parseTime } from '@/utils/stepby'
 import type { PieClickParams } from './useAuditCharts'
 
 /** 合规报告数据结构（导出 PDF 用） */
@@ -194,7 +195,8 @@ export function useComplianceReport(options: UseComplianceReportOptions) {
 
       const reportEl = buildReportDom(report)
       try {
-        const filename = `${t('auditDashboard.report.title')}_${new Date().toISOString().slice(0, 10)}`
+        // 用本地日期命名（toISOString 取 UTC，东八区凌晨导出会得到昨天的日期）。
+        const filename = `${t('auditDashboard.report.title')}_${parseTime(new Date(), '{y}-{m}-{d}')}`
         await exportElementToPdf(reportEl, filename, {
           orientation: 'portrait',
           format: 'a4'

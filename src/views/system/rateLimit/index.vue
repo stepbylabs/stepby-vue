@@ -244,6 +244,7 @@ import modal from '@/plugins/modal'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import { useExport } from '@/composables/useExport'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { isBoolean, writeRefField } from '@/utils/epModel'
 
 const rateLimitRefRef = useTemplateRef('rateLimitRef')
@@ -325,12 +326,18 @@ const {
   syncQueryToUrl: false
 })
 
+// b183：连点两行「修改」时先发的详情响应可能后到，把 A 的限流配置（含 id）填进 B 的表单，
+// 保存即改错对象（写侧事故）。详情取数与列表是两条独立时间线，单独一枚守卫。
+const detailGuard = createLatestGuard()
+
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
 
 /** 新增按钮操作（标题文案沿用页面专属 titleAdd/titleEdit，故不走 composable 默认流程） */
 function handleAdd() {
+  // 切到"新增"身份：作废在飞的编辑详情，避免它后到把空白新增表单覆盖成某条记录
+  detailGuard.invalidate()
   reset()
   snapshotForm(form.value)
   open.value = true
@@ -343,8 +350,11 @@ function handleUpdate(row?: SysRateLimit) {
   // 主键在 ids 里是 string|number 的通用形态，本页 API 只收 number
   const id = Number(row?.id ?? ids.value[0])
   if (!Number.isFinite(id)) return
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
   getRateLimit(id)
     .then((response) => {
+      if (!detailGuard.isCurrent(ticket)) return
       if (!response.data) {
         // 200 无载荷：不打开表单（空表单保存会把记录覆盖成空值）
         modal.msgError(t('common.loadDetailFailed'))

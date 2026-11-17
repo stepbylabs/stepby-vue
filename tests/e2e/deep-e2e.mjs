@@ -2500,7 +2500,16 @@ async function testModule1(page, consoleErrors, pageErrors) {
       const noticeDrawer = await waitForVisibleDrawer(page, 5000)
       record(M, '通知公告: 公告详情抽屉', noticeDrawer)
       if (noticeDrawer) {
-        await closeDrawer(page)
+        // b183：公告抽屉必须真正收起——残留浮层会挡住紧随其后的「阅读用户」行内按钮，
+        // 让下一条链路在被遮挡的页面上跑。closeDrawer 返回"是否真的收起"，这里判据化，
+        // 不再丢弃返回值（与福哥长期要求的"通知中心抽屉测完必须真关、不遮挡后续用例"对齐）。
+        const noticeClosed = await closeDrawer(page)
+        record(
+          M,
+          '通知公告: 公告详情抽屉已收起（无残留遮挡）',
+          noticeClosed,
+          `抽屉收起=${noticeClosed}（false ⇒ 后续「阅读用户」按钮会被遮罩拦截）`
+        )
       }
     } else {
       record(M, '通知公告: 公告详情抽屉', false, '公告标题链接不可见')

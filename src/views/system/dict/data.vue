@@ -278,6 +278,9 @@ const open = ref<boolean>(false)
 const loading = ref<boolean>(true)
 /** 列表请求守卫：连点搜索/翻页时只让最后一次请求的结局生效（b119） */
 const listGuard = createLatestGuard()
+// b183：详情取数与列表是两条独立时间线——连点两行「修改」时先发的详情响应后到会把 A 的
+// 字典数据（含 dictCode）填进 B 的表单，保存即改错对象（写侧事故）。单独一枚守卫。
+const detailGuard = createLatestGuard()
 // 列表加载失败标记：失败置真（空态显示"加载失败 + 重试"），成功置假
 const loadError = ref<boolean>(false)
 const submitLoading = ref<boolean>(false)
@@ -441,6 +444,8 @@ function resetQuery() {
 
 /** 新增按钮操作 */
 function handleAdd() {
+  // 切到"新增"身份：作废在飞的编辑详情，避免它后到把空白新增表单覆盖成某条记录
+  detailGuard.invalidate()
   reset()
   open.value = true
   title.value = t('common.add')
@@ -458,8 +463,11 @@ function handleSelectionChange(selection: SysDictData[]) {
 function handleUpdate(row?: SysDictData) {
   reset()
   const dictCode = row?.dictCode || ids.value[0]
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
   getData(dictCode)
     .then((response) => {
+      if (!detailGuard.isCurrent(ticket)) return
       form.value = response.data!
       open.value = true
       title.value = t('common.edit')
