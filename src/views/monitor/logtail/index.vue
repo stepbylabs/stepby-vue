@@ -119,6 +119,7 @@
 import { Document } from '@element-plus/icons-vue'
 import { formatClockTime } from '@/utils'
 import { useVisiblePolling } from '@/composables/useVisiblePolling'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { listLogFiles, tailLogFile } from '@/api/monitor/logtail'
 import type { LogFileInfo, LogLine } from '@/api/monitor/logtail'
 import type { AjaxResult } from '@/types'
@@ -146,6 +147,10 @@ const setAutoRefresh = writeBoolean(autoRefresh)
 const logArea = ref<HTMLElement | null>(null)
 /** 自动刷新的节律（原来是散在 `scheduleRefresh` 里的字面量 10000） */
 const AUTO_REFRESH_INTERVAL_MS = 10_000
+// b178 / N-177-B：日志尾部读取此前无"最新请求"保护——快速切换文件/级别/关键字时多个
+// loadTail 并发，慢响应后到会覆盖新筛选的 rows 并把错误态/截止时刻一并错误刷新。
+// 本页函数叫 loadTail、正文不是 el-table，被 latestRequest 守卫的采集面漏掉，故手工接入。
+const tailGuard = createLatestGuard()
 
 /** 加载日志文件列表 */
 async function loadFiles(): Promise<void> {
@@ -172,6 +177,7 @@ async function loadFiles(): Promise<void> {
 /** 加载当前文件的日志尾部 */
 async function loadTail(): Promise<void> {
   if (!currentFile.value) return
+  const ticket = tailGuard.begin()
   loading.value = true
   try {
     const res = (await tailLogFile({
@@ -180,17 +186,23 @@ async function loadTail(): Promise<void> {
       keyword: keyword.value.trim() || undefined,
       lines: Number(lines.value) || 500
     })) as unknown as AjaxResult<{ total: number; rows: LogLine[] }>
+    // 只有最新一次请求有权落地：旧响应后到不得覆盖新筛选的正文/时刻/错误态（b178）
+    if (!tailGuard.isCurrent(ticket)) return
     rows.value = res.data?.rows ?? []
     total.value = res.data?.total ?? rows.value.length
     tailLoadError.value = false
     tailLastSuccessAt.value = Date.now()
   } catch (err) {
+    if (!tailGuard.isCurrent(ticket)) return
     // 失败置位：正文不再落回"暂无异常日志"，而是显式"加载失败 + 重试"或快照横幅
     tailLoadError.value = true
     if (import.meta.env.DEV) console.error('[LogTail] loadTail failed:', err)
   } finally {
-    loading.value = false
-    nextTick(scrollToBottom)
+    // 旧请求的后到不得关掉新请求的 loading，也不得滚动到新内容的底部
+    if (tailGuard.isCurrent(ticket)) {
+      loading.value = false
+      nextTick(scrollToBottom)
+    }
   }
 }
 
@@ -207,6 +219,9 @@ function scrollToBottom(): void {
  * 读日志的人会把上一份结果当成这一份的结论（b108）。
  */
 function applyFilter(): void {
+  // 查询身份变了：先作废所有在飞请求，再清空快照。否则在途的旧响应在清空之后回来，
+  // 又会被当成新结果落地（b178 / 与 createLatestGuard 的三条义务一致）。
+  tailGuard.invalidate()
   rows.value = []
   total.value = 0
   tailLastSuccessAt.value = null

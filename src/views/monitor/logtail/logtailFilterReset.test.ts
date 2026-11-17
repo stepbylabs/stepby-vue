@@ -124,4 +124,56 @@ describe('日志查看页：换查询必须丢弃上一份快照', () => {
     expect(vm.tailLoadError).toBe(false)
     expect(vm.tailLastSuccessAt!).toBeGreaterThanOrEqual(loadedAt!)
   })
+
+  // b178 / N-177-B：快速切换筛选时，旧请求后到不得覆盖新请求的结果，也不得把新请求的
+  // loading 关掉或滚动到底。这是"守卫有面、本页不在面里"的真实漏网（函数叫 loadTail、
+  // 正文不是 el-table，latestRequest 守卫采集不到），故用行为测试钉住而非静态守卫。
+  it('旧请求后到 ⇒ 不得覆盖新筛选的正文/错误态/截止时刻', async () => {
+    const w = mount(LogTail, { global: globalOptions })
+    await flushPromises()
+    const vm = w.vm as unknown as Vm
+
+    // 第一个请求（旧筛选）：挂起，稍后才 resolve
+    const slow = deferred<unknown>()
+    hoisted.tailLogFile.mockReturnValueOnce(slow.promise)
+    vm.currentFile = 'a.log'
+    vm.applyFilter() // begin ticket A
+
+    // 第二个请求（新筛选）：立即成功返回
+    hoisted.tailLogFile.mockResolvedValueOnce({
+      data: { total: 1, rows: [{ no: 9, level: 'ERROR', text: 'new-file' }] }
+    })
+    vm.currentFile = 'b.log'
+    vm.applyFilter() // invalidate + begin ticket B
+    await flushPromises()
+    expect(vm.rows).toEqual([{ no: 9, level: 'ERROR', text: 'new-file' }])
+    const newAt = vm.tailLastSuccessAt
+
+    // 旧请求迟到：即便 resolve，也不得改写新结果
+    slow.resolve({ data: { total: 1, rows: [{ no: 1, level: 'INFO', text: 'stale' }] } })
+    await flushPromises()
+    expect(vm.rows).toEqual([{ no: 9, level: 'ERROR', text: 'new-file' }])
+    expect(vm.tailLastSuccessAt).toBe(newAt)
+  })
+
+  it('旧请求失败后到 ⇒ 不得把新结果改写成"加载失败"', async () => {
+    const w = mount(LogTail, { global: globalOptions })
+    await flushPromises()
+    const vm = w.vm as unknown as Vm
+
+    const slow = deferred<unknown>()
+    hoisted.tailLogFile.mockReturnValueOnce(slow.promise)
+    vm.applyFilter() // ticket A
+    hoisted.tailLogFile.mockResolvedValueOnce({
+      data: { total: 1, rows: [{ no: 8, level: 'INFO', text: 'ok' }] }
+    })
+    vm.applyFilter() // ticket B
+    await flushPromises()
+    expect(vm.tailLoadError).toBe(false)
+
+    slow.reject(new Error('stale failure'))
+    await flushPromises()
+    expect(vm.tailLoadError).toBe(false)
+    expect(vm.rows.length).toBe(1)
+  })
 })

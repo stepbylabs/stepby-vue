@@ -57,9 +57,12 @@ defineProps({
 })
 
 // 虚拟滚动几何参数：与下方 .icon-list / .icon-item-wrapper 的 CSS 尺寸保持一致
-// （每行 3 列、行高 25px、可视区高 200px ⇒ 可见 8 行），改动 CSS 时须同步此处。
-const ICON_COLUMNS = 3
-const ICON_ROW_HEIGHT = 25
+// （每行 2 列、行高 44px、可视区高 200px ⇒ 可见 5 行），改动 CSS 时须同步此处。
+// b178：行高由 25px 提到 44px 以满足 MOBILE-UX-GUIDELINES 的"触控目标 ≥44px"——
+// 图标项 role=button 可点，25px 高在手机档误触率高；列数 3→2 让每项宽度也 ≥44px。
+// icon-item.ts.guard.test.ts 钉住这些常量与 CSS 逐值一致，改一处不改另一处即红。
+const ICON_COLUMNS = 2
+const ICON_ROW_HEIGHT = 44
 const VIEWPORT_HEIGHT = 200
 // 上下各多渲染 2 行，避免快速滚动时出现空白
 const OVERSCAN_ROWS = 2
@@ -143,9 +146,9 @@ defineExpose({
         flex-wrap: wrap;
         will-change: transform;
         .icon-item-wrapper {
-          width: calc(100% / 3);
-          height: 25px;
-          line-height: 25px;
+          width: calc(100% / 2);
+          height: 44px;
+          line-height: 44px;
           cursor: pointer;
           display: flex;
           .icon-item {

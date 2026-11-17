@@ -6,6 +6,9 @@
 //   ② 过滤后仍能逐个命中任意图标（能力未被虚拟化破坏）；
 //   ③ 滚动到底部可达列表末尾图标；
 //   ④ 过滤结果多于一个窗口时节点数仍受限，但滚动高度反映全部结果。
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -14,8 +17,11 @@ import IconSelect from './index.vue'
 
 const i18n = createI18n({ legacy: false, locale: 'en', global: { messages: {} } })
 
-// 虚拟窗口上限：可见 8 行 + 上下各 2 行 overscan = 12 行 × 3 列 = 36
-const MAX_RENDERED = 36
+// 虚拟窗口上限：可见 5 行（200/44）+ 上下各 2 行 overscan = 9 行 × 2 列 = 18
+// b178：行高 25→44（触控目标 ≥44px）、列数 3→2，几何常量与 CSS 同步。
+const ICON_COLUMNS = 2
+const ICON_ROW_HEIGHT = 44
+const MAX_RENDERED = 9 * ICON_COLUMNS
 
 // 真实挂载 element-plus 会让 vitest worker 超时（项目既有测试一致做法：用轻量桩替换）。
 // el-input 桩需同时 emit update:modelValue（v-model）与 input（@input="filterIcons"）。
@@ -85,7 +91,7 @@ describe('components/IconSelect 虚拟滚动（R6-PERF-21）', () => {
     expect(rendered.length).toBeLessThanOrEqual(MAX_RENDERED)
     expect(rendered.length).toBeLessThan(matched.length)
     const container = w.find('.list-container').element as HTMLElement
-    expect(container.style.height).toBe(`${Math.ceil(matched.length / 3) * 25}px`)
+    expect(container.style.height).toBe(`${Math.ceil(matched.length / ICON_COLUMNS) * ICON_ROW_HEIGHT}px`)
     w.unmount()
   })
 
@@ -99,5 +105,33 @@ describe('components/IconSelect 虚拟滚动（R6-PERF-21）', () => {
     await w.findAll('.icon-item-wrapper')[0].trigger('keydown.enter')
     expect(w.emitted('selected')?.at(-1)).toEqual([icons[0]])
     w.unmount()
+  })
+})
+
+// b178：触控目标 ≥44px（MOBILE-UX-GUIDELINES 全局标准第 2 条）。
+// IconSelect 图标项是 role=button 的可点元素，a11yClickTarget 守卫只验键盘三件套、
+// 不验尺寸，故这里锁定 JS 虚拟滚动几何与 CSS 逐值一致，且触控目标高度 ≥44px。
+describe('components/IconSelect 触控目标与几何一致性（b178）', () => {
+  const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'index.vue'), 'utf8')
+
+  // 只切 .icon-item-wrapper 块再取尺寸：直接对整份源码取 `height:` 会先命中
+  // `.icon-list { height: 200px }`（可视区高度），rather than 触控目标行高。
+  const wrapperBlock = /\.icon-item-wrapper\s*\{([^}]*)\}/.exec(src)?.[1] ?? ''
+  const columns = Number(/const ICON_COLUMNS = (\d+)/.exec(src)?.[1])
+  const rowHeight = Number(/const ICON_ROW_HEIGHT = (\d+)/.exec(src)?.[1])
+  const cssWidth = Number(/width:\s*calc\(100% \/ (\d+)\)/.exec(wrapperBlock)?.[1])
+  const cssHeight = Number(/height:\s*(\d+)px/.exec(wrapperBlock)?.[1])
+
+  it('JS 几何常量与 CSS 逐值一致（改一处不改另一处即红）', () => {
+    expect(wrapperBlock, '必须取到 .icon-item-wrapper 的 CSS 块（取不到 = 采集面坏了）').not.toBe('')
+    expect(columns).toBe(ICON_COLUMNS)
+    expect(rowHeight).toBe(ICON_ROW_HEIGHT)
+    expect(cssWidth).toBe(columns)
+    expect(cssHeight).toBe(rowHeight)
+  })
+
+  it('图标项触控目标高度 ≥44px（手机档误触防护）', () => {
+    expect(rowHeight).toBeGreaterThanOrEqual(44)
+    expect(cssHeight).toBeGreaterThanOrEqual(44)
   })
 })

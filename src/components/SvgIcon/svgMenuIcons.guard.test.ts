@@ -71,6 +71,50 @@ export function scanMenuIcons(src: string, file = '<synthetic>'): MenuIconSite[]
   return out
 }
 
+/**
+ * b178 / N-177-B：菜单图标的第二类写入来源——`UPDATE sys_menu SET icon`。
+ *
+ * `MENU_ROW_RE` 只认 15 列 INSERT 元组，扫不到迁移与 initialize 里约 25 处 `UPDATE ...
+ * SET icon = 'X'`。这些 icon 值同样会渲染在侧边栏：写错名字的后果与 INSERT 一模一样
+ * （空白图标），但守卫对它们完全失明。此处把 UPDATE 图标纳入同一份对账面：
+ *
+ * 1. **字面量**：`UPDATE sys_menu SET icon = 'message' WHERE ...` —— 直接取单引号里的名字；
+ * 2. **参数化**：`format!("UPDATE sys_menu SET icon = '{}' ...", icon, menu_id)` ——
+ *    图标名来自 `ICON_UPDATES` / `rollback_icons` 这类 `(menu_id, "icon")` 元组数组，
+ *    从数组定义里取第二列。参数模板 `'{}'` 本身不是图标名，必须跳过。
+ */
+const UPDATE_ICON_LITERAL_RE = /\bUPDATE\s+sys_menu\s+SET\s+icon\s*=\s*'([^']+)'/gi
+// 形如 (107, "message")：元组第二列是图标名；只收集声明为图标的数组块内的元组。
+const ICON_TUPLE_RE = /\(\s*\d+\s*,\s*"([^"]+)"\s*\)/g
+const ICON_ARRAY_DECL_RE = /(?:ICON_UPDATES|rollback_icons)\s*:\s*[^=]*=|\b(?:ICON_UPDATES|rollback_icons)\s*=/g
+
+export interface MenuIconUpdateSite {
+  file: string
+  icon: string
+  source: 'literal' | 'array'
+}
+
+export function scanMenuIconUpdates(src: string, file = '<synthetic>'): MenuIconUpdateSite[] {
+  const out: MenuIconUpdateSite[] = []
+  // ① 字面量 UPDATE
+  for (const m of src.matchAll(UPDATE_ICON_LITERAL_RE)) {
+    if (!m[1] || m[1] === '{}' || m[1] === '#') continue
+    out.push({ file, icon: m[1], source: 'literal' })
+  }
+  // ② 参数化数组：先定位声明，再截取到数组闭合 `]`，在其中取元组第二列
+  for (const decl of src.matchAll(ICON_ARRAY_DECL_RE)) {
+    const tail = src.slice(decl.index! + decl[0].length)
+    const open = tail.indexOf('[')
+    if (open < 0) continue
+    const block = tail.slice(open + 1, tail.indexOf(']', open) < 0 ? undefined : tail.indexOf(']', open))
+    for (const m of block.matchAll(ICON_TUPLE_RE)) {
+      if (!m[1] || m[1] === '#') continue
+      out.push({ file, icon: m[1], source: 'array' })
+    }
+  }
+  return out
+}
+
 function seedFiles(): string[] {
   const files: string[] = []
   for (const dir of SEED_DIRS) {
@@ -83,7 +127,9 @@ function seedFiles(): string[] {
 
 describe('后端菜单种子的页面图标必须在精灵图里存在', () => {
   const sprites = spriteNames()
-  const sites = seedFiles().flatMap((f) => scanMenuIcons(readFileSync(f, 'utf8'), f))
+  const seedTexts = seedFiles().map((f) => ({ f, src: readFileSync(f, 'utf8') }))
+  const sites = seedTexts.flatMap(({ f, src }) => scanMenuIcons(src, f))
+  const updateSites = seedTexts.flatMap(({ f, src }) => scanMenuIconUpdates(src, f))
 
   it('采集面自证：扫到足够多的种子文件与页面菜单行', () => {
     expect(seedFiles().length).toBeGreaterThanOrEqual(15)
@@ -136,5 +182,44 @@ describe('后端菜单种子的页面图标必须在精灵图里存在', () => {
     expect(scan.map((s) => s.icon)).toEqual(['dashboard', 'definitely-missing'])
     const missing = scan.filter((s) => !sprites.has(s.icon)).map((s) => s.icon)
     expect(missing).toEqual(['definitely-missing'])
+  })
+
+  // ---- b178 / N-177-B：UPDATE 图标写入面 ----
+
+  it('UPDATE 采集面自证：字面量与参数化数组两路都扫到（含 must-hit）', () => {
+    expect(updateSites.length).toBeGreaterThanOrEqual(20)
+    expect(updateSites.some((s) => s.source === 'literal')).toBe(true)
+    expect(updateSites.some((s) => s.source === 'array')).toBe(true)
+    // 这两枚只出现在 UPDATE 语句/数组里，不在 INSERT 元组——缺席说明 UPDATE 扫描坏了
+    for (const icon of ['message', 'peoples', 'backup']) {
+      expect(
+        updateSites.some((s) => s.icon === icon),
+        `UPDATE 采集面缺少 ${icon}（UPDATE 扫描未覆盖真实来源）`
+      ).toBe(true)
+    }
+  })
+
+  it('真实树：所有 UPDATE sys_menu 写入的图标都在精灵图里', () => {
+    const missing = updateSites
+      .filter((s) => !sprites.has(s.icon))
+      .map((s) => `${s.file.split(/[\\/]/).pop()}[${s.source}]=${s.icon}`)
+    expect(missing, `未在精灵图里的 UPDATE 图标：${missing.join(', ')}`).toEqual([])
+  })
+
+  it('UPDATE 扫描器合成双向：字面量 / 参数化各命中，参数模板与占位符忽略，未知图标点名', () => {
+    const src = `
+      conn.execute_unprepared("UPDATE sys_menu SET icon = 'bell' WHERE menu_id = 1");
+      conn.execute_unprepared("UPDATE sys_menu SET icon = '{}' WHERE menu_id = {}", icon, id);
+      const ICON_UPDATES: &[(i64, &str)] = &[
+        (2, "peoples"),
+        (3, "definitely-missing-update"),
+      ];
+      let rollback_icons = [(4, "dashboard"), (5, "#")];
+    `
+    const scan = scanMenuIconUpdates(src)
+    expect(scan.map((s) => s.icon)).toEqual(['bell', 'peoples', 'definitely-missing-update', 'dashboard'])
+    expect(scan.map((s) => s.source)).toEqual(['literal', 'array', 'array', 'array'])
+    const missing = scan.filter((s) => !sprites.has(s.icon)).map((s) => s.icon)
+    expect(missing).toEqual(['definitely-missing-update'])
   })
 })
