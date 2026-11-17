@@ -50,7 +50,7 @@
                 tabindex="0"
                 role="button"
                 v-for="(item, index) in options"
-                :key="item.path"
+                :key="item.key ?? item.path"
                 :class="{ 'is-active': index === activeIndex }"
                 :style="activeStyle(index)"
                 :aria-label="t('headerSearch.menuAriaLabel', { title: item.title.join(' / ') })"
@@ -118,6 +118,9 @@ import useSettingsStore from '@/store/modules/settings'
 import usePermissionStore from '@/store/modules/permission'
 import { getLanguage } from '@/i18n'
 import { translateTitle } from '@/composables/useMenuTitle'
+// b191：数据搜索的过期响应判废走统一票据原语（与 CommandPalette 对齐），
+// 文本相等判断在"删空后再输回相同关键词"时必然失效，导致同批结果被重复追加。
+import { createLatestGuard } from '@/composables/latestRequest'
 import type { AppRouteRecord } from '@/types'
 // UX-9：数据级搜索（用户 / 角色 / 字典）
 import { listUser } from '@/api/system/user'
@@ -135,6 +138,12 @@ interface SearchItem {
   group?: 'menu' | 'user' | 'role' | 'dict'
   /** 副标题（数据项展示账号/编码等次要信息） */
   subtitle?: string
+  /**
+   * 列表渲染的唯一 key（b191）：数据项 path 固定（同组全相同），不能作 :key，
+   * 否则 TransitionGroup 撞键致 DOM 错乱、点击行带错 query。菜单项不设此字段，
+   * 模板回落到 path（菜单路径天然唯一）。数据项用 `group:组内序号`，确定性且唯一。
+   */
+  key?: string
 }
 
 /** 数据级搜索触发的最小关键词长度（避免 1 个字符就打后端） */
@@ -155,16 +164,17 @@ async function searchData(keyword: string): Promise<SearchItem[]> {
     listType({ dictName: keyword, pageNum: 1, pageSize: DATA_SEARCH_PAGE_SIZE })
   ])
   if (users.status === 'fulfilled') {
-    for (const u of users.value.rows ?? []) {
+    ;(users.value.rows ?? []).forEach((u, i) => {
       results.push({
         path: '/system/user',
         title: [u.userName ?? '', u.nickName ?? ''],
         icon: 'user',
         group: 'user',
         subtitle: u.phonenumber ?? '',
-        query: JSON.stringify({ userName: u.userName ?? '' })
+        query: JSON.stringify({ userName: u.userName ?? '' }),
+        key: `user:${i}`
       })
-    }
+    })
   }
   if (roles.status === 'fulfilled') {
     // listRole 声明为 TableDataInfo<SysRole[]>，运行时 rows 实为角色数组，此处做一次显式收窄
@@ -172,34 +182,39 @@ async function searchData(keyword: string): Promise<SearchItem[]> {
       roleName?: string
       roleKey?: string
     }>
-    for (const r of roleRows) {
+    roleRows.forEach((r, i) => {
       results.push({
         path: '/system/role',
         title: [r.roleName ?? '', r.roleKey ?? ''],
         icon: 'peoples',
         group: 'role',
         subtitle: r.roleKey ?? '',
-        query: JSON.stringify({ roleName: r.roleName ?? '' })
+        query: JSON.stringify({ roleName: r.roleName ?? '' }),
+        key: `role:${i}`
       })
-    }
+    })
   }
   if (dicts.status === 'fulfilled') {
-    for (const d of dicts.value.rows ?? []) {
+    ;(dicts.value.rows ?? []).forEach((d, i) => {
       results.push({
         path: '/system/dict',
         title: [d.dictName ?? '', d.dictType ?? ''],
         icon: 'dict',
         group: 'dict',
         subtitle: d.dictType ?? '',
-        query: JSON.stringify({ dictName: d.dictName ?? '' })
+        query: JSON.stringify({ dictName: d.dictName ?? '' }),
+        key: `dict:${i}`
       })
-    }
+    })
   }
   return results
 }
 
 // 数据搜索防抖定时器（输入过程中不打后端，停手 250ms 后才查）
 let dataSearchTimer: ReturnType<typeof setTimeout> | null = null
+// b191：在飞数据搜索的票据守卫。每次关键词变化（含清空）先 invalidate，
+// 已 await 在途的旧请求因其票据失效而无法落地，杜绝"回到相同字符串"时重复追加。
+const dataSearchGuard = createLatestGuard()
 
 const search = ref<string>('')
 const options = ref<SearchItem[]>([])
@@ -316,6 +331,8 @@ function generateRoutes(routes: AppRouteRecord[], basePath = '', prefixTitle: st
 
 function querySearch(query: string): void {
   activeIndex.value = -1
+  // b191：关键词一变，在飞的数据搜索立即失去写权（含"删空→重输相同词"这一文本判废盲区）
+  dataSearchGuard.invalidate()
   if (dataSearchTimer) {
     clearTimeout(dataSearchTimer)
     dataSearchTimer = null
@@ -334,8 +351,11 @@ function querySearch(query: string): void {
     // UX-9：菜单结果立刻呈现，数据结果防抖补齐（停手 250ms 后）
     if (query.trim().length >= DATA_SEARCH_MIN_LEN) {
       dataSearchTimer = setTimeout(async () => {
+        const ticket = dataSearchGuard.begin()
         const dataHits = await searchData(query.trim())
-        if (search.value !== query) return // 期间关键词已变化，丢弃过期结果
+        // b191：票据判废取代文本相等——"回到相同字符串"时旧票据已被新 querySearch invalidate，
+        // 这里 isCurrent 为 false ⇒ 丢弃，不再把同一批数据重复追加进 options。
+        if (!dataSearchGuard.isCurrent(ticket)) return
         const all = [...options.value, ...dataHits]
         options.value = all
       }, 250)

@@ -14,6 +14,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 const hoisted = vi.hoisted(() => ({
   // 由 mock 工厂注入的"写 defaultRoutes"setter（内部持有**真 Vue ref**，computed 才有响应性）
@@ -341,6 +343,50 @@ describe('components/HeaderSearch', () => {
     expect(byPath.dict.query).toBe(JSON.stringify({ dictName: '性别' }))
   })
 
+  // b191 P2-1 证伪：数据项 path 固定，若 :key 仍绑 path 则同组多条必然撞键
+  // （Vue "Duplicate keys detected" + TransitionGroup DOM 复用错乱 ⇒ 点击行带错 query）。
+  // 修正后每条数据项带 group:index 唯一 key；菜单项无 key（模板回落 path）。
+  it('searchData：同组多条数据项各自带唯一 key，不依赖固定 path（b191 撞键证伪）', async () => {
+    hoisted.listUser.mockImplementation(() =>
+      Promise.resolve({
+        rows: [
+          { userName: 'u1', nickName: '用户一' },
+          { userName: 'u2', nickName: '用户二' },
+          { userName: 'u3', nickName: '用户三' }
+        ]
+      })
+    )
+    hoisted.listRole.mockImplementation(() =>
+      Promise.resolve({
+        rows: [
+          { roleName: 'r1', roleKey: 'rk1' },
+          { roleName: 'r2', roleKey: 'rk2' }
+        ]
+      })
+    )
+    const vm = factory()
+    await nextTick()
+    const res = (await api(vm).searchData('u')) as Array<{
+      path: string
+      key?: string
+      group?: string
+    }>
+    // 五条数据项的 path 仅两种（撞键根因），但 key 必须五条各不相同
+    expect(res.length).toBe(5)
+    const keys = res.map((r) => r.key)
+    expect(keys.every((k) => typeof k === 'string' && k.length > 0)).toBe(true)
+    expect(new Set(keys).size).toBe(5)
+    expect(keys).toContain('user:0')
+    expect(keys).toContain('user:2')
+    expect(keys).toContain('role:1')
+    // 菜单项（searchPool）不应带 key —— 模板对它们回落到 path
+    hoisted.setDefaultRoutes?.([R({ path: '/system' })])
+    await nextTick()
+    await flushPromises()
+    const menuItem = api(vm).searchPool[0] as { key?: string }
+    expect(menuItem.key).toBeUndefined()
+  })
+
   it('searchData：单组接口失败不影响其他组（allSettled 隔离）', async () => {
     hoisted.listUser.mockImplementation(() => Promise.reject(new Error('boom')))
     hoisted.listRole.mockImplementation(() => Promise.resolve({ rows: [{ roleName: 'R', roleKey: 'r' }] }))
@@ -467,6 +513,61 @@ describe('components/HeaderSearch', () => {
     expect(api(vm).options.length).toBeGreaterThanOrEqual(1)
   })
 
+  // b191 P2-2 证伪："在途旧请求 → 清空 → 重输相同词 → 旧请求返回"时，文本相等判废
+  // （search.value === query）必然失效，同批结果被追加两次。票据机制下旧票据已被 invalidate，
+  // 旧结果丢弃，只落地一次。变异证伪：把 isCurrent 换回文本相等，本测试会因重复追加变红。
+  it('querySearch：删空后重输相同词，旧在途响应不得重复追加（b191 票据证伪）', async () => {
+    vi.useFakeTimers()
+    // listRole/listType 立即返回空，只有 listUser 用可控 deferred 卡住 searchData 的完成时机
+    hoisted.listRole.mockImplementation(() => Promise.resolve({ rows: [] }))
+    hoisted.listType.mockImplementation(() => Promise.resolve({ rows: [] }))
+    type UserRows = { rows: unknown[] }
+    const pending: Array<{ resolve: (v: UserRows) => void }> = []
+    hoisted.listUser.mockImplementation(
+      () =>
+        new Promise<UserRows>((resolve) => {
+          pending.push({ resolve })
+        })
+    )
+    hoisted.setDefaultRoutes?.([])
+    const vm = factory()
+    await nextTick()
+    await flushPromises()
+
+    // 第一次输入 "ab" → 触发 searchData（第 1 个在途请求）
+    // 用 setSearch 同步 search.value，模拟真实输入（文本判废路径据此判断，必须与实际一致）
+    setSearch(vm, 'ab')
+    api(vm).querySearch('ab')
+    vi.advanceTimersByTime(260)
+    await Promise.resolve()
+    expect(pending.length).toBe(1)
+
+    // 删空 → 重输 "ab" → 触发第 2 个在途请求；旧票据在两次 querySearch 中已失效
+    // 但此时 search.value 回到 "ab"，正是文本判废（search.value === query）失效的场景
+    setSearch(vm, '')
+    api(vm).querySearch('')
+    setSearch(vm, 'ab')
+    api(vm).querySearch('ab')
+    vi.advanceTimersByTime(260)
+    await Promise.resolve()
+    expect(pending.length).toBe(2)
+
+    // 旧请求（第 1 个）先返回：票据已失效，不得落地
+    pending[0].resolve({ rows: [{ userName: 'stale' }] })
+    await vi.waitFor(() => expect(vm.vm).toBeDefined())
+    await flushPromises()
+    const optsAfterStale = (api(vm).options as Array<{ query?: string }>).filter(
+      (o) => o.query && o.query.includes('stale')
+    )
+    expect(optsAfterStale.length).toBe(0)
+
+    // 新请求（第 2 个）返回：票据有效，落地一次
+    pending[1].resolve({ rows: [{ userName: 'fresh' }] })
+    await flushPromises()
+    const freshHits = (api(vm).options as Array<{ query?: string }>).filter((o) => o.query && o.query.includes('fresh'))
+    expect(freshHits.length).toBe(1)
+  })
+
   // ---- b89 项 17：外链两支的**真实点击通道**（走模板 @click，不直接调内部函数）----
   // 立案：`change` 旧写法无条件 `p.slice(p.indexOf('http'))`，用意是剥掉"http 在串中间"时的
   // 前缀；但 isHttp 认三支，其中协议相对 `//host` 一支里根本没有 "http" ⇒ indexOf 返回 -1
@@ -511,5 +612,41 @@ describe('components/HeaderSearch', () => {
     expect(open).not.toHaveBeenCalled()
     expect(hoisted.push).toHaveBeenCalled()
     open.mockRestore()
+  })
+})
+
+/**
+ * b191 P2-1 静态形状锁：模板 :key 必须绑定 item.key（数据项唯一键），不得退回裸 item.path。
+ * 上面那条行为测试只验数据项带 key 字段——若有人把模板改回 :key="item.path"，行为测试仍绿，
+ * 故此锁直接钉模板。真实树 + 合成正反两面（bad 形状必抓、good 形状不误报）。
+ */
+describe('HeaderSearch :key 形状锁（b191 撞键回归）', () => {
+  // vitest 在 jsdom 环境下 import.meta.url 非 file scheme，用 cwd（=仓库 stepby-vue）拼路径
+  const src = readFileSync(resolve(process.cwd(), 'src/components/HeaderSearch/index.vue'), 'utf-8')
+
+  /** 输入模板源码，返回是否残留裸 `item.path` 作 key（缺陷形状） */
+  function hasBarePathKey(text: string): boolean {
+    return /:key\s*=\s*["']item\.path["']/.test(text)
+  }
+  /** 是否绑定了回退键 item.key ?? item.path（正确形状） */
+  function hasFallbackKey(text: string): boolean {
+    return /:key\s*=\s*["']item\.key\s*\?\?\s*item\.path["']/.test(text)
+  }
+
+  it('真实树：模板绑定 item.key 回退键，无裸 item.path 键', () => {
+    expect(hasFallbackKey(src)).toBe(true)
+    expect(hasBarePathKey(src)).toBe(false)
+  })
+
+  it('合成反例：退回 :key="item.path" 必须被抓', () => {
+    const bad = `<div v-for="i in options" :key="item.path" />`
+    expect(hasBarePathKey(bad)).toBe(true)
+    expect(hasFallbackKey(bad)).toBe(false)
+  })
+
+  it('合成正控：正确回退形状不得误报', () => {
+    const good = `<div v-for="i in options" :key="item.key ?? item.path" />`
+    expect(hasBarePathKey(good)).toBe(false)
+    expect(hasFallbackKey(good)).toBe(true)
   })
 })
