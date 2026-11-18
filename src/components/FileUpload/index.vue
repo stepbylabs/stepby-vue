@@ -210,6 +210,11 @@ async function handleChunkedUpload(file: File): Promise<void> {
     number.value--
     modal.closeLoading()
     modal.msgError(t('fileUpload.uploadFailed'))
+    // b194：与单请求失败收尾 handleUploadError 对齐——失败项扣掉在飞计数后**必须**收敛一次，
+    // 否则混合场景（一枚分片大文件失败 + 另一枚成功）里，成功项的 uploadList 永远等不到
+    // `uploadList.length === number` 的判据成立 ⇒ 不合并进 fileList、不 emit modelValue，
+    // 用户看到"上传成功"却在提交后丢附件。失败项不在 uploadList 内，无需 handleRemove。
+    uploadedSuccessfully()
   }
 }
 

@@ -129,4 +129,34 @@ describe('FileUpload 分片上传进度接线（b117）', () => {
     expect(hoisted.closeLoading).toHaveBeenCalledTimes(1)
     expect(hoisted.msgError).toHaveBeenCalledWith('fileUpload.uploadFailed')
   })
+
+  it('b194 混合成功/失败：分片失败不得吞掉另一枚成功文件的 modelValue', async () => {
+    // 触发顺序：A 分片成功 → B 分片失败。失败项扣掉在飞计数后必须收敛一次，
+    // 否则 number 停在 1、uploadList.length=1 却永不触发合并（uploadedSuccessfully 只在
+    // 成功路径被调用），成功文件的 URL 丢失。
+    hoisted.uploadFileChunked
+      .mockResolvedValueOnce({ code: 200, msg: 'ok', fileName: '/uploads/ok.bin' })
+      .mockRejectedValueOnce(new Error('network down'))
+    const w = mountUpload()
+    triggerBeforeUpload(w, bigFile())
+    triggerBeforeUpload(w, bigFile())
+    await flushPromises()
+
+    expect(hoisted.msgError).toHaveBeenCalledWith('fileUpload.uploadFailed')
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual(['/uploads/ok.bin'])
+  })
+
+  it('b194 混合成功/失败（反序）：失败先到也不得吞掉后到的成功文件', async () => {
+    // 失败先扣 number=1、此时 uploadList 空不收敛；随后成功 push 后必须收敛。
+    // 这一支钉住"收敛调用与失败时序无关"，防止只在成功后再补一次收敛的假修。
+    hoisted.uploadFileChunked
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ code: 200, msg: 'ok', fileName: '/uploads/later.bin' })
+    const w = mountUpload()
+    triggerBeforeUpload(w, bigFile())
+    triggerBeforeUpload(w, bigFile())
+    await flushPromises()
+
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual(['/uploads/later.bin'])
+  })
 })
