@@ -463,10 +463,24 @@ const newEdgeFrom = ref('')
 const newEdgeTo = ref('')
 
 // 关闭语义（b135）：新增边选了一端就按 Esc / 点遮罩原先会静默丢弃
-const { beforeClose: beforeAddEdgeClose, cancel: cancelAddEdge } = useDialogDirtyGuard(addEdgeOpen, () => ({
-  from: newEdgeFrom.value,
-  to: newEdgeTo.value
-}))
+const { beforeClose: beforeAddEdgeClose, cancel: cancelAddEdge } = useDialogDirtyGuard(
+  addEdgeOpen,
+  () => ({
+    from: newEdgeFrom.value,
+    to: newEdgeTo.value
+  }),
+  // b196：取消（含 Esc/遮罩确认离开）后必须清空半填的端点。此前只在 confirmAddEdge
+  // 成功路径清零，取消路径保留脏值——下次点「新增连线」时弹窗带着上次的起点/终点，
+  // 若用户只改一端就确认，会建出一条指向错误节点的连线（保存即流程走向错误）。
+  // onClosed 只在「确认离开」后触发，confirmAddEdge 直接置 false 不走这里（它自己清零），
+  // 两条路径互不干扰。
+  {
+    onClosed: () => {
+      newEdgeFrom.value = ''
+      newEdgeTo.value = ''
+    }
+  }
+)
 
 const diffOpen = ref(false)
 const diffCode = ref('')
