@@ -66,6 +66,7 @@ import Designer from '../designer/index.vue'
 import { checkPermi } from '@/utils/permission'
 import { confirmAction } from '@/utils/confirm'
 import { toggleFullscreen } from '@/utils/fullscreen'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { useVisiblePolling } from '@/composables/useVisiblePolling'
 import modal from '@/plugins/modal'
 
@@ -83,19 +84,36 @@ const loadError = ref(false)
 /** 设计态是写面入口：只有编辑权限才显示，避免"菜单可见但点了保存 403" */
 const canEdit = computed(() => checkPermi(['report:dashboard:edit']))
 
+// b197：列表与刷新是两条独立时间线。
+// - 列表：refreshAll / 切回 view / 自动刷新都会拉列表，旧响应若晚到会执行下方"选中项不在
+//   列表里就清空"的逻辑，把用户刚在下拉里选中的看板 C 抹掉（C 可能是刚建的、不在旧快照里），
+//   watch(selectedId) 随即把 charts 清空 ⇒ 用户看到空白画布。用 listGuard 只让最后一票落地。
+// - 刷新：refreshAll 的 finally 会把 loading 关掉；旧的一次刷新晚到时不能关掉新刷新的 loading。
+const listGuard = createLatestGuard()
+const refreshGuard = createLatestGuard()
+
 async function loadDashboards(): Promise<boolean> {
+  const ticket = listGuard.begin()
+  // 身份快照：下拉选择会经 watch(selectedId) 另起 loadSelected，并不会走本守卫的 begin()。
+  // 若列表在途时用户手动选了 C（可能是刚建、不在旧列表里的看板），仅凭 listGuard 判不出
+  // "选择已变"——必须记下发起时的选中项，返回后只在它没变时才做"不在列表则清空"的对账。
+  const selectionAtStart = selectedId.value
   try {
     const res = await listDashboard()
+    if (!listGuard.isCurrent(ticket)) return false
     dashboards.value = res.rows ?? []
-    if (selectedId.value && !dashboards.value.some((d: ReportDashboard) => d.dashboardId === selectedId.value)) {
-      selectedId.value = undefined
-    }
-    if (!selectedId.value && dashboards.value.length > 0) {
-      selectedId.value = dashboards.value[0].dashboardId
+    if (selectedId.value === selectionAtStart) {
+      if (selectedId.value && !dashboards.value.some((d: ReportDashboard) => d.dashboardId === selectedId.value)) {
+        selectedId.value = undefined
+      }
+      if (!selectedId.value && dashboards.value.length > 0) {
+        selectedId.value = dashboards.value[0].dashboardId
+      }
     }
     loadError.value = false
     return true
   } catch {
+    if (!listGuard.isCurrent(ticket)) return false
     loadError.value = true
     return false
   }
@@ -121,19 +139,20 @@ async function loadSelected(id: number): Promise<boolean> {
 
 /** 列表 + 当前布局一次性刷新；内部已捕获，事件处理器不会逸出拒绝。 */
 async function refreshAll(): Promise<boolean> {
+  const ticket = refreshGuard.begin()
   loading.value = true
   try {
     const ok = await loadDashboards()
     if (!ok) return false
     if (selectedId.value) {
       const layoutOk = await loadSelected(selectedId.value)
-      if (layoutOk) reloadTick.value++
+      if (refreshGuard.isCurrent(ticket) && layoutOk) reloadTick.value++
       return layoutOk
     }
-    reloadTick.value++
+    if (refreshGuard.isCurrent(ticket)) reloadTick.value++
     return true
   } finally {
-    loading.value = false
+    if (refreshGuard.isCurrent(ticket)) loading.value = false
   }
 }
 

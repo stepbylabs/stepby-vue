@@ -487,11 +487,25 @@ function handleRun(row: SysJob) {
   )
 }
 
-/** 任务详细信息 */
+/** 任务详细信息
+ *  b197：与 handleUpdate 同为详情取数，必须共用 detailGuard 的时间线——此前 handleView
+ *  是全流程唯一未接守卫的详情入口：慢网下先点 A 行名称、再点 B 行，A 的迟到响应会把
+ *  form 写成 A 并以详情框展示 A（用户最后点的是 B）；连「新增」「修改」都会 invalidate
+ *  同一 ticket，若 A 响应在之后到达还会污染新增/修改表单。取票后仅在仍是最新一票时落地。
+ *  另：getJob 可能 200 + data:null（并发删除），此时不得打开详情——job-detail 的
+ *  jobForm 直接用 props.row 渲染 jobId 等字段，null 会让模板抛错被 ErrorBoundary 接管成整页兜底。
+ */
 function handleView(row: SysJob) {
-  getJob(row.jobId!)
+  const jobId = row.jobId
+  if (!jobId) return
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
+  getJob(jobId)
     .then((response) => {
-      form.value = response.data!
+      if (!detailGuard.isCurrent(ticket)) return
+      const data = response.data
+      if (!data || typeof data !== 'object') return
+      form.value = data
       openView.value = true
     })
     .catch(() => {})

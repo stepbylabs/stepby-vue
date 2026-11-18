@@ -294,3 +294,70 @@ describe('报告运行态（b94）', () => {
     vi.useRealTimers()
   })
 })
+
+describe('报告运行态列表竞态（b197）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    hoisted.allowed = new Set(['report:dashboard:view'])
+    hoisted.getDashboard.mockResolvedValue({ data: { layoutJson: { schemaVersion: 2, charts: [] } } })
+    hoisted.confirm.mockResolvedValue('confirm')
+    hoisted.designerDirty.value = false
+  })
+
+  it('列表在途时用户改选看板：过期列表不得清空新选择（否则画布空白）', async () => {
+    // mount 发出的第 1 次 listDashboard 用可手动 resolve 的 Promise 挂住
+    let resolveList!: (v: unknown) => void
+    hoisted.listDashboard.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveList = resolve
+        })
+    )
+    const wrapper = mount(ViewPage, { global: globalOptions })
+    await flushPromises()
+    const vm = vmOf(wrapper)
+
+    // 用户在列表在途时手动选了看板 8（不在随后到达的旧列表 [7] 里）
+    vm.selectedId = 8
+    await nextTick()
+
+    // 旧列表返回，只含看板 7；过期响应若执行"选中项不在列表则清空"就会抹掉 8
+    resolveList({ rows: [{ dashboardId: 7, dashboardName: '旧看板' }] })
+    await flushPromises()
+
+    expect(vm.selectedId, '用户新选的 8 不得被过期列表清空').toBe(8)
+    expect(vm.dashboards.map((d) => d.dashboardId)).toEqual([7])
+  })
+
+  it('连点刷新：先发后到的旧列表/旧 finally 不得改写新结果与 loading', async () => {
+    const resolvers: Array<(v: unknown) => void> = []
+    hoisted.listDashboard.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve)
+        })
+    )
+    const wrapper = mount(ViewPage, { global: globalOptions })
+    await flushPromises()
+    const vm = vmOf(wrapper)
+    expect(resolvers).toHaveLength(1) // mount → refreshAll#1
+
+    // 手动再刷一次（refreshAll#2），此时 #1 仍在途
+    const r2 = vm.refreshAll()
+    await flushPromises()
+    expect(resolvers).toHaveLength(2)
+
+    // 新请求 #2 先回：[9]；旧请求 #1 后回：[7]
+    resolvers[1]({ rows: [{ dashboardId: 9, dashboardName: '新看板' }] })
+    await flushPromises()
+    expect(vm.selectedId).toBe(9)
+    expect(vm.dashboards.map((d) => d.dashboardId)).toEqual([9])
+
+    resolvers[0]({ rows: [{ dashboardId: 7, dashboardName: '旧看板' }] })
+    await flushPromises()
+    await r2
+    expect(vm.selectedId, '旧列表不得改写已落地的新选择').toBe(9)
+    expect(vm.dashboards.map((d) => d.dashboardId)).toEqual([9])
+    expect(vm.loading, '旧 finally 不得提前关掉新刷新的 loading').toBe(false)
+  })
+})
