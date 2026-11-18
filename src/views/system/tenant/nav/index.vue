@@ -214,6 +214,7 @@ import type { ComponentInternalInstance } from 'vue'
 import { checkPermi } from '@/utils/permission'
 import { confirmAction } from '@/utils/confirm'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { validateForm } from '@/utils/formValidate'
 import { httpStatusOf } from '@/utils/requestError'
 import useUserStore from '@/store/modules/user'
@@ -290,7 +291,14 @@ function parentLabel(parentId: number): string {
   return parent?.refMenuName || `#${parentId}`
 }
 
+/** 取数守卫（b198）：平台代管下拉切换目标租户时，身份变了必须作废在飞请求。
+ *  loadAll 同时被 @change / 重试 / 刷新 / 保存后回调触发；慢网下先发的 A 租户响应后到
+ *  会覆盖表格，而下拉已是 B，用户点 A 行编辑却以 B 身份提交 A 的主键 ⇒ 跨租户写错对象。
+ *  begin() 放在最前（含早退之前）：清空选择(canLoad=false)时也要作废在飞请求。 */
+const loadGuard = createLatestGuard()
+
 async function loadAll() {
+  const ticket = loadGuard.begin()
   if (!hasNavPermi) {
     blocked.value = true
     blockedTip.value = t('tenantNav.disabledTip')
@@ -303,11 +311,13 @@ async function loadAll() {
       listTenantNav(targetTenantId.value),
       tenantNavOptions(targetTenantId.value)
     ])
+    if (!loadGuard.isCurrent(ticket)) return
     rows.value = listRes.data ?? []
     menuOptions.value = optRes.data ?? []
     blocked.value = false
     loadFailed.value = false
   } catch (e) {
+    if (!loadGuard.isCurrent(ticket)) return
     // b140：这里此前把**任何**失败都折算成"能力位未开启"。403 才是被管理性关闭；
     // 网络抖动、5xx、后端 bug 一律显示"请联系平台管理员开启"，等于界面在撒谎——
     // 用户会去提工单要求开启一个本来已经开启的功能（AGENTS 前言 ⑨：错误提示会被
@@ -321,7 +331,7 @@ async function loadAll() {
       loadFailed.value = true
     }
   } finally {
-    loading.value = false
+    if (loadGuard.isCurrent(ticket)) loading.value = false
   }
 }
 

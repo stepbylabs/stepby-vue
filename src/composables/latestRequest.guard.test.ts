@@ -430,6 +430,10 @@ const { dataList, listRequestId } = useCrudTable<Row>({ listApi })
   // 并逐**函数**判而不是"文件里出现过一次"（b134(c)/b140(d) 实测：存在一次 ≠ 每个入口都有）。
   const WIRED_TARGETS: Array<{ rel: string; fns: string[] }> = [
     { rel: 'views/system/tenant/index.vue', fns: ['openEdit'] },
+    // b198：平台代管「自建导航」页的目标租户下拉切换会另起取数链（loadAll 不在规则 A
+    // 的 getList 派生面上）。旧响应后到会覆盖表格，用户点 A 行却以当前下拉 B 的身份
+    // 提交 A 的主键 ⇒ 跨租户写错对象。纳入承诺面，逐落地块判票 + 差异法活性钉住。
+    { rel: 'views/system/tenant/nav/index.vue', fns: ['loadAll'] },
     { rel: 'views/system/scimGroup/index.vue', fns: ['openEdit'] },
     // b187：角色页「修改」与「分配数据权限」两枚弹窗共用 form，都在异步取数后才开框，
     // 落地写 roleId/菜单勾选/部门勾选（写侧事故面）；此前只登记了字段权限，这两处
