@@ -96,7 +96,14 @@ import { assertFreshServedApp } from './build-freshness.mjs'
 import { createCaptureHub, markClickLanded } from './capture-kit.mjs'
 import { loadConsoleAllowlist, matchEntry, matchEveryUrl } from './console-allowlist.mjs'
 import { noteEnvironmentAbort } from './e2e-env-abort.mjs'
-import { PAGE_STATE_PROBE, judgePageLoaded, pollToSettle, probeErrorPage, spaNavigateTo } from './page-state.mjs'
+import {
+  PAGE_STATE_PROBE,
+  judgePageLoaded,
+  pollToSettle,
+  probeErrorPage,
+  spaNavigateTo,
+  searchRenders
+} from './page-state.mjs'
 import {
   readCaptchaCodeFromRedis,
   capturePageCaptcha,
@@ -539,13 +546,20 @@ async function verifySearchWorks(page, { term, col, listHint, searchBtn = 'butto
     const deadline = Date.now() + 8000
     while (!watch.requested && Date.now() < deadline) await sleep(120)
 
+    // b195：响应体 json() 是异步解析的——先给 serverRows 落地留窗口，避免"解析还没完成
+    // 就按 -1 判不可对账"引入竞态假失败。与 verifyListRows 的同名窗口同口径。
+    const bodyDeadline = Math.min(deadline, Date.now() + 1500)
+    while (watch.serverRows < 0 && Date.now() < bodyDeadline) await sleep(100)
+
     // 关键：等 **DOM 行数 == 本次响应 rows 长度**，而不是"有行就算落定"。
     // 实证：搜 admin 后端只返回 1 行，但 `settled` 在搜索前的 2 行陈旧 DOM 上就为真，
     // 于是读到的还是旧 2 行 ⇒ "命中 1/2 行"被误判成缺陷。这里改成与响应体对账。
     let state = await readListState(page)
     const settleDeadline = Date.now() + 10000
     while (Date.now() < settleDeadline) {
-      if (watch.serverRows >= 0 ? state.rows === watch.serverRows : state.settled) break
+      // b195：serverRows<0（不可对账）时不再用 state.settled 兜底提前 break——
+      // 让它等满窗口，renders 由 searchRenders 判 false（fail-closed）。
+      if (watch.serverRows >= 0 && state.rows === watch.serverRows) break
       await sleep(200)
       state = await readListState(page)
     }
@@ -568,14 +582,16 @@ async function verifySearchWorks(page, { term, col, listHint, searchBtn = 'butto
     const allMatch = hit.total > 0 && hit.matched === hit.total
     const notWidened = state.rows <= before
     // DOM 渲染行数必须等于本次响应**自己的** rows 长度（serverRows 由该响应体解析得到）。
-    // 这是"接口返回 N 行、页面却渲染 M 行"这类真实缺陷的唯一可靠判据——
-    // 只看 state.settled（有行即真）会被搜索前的陈旧 DOM 骗过。
-    const renders = watch.serverRows < 0 ? state.settled : state.rows === watch.serverRows
+    // b195：判据收口到 searchRenders 单一实现——serverRows<0（响应体没解析出行数）=不可对账
+    // ⇒ false（fail-closed），不再退回 state.settled（会被搜索前的陈旧 DOM 骗过）。
+    const renders = searchRenders(watch.serverRows, state.rows)
     const pass = clicked && watch.requested && watch.status < 400 && renders && allMatch && notWidened
 
     let why = ''
     if (!watch.requested) why = '点击搜索后本页 list 接口未被调用（搜索未接线或点到了别的按钮）'
     else if (watch.status >= 400) why = `list 请求返回 ${watch.status}`
+    else if (watch.serverRows < 0)
+      why = `响应体未解析出 rows 行数（serverRows=-1），无法对账渲染行数——搜索断言不可判定（empty=${state.emptyBlock} errToast=${state.errorToast}）`
     else if (!renders)
       why = `渲染行数与响应不符（DOM ${state.rows} 行 vs 响应 ${watch.serverRows} 行，empty=${state.emptyBlock} errToast=${state.errorToast}）`
     else if (state.rows === 0) why = '按首行真实值搜索却 0 命中（列序错位或后端 LIKE 失效）'
@@ -769,13 +785,14 @@ async function verifyListLoaded(page, { listHint, trigger, activate, minRows = 0
 
     let state = await scopedState()
     while (Date.now() < deadline) {
-      const consistent = watch.serverRows < 0 ? state.settled : state.settled && state.rows === watch.serverRows
+      // b195：serverRows<0（不可对账）不再用 settled 兜底提前 break（fail-open）
+      const consistent = state.settled && searchRenders(watch.serverRows, state.rows)
       if (consistent && state.rows >= minRows) break
       state = await scopedState()
       await sleep(250)
     }
 
-    const renders = watch.serverRows < 0 ? state.settled : state.rows === watch.serverRows
+    const renders = searchRenders(watch.serverRows, state.rows)
     const enough = state.rows >= minRows
     const pass = watch.requested && watch.status < 400 && state.settled && renders && enough
 
@@ -786,6 +803,7 @@ async function verifyListLoaded(page, { listHint, trigger, activate, minRows = 0
       why =
         `表格未落定（table=${state.hasTable} rows=${state.rows} empty=${state.emptyBlock} errToast=${state.errorToast}）` +
         (state.evalError ? ` ⟵ 断言工具异常，非产品问题：${state.evalError}` : '')
+    else if (watch.serverRows < 0) why = `响应体未解析出 rows 行数（serverRows=-1），无法对账渲染行数（fail-closed）`
     else if (!renders) why = `DOM 与响应不一致：响应 ${watch.serverRows} 行 → DOM ${state.rows} 行`
     else if (!enough) why = `业务上应 ≥${minRows} 行，实际 ${state.rows} 行`
     return {

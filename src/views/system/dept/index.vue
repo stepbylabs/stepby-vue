@@ -190,6 +190,7 @@
 
 <script setup lang="ts" name="Dept">
 import { useMobileFilter } from '@/composables/useMobileFilter'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { resetQueryDefaults, useCrudTable, type CrudPageQuery } from '@/composables/useCrudTable'
 import {
   listDept,
@@ -303,18 +304,33 @@ const { isExpandAll, refreshTable, toggleExpandAll, recordOriginalOrders, sortLo
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
 
-/** 加载部门树下拉选项（返回是否加载成功：失败时不得打开表单，b134） */
+// b195：详情身份守卫（与 menu b188 同构）。dept 走 useCrudTable 的 crudHandleUpdate，
+// 但其内部 detailGuard.begin() 被本页的 `await loadDeptOptions(...)` 推迟到树加载完成之后，
+// 取票顺序变成"树到达顺序"而非"点击顺序"：先点 A（树慢）再点 B（树快）时，B 先取票，
+// 随后 A 的树返回再取票并作废 B ⇒ 最终表单写入 A 的部门（含 deptId），保存即改错对象。
+// 修法：页面级在第一个 await **之前**同步取票，await 后只在仍是最新一票时才打开表单；
+// 树只作下拉选项，不参与"看的是哪条详情"的身份判定。
+// 保留 menu 同构的 `loadDeptOptions(): Promise<boolean>` 形状——b134（上级树失败不得开表单）
+// 与 b133（catch 清空授权数据必须 return false 由调用方闸住）两把静态锁都按该形状取判据，
+// 内联 `.then/.catch` 会让它们恒绿（形状不在刀口上），因此不得为竞态改写这条公共形状。
+const detailGuard = createLatestGuard()
+
+/**
+ * 加载部门树下拉选项（返回是否加载成功：失败时不得打开表单，b134/b133）。
+ *
+ * b195：不在本函数里写 `deptOptions`——树的落地属于"看的是哪条详情"的身份判定，
+ * 必须等调用方的 detailGuard 判票之后再写，否则先点 A（树慢）后点 B（树快）时，
+ * A 的旧树迟到会覆盖 B 弹窗里的下拉选项。树暂存 `pendingTree`，由调用方在判票块内落地。
+ */
+let pendingTree: SysDept[] = []
 function loadDeptOptions(excludeId?: number): Promise<boolean> {
   const req = excludeId ? listDeptExcludeChild(excludeId) : listDept()
   return req
     .then((response) => {
-      deptOptions.value = handleTree(response.data!, 'deptId')
+      pendingTree = handleTree(response.data!, 'deptId')
       return true
     })
-    .catch(() => {
-      deptOptions.value = []
-      return false
-    })
+    .catch(() => false)
 }
 
 /** 搜索按钮操作（树形无分页，直接刷新） */
@@ -333,11 +349,17 @@ function resetQuery() {
 
 /** 新增按钮操作（可指定父部门） */
 async function handleAdd(row?: SysDept) {
-  // b134：上级树失败时表单里的 parentId 只能落到默认值 ⇒ 保存会把部门建到错误层级
+  // b195：取票在第一个 await 之前同步完成（点击序），树只填下拉、落地判票；
+  // 保留 b134 的 `if (!(await loadDeptOptions()))` 闸住"树失败不开表单"。
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
   if (!(await loadDeptOptions())) {
+    if (!detailGuard.isCurrent(ticket)) return
     modal.msgError(t('dept.tip.parentTreeLoadFailed'))
     return
   }
+  if (!detailGuard.isCurrent(ticket)) return
+  deptOptions.value = pendingTree
   crudHandleAdd()
   if (row !== undefined) {
     form.value.parentId = row.deptId
@@ -346,10 +368,16 @@ async function handleAdd(row?: SysDept) {
 
 /** 修改按钮操作（编辑时下拉排除自身子树） */
 async function handleUpdate(row: SysDept) {
+  // b188/b195：取票必须在第一个 await 之前——票序=点击序，旧树迟到不覆盖新票。
+  detailGuard.invalidate()
+  const ticket = detailGuard.begin()
   if (!(await loadDeptOptions(row.deptId!))) {
+    if (!detailGuard.isCurrent(ticket)) return
     modal.msgError(t('dept.tip.parentTreeLoadFailed'))
     return
   }
+  if (!detailGuard.isCurrent(ticket)) return
+  deptOptions.value = pendingTree
   crudHandleUpdate(row)
 }
 

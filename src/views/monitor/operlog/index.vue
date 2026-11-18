@@ -476,6 +476,7 @@ import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useColumnPreferences } from '@/composables/useColumnPreferences'
 import { useTableColumns } from '@/composables/useTableColumns'
+import { createLatestGuard } from '@/composables/latestRequest'
 import type { TableColumnDef } from '@/utils/userPrefs'
 import type { TableShowColumns } from '@/types/api/common'
 import type { SysOperLog, OperlogQueryParams } from '@/types/api/monitor/operlog'
@@ -830,18 +831,23 @@ const archiveVisible = ref(false)
 const archiveRows = ref<LogArchiveAnchor[]>([])
 const archiveTotal = ref(0)
 const archivePage = ref(1)
+/** 归档锚点列表守卫：弹窗内快速翻页时只让最后一次请求的结局生效（b119 同款手写页写法） */
+const archiveGuard = createLatestGuard()
 
 function loadArchiveList() {
+  const ticket = archiveGuard.begin()
   archiveLoading.value = true
   listArchiveAnchors({ pageNum: archivePage.value, pageSize: 20 })
     .then((res) => {
+      // 旧响应后到不得覆盖新页数据、也不得重新打开/改写弹窗
+      if (!archiveGuard.isCurrent(ticket)) return
       archiveRows.value = res.rows ?? []
       archiveTotal.value = res.total ?? 0
       archiveVisible.value = true
     })
     .catch(() => {})
     .finally(() => {
-      archiveLoading.value = false
+      if (archiveGuard.isCurrent(ticket)) archiveLoading.value = false
     })
 }
 

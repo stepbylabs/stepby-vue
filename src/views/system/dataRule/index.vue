@@ -144,6 +144,7 @@ import { ElMessage } from 'element-plus'
 import request from '@/utils/request'
 import { confirmAction } from '@/utils/confirm'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { isBoolean, writeReactiveField } from '@/utils/epModel'
 
@@ -174,6 +175,8 @@ const loadError = ref(false)
 const page = ref(1)
 const size = 20
 const total = ref(0)
+/** 列表请求守卫：连点翻页/重试时只让最后一次请求的结局生效（b119 同款手写页写法） */
+const loadGuard = createLatestGuard()
 const ops = ['eq', 'ne', 'like', 'gt', 'lt', 'ge', 'le', 'in']
 const valueTypes = ['fixed', 'current_user', 'current_dept', 'current_dept_children', 'current_tenant']
 const roles = ref<RoleOption[]>([])
@@ -201,6 +204,7 @@ const { beforeClose, cancel } = useDialogDirtyGuard(dialogVisible, form)
 
 async function load(p?: number) {
   if (p) page.value = p
+  const ticket = loadGuard.begin()
   loading.value = true
   loadError.value = false
   try {
@@ -209,19 +213,26 @@ async function load(p?: number) {
       method: 'get',
       params: { page: page.value, size }
     })) as unknown as { rows?: DataRuleRow[]; total?: number }
+    // 旧响应后到不得覆盖新页数据（票在第一个 await 之前取，落地处逐一判）
+    if (!loadGuard.isCurrent(ticket)) return
     rows.value = res.rows ?? []
     total.value = res.total ?? 0
-    // 删掉末页最后一条后回到上一页（与 useCrudTable 页面同口径）：只有"有数据但本页为空"才回退
-    const nextPage = pageAfterEmptyResult(page.value, rows.value.length, total.value)
+    // 删掉末页最后一条后回到上一页（与 useCrudTable 页面同口径）：只有"有数据但本页为空"才回退。
+    // b132：传 size ⇒ 一次性收敛到末页，避免深链大页码逐页 -1 连发上千请求。
+    const nextPage = pageAfterEmptyResult(page.value, rows.value.length, total.value, size)
     if (nextPage !== page.value) {
+      if (!loadGuard.isCurrent(ticket)) return
       page.value = nextPage
+      // 递归会自己 begin() 拿新票；外层票随之作废，旧链不再落地（含 finally 的 loading）
       await load()
+      return
     }
   } catch (e) {
+    if (!loadGuard.isCurrent(ticket)) return
     loadError.value = true
     if (import.meta.env.DEV) console.error('[dataRule] load failed:', e)
   } finally {
-    loading.value = false
+    if (loadGuard.isCurrent(ticket)) loading.value = false
   }
 }
 

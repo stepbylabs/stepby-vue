@@ -45,7 +45,8 @@ import {
   isMountedSettled,
   unmountedDetail,
   spaNavigateTo,
-  spaMarkedInstanceReused
+  spaMarkedInstanceReused,
+  searchRenders
 } from './page-state.mjs'
 
 /** 外壳选择器（**拼出来**：写全的话"消费者不得自带选择器"那条反查会匹配到自己这一行，㉔/㊴②） */
@@ -1272,6 +1273,37 @@ spaChecks++
     failures.push('testFeature160 里另写了一份 spaTo 实现 ⇒ 唯一实现失去消费者')
 }
 
+// ---- b195：searchRenders（搜索行数对账，fail-closed）双向 + 两消费点接线反查 ----
+// 坏法不是抛错而是 fail-open：serverRows=-1（响应体没解析出行数）时退回 settled，
+// 搜索前的陈旧 DOM 让断言假绿。这组用合成输入钉"不可对账必须 false"。
+let renderChecks = 0
+const expectRender = (name, got, want) => {
+  renderChecks++
+  if (got !== want) failures.push(`searchRenders：${name} 期望 ${want} 实得 ${got}`)
+}
+expectRender('精确对账：响应 1 行 / DOM 1 行 ⇒ true', searchRenders(1, 1), true)
+expectRender('不一致：响应 1 行 / DOM 2 行 ⇒ false', searchRenders(1, 2), false)
+expectRender('合法空表：响应 0 行 / DOM 0 行 ⇒ true', searchRenders(0, 0), true)
+expectRender('不可对账：serverRows=-1 / DOM 3 行 ⇒ false（fail-closed）', searchRenders(-1, 3), false)
+expectRender('不可对账：serverRows=-1 / DOM 0 行 ⇒ false', searchRenders(-1, 0), false)
+expectRender('损坏输入：serverRows=NaN ⇒ false', searchRenders(NaN, 1), false)
+expectRender('损坏输入：serverRows=非数值 ⇒ false', searchRenders('1', 1), false)
+// 接线反查：deep-e2e 两个消费点必须真的调用这一份实现，且 fail-open 三元形状不得回流。
+{
+  const HERE = path.dirname(fileURLToPath(import.meta.url))
+  const de = fs.readFileSync(path.join(HERE, 'deep-e2e.mjs'), 'utf8')
+  const calls = de
+    .split(/\r?\n/)
+    .filter((l) => !LINE_COMMENT_RE.test(l))
+    .reduce((n, l) => n + (l.split('searchRenders(').length - 1), 0)
+  // 一次 import 不算；两个消费点各一次 ⇒ 至少 2 次真实调用
+  renderChecks++
+  if (calls < 2) failures.push(`searchRenders 在 deep-e2e 的真实调用仅 ${calls} 处（应为 ≥2：两消费点）`)
+  renderChecks++
+  if (/serverRows\s*<\s*0\s*\?\s*state\.settled/.test(de) || /serverRows\s*<\s*0\s*\?\s*.*settled/.test(de))
+    failures.push('deep-e2e 仍有 serverRows<0 ? …settled 的 fail-open 形状回流')
+}
+
 if (failures.length > 0) {
   console.error('SYNTH_FAIL:')
   for (const f of failures) console.error(`  · ${f}`)
@@ -1291,7 +1323,8 @@ const TOTAL =
   copySpecChecks +
   wiringChecks +
   mountChecks +
-  spaChecks
+  spaChecks +
+  renderChecks
 console.log(
   `SYNTH_OK: 确定态判据 ${cases.length} 条双向（${cases.filter((c) => c.want).length} 绿 / ${cases.filter((c) => !c.want).length} 红）` +
     ` + 失败原因点名 ${pinChecks.length} 条 + 探针字段同源 ${probeFieldChecks} 条` +
@@ -1304,5 +1337,6 @@ console.log(
     ` + SPA 切页 ${navCases.length} 条双向（${navCases.filter((c) => c.want).length} 绿 / ${navCases.filter((c) => c.want === false).length} 红 / ${navCases.filter((c) => c.wantThrow).length} 必抛）` +
     ` + 实例复用读数 ${reuseCases.length} 条双向（${reuseCases.filter((c) => c.want.settled).length} 绿 / ${reuseCases.filter((c) => !c.want.settled).length} 红）` +
     ` + 两消费点函数体接线、两套件内联复刻反查与正控 = 本组 ${spaChecks} 条` +
+    ` + 搜索行数对账 ${renderChecks} 条（fail-closed 不可对账必 false + 两消费点接线反查）` +
     ` = 合计 ${TOTAL} 条`
 )

@@ -455,6 +455,13 @@ const { dataList, listRequestId } = useCrudTable<Row>({ listApi })
     // 主键/角色/岗位/任务目标（写侧事故面），且 open 在 .then 里才置位——弹窗未开时表格
     // 仍可点击，连点两行必然并发。此前不在任何承诺面/派生面内，守卫恒绿（白名单盲区）。
     { rel: 'views/system/menu/index.vue', fns: ['handleUpdate'] },
+    // b195：dept 的「修改/新增」确有同类竞态（树加载后才进 crudHandleUpdate/Add），
+    // 但它把详情 GET 委托给 useCrudTable——**落地判票在 useCrudTable 内部**（本文件规则 D
+    // 的承诺面只覆盖"页面自己在 .then 里写 form.value"的站点），页面级 detailGuard 只决定
+    // "哪一次点击的树可以落地"。把它塞进 WIRED_TARGETS 会逼页面把树写进 .then 代码块，
+    // 反而与 b134 的 `if (!(await loadDeptOptions()))` 闸、b133 的 return-false 收口冲突
+    // （实测两把静态锁转红）。故 dept 的竞态由 `deptRace.test.ts` 行为测试覆盖（可证伪），
+    // 不在此重复一个形状不匹配的静态承诺站点。
     { rel: 'views/system/user/index.vue', fns: ['handleUpdate'] },
     { rel: 'views/monitor/job/index.vue', fns: ['handleUpdate'] },
     // b183 新接：同族写侧/展示侧事故面——限流配置与字典数据的「修改」落地写主键

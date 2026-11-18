@@ -120,6 +120,7 @@ import { onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getJobLogStats } from '@/api/monitor/jobLog'
 import type { JobLogStats, JobStatsDaily } from '@/types'
+import { createLatestGuard } from '@/composables/latestRequest'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import echarts, { type ECharts, type EChartsOption } from '@/utils/echarts'
 
@@ -132,6 +133,8 @@ const days = ref(7)
 const stats = ref<JobLogStats | null>(null)
 const trendRef = useTemplateRef<HTMLDivElement>('trendRef')
 let trendChart: ECharts | null = null
+/** 取数守卫（b195）：切换 days / 手动刷新会并发触发 load，只让最后一次的结局落地 */
+const loadGuard = createLatestGuard()
 
 function formatMs(ms: number): string {
   if (ms >= 1000) return `${(ms / 1000).toFixed(1)}s`
@@ -139,9 +142,13 @@ function formatMs(ms: number): string {
 }
 
 async function load() {
+  // b195：票据在第一个 await 之前同步取（点击/切换序），每个落地处都判票——
+  // 先发（旧 days）的响应后到时不得覆盖新 day 的统计、错误态与 loading。
+  const ticket = loadGuard.begin()
   loading.value = true
   try {
     const res = await getJobLogStats(days.value)
+    if (!loadGuard.isCurrent(ticket)) return
     // 后端 200 但载荷为空同样算"没读到"——把 null 直接交给 `v-if="stats"` 就是那条
     // 无限骨架屏的第二条入口（b133 规则②：默认值/空值不得冒充用户的真实状态）
     if (!res.data) {
@@ -151,12 +158,13 @@ async function load() {
     stats.value = res.data
     loadError.value = false
   } catch (e) {
+    if (!loadGuard.isCurrent(ticket)) return
     if (import.meta.env.DEV) console.error('[jobStats] load failed:', e)
     // 刷新失败时**保留旧统计**（上面那条失败条说明它不是最新时刻），
     // 只有从未成功时才没有可渲染的内容（b109 的同一条分岔）
     loadError.value = true
   } finally {
-    loading.value = false
+    if (loadGuard.isCurrent(ticket)) loading.value = false
   }
 }
 

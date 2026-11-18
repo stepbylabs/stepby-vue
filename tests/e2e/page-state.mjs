@@ -612,3 +612,20 @@ export async function spaMarkedInstanceReused(page, { path, markKey, markValue, 
   }
   return last
 }
+
+/**
+ * 搜索结果"DOM 行数 == 本次响应自己的 rows 长度"判据（b195，fail-closed 收口）。
+ *
+ * serverRows 由**本次响应体**解析得到（不是共享接口的 latest total，那是别的请求的结果）。
+ * - `serverRows >= 0`：真值对账，DOM 行数必须精确相等；
+ * - `serverRows < 0`：响应体没能解析出行数（非 JSON / 流式 / 压缩 / 形状不符）⇒ **不可对账**，
+ *   返回 false（fail-closed）。旧实现退回 `state.settled`（"有行即落定"），会被搜索前的陈旧
+ *   DOM 骗过——那正是这条判据注释自己记录的缺陷形态。
+ *
+ * 合法空表走 `rows=[] ⇒ serverRows=0 ⇒ domRows===0` 通过；不要把"真返回空"与"没解析到"
+ * 混成同一档 settled 兜底。调用方须先给响应体异步解析留出窗口，避免解析未完成时误判不可对账。
+ */
+export function searchRenders(serverRows, domRows) {
+  if (typeof serverRows !== 'number' || serverRows < 0 || !Number.isFinite(serverRows)) return false
+  return domRows === serverRows
+}
