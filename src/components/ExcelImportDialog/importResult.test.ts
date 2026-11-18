@@ -1,0 +1,125 @@
+/**
+ * ExcelImportDialog 导入结局接线回归锁（b201）。
+ *
+ * 立项缺口：部分成功（后端已把成功行写入事务、只把校验失败行列进 errorList）时，
+ * 旧实现把 emit('success') 卡在 `errorList.length === 0` 分支内 ⇒ 父组件 getList() 不执行，
+ * 用户眼前列表不出现刚导入成功的数据，界面与库不一致（写侧结局与刷新订阅者接线缺失）。
+ *
+ * 这两条测试是可证伪的：把 emit('success') 移回全成功分支内，第一条立刻变红。
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { nextTick } from 'vue'
+import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+
+vi.mock('@/composables/useDialogDirtyGuard', () => ({
+  useDialogDirtyGuard: () => ({ beforeClose: vi.fn(), cancel: vi.fn() })
+}))
+vi.mock('@/utils/request', () => ({ download: vi.fn() }))
+vi.mock('@/utils/uploadRequest', () => ({ uploadViaRequest: vi.fn() }))
+vi.mock('@/plugins/modal', () => ({ default: { msgError: vi.fn() } }))
+
+import ExcelImportDialog from './index.vue'
+
+const i18n = createI18n({
+  legacy: false,
+  locale: 'zh',
+  messages: {
+    zh: {
+      excelImport: {
+        dragText: 'drag',
+        clickUpload: 'click',
+        tip: 'tip',
+        downloadTemplate: 'template',
+        confirm: 'ok',
+        cancel: 'cancel',
+        title: 'import',
+        updateSupportLabel: 'update',
+        importResult: 'result',
+        fileTypeError: 'fileType',
+        successCount: '成功 {success}，失败 {error}',
+        retryWithUpdateHint: '成功的记录已入库，重试请勾选覆盖更新',
+        allSuccess: 'all success',
+        errorTitle: 'errors',
+        noError: 'no error',
+        column: { rowNum: '#', error: 'error' }
+      },
+      common: { failed: 'failed' }
+    }
+  }
+})
+
+const stubs = {
+  'el-dialog': { template: '<div><slot /></div>' },
+  'el-upload': { template: '<div><slot /><slot name="tip" /></div>' },
+  'el-icon': { template: '<i><slot /></i>' },
+  'upload-filled': { template: '<i />' },
+  'el-checkbox': { template: '<label><slot /></label>' },
+  'el-link': { template: '<a><slot /></a>' },
+  'el-alert': { template: '<div :title="title"><slot /></div>', props: ['title', 'type'] },
+  'el-table': { template: '<div><slot /></div>' },
+  'el-table-column': { template: '<div />' },
+  'el-button': { template: '<button><slot /></button>' }
+}
+
+function factory() {
+  return mount(ExcelImportDialog, {
+    props: { action: '/system/user/importData' },
+    global: { plugins: [i18n], stubs }
+  })
+}
+
+/** 模拟后端「部分成功」响应：2 行入库、1 行校验失败 */
+function partialResponse() {
+  return {
+    code: 200,
+    msg: 'ok',
+    data: { success: 2, errorList: [{ rowNum: 3, error: '用户名已存在' }] }
+  }
+}
+
+describe('ExcelImportDialog 导入结局接线（b201）', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('部分成功时仍 emit(success) —— 成功行已入库，列表必须刷新', async () => {
+    const w = factory()
+    ;(w.vm as unknown as { handleSuccess: (r: unknown) => void }).handleSuccess(partialResponse())
+    await nextTick()
+    const emitted = w.emitted('success')
+    expect(emitted, '部分成功必须通知父组件刷新（旧实现这里为 undefined，即缺陷）').toBeTruthy()
+    expect(emitted).toHaveLength(1)
+  })
+
+  it('部分成功时对话框保持打开并给出「勾选覆盖更新」引导', async () => {
+    const w = factory()
+    ;(w.vm as unknown as { handleSuccess: (r: unknown) => void }).handleSuccess(partialResponse())
+    await nextTick()
+    // 失败明细行存在 ⇒ 对话框不自动关闭（visible 仍为 true，由父组件 v-model 控制）
+    // el-alert 的 title 经 attribute 传递（stub 渲染为 :title），故查 html 而非 text
+    expect(w.html()).toContain('成功的记录已入库')
+    // resultMessage 也是 el-alert 的 title，成功计数如实呈现
+    expect(w.html()).toContain('成功 2')
+  })
+
+  it('全部成功时 emit(success) 恰好一次（防重复刷新回归）', async () => {
+    const w = factory()
+    ;(w.vm as unknown as { handleSuccess: (r: unknown) => void }).handleSuccess({
+      code: 200,
+      msg: 'ok',
+      data: { success: 5, errorList: [] }
+    })
+    await nextTick()
+    expect(w.emitted('success')).toHaveLength(1)
+  })
+
+  it('零成功全失败时不 emit(success)（无数据变更就不刷新）', async () => {
+    const w = factory()
+    ;(w.vm as unknown as { handleSuccess: (r: unknown) => void }).handleSuccess({
+      code: 200,
+      msg: 'ok',
+      data: { success: 0, errorList: [{ rowNum: 1, error: 'x' }] }
+    })
+    await nextTick()
+    expect(w.emitted('success')).toBeUndefined()
+  })
+})

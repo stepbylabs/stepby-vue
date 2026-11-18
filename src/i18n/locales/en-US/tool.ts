@@ -291,6 +291,8 @@ export default {
     importResult: 'Import Result',
     fileTypeError: 'Please select a file with "xls" or "xlsx" extension.',
     successCount: '{success} imported, {error} failed validation',
+    retryWithUpdateHint:
+      'Successful rows are saved. Check "Whether to update existing data" when re-uploading after fixing the failed rows, otherwise they will be reported as already existing.',
     allSuccess: 'All data imported successfully',
     errorTitle: 'Validation errors',
     noError: 'All data passed validation',

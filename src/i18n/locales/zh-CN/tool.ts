@@ -292,6 +292,7 @@ export default {
     importResult: '导入结果',
     fileTypeError: '请选择后缀为 "xls"或"xlsx"的文件。',
     successCount: '成功导入 {success} 个，校验失败 {error} 行',
+    retryWithUpdateHint: '成功的记录已入库。修正失败行后重传时请勾选「是否更新已经存在的数据」，否则会提示已存在。',
     allSuccess: '全部导入成功',
     errorTitle: '校验失败明细',
     noError: '所有数据均校验通过',

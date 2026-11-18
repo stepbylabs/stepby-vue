@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <el-dialog
     :title="displayTitle"
     v-model="visible"
@@ -51,6 +51,16 @@
         class="mt-3"
         :type="errorList.length ? 'warning' : 'success'"
         :title="resultMessage"
+        :closable="false"
+        show-icon
+      />
+      <!-- b201：部分成功时成功行已入库，修正失败行后重传同一文件会撞「用户名已存在」；
+           提示用户勾选覆盖更新，否则默认关闭态下无法完成「修正重传」闭环。 -->
+      <el-alert
+        v-if="successCount > 0 && errorList.length > 0"
+        class="mt-2"
+        type="info"
+        :title="t('excelImport.retryWithUpdateHint')"
         :closable="false"
         show-icon
       />
@@ -200,7 +210,12 @@ const handleFileRemove = (_file: UploadFile) => {
 /**
  * 上传成功：解析后端 AjaxResult，提取成功数 + 校验失败明细。
  * - 存在失败行时保留对话框并回显错误表，供用户修正后重试
- * - 全部成功时给出提示并触发 success 事件（父组件刷新数据）
+ * - 全部成功时给出提示并关闭对话框
+ *
+ * b201：「有成功行 = 后端数据已变 = 必须刷新订阅者」——success 事件不再被
+ * `errorList.length === 0` 卡住。此前部分成功（后端已把成功行写入事务）时列表不刷新，
+ * 用户眼前看不到刚导入的数据，界面与库不一致（写侧结局与刷新语义接线缺失）。
+ * 弹成功框 + 关闭仍只在全成功分支；部分成功时对话框保持打开供修正失败行。
  */
 function handleSuccess(response: AjaxResult & { data?: ImportResultData }) {
   isUploading.value = false
@@ -211,8 +226,9 @@ function handleSuccess(response: AjaxResult & { data?: ImportResultData }) {
     const msg = response?.msg || t('excelImport.allSuccess') + '（' + successCount.value + '）'
     visible.value = false
     ElMessageBox.alert(msg, t('excelImport.importResult'))
-    emit('success')
   }
+  // b201：只要后端确认写入了成功行，就通知父组件刷新——与是否关闭对话框解耦。
+  if (successCount.value > 0) emit('success')
 }
 
 /**

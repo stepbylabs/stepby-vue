@@ -324,4 +324,35 @@ describe('components/CommandPalette', () => {
     await w.find('.command-palette-mask').trigger('click')
     expect(w.emitted('update:visible')?.at(-1)).toEqual([false])
   })
+
+  // b201：读屏可感知性回归锁。旧实现 role=option 无 listbox 父级、无 id，输入框无
+  // combobox/aria-activedescendant ⇒ 方向键只改视觉高亮，读屏用户零播报、实质不可用。
+  it('a11y：combobox/listbox 完整且 aria-activedescendant 随方向键指向存在的选项', async () => {
+    const w = factory()
+    await nextTick()
+    const input = w.find('input')
+    // ① 输入框是 combobox，并声明受控 listbox
+    expect(input.attributes('role')).toBe('combobox')
+    expect(input.attributes('aria-expanded')).toBe('true')
+    const controls = input.attributes('aria-controls')
+    expect(controls).toBeTruthy()
+    // ② listbox 容器存在且 id 与 aria-controls 对得上
+    const listbox = w.find(`[role="listbox"]`)
+    expect(listbox.exists()).toBe(true)
+    expect(listbox.attributes('id')).toBe(controls)
+    // ③ 每个 option 有唯一 id
+    const options = w.findAll('[role="option"]')
+    expect(options.length).toBeGreaterThan(0)
+    const ids = options.map((o) => o.attributes('id'))
+    expect(ids.every((id) => !!id)).toBe(true)
+    expect(new Set(ids).size).toBe(ids.length)
+    // ④ activedescendant 初始指向第 0 项；按 ↓ 后指向第 1 项，且始终指向真实存在的 id
+    const first = input.attributes('aria-activedescendant')
+    expect(first).toBe(ids[0])
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    await nextTick()
+    const second = w.find('input').attributes('aria-activedescendant')
+    expect(second).toBe(ids[1])
+    expect(ids).toContain(second)
+  })
 })

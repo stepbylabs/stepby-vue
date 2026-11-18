@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <teleport to="body">
     <transition name="palette-fade">
       <div
@@ -21,6 +21,11 @@
               ref="inputRef"
               v-model="query"
               type="text"
+              role="combobox"
+              :aria-expanded="filteredCommands.length > 0"
+              :aria-controls="listboxId"
+              :aria-activedescendant="activeId"
+              :autocomplete="'off'"
               :placeholder="t('commandPalette.placeholder')"
               class="palette-input"
               @keydown="handleKeydown"
@@ -30,12 +35,15 @@
           <TransitionGroup
             name="list"
             tag="div"
+            :id="listboxId"
+            role="listbox"
             class="palette-list flex-1 overflow-y-auto p-1.5"
             v-if="filteredCommands.length > 0"
           >
             <div
               v-for="(cmd, idx) in filteredCommands"
               :key="cmd.id"
+              :id="optionId(idx)"
               class="palette-item"
               :class="{ active: idx === activeIndex }"
               :tabindex="idx === activeIndex ? 0 : -1"
@@ -166,6 +174,16 @@ const userStore = useUserStore()
 
 const query = ref('')
 const activeIndex = ref(0)
+// b201：combobox/listbox ARIA 模式的稳定 id。读屏软件靠 aria-activedescendant 把
+// 「当前高亮选项」播报给用户——没有它，方向键只改视觉高亮，读屏用户完全无感知。
+const listboxId = 'command-palette-listbox'
+const optionId = (idx: number) => `command-palette-option-${idx}`
+// 高亮项 id 随 activeIndex 派生；无可见选项时为空（aria-activedescendant 不得指向不存在的节点）。
+const activeId = computed(() =>
+  filteredCommands.value.length > 0 && activeIndex.value >= 0 && activeIndex.value < filteredCommands.value.length
+    ? optionId(activeIndex.value)
+    : undefined
+)
 const inputRef = ref<HTMLInputElement | null>(null)
 const paletteRef = ref<HTMLElement | null>(null)
 // 记录触发元素，关闭后返回焦点
