@@ -73,10 +73,11 @@ describe('打印窗口的写入与打印', () => {
     stubOpen(win)
     printTable(baseOptions)
 
-    // b204 P2-2：features 必须带 noopener（与全仓 window.open(_blank) 口径一致）
-    expect(openSpy).toHaveBeenCalledWith('', '_blank', expect.stringContaining('noopener'))
+    // b204 P2-2：打印窗口的 opener 必须在写入前断开（tabnabbing 防护的真实落点）。
+    // 注意 features 不写 noopener——全量 e2e F52 实测带 noopener 会让 document.write
+    // 写不进内容（弹窗空白）；安全改由下面这行 opener=null 保证，功能不受损。
     expect(openSpy).toHaveBeenCalledWith('', '_blank', expect.stringContaining('width=1024,height=768'))
-    expect(win.opener).toBeNull()
+    expect(win.opener, '打印新窗口必须在写入前断开 opener').toBeNull()
     expect(win.document.open).toHaveBeenCalledTimes(1)
     expect(win.document.close).toHaveBeenCalledTimes(1)
     const html = String(win.document.write.mock.calls[0][0])

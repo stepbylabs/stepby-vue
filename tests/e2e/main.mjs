@@ -10667,8 +10667,14 @@ async function testFeature42(page) {
     const hasEnqueueFn = content.includes('function enqueue401Request')
     const hasFlushFn = content.includes('function flush401Queue')
 
-    // 检查 401 处理逻辑使用队列
-    const usesQueueIn401 = content.includes('enqueue401Request()') && content.includes('flush401Queue(')
+    // 检查 401 处理逻辑使用队列。
+    // b204-full：判据原本钉死 `enqueue401Request()`（空参字面），但 d14f88c(b186-b187)
+    // 给队列按 traceId 分片后调用变成 `enqueue401Request(traceId)` ⇒ 判据恒红（used=false），
+    // 而实现其实更严谨了。改为匹配"带任意实参的调用"：必须有 `enqueue401Request(` 后跟非闭括号
+    // 的调用点（排除函数定义 `function enqueue401Request(`），这样放宽的是"参数形状"，
+    // 不放宽"确实有调用"这一意图——删掉 403 行/499 行的调用仍会变红。
+    const callSiteRe = /(?<!function\s)enqueue401Request\((?!\s*\))/
+    const usesQueueIn401 = callSiteRe.test(content) && content.includes('flush401Queue(')
 
     const passed = hasPendingQueue && hasReloginPromise && hasTriggerFn && hasEnqueueFn && hasFlushFn && usesQueueIn401
     record(

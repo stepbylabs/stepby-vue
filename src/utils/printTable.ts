@@ -169,9 +169,12 @@ export function printTable(options: PrintTableOptions): void {
 </html>`
 
   // 在新窗口中打开
-  // b204 P2-2：noopener 必带——about:blank 虽由本站 document.write 写入、tabnabbing 风险低，
-  // 但与全仓其余 window.open(_blank) 口径一致，且避免 opener 被新页反向引用。
-  const printWindow = window.open('', '_blank', 'noopener,width=1024,height=768')
+  // b204 P2-2 教训（全量 e2e F52 抓回）：features 里**不能**写 noopener——带 noopener 时
+  // Chromium 创建的是无 opener 关系的浏览上下文，Playwright 虽能捕获 popup，但
+  // `printWindow.document.write` 写不进内容（实测弹窗行数=0、标题='' ⇒ 打印功能被破坏）。
+  // 安全诉求由下方 `printWindow.opener = null` 满足——在持有 handle 的窗口里显式断开
+  // opener，功能与安全兼得；单测 printTable.test.ts 对该行有断言钉住。
+  const printWindow = window.open('', '_blank', 'width=1024,height=768')
   if (!printWindow) {
     errorHub.report('error', 'other', i18n.global.t('printTable.printFail'))
     return
