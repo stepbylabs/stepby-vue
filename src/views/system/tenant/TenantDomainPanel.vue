@@ -194,6 +194,7 @@ import { validateForm } from '@/utils/formValidate'
 import { copyText as writeClipboard } from '@/utils/clipboard'
 import useUserStore from '@/store/modules/user'
 import { writeReactiveField } from '@/utils/epModel'
+import { createLatestGuard } from '@/composables/latestRequest'
 
 /**
  * 租户域名管理面板（平台抽屉 / 租户自助页面共用）
@@ -278,21 +279,40 @@ function verifyTagType(status?: string): 'success' | 'danger' | 'warning' {
   return 'warning'
 }
 
+/** 取数守卫（b212）：平台代管切换目标租户时，身份（props.tenantId）是取数链的隐式输入。
+ *  本面板被 domain/index.vue 的租户下拉复用、组件不重挂载：切租户后若列表不重取，
+ *  屏上仍是旧租户的域名行，而写操作（verify/setPrimary/status/delete 只按 domainId）作用在旧租户
+ *  ⇒ 跨租户写错对象。watch(props.tenantId) 负责身份变化重取，listGuard 负责慢网下旧响应不覆盖新结果。 */
+const listGuard = createLatestGuard()
+
 async function loadList() {
   if (!hasDomainPermi) return
+  const ticket = listGuard.begin()
   loading.value = true
   loadError.value = false
   try {
     // 自助模式不传 tenantId：后端按操作者所属租户强制收窄（避免越权枚举他租户域名）
     const res = await listTenantDomain(isPlatformMode.value ? props.tenantId : undefined)
+    if (!listGuard.isCurrent(ticket)) return
     rows.value = res.data ?? []
   } catch (e) {
+    if (!listGuard.isCurrent(ticket)) return
     loadError.value = true
     if (import.meta.env.DEV) console.error('[tenantDomain] load:', e)
   } finally {
-    loading.value = false
+    if (listGuard.isCurrent(ticket)) loading.value = false
   }
 }
+
+// b212：目标租户身份变化即作废在飞请求并重取——宿主下拉切 A→B 后组件不重挂载，
+// 必须靠这条 watch 让列表跟着身份走（与 b198 tenant/nav 的姊妹页，一次补齐同类遗漏）。
+watch(
+  () => props.tenantId,
+  () => {
+    listGuard.invalidate()
+    void loadList()
+  }
+)
 
 function openAdd() {
   Object.assign(addForm, {

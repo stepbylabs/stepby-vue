@@ -478,7 +478,11 @@ const { dataList, listRequestId } = useCrudTable<Row>({ listApi })
     { rel: 'views/system/flow/index.vue', fns: ['openDetail'] },
     // b184 新接：通知中心 handleViewDetail 异步取详情后写 currentNotice + 打开弹窗
     // （行点击 / 工作台深链两条入口共用），此前不在承诺面、无守卫，连点两行显示错对象。
-    { rel: 'views/system/notice-center/index.vue', fns: ['handleViewDetail'] }
+    { rel: 'views/system/notice-center/index.vue', fns: ['handleViewDetail'] },
+    // b212：平台代管「域名管理」面板 loadList 的隐式输入是 props.tenantId（宿主下拉复用同一组件实例）。
+    // 切租户后列表不重取会让屏上停留旧租户域名，而写操作只按 domainId ⇒ 跨租户写错对象（写侧事故）。
+    // 纳入承诺面逐落地块判票，配 tenantIdentityReload.guard.test.ts 钉身份变化 watch。
+    { rel: 'views/system/tenant/TenantDomainPanel.vue', fns: ['loadList'] }
   ]
 
   /** 纯函数：单个承诺站点的判据（真实树与合成夹具共用同一份实现） */
