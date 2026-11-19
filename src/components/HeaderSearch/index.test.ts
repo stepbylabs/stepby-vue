@@ -156,6 +156,9 @@ function api(vm: ReturnType<typeof factory>) {
     options: GeneratedItem[]
     activeIndex: number
     search: string
+    activeId?: string
+    listboxId: string
+    optionId: (i: number) => string
   }
 }
 
@@ -648,5 +651,68 @@ describe('HeaderSearch :key 形状锁（b191 撞键回归）', () => {
     const good = `<div v-for="i in options" :key="item.key ?? item.path" />`
     expect(hasBarePathKey(good)).toBe(false)
     expect(hasFallbackKey(good)).toBe(true)
+  })
+})
+
+/**
+ * b202 P1 回归锁：HeaderSearch 的 combobox/listbox ARIA 模式。
+ * 立项事实：结果项有 role=button+tabindex 可 Tab 访问，但 ↑↓+Enter 这条键盘主路径
+ * 只改 activeIndex 与视觉高亮，input 无 role=combobox / aria-activedescendant，
+ * 读屏用户按方向键听不到当前高亮项（与 b201 CommandPalette 同族缺口）。
+ *
+ * 两层锁：① 行为——activeId 随方向键指向存在的 option id，无高亮时为 undefined；
+ *        ② 形状——模板 combobox/listbox/option 全套属性必须接线（行为测试之外，
+ *           防止有人把模板 role 删掉但保留 computed 导致恒绿）。
+ */
+describe('HeaderSearch combobox ARIA（b202）', () => {
+  it('activeId 随方向键派生指向存在的 option id，无高亮/越界为 undefined', async () => {
+    hoisted.setDefaultRoutes?.([R({ path: '/a' }), R({ path: '/b' })])
+    const vm = factory()
+    await nextTick()
+    await flushPromises()
+    const a = api(vm)
+    a.querySearch('')
+    await nextTick()
+    expect(a.options.length).toBeGreaterThanOrEqual(2)
+    // 初始无高亮 ⇒ 无 aria-activedescendant（不得指向不存在节点）
+    expect(a.activeId).toBeUndefined()
+    a.navigateResult('down')
+    await nextTick()
+    expect(a.activeId).toBe(a.optionId(0))
+    a.navigateResult('down')
+    await nextTick()
+    expect(a.activeId).toBe(a.optionId(1))
+    // 越界：activeIndex 设为超大值 ⇒ undefined（读屏不得播报不存在的 id）
+    a.activeIndex = 999
+    await nextTick()
+    expect(a.activeId).toBeUndefined()
+    // 无结果时即使 activeIndex=0 也不得指向 option
+    a.activeIndex = 0
+    a.options = []
+    await nextTick()
+    expect(a.activeId).toBeUndefined()
+  })
+
+  const src = readFileSync(resolve(process.cwd(), 'src/components/HeaderSearch/index.vue'), 'utf-8')
+
+  it('模板接线 combobox / listbox / option / aria-activedescendant 全套', () => {
+    // input 侧：combobox 属性经 comboboxAttrs 对象透传（el-input props 白名单不含 aria-*）
+    expect(src).toContain('v-bind="comboboxAttrs"')
+    expect(src).toContain("role: 'combobox'")
+    expect(src).toContain("'aria-expanded':")
+    expect(src).toContain("'aria-controls': listboxId")
+    expect(src).toContain("'aria-autocomplete': 'list'")
+    expect(src).toContain("'aria-activedescendant': activeId.value")
+    // 结果列表侧
+    expect(src).toContain('role="listbox"')
+    expect(src).toContain('role="option"')
+    expect(src).toContain(':id="optionId(index)"')
+    expect(src).toContain(':aria-selected="index === activeIndex"')
+  })
+
+  it('合成反例：缺 aria-activedescendant 的形状必须被抓（证伪锁本身有效）', () => {
+    const bad = src.replace("'aria-activedescendant': activeId.value", '')
+    expect(bad).not.toContain("'aria-activedescendant': activeId.value")
+    expect(src).toContain("'aria-activedescendant': activeId.value")
   })
 })

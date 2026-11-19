@@ -32,6 +32,7 @@
         :aria-label="t('headerSearch.placeholderWithData')"
         :maxlength="100"
         clearable
+        v-bind="comboboxAttrs"
         @keyup.enter="selectActiveResult"
         @keydown.up.prevent="navigateResult('up')"
         @keydown.down.prevent="navigateResult('down')"
@@ -44,11 +45,21 @@
       <div class="result-wrap">
         <el-scrollbar>
           <Transition mode="out-in" name="fade">
-            <TransitionGroup v-if="options.length > 0" name="list" tag="div" key="list">
+            <TransitionGroup
+              v-if="options.length > 0"
+              name="list"
+              tag="div"
+              key="list"
+              :id="listboxId"
+              role="listbox"
+              :aria-label="t('headerSearch.placeholderWithData')"
+            >
               <div
                 class="search-item"
                 tabindex="0"
-                role="button"
+                role="option"
+                :id="optionId(index)"
+                :aria-selected="index === activeIndex"
                 v-for="(item, index) in options"
                 :key="item.key ?? item.path"
                 :class="{ 'is-active': index === activeIndex }"
@@ -221,6 +232,27 @@ const options = ref<SearchItem[]>([])
 const searchPool = ref<SearchItem[]>([])
 const activeIndex = ref<number>(-1)
 const show = ref<boolean>(false)
+// b202：combobox/listbox ARIA 模式（与 CommandPalette b201 同口径）。方向键只改
+// activeIndex 与视觉高亮，焦点留在 input；没有 aria-activedescendant，读屏用户按
+// ↓/↑ 听不到当前高亮项，Enter 直接跳转 ⇒ 键盘快捷搜索对该群体实质不可用。
+const listboxId = 'header-search-listbox'
+const optionId = (idx: number) => `header-search-option-${idx}`
+// 高亮项 id 随 activeIndex 派生；-1（无高亮/鼠标移出）或越界时为空，
+// aria-activedescendant 不得指向不存在的节点。
+const activeId = computed(() =>
+  options.value.length > 0 && activeIndex.value >= 0 && activeIndex.value < options.value.length
+    ? optionId(activeIndex.value)
+    : undefined
+)
+// el-input 的 props 类型白名单不含 aria-* / role，逐属性写会被 vue-tsc 判 TS2353；
+// 用 v-bind 对象一次性透传到内部 <input>（Element Plus 会把 attrs 落到原生 input）。
+const comboboxAttrs = computed(() => ({
+  role: 'combobox',
+  'aria-expanded': show.value && options.value.length > 0,
+  'aria-controls': listboxId,
+  'aria-autocomplete': 'list',
+  'aria-activedescendant': activeId.value
+}))
 const fuse = ref<Fuse<SearchItem> | undefined>(undefined)
 const headerSearchSelectRef = useTemplateRef<InputInstance>('headerSearchSelectRef')
 const router = useRouter()
