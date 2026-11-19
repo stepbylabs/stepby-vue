@@ -169,7 +169,9 @@ export function printTable(options: PrintTableOptions): void {
 </html>`
 
   // 在新窗口中打开
-  const printWindow = window.open('', '_blank', 'width=1024,height=768')
+  // b204 P2-2：noopener 必带——about:blank 虽由本站 document.write 写入、tabnabbing 风险低，
+  // 但与全仓其余 window.open(_blank) 口径一致，且避免 opener 被新页反向引用。
+  const printWindow = window.open('', '_blank', 'noopener,width=1024,height=768')
   if (!printWindow) {
     errorHub.report('error', 'other', i18n.global.t('printTable.printFail'))
     return

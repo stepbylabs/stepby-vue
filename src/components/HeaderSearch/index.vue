@@ -450,6 +450,18 @@ watch(routes, () => {
 watch(searchPool, (list: SearchItem[]) => {
   initFuse(list)
 })
+
+// b204 P2-3：组件卸载时作废在飞的防抖定时器 + 数据搜索票据。
+// HeaderSearch 常驻 Navbar 正常不卸载，但 Navbar 在布局切换/热更新时会重建；
+// 卸载后定时器回调仍写 options.value（已卸载组件）虽不崩溃，却是无谓的副作用，
+// 且与 CommandPalette 已有的 onBeforeUnmount 清理口径不一致。
+onBeforeUnmount(() => {
+  if (dataSearchTimer) {
+    clearTimeout(dataSearchTimer)
+    dataSearchTimer = null
+  }
+  dataSearchGuard.invalidate()
+})
 </script>
 
 <style lang="scss" scoped>

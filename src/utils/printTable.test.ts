@@ -73,7 +73,9 @@ describe('打印窗口的写入与打印', () => {
     stubOpen(win)
     printTable(baseOptions)
 
-    expect(openSpy).toHaveBeenCalledWith('', '_blank', 'width=1024,height=768')
+    // b204 P2-2：features 必须带 noopener（与全仓 window.open(_blank) 口径一致）
+    expect(openSpy).toHaveBeenCalledWith('', '_blank', expect.stringContaining('noopener'))
+    expect(openSpy).toHaveBeenCalledWith('', '_blank', expect.stringContaining('width=1024,height=768'))
     expect(win.opener).toBeNull()
     expect(win.document.open).toHaveBeenCalledTimes(1)
     expect(win.document.close).toHaveBeenCalledTimes(1)

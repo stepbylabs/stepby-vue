@@ -91,6 +91,44 @@ function baseStateName(identifier: string): string {
   return parts[parts.length - 1] ?? identifier
 }
 
+/**
+ * b204 P2-1：函数式 toggle 的精确判据（辅助函数，合成夹具与真实树共用）。
+ *
+ * 背景：`@click="toggleCollapse"` / `@click="toggleVisible(id)"` 这类"处理器函数调用"
+ * 过去整个逃出本守卫——`SELF_NEGATION_RE` 只认模板内联 `x = !x`，而状态取反写在
+ * `<script>`（甚至在 composable）里，单文件扫描看不到。但"函数名含 toggle"不能作判据
+ * （全仓 14 处里 toggleTheme / toggleEditing / toggleFullscreenView 都不是 disclosure）。
+ *
+ * 精确形态三件齐备才算 disclosure：
+ *   ① 点击属性是处理器调用（`toggleX` 或 `toggleX(...)`）；
+ *   ② 同标签 `:aria-label` 是状态三元 `X ? a : b`（读屏动作名随状态切换 = 展开态信号）；
+ *   ③ 模板里存在 `v-show`/`v-if` 由 X（或其取反）控制的区域。
+ * 三者只认模板可见事实，不跨文件解析函数体——避免了"状态在 composable 里就抓不到"的漏洞。
+ */
+/** disclosure 语义：处理器名必须点名"展开/折叠/显隐"，排除 handleUnlock（loading 态）/toggleTheme 等非展开态 */
+const DISCLOSURE_HANDLER_RE = /expand|collaps|visible|show|hide/i
+
+function handlerCallName(value: string): string | null {
+  const m = /^\s*([A-Za-z_$][\w$]*)\s*(?:\(|$)/.exec(value)
+  if (!m) return null
+  // 只有语义匹配的处理器才让函数式判据成立——否则 lock.vue 的 handleUnlock（loading 三元）
+  // 和 toggleTheme/toggleEditing 会被误判成 disclosure（真实树扫描当场证伪过：3 处里 1 处是误报）。
+  return DISCLOSURE_HANDLER_RE.test(m[1]) ? m[1] : null
+}
+
+function ternaryCondition(value: string): string | null {
+  // `:aria-label="element.visible ? hide : show"` → `element.visible`
+  const m = /^\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\?/.exec(value)
+  return m ? m[1] : null
+}
+
+function stateControlsRegion(templateCode: string, stateExpr: string): boolean {
+  const base = baseStateName(stateExpr)
+  const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // 受控区用基名引用（element.visible → visible），允许 `!` 取反前缀
+  return new RegExp(`v-(?:show|if)="\\s*!?[\\w$.]*${escaped}\\b`).test(templateCode)
+}
+
 export interface DisclosureStateViolation {
   rel: string
   line: number
@@ -128,6 +166,20 @@ export function scanDisclosureStates(rel: string, src: string): DisclosureStateS
       const m = SELF_NEGATION_RE.exec(a.value)
       // 只认自取反：两侧标识符必须同形（`a = !b` 是派生，不是切换）
       if (m && m[1] === m[2]) state = baseStateName(m[1])
+    }
+    // b204 P2-1：函数式 toggle——内联取反没认出来时，试用三件精确判据
+    // （处理器调用 + aria-label 状态三元 + 模板受控区），覆盖状态写在 script/composable 的形态。
+    if (!state) {
+      const label = attrs.find((a) => a.name === ':aria-label' || a.name === 'aria-label')
+      const cond = label ? ternaryCondition(label.value) : null
+      if (cond && stateControlsRegion(region.code, cond)) {
+        for (const a of attrs) {
+          if (isClickSemanticAttr(a.name) && handlerCallName(a.value)) {
+            state = baseStateName(cond)
+            break
+          }
+        }
+      }
     }
     if (!state) return
     acc.toggleSites++
@@ -303,6 +355,13 @@ describe('a11y 静态守卫 · 规则：布尔取反型点击控件必须绑定 
         '<template>\n  <el-button\n    link\n    @click="tables = !tables"\n  >\n    x\n  </el-button>\n</template>\n',
         2,
         '缺 :aria-expanded'
+      ],
+      [
+        // b204 P2-1：函数式 toggle（状态在 script 里取反）——过去整族逃逸，这里钉死它能被抓到
+        '函数式 toggle 缺 aria-expanded',
+        '<template>\n  <div v-show="!collapsed">\n    <el-button :aria-label="collapsed ? e : c" @click="toggleCollapsed">x</el-button>\n  </div>\n</template>\n',
+        3,
+        '缺 :aria-expanded="collapsed"'
       ]
     ]
     const messages: string[] = []
@@ -367,6 +426,18 @@ describe('a11y 静态守卫 · 规则：布尔取反型点击控件必须绑定 
         // 直接取表里的键，不手抄：采集面基准一换（b89 项 9 从 src/views 扩到 src），
         // 手抄的 rel 就会与豁免键错开，这条"合规写法"变成常驻误报（本轮实测抓到的正是这一族）。
         STATE_ATTR_EXEMPTIONS[0].file
+      ],
+      [
+        // b204 P2-1：函数式 toggle 已声明状态——正是本轮给 5 处补的形态，不得误报
+        '函数式 toggle 已声明状态',
+        '<template>\n  <div v-show="!collapsed">\n    <el-button :aria-label="collapsed ? e : c" :aria-expanded="!collapsed" @click="toggleCollapsed">x</el-button>\n  </div>\n</template>\n',
+        'synthetic/functional-declared.vue'
+      ],
+      [
+        // b204 P2-1：非 disclosure 处理器（handleUnlock + loading 三元）不得误报
+        'loading 态不是展开态',
+        '<template>\n  <button :aria-label="loading ? a : b" @click="handleUnlock">x</button>\n  <div v-if="loading">…</div>\n</template>\n',
+        'synthetic/loading-not-disclosure.vue'
       ]
     ]
     const falsePositives: string[] = []

@@ -35,6 +35,7 @@
             size="small"
             class="tree-action-icon"
             :aria-label="isExpandedAll ? t('treePanel.collapseAll') : t('treePanel.expandAll')"
+            :aria-expanded="isExpandedAll"
             @click="toggleExpandAll"
           >
             <el-icon>
@@ -59,6 +60,7 @@
           size="small"
           class="collapse-button"
           :aria-label="collapsed ? t('treePanel.expand') : t('treePanel.collapse')"
+          :aria-expanded="!collapsed"
           @click="toggleCollapsed"
         >
           <el-icon>

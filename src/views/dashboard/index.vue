@@ -61,6 +61,7 @@
                 link
                 size="small"
                 :aria-label="element.visible ? t('dashboard.layout.hide') : t('dashboard.layout.show')"
+                :aria-expanded="element.visible"
                 @click="toggleVisible(element.id)"
               >
                 <el-icon>
@@ -77,7 +78,13 @@
           <div v-else class="widget-hidden-hint">
             <el-icon><Hide /></el-icon>
             <span>{{ t('dashboard.layout.hiddenHint') }}</span>
-            <el-button link type="primary" size="small" @click="toggleVisible(element.id)">
+            <el-button
+              link
+              type="primary"
+              size="small"
+              :aria-expanded="element.visible"
+              @click="toggleVisible(element.id)"
+            >
               {{ t('dashboard.layout.show') }}
             </el-button>
           </div>

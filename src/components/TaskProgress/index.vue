@@ -14,6 +14,7 @@
           link
           size="small"
           :aria-label="collapsed ? t('taskProgress.expand') : t('taskProgress.collapse')"
+          :aria-expanded="!collapsed"
           @click="toggleCollapse"
         >
           <el-icon>
