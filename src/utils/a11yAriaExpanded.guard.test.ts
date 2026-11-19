@@ -105,8 +105,42 @@ function baseStateName(identifier: string): string {
  *   ③ 模板里存在 `v-show`/`v-if` 由 X（或其取反）控制的区域。
  * 三者只认模板可见事实，不跨文件解析函数体——避免了"状态在 composable 里就抓不到"的漏洞。
  */
-/** disclosure 语义：处理器名必须点名"展开/折叠/显隐"，排除 handleUnlock（loading 态）/toggleTheme 等非展开态 */
-const DISCLOSURE_HANDLER_RE = /expand|collaps|visible|show|hide/i
+/** disclosure 语义：处理器名必须点名"展开/折叠/显隐/搜索区显隐"，排除 handleUnlock（loading 态）/toggleTheme 等非展开态。b205：加 `search` 覆盖 RightToolbar 的 toggleSearch（搜索区显隐是 disclosure，受控区在父组件）。 */
+const DISCLOSURE_HANDLER_RE = /expand|collaps|visible|show|hide|search/i
+
+/**
+ * b205 P2-1：跨组件 disclosure 受控区识别。
+ *
+ * `RightToolbar.toggleSearch()` 只 `emit('update:showSearch')`，真正的 `v-show="showSearch"`
+ * 在 37 个父视图里，本 SFC 模板看不到受控区——`stateControlsRegion` 因此落空，b204 的
+ * 三件判据对"子组件发信号、父组件展开区域"这一合法形态整族失效（真实假绿）。
+ * 补第二受控形态：状态名在本 SFC 的 `defineProps({...})` 里声明为 prop（说明受控区归父组件、
+ * 本组件靠翻转 prop 来展开/收起它）。仅在"处理器语义命中 + aria-label 状态三元"两件已成立时
+ * 才调用本函数，故不会把 toggleTheme/toggleEditing 等无状态三元的普通开关误认成 disclosure。
+ */
+function propDeclaresState(src: string, stateExpr: string): boolean {
+  const base = baseStateName(stateExpr)
+  // 闭合括号可能同行（`defineProps({ x: ... })`）也可能换行（真实 RightToolbar 是多行），
+  // 用括号平衡取 defineProps(...) 的整个对象体，不假设换行形状。
+  const open = /defineProps\s*\(\s*\{/.exec(src)
+  if (!open) return false
+  let depth = 1
+  let close = -1
+  for (let i = open.index + open[0].length; i < src.length; i++) {
+    if (src[i] === '{') depth++
+    else if (src[i] === '}') {
+      depth--
+      if (depth === 0) {
+        close = i
+        break
+      }
+    }
+  }
+  if (close < 0) return false
+  const propsBlock = src.slice(open.index + open[0].length, close)
+  // prop 键必须是独立标识符（`showSearch: { type: Boolean }`），不碰注释与字符串里的同名文本
+  return new RegExp(`(?:^|[\\s,{])${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'm').test(propsBlock)
+}
 
 function handlerCallName(value: string): string | null {
   const m = /^\s*([A-Za-z_$][\w$]*)\s*(?:\(|$)/.exec(value)
@@ -172,7 +206,10 @@ export function scanDisclosureStates(rel: string, src: string): DisclosureStateS
     if (!state) {
       const label = attrs.find((a) => a.name === ':aria-label' || a.name === 'aria-label')
       const cond = label ? ternaryCondition(label.value) : null
-      if (cond && stateControlsRegion(region.code, cond)) {
+      // 两件已成立（处理器语义 + aria-label 状态三元）后，受控区有两种合法形态：
+      // ① 本 SFC 模板里有 v-show/v-if 由该状态控制（b204）；
+      // ② b205：该状态是本组件的 prop——受控区在父组件（RightToolbar 的 37 个宿主视图）。
+      if (cond && (stateControlsRegion(region.code, cond) || propDeclaresState(src, cond))) {
         for (const a of attrs) {
           if (isClickSemanticAttr(a.name) && handlerCallName(a.value)) {
             state = baseStateName(cond)
@@ -362,6 +399,13 @@ describe('a11y 静态守卫 · 规则：布尔取反型点击控件必须绑定 
         '<template>\n  <div v-show="!collapsed">\n    <el-button :aria-label="collapsed ? e : c" @click="toggleCollapsed">x</el-button>\n  </div>\n</template>\n',
         3,
         '缺 :aria-expanded="collapsed"'
+      ],
+      [
+        // b205 P2-1：跨组件 disclosure（受控区在父组件、状态是本 SFC 的 prop）——新增第二受控形态，缺状态必须被抓
+        '跨组件 toggleSearch 缺 aria-expanded',
+        '<template>\n  <el-button :aria-label="showSearch ? hide : show" @click="toggleSearch()">x</el-button>\n</template>\n<script setup lang="ts">\nconst props = defineProps({ showSearch: { type: Boolean, default: true } })\nfunction toggleSearch() { emits("update:showSearch", !props.showSearch) }\n</script>\n',
+        2,
+        '缺 :aria-expanded="showSearch"'
       ]
     ]
     const messages: string[] = []
@@ -438,6 +482,18 @@ describe('a11y 静态守卫 · 规则：布尔取反型点击控件必须绑定 
         'loading 态不是展开态',
         '<template>\n  <button :aria-label="loading ? a : b" @click="handleUnlock">x</button>\n  <div v-if="loading">…</div>\n</template>\n',
         'synthetic/loading-not-disclosure.vue'
+      ],
+      [
+        // b205 P2-1：跨组件 disclosure 已声明状态——正是本轮给 RightToolbar 补的形态，不得误报
+        '跨组件 toggleSearch 已声明状态',
+        '<template>\n  <el-button :aria-label="showSearch ? hide : show" :aria-expanded="showSearch" @click="toggleSearch()">x</el-button>\n</template>\n<script setup lang="ts">\nconst props = defineProps({ showSearch: { type: Boolean, default: true } })\nfunction toggleSearch() { emits("update:showSearch", !props.showSearch) }\n</script>\n',
+        'synthetic/cross-component-declared.vue'
+      ],
+      [
+        // b205 P2-1：prop 存在但处理器语义不匹配（toggleEditing 编辑态、无 disclosure 语义）不得误报
+        'prop 但非 disclosure 处理器不进面',
+        '<template>\n  <el-button :aria-label="showSearch ? a : b" @click="toggleEditing">x</el-button>\n</template>\n<script setup lang="ts">\nconst props = defineProps({ showSearch: { type: Boolean, default: true } })\n</script>\n',
+        'synthetic/prop-not-disclosure.vue'
       ]
     ]
     const falsePositives: string[] = []

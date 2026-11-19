@@ -13,6 +13,7 @@
           circle
           icon="Search"
           :aria-label="showSearch ? t('rightToolbar.hideSearch') : t('rightToolbar.showSearch')"
+          :aria-expanded="showSearch"
           @click="toggleSearch()"
         />
       </el-tooltip>

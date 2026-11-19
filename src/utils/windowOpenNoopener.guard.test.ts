@@ -146,7 +146,7 @@ describe('安全静态守卫 · JS window.open(_blank) 必须带 noopener（b204
     // 注意只匹配**代码行**（行首缩进 + printWindow）——注释里也引用了这行文字，
     // 若不加行首锚定会先改到注释，代码行仍在 ⇒ 豁免照样成立、测试恒真（本轮实测踩中）。
     const withoutClear = hit!.src.replace(/^(\s*)printWindow\.opener\s*=\s*null/m, '$1void 0')
-    expect(withoutClear).not.toBe(hit!.src, '夹具必须真的改动了 opener=null 行（否则此测试恒真）')
+    expect(withoutClear, '夹具必须真的改动了 opener=null 行（否则此测试恒真）').not.toBe(hit!.src)
     expect(hasExplicitOpenerClear(muteComments(withoutClear)), '夹具里代码行的 opener 断开必须真的没了').toBe(false)
     const punched = scanWindowOpens(rel, withoutClear)
     expect(punched.violations.length, '缺 opener=null 时豁免不得生效').toBe(1)
