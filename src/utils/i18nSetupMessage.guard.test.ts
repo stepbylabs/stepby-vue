@@ -101,7 +101,9 @@ function blankBraceBodies(s: string, re: RegExp): string {
   return out.join('')
 }
 
-function stripExecutableBodies(script: string): string {
+/** b210：导出为同族守卫的抹白单源——所有"执行体每次重算跟随 locale"的判据共用同一把刀，
+ *  避免两处各写一份正则导致口径漂移（AGENTS ㉘ 单一事实源）。 */
+export function stripExecutableBodies(script: string): string {
   let s = blankCallBodies(script, /\bcomputed\s*(?:<[^>]*>)?\s*\(/g)
   s = blankBraceBodies(s, /\b(?:async\s+)?function\s+\w*\s*\([^)]*\)\s*(?::[^{]+)?/g)
   s = blankBraceBodies(s, /=>\s*\{/g)

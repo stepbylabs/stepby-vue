@@ -896,7 +896,9 @@ import type { BuildFormConf, BuildNodeData } from './types'
 
 const { t } = useI18n()
 const idGlobal = defineModel<number>('idGlobal', { default: 100 })
-const dateTimeFormat = createDateTimeFormat((key) => t(key))
+// b210：工厂回调形态的 i18n 冻结——computed 每次重算都重新注入 t()，切语言跟随 locale。
+// 直接写 createDateTimeFormat((key)=>t(key)) 会在 setup 期求值成字符串快照（周格式串被写进生成配置）。
+const dateTimeFormat = computed(() => createDateTimeFormat((key) => t(key)))
 const props = defineProps<{
   showField: boolean
   activeData: BuildNodeData
@@ -919,8 +921,9 @@ const data = reactive({
   // 推断成 `null` ⇒ 后面 `currentIconModel.value = model` 与 `activeData[currentIconModel]`
   // 一条都过不了 `vue-tsc`（本轮报错把它暴露出来）。显式给 `string | null` 才是这里的真实语义。
   currentIconModel: null as string | null,
-  dateTypeOptions: createDateTypeOptions((key) => t(key)),
-  dateRangeTypeOptions: createDateRangeTypeOptions((key) => t(key)),
+  // b210：computed 包住工厂调用，切语言时随 locale 重算（reactive 自动解包，消费处 .value 不变）
+  dateTypeOptions: computed(() => createDateTypeOptions((key) => t(key))),
+  dateRangeTypeOptions: computed(() => createDateRangeTypeOptions((key) => t(key))),
   colorFormatOptions: createColorFormatOptions(),
   justifyOptions: createJustifyOptions(),
   layoutTreeProps: {
@@ -967,7 +970,8 @@ const dateOptions = computed(() => {
   return []
 })
 
-const tagList = ref(createTagList((key) => t(key)))
+// b210：computed 形态，模板 v-for 自动解包，切语言跟随 locale
+const tagList = computed(() => createTagList((key) => t(key)))
 
 const emit = defineEmits<{ 'tag-change': [target: BuildNodeData] }>()
 
@@ -1038,7 +1042,7 @@ function onSwitchValueInput(val: string, name: string): void {
 }
 
 function setTimeValue(val: string, type?: string): void {
-  const valueFormat = type === 'week' ? dateTimeFormat.date : val
+  const valueFormat = type === 'week' ? dateTimeFormat.value.date : val
   props.activeData.defaultValue = null
   props.activeData['value-format'] = valueFormat
   props.activeData.format = val
@@ -1066,7 +1070,7 @@ function onCascadeMultiple(val: unknown): void {
 }
 
 function dateTypeChange(val: string): void {
-  setTimeValue(dateTimeFormat[val], val)
+  setTimeValue(dateTimeFormat.value[val], val)
 }
 
 function rangeChange(val: unknown): void {
