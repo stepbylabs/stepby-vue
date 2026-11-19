@@ -173,16 +173,16 @@ const disableForm = reactive({ password: '', code: '' })
 
 const verifyRules: FormRules = {
   code: [
-    { required: true, message: t('profile.totp.codeRequired'), trigger: 'blur' },
-    { min: 6, max: 6, message: t('profile.totp.codeRule'), trigger: 'blur' }
+    { required: true, message: () => t('profile.totp.codeRequired'), trigger: 'blur' },
+    { min: 6, max: 6, message: () => t('profile.totp.codeRule'), trigger: 'blur' }
   ]
 }
 
 const disableRules: FormRules = {
-  password: [{ required: true, message: t('profile.totp.passwordRequired'), trigger: 'blur' }],
+  password: [{ required: true, message: () => t('profile.totp.passwordRequired'), trigger: 'blur' }],
   code: [
-    { required: true, message: t('profile.totp.codeRequired'), trigger: 'blur' },
-    { min: 6, max: 6, message: t('profile.totp.codeRule'), trigger: 'blur' }
+    { required: true, message: () => t('profile.totp.codeRequired'), trigger: 'blur' },
+    { min: 6, max: 6, message: () => t('profile.totp.codeRule'), trigger: 'blur' }
   ]
 }
 

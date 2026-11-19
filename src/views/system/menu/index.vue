@@ -447,9 +447,9 @@ const data = reactive({
     visible: undefined
   } as MenuCrudQueryParams,
   rules: {
-    menuName: [{ required: true, message: t('menuModule.validate.menuNameRequired'), trigger: 'blur' }],
-    orderNum: [{ required: true, message: t('menuModule.validate.orderNumRequired'), trigger: 'blur' }],
-    path: [{ required: true, message: t('menuModule.validate.pathRequired'), trigger: 'blur' }]
+    menuName: [{ required: true, message: () => t('menuModule.validate.menuNameRequired'), trigger: 'blur' }],
+    orderNum: [{ required: true, message: () => t('menuModule.validate.orderNumRequired'), trigger: 'blur' }],
+    path: [{ required: true, message: () => t('menuModule.validate.pathRequired'), trigger: 'blur' }]
   }
 })
 

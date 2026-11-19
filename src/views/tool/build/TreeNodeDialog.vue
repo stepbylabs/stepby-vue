@@ -91,14 +91,14 @@ const rules = {
   label: [
     {
       required: true,
-      message: t('build.treeNodeDialog.validate.labelRequired'),
+      message: () => t('build.treeNodeDialog.validate.labelRequired'),
       trigger: 'blur'
     }
   ],
   value: [
     {
       required: true,
-      message: t('build.treeNodeDialog.validate.valueRequired'),
+      message: () => t('build.treeNodeDialog.validate.valueRequired'),
       trigger: 'blur'
     }
   ]

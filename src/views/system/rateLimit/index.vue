@@ -260,14 +260,14 @@ const data = reactive({
     enabled: undefined
   } as RateLimitQueryParams,
   rules: {
-    routePattern: [{ required: true, message: t('rateLimit.validate.routePatternRequired'), trigger: 'blur' }],
+    routePattern: [{ required: true, message: () => t('rateLimit.validate.routePatternRequired'), trigger: 'blur' }],
     capacity: [
-      { required: true, message: t('rateLimit.validate.capacityRequired'), trigger: 'blur' },
-      { type: 'number', min: 1, max: 10000, message: t('rateLimit.validate.capacityRange'), trigger: 'blur' }
+      { required: true, message: () => t('rateLimit.validate.capacityRequired'), trigger: 'blur' },
+      { type: 'number', min: 1, max: 10000, message: () => t('rateLimit.validate.capacityRange'), trigger: 'blur' }
     ],
     refillPerSecond: [
-      { required: true, message: t('rateLimit.validate.refillRequired'), trigger: 'blur' },
-      { type: 'number', min: 0.1, max: 1000, message: t('rateLimit.validate.refillRange'), trigger: 'blur' }
+      { required: true, message: () => t('rateLimit.validate.refillRequired'), trigger: 'blur' },
+      { type: 'number', min: 0.1, max: 1000, message: () => t('rateLimit.validate.refillRange'), trigger: 'blur' }
     ]
   }
 })

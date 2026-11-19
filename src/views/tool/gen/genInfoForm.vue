@@ -328,11 +328,11 @@ const props = defineProps({
 
 // 表单校验
 const rules = ref({
-  tplCategory: [{ required: true, message: t('gen.genInfo.validate.tplCategoryRequired'), trigger: 'blur' }],
-  packageName: [{ required: true, message: t('gen.genInfo.validate.packageNameRequired'), trigger: 'blur' }],
-  moduleName: [{ required: true, message: t('gen.genInfo.validate.moduleNameRequired'), trigger: 'blur' }],
-  businessName: [{ required: true, message: t('gen.genInfo.validate.businessNameRequired'), trigger: 'blur' }],
-  functionName: [{ required: true, message: t('gen.genInfo.validate.functionNameRequired'), trigger: 'blur' }]
+  tplCategory: [{ required: true, message: () => t('gen.genInfo.validate.tplCategoryRequired'), trigger: 'blur' }],
+  packageName: [{ required: true, message: () => t('gen.genInfo.validate.packageNameRequired'), trigger: 'blur' }],
+  moduleName: [{ required: true, message: () => t('gen.genInfo.validate.moduleNameRequired'), trigger: 'blur' }],
+  businessName: [{ required: true, message: () => t('gen.genInfo.validate.businessNameRequired'), trigger: 'blur' }],
+  functionName: [{ required: true, message: () => t('gen.genInfo.validate.functionNameRequired'), trigger: 'blur' }]
 })
 
 function subSelectChange(_value: string): void {

@@ -300,8 +300,8 @@ const data = reactive({
     status: undefined
   } as ChannelQueryParams,
   rules: {
-    channelName: [{ required: true, message: t('msg.channel.validate.channelNameRequired'), trigger: 'blur' }],
-    channelType: [{ required: true, message: t('msg.channel.validate.channelTypeRequired'), trigger: 'change' }]
+    channelName: [{ required: true, message: () => t('msg.channel.validate.channelNameRequired'), trigger: 'blur' }],
+    channelType: [{ required: true, message: () => t('msg.channel.validate.channelTypeRequired'), trigger: 'change' }]
   }
 })
 

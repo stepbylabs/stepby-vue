@@ -248,8 +248,8 @@ const setSubChannels = writeIf(
 )
 const setSubStatus = writeRefWithin(subForm, 'status', ['0', '1'] as const)
 const subRules: FormRules = {
-  subName: [{ required: true, message: t('report.sub.validate.subNameRequired'), trigger: 'blur' }],
-  cron: [{ required: true, message: t('report.sub.validate.cronRequired'), trigger: 'blur' }],
+  subName: [{ required: true, message: () => t('report.sub.validate.subNameRequired'), trigger: 'blur' }],
+  cron: [{ required: true, message: () => t('report.sub.validate.cronRequired'), trigger: 'blur' }],
   // b144：与服务端 `split_emails` + `is_valid_email` 同源（既不加严也不放宽）。
   // 此前这一项**没有任何规则**：填错要跑一趟网络才拿到 400，而拦截器只会给一句
   // 「收件邮箱格式不正确」——不点名是哪几个；反过来若按通用邮箱正则收紧，

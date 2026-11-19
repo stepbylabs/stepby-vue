@@ -603,8 +603,8 @@ const setFlowMode = writeRefField(
     v === 'single' || v === 'countersign' || v === 'or_sign' || v === 'weighted'
 )
 const submitRules = {
-  title: [{ required: true, message: t('flow.rules.title'), trigger: 'blur' }],
-  days: [{ required: true, message: t('flow.rules.days'), trigger: 'blur' }]
+  title: [{ required: true, message: () => t('flow.rules.title'), trigger: 'blur' }],
+  days: [{ required: true, message: () => t('flow.rules.days'), trigger: 'blur' }]
 }
 
 function openSubmit() {

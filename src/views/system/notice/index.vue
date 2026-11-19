@@ -341,8 +341,8 @@ const data = reactive({
     isAsc: undefined
   } as NoticeQueryParams,
   rules: {
-    noticeTitle: [{ required: true, message: t('notice.validate.noticeTitleRequired'), trigger: 'blur' }],
-    noticeType: [{ required: true, message: t('notice.validate.noticeTypeRequired'), trigger: 'change' }]
+    noticeTitle: [{ required: true, message: () => t('notice.validate.noticeTitleRequired'), trigger: 'blur' }],
+    noticeType: [{ required: true, message: () => t('notice.validate.noticeTypeRequired'), trigger: 'change' }]
   }
 })
 

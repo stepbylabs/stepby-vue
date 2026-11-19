@@ -222,9 +222,9 @@ const data = reactive({
     status: undefined
   } as PostQueryParams,
   rules: {
-    postName: [{ required: true, message: t('post.validate.postNameRequired'), trigger: 'blur' }],
-    postCode: [{ required: true, message: t('post.validate.postCodeRequired'), trigger: 'blur' }],
-    postSort: [{ required: true, message: t('post.validate.postSortRequired'), trigger: 'blur' }]
+    postName: [{ required: true, message: () => t('post.validate.postNameRequired'), trigger: 'blur' }],
+    postCode: [{ required: true, message: () => t('post.validate.postCodeRequired'), trigger: 'blur' }],
+    postSort: [{ required: true, message: () => t('post.validate.postSortRequired'), trigger: 'blur' }]
   }
 })
 const { queryParams, form, rules } = toRefs(data)

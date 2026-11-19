@@ -320,9 +320,9 @@ const data = reactive({
     status: undefined
   } as DictDataQueryParams,
   rules: {
-    dictLabel: [{ required: true, message: t('dict.validate.dataLabelRequired'), trigger: 'blur' }],
-    dictValue: [{ required: true, message: t('dict.validate.dataValueRequired'), trigger: 'blur' }],
-    dictSort: [{ required: true, message: t('dict.validate.dataSortRequired'), trigger: 'blur' }]
+    dictLabel: [{ required: true, message: () => t('dict.validate.dataLabelRequired'), trigger: 'blur' }],
+    dictValue: [{ required: true, message: () => t('dict.validate.dataValueRequired'), trigger: 'blur' }],
+    dictSort: [{ required: true, message: () => t('dict.validate.dataSortRequired'), trigger: 'blur' }]
   }
 })
 

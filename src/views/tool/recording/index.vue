@@ -674,7 +674,7 @@ const data = reactive({
     status: undefined
   } as OpRecordingQuery,
   rules: {
-    name: [{ required: true, message: t('recording.nameRequired'), trigger: 'blur' }]
+    name: [{ required: true, message: () => t('recording.nameRequired'), trigger: 'blur' }]
   }
 })
 const { queryParams, form, rules } = toRefs(data)

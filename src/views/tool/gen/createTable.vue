@@ -245,10 +245,10 @@ const setImportToGen = writeRefField(form, 'importToGen', (v): v is boolean => t
 
 const rules = {
   tableName: [
-    { required: true, message: t('gen.createTable.validate.tableNameRequired'), trigger: 'blur' },
+    { required: true, message: () => t('gen.createTable.validate.tableNameRequired'), trigger: 'blur' },
     {
       pattern: /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/,
-      message: t('gen.createTable.validate.tableNamePattern'),
+      message: () => t('gen.createTable.validate.tableNamePattern'),
       trigger: 'blur'
     }
   ]

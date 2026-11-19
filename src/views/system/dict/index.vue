@@ -288,8 +288,8 @@ const data = reactive({
     status: undefined
   } as DictTypeQueryParams,
   rules: {
-    dictName: [{ required: true, message: t('dict.validate.dictNameRequired'), trigger: 'blur' }],
-    dictType: [{ required: true, message: t('dict.validate.dictTypeRequired'), trigger: 'blur' }]
+    dictName: [{ required: true, message: () => t('dict.validate.dictNameRequired'), trigger: 'blur' }],
+    dictType: [{ required: true, message: () => t('dict.validate.dictTypeRequired'), trigger: 'blur' }]
   }
 })
 

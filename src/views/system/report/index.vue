@@ -403,10 +403,10 @@ const data = reactive({
     status: undefined
   } as ReportQueryParams,
   rules: {
-    reportCode: [{ required: true, message: t('report.validate.reportCodeRequired'), trigger: 'blur' }],
-    reportName: [{ required: true, message: t('report.validate.reportNameRequired'), trigger: 'blur' }],
-    reportType: [{ required: true, message: t('report.validate.reportTypeRequired'), trigger: 'change' }],
-    config: [{ required: true, message: t('report.validate.configRequired'), trigger: 'blur' }]
+    reportCode: [{ required: true, message: () => t('report.validate.reportCodeRequired'), trigger: 'blur' }],
+    reportName: [{ required: true, message: () => t('report.validate.reportNameRequired'), trigger: 'blur' }],
+    reportType: [{ required: true, message: () => t('report.validate.reportTypeRequired'), trigger: 'change' }],
+    config: [{ required: true, message: () => t('report.validate.configRequired'), trigger: 'blur' }]
   }
 })
 

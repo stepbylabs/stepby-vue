@@ -69,14 +69,14 @@ const rules = {
   fileName: [
     {
       required: true,
-      message: t('build.codeTypeDialog.validate.fileNameRequired'),
+      message: () => t('build.codeTypeDialog.validate.fileNameRequired'),
       trigger: 'blur'
     }
   ],
   type: [
     {
       required: true,
-      message: t('build.codeTypeDialog.validate.typeRequired'),
+      message: () => t('build.codeTypeDialog.validate.typeRequired'),
       trigger: 'change'
     }
   ]

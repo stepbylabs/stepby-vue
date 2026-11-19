@@ -80,9 +80,9 @@ const equalToPassword = (rule: Record<string, unknown>, value: string, callback:
 }
 
 const rules = {
-  oldPassword: [{ required: true, message: t('user.validate.oldPasswordRequired'), trigger: 'blur' }],
+  oldPassword: [{ required: true, message: () => t('user.validate.oldPasswordRequired'), trigger: 'blur' }],
   confirmPassword: [
-    { required: true, message: t('user.validate.confirmPasswordRequired'), trigger: 'blur' },
+    { required: true, message: () => t('user.validate.confirmPasswordRequired'), trigger: 'blur' },
     { required: true, validator: equalToPassword, trigger: 'blur' }
   ]
 }

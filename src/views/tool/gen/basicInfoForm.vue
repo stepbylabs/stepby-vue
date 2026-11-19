@@ -65,10 +65,12 @@ const basicInfoFormRef = useTemplateRef('basicInfoForm')
 
 // 表单校验
 const rules = ref({
-  tableName: [{ required: true, message: t('gen.basicInfo.validate.tableNameRequired'), trigger: 'blur' }],
-  tableComment: [{ required: true, message: t('gen.basicInfo.validate.tableCommentRequired'), trigger: 'blur' }],
-  className: [{ required: true, message: t('gen.basicInfo.validate.classNameRequired'), trigger: 'blur' }],
-  functionAuthor: [{ required: true, message: t('gen.basicInfo.validate.functionAuthorRequired'), trigger: 'blur' }]
+  tableName: [{ required: true, message: () => t('gen.basicInfo.validate.tableNameRequired'), trigger: 'blur' }],
+  tableComment: [{ required: true, message: () => t('gen.basicInfo.validate.tableCommentRequired'), trigger: 'blur' }],
+  className: [{ required: true, message: () => t('gen.basicInfo.validate.classNameRequired'), trigger: 'blur' }],
+  functionAuthor: [
+    { required: true, message: () => t('gen.basicInfo.validate.functionAuthorRequired'), trigger: 'blur' }
+  ]
 })
 
 defineExpose({ basicInfoFormRef })

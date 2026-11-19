@@ -354,9 +354,9 @@ const data = reactive({
     status: undefined
   } as JobQueryParams,
   rules: {
-    jobName: [{ required: true, message: t('job.validate.jobNameRequired'), trigger: 'blur' }],
-    invokeTarget: [{ required: true, message: t('job.validate.invokeTargetRequired'), trigger: 'blur' }],
-    cronExpression: [{ required: true, message: t('job.validate.cronExpressionRequired'), trigger: 'change' }]
+    jobName: [{ required: true, message: () => t('job.validate.jobNameRequired'), trigger: 'blur' }],
+    invokeTarget: [{ required: true, message: () => t('job.validate.invokeTargetRequired'), trigger: 'blur' }],
+    cronExpression: [{ required: true, message: () => t('job.validate.cronExpressionRequired'), trigger: 'change' }]
   }
 })
 

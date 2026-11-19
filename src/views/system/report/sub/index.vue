@@ -344,9 +344,9 @@ const data = reactive({
     status: undefined
   } as SubQueryParams,
   rules: {
-    subName: [{ required: true, message: t('report.sub.validate.subNameRequired'), trigger: 'blur' }],
-    reportId: [{ required: true, message: t('report.sub.validate.reportRequired'), trigger: 'change' }],
-    cron: [{ required: true, message: t('report.sub.validate.cronRequired'), trigger: 'blur' }],
+    subName: [{ required: true, message: () => t('report.sub.validate.subNameRequired'), trigger: 'blur' }],
+    reportId: [{ required: true, message: () => t('report.sub.validate.reportRequired'), trigger: 'change' }],
+    cron: [{ required: true, message: () => t('report.sub.validate.cronRequired'), trigger: 'blur' }],
     // b144：与报表页内联的订阅小节同一份判据（`recipientRule` 单一实现），口径与服务端
     // `split_emails` + `is_valid_email` 同源。此前两个入口都**没有这一项规则**，
     // 填错要等一趟 400；而通用邮箱正则又会拒掉 `ops@mail` 这类自托管合法值。

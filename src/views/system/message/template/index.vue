@@ -389,10 +389,14 @@ const data = reactive({
     status: undefined
   } as TemplateQueryParams,
   rules: {
-    templateName: [{ required: true, message: t('msg.template.validate.templateNameRequired'), trigger: 'blur' }],
-    templateCode: [{ required: true, message: t('msg.template.validate.templateCodeRequired'), trigger: 'blur' }],
-    templateSubject: [{ required: true, message: t('msg.template.validate.templateSubjectRequired'), trigger: 'blur' }],
-    templateContent: [{ required: true, message: t('msg.template.validate.templateContentRequired'), trigger: 'blur' }]
+    templateName: [{ required: true, message: () => t('msg.template.validate.templateNameRequired'), trigger: 'blur' }],
+    templateCode: [{ required: true, message: () => t('msg.template.validate.templateCodeRequired'), trigger: 'blur' }],
+    templateSubject: [
+      { required: true, message: () => t('msg.template.validate.templateSubjectRequired'), trigger: 'blur' }
+    ],
+    templateContent: [
+      { required: true, message: () => t('msg.template.validate.templateContentRequired'), trigger: 'blur' }
+    ]
   }
 })
 

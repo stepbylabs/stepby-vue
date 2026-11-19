@@ -536,10 +536,10 @@ const data = reactive({
     status: undefined
   } as WebHookQueryParams,
   rules: {
-    hookName: [{ required: true, message: t('webHook.validate.hookNameRequired'), trigger: 'blur' }],
+    hookName: [{ required: true, message: () => t('webHook.validate.hookNameRequired'), trigger: 'blur' }],
     targetUrl: [
-      { required: true, message: t('webHook.validate.targetUrlRequired'), trigger: 'blur' },
-      { pattern: /^https?:\/\/.+/i, message: t('webHook.validate.targetUrlFormat'), trigger: 'blur' }
+      { required: true, message: () => t('webHook.validate.targetUrlRequired'), trigger: 'blur' },
+      { pattern: /^https?:\/\/.+/i, message: () => t('webHook.validate.targetUrlFormat'), trigger: 'blur' }
     ]
   }
 })

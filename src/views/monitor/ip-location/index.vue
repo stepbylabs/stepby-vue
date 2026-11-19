@@ -461,7 +461,7 @@ const setConfigUpdateSource = writeReactiveField(
 )
 
 const configRules = {
-  updateSource: [{ required: true, message: t('ipLocation.validate.sourceRequired'), trigger: 'change' }]
+  updateSource: [{ required: true, message: () => t('ipLocation.validate.sourceRequired'), trigger: 'change' }]
 }
 
 // 关闭语义（b135）：配置改到一半 / 换过更新源时按 Esc、点遮罩或点 × 原先会静默丢弃

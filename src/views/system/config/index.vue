@@ -420,9 +420,9 @@ const data = reactive({
     configType: undefined
   } as ConfigQueryParams,
   rules: {
-    configName: [{ required: true, message: t('config.validate.configNameRequired'), trigger: 'blur' }],
-    configKey: [{ required: true, message: t('config.validate.configKeyRequired'), trigger: 'blur' }],
-    configValue: [{ required: true, message: t('config.validate.configValueRequired'), trigger: 'blur' }]
+    configName: [{ required: true, message: () => t('config.validate.configNameRequired'), trigger: 'blur' }],
+    configKey: [{ required: true, message: () => t('config.validate.configKeyRequired'), trigger: 'blur' }],
+    configValue: [{ required: true, message: () => t('config.validate.configValueRequired'), trigger: 'blur' }]
   }
 })
 
