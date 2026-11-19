@@ -332,7 +332,12 @@ export interface VueTemplateSlice {
  * 返回 `null` = 该文件没有可识别的模板块。
  */
 export function vueTemplateRegion(src: string): VueTemplateSlice | null {
-  const start = src.search(/^<template[\s>]/m)
+  // b203：容忍行首 UTF-8 BOM（\uFEFF）——某些 .vue 由 Windows 编辑器带 BOM 保存，
+  // 旧正则 /^<template/m 要求 <template> 严格在行首，BOM 前缀会让整份文件被判
+  // "无模板块"，于是所有基于本函数的守卫（a11yClickTarget / blankNoopener /
+  // elementIcons / a11yAriaExpanded / …）对该文件**完全逃逸扫描**（真实假绿）。
+  // [\uFEFF]? 只吞 BOM 这一个字符，start 仍指向 '<'，等长掩码与行号计算不变。
+  const start = src.search(/^[\uFEFF]?<template[\s>]/m)
   if (start < 0) return null
   const re = /<(\/?)template\b/g
   re.lastIndex = start
@@ -435,7 +440,9 @@ export function isClickSemanticAttr(name: string): boolean {
  * 或者更糟——判据被改成"整文件扫描"从而开始把脚本当模板。
  */
 export function plantInVueTemplate(src: string, snippet: string): string {
-  return src.replace(/^(<template[\s>][^\n]*\r?\n)/, `$1${snippet}\n`)
+  // b203：与 vueTemplateRegion 同口径容忍行首 BOM——否则带 BOM 的 .vue 无法作插入点，
+  // 各守卫的"刀口活性"测试（植入合成违规必须被抓）对这两个文件失效（caught 202 vs 204）。
+  return src.replace(/^(\uFEFF?<template[\s>][^\n]*\r?\n)/, `$1${snippet}\n`)
 }
 
 /**

@@ -159,8 +159,10 @@ describe('el-tabs 绑定守卫（b176）', () => {
       const raw = readFileSync(resolve(SRC_DIR, rel), 'utf8')
       if (!vueTemplateRegion(raw)) continue
       probed++
-      // 在模板开头插一个独立的坏标签：不改动既有站点，只验刀口在这个文件上确实活着
-      const planted = raw.replace(/^<template[^>]*>/m, (m) => `${m}\n  <el-tabs :model-value="probe" />`)
+      // 在模板开头插一个独立的坏标签：不改动既有站点，只验刀口在这个文件上确实活着。
+      // b203：容忍行首 BOM——带 BOM 的 .vue（CommandPalette/ExcelImportDialog）此前植不进，
+      // 本守卫对它们静默失活（"植入未被抓"），属同一采集面假绿根因的第三处。
+      const planted = raw.replace(/^[\uFEFF]?<template[^>]*>/m, (m) => `${m}\n  <el-tabs :model-value="probe" />`)
       const r = scanTabsBinding(rel, planted)
       if (!r.violations.some((v) => v.attr === ':model-value')) missed.push(rel)
     }

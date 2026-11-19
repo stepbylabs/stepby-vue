@@ -187,6 +187,23 @@ describe('e2eSuiteScanKit：SFC 区间采集', () => {
     )
   })
 
+  // b203 回归锁：Windows 编辑器带 BOM 保存的 .vue 曾让 /^<template/m 失配，
+  // 整份文件被判"无模板块" ⇒ 所有基于 vueTemplateRegion 的守卫对其逃逸扫描（真实假绿）。
+  it('带 UTF-8 BOM 的 SFC 仍取到模板区间，且掩码等长/行号不偏', () => {
+    const plain = '<template>\n  <div @click="go()">t</div>\n</template>\n'
+    const withBom = '\uFEFF' + plain
+    const r = vueTemplateRegion(withBom)
+    expect(r, '带 BOM 的模板必须仍被识别（不得返回 null 而逃逸扫描）').not.toBeNull()
+    expect(r!.code).toContain('@click="go()"')
+    // BOM 作为行首字符留在 code 前缀（不影响标签/属性识别）；关键是与无 BOM 版
+    // 只差这一个 BOM 字符，模板体逐字一致。
+    expect(r!.code.replace(/^\uFEFF/, '')).toBe(vueTemplateRegion(plain)!.code)
+    // 行号不偏：BOM 在第一行，不影响换行计数
+    expect(r!.lineOffset).toBe(vueTemplateRegion(plain)!.lineOffset)
+    // 合成反例：无 BOM 的正常形状仍得工作（证明没有把判据改成"只认 BOM"）
+    expect(vueTemplateRegion(plain)!.code).toContain('<div')
+  })
+
   it('两种视图的方向相反且都对：字符串去留决定判据能读什么', () => {
     const src = `export const label = ':has-text("确 定")'\n// localStorage.getItem('注释里的')\n`
     const keepStrings = muteComments(src)
