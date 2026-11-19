@@ -338,11 +338,12 @@ const queryRefRef = useTemplateRef('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
 // 渠道类型 → 标签（列表列用；编码是用户自定的，命中不了类型时 DictTag 回显原值）
-const channelTypeOptions = [
+// b208：computed 随 locale 重算 label（setup 期静态 t() 快照切语言后不更新）
+const channelTypeOptions = computed(() => [
   { value: 'email', label: t('msg.channel.type.email') },
   { value: 'sms', label: t('msg.channel.type.sms') },
   { value: 'site', label: t('msg.channel.type.site') }
-]
+])
 
 // 渠道候选按真实渠道取（上限/截断/失败可见/后发先回四条义务由 useRemoteOptions 提供，b134）
 const {

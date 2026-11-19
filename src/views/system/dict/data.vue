@@ -301,7 +301,8 @@ const defaultDictType = ref<string>('')
 const typeOptions = ref<SysDictType[]>([])
 const route = useRoute()
 // 数据标签回显样式
-const listClassOptions = ref<ListClassOption[]>([
+// b208：computed 随 locale 重算 label（setup 期静态 t() 快照切语言后不更新）
+const listClassOptions = computed<ListClassOption[]>(() => [
   { value: 'default', label: t('dict.data.listClassOptions.default') },
   { value: 'primary', label: t('dict.data.listClassOptions.primary') },
   { value: 'success', label: t('dict.data.listClassOptions.success') },

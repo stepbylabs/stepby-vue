@@ -285,18 +285,19 @@ const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
 
 // 渠道类型选项（email/sms/site）
-const channelTypeOptions = [
+// b208：computed 随 locale 重算 label（setup 期静态 t() 快照切语言后不更新）
+const channelTypeOptions = computed(() => [
   { value: 'email', label: t('msg.channel.type.email') },
   { value: 'sms', label: t('msg.channel.type.sms') },
   { value: 'site', label: t('msg.channel.type.site') }
-]
+])
 
 // 发送状态选项
-const logStatusOptions = [
+const logStatusOptions = computed(() => [
   { value: '0', label: t('msg.log.status.success'), type: 'success' },
   { value: '1', label: t('msg.log.status.fail'), type: 'danger' },
   { value: '2', label: t('msg.log.status.pending'), type: 'warning' }
-]
+])
 
 /** 重置（含时间范围与排序状态，保留手写：需恢复表格默认排序） */
 function resetQuery(): void {

@@ -104,7 +104,8 @@ const rules = {
   ]
 }
 const dataType = ref<string>('string')
-const dataTypeOptions = ref<any[]>([
+// b208：computed 随 locale 重算 label（setup 期静态 t() 快照切语言后不更新）
+const dataTypeOptions = computed<any[]>(() => [
   {
     label: t('build.treeNodeDialog.dataType.string'),
     value: 'string'

@@ -283,13 +283,15 @@ const queryRefRef = useTemplateRef('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
 // 渠道类型选项（email/sms/site + 批次十八 IM 群机器人：wecom_robot/dingtalk_robot）
-const channelTypeOptions = [
+// b208：computed 让 label 随 locale 重算——setup 期静态数组的 t() 是快照，切语言后
+// DictTag/el-option 会停在旧语言（同类见 useTableColumns 的 P2a bindLabels 修复）。
+const channelTypeOptions = computed(() => [
   { value: 'email', label: t('msg.channel.type.email') },
   { value: 'sms', label: t('msg.channel.type.sms') },
   { value: 'site', label: t('msg.channel.type.site') },
   { value: 'wecom_robot', label: t('msg.channel.type.wecomRobot') },
   { value: 'dingtalk_robot', label: t('msg.channel.type.dingtalkRobot') }
-]
+])
 
 const data = reactive({
   form: {} as SysMsgChannel,

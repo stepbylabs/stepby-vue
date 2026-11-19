@@ -714,7 +714,10 @@ function handleClean() {
 const exportDialogVisible = ref(false)
 /** 导出下载进行中：对话框按钮的 loading 由这里持有，失败必须复位（否则永久转圈、无法重试） */
 const exportLoading = ref(false)
-const exportColumns: ExportField[] = [
+// b208：computed 随 locale 重算 label（setup 期静态 t() 快照切语言后不更新）。
+// ExportDialog 只按 field 读这些列、勾选态由它自己的 selectedFields 独立持有，
+// 故 computed 重算不会丢失用户勾选（与上方 columns 必须保持 ref 的情形不同）。
+const exportColumns = computed<ExportField[]>(() => [
   // T-09：field 使用与后端 JSON 序列化名一致的稳定 key（serde camelCase），
   // 后端按 key 匹配列并依据请求 Accept-Language 输出双语表头
   { field: 'operId', label: t('operlog.exportField.logId') },
@@ -728,7 +731,7 @@ const exportColumns: ExportField[] = [
   { field: 'errorMsg', label: t('operlog.exportField.errorMsg') },
   { field: 'operTime', label: t('operlog.exportField.operTime') },
   { field: 'costTime', label: t('operlog.exportField.costTime') }
-]
+])
 
 function handleExport() {
   exportDialogVisible.value = true

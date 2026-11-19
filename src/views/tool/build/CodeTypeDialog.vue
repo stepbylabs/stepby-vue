@@ -81,7 +81,8 @@ const rules = {
     }
   ]
 }
-const typeOptions = ref([
+// b208：computed 随 locale 重算 label（setup 期静态 t() 快照切语言后不更新）
+const typeOptions = computed(() => [
   {
     label: t('build.codeTypeDialog.typeFile'),
     value: 'file'
