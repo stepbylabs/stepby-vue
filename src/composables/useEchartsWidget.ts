@@ -36,7 +36,7 @@ export interface EchartsWidgetConfig<T> {
 }
 
 export function useEchartsWidget<T>(cfg: EchartsWidgetConfig<T>) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const settingsStore = useSettingsStore()
   const { getChart, withDark } = useChart()
 
@@ -87,14 +87,14 @@ export function useEchartsWidget<T>(cfg: EchartsWidgetConfig<T>) {
     }
   }
 
-  // 主题切换：复用最近数据重渲染，不重新请求
-  watch(
-    () => settingsStore.isDark,
-    async () => {
-      await nextTick()
-      await render()
-    }
-  )
+  // 主题/语言切换：复用最近数据重渲染，不重新请求。
+  // b211：cfg.buildOption 由调用方闭包用 t() 构造 option，setOption 时求值成快照；
+  // 切语言改 locale 不会重画 ⇒ legend/series.name 停旧语言。把 locale 纳入同一重绘通道，
+  // 一次覆盖所有调用方（LoginTrend/OperPie/UserTrend widget 及后续新增 widget）。
+  watch([() => settingsStore.isDark, locale], async () => {
+    await nextTick()
+    await render()
+  })
 
   function download(): void {
     if (!chart) {

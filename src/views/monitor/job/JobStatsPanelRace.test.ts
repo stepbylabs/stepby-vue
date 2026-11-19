@@ -12,6 +12,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { shallowMount, flushPromises } from '@vue/test-utils'
+import { ref } from 'vue'
 
 const hoisted = vi.hoisted(() => ({
   getJobLogStats: vi.fn()
@@ -19,7 +20,8 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock('vue-i18n', async (orig) => {
   const actual = await orig<typeof import('vue-i18n')>()
-  return { ...actual, useI18n: () => ({ t: (k: string) => k }) }
+  // b211：组件 watchEffect 读 locale.value 触发图表随语言重绘，桩须带上响应式 locale
+  return { ...actual, useI18n: () => ({ t: (k: string) => k, locale: ref('zh-CN') }) }
 })
 vi.mock('@/api/monitor/jobLog', () => ({
   getJobLogStats: (...a: unknown[]) => hoisted.getJobLogStats(...a)

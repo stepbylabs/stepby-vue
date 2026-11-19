@@ -230,7 +230,7 @@ import AlarmPanel from './AlarmPanel.vue'
 import { useAuditCharts, type PieClickParams } from './useAuditCharts'
 import { useComplianceReport } from './useComplianceReport'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { getChart, withDark } = useChart()
 const settingsStore = useSettingsStore()
 const { fadeInUp } = useMotionPresets()
@@ -464,22 +464,20 @@ async function loadAlarm(): Promise<void> {
 
 watch(days, () => loadStats())
 
-// 主题切换时复用最近一次数据重新渲染所有图表（不重新请求接口）
-watch(
-  () => settingsStore.isDark,
-  async () => {
-    await nextTick()
-    if (lastDaily.value.length === 0 && lastPieData.value.length === 0 && lastTopUsersData.value.length === 0) return
-    await Promise.all([
-      renderTrendChart(lastDaily.value),
-      renderPieChart(lastPieData.value),
-      renderTopUsersChart(lastTopUsersData.value),
-      renderTopModulesChart(lastTopModulesData.value),
-      renderFailTrendChart(lastDaily.value),
-      renderTypeStatsChart(lastTypeStats.value)
-    ])
-  }
-)
+// 主题/语言切换时复用最近一次数据重新渲染所有图表（不重新请求接口）。
+// b211：useAuditCharts 的 6 个 setOption 内 t() 是快照，切语言须走同一通道重画。
+watch([() => settingsStore.isDark, locale], async () => {
+  await nextTick()
+  if (lastDaily.value.length === 0 && lastPieData.value.length === 0 && lastTopUsersData.value.length === 0) return
+  await Promise.all([
+    renderTrendChart(lastDaily.value),
+    renderPieChart(lastPieData.value),
+    renderTopUsersChart(lastTopUsersData.value),
+    renderTopModulesChart(lastTopModulesData.value),
+    renderFailTrendChart(lastDaily.value),
+    renderTypeStatsChart(lastTypeStats.value)
+  ])
+})
 
 onMounted(async () => {
   await nextTick()

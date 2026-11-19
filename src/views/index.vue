@@ -141,7 +141,7 @@
 </template>
 
 <script setup lang="ts" name="Index">
-const { t } = useI18n()
+const { t, locale } = useI18n()
 import { Promotion, ChatDotRound, Money, DataLine, WarningFilled } from '@element-plus/icons-vue'
 import { changelog } from '@/data/changelog'
 import { type ECharts, type EChartsOption } from '@/utils/echarts'
@@ -246,16 +246,15 @@ async function renderChart(data: Array<{ date: string; success: number; fail: nu
   chartInstance.setOption(option, true)
 }
 
-// 主题切换时复用最近一次数据重新渲染（不重新请求接口）
-watch(
-  () => settingsStore.isDark,
-  async () => {
-    await nextTick()
-    if (lastLoginStatsData.length > 0) {
-      await renderChart(lastLoginStatsData)
-    }
+// 主题/语言切换时复用最近一次数据重新渲染（不重新请求接口）。
+// b211：option 内的 t() 在 setOption 时求值成字符串快照（命令式、非响应式），
+// 切语言只改 locale 不重绘 ⇒ 图例/系列名停在旧语言；把 locale 纳入依赖，与 isDark 同一通道重画。
+watch([() => settingsStore.isDark, locale], async () => {
+  await nextTick()
+  if (lastLoginStatsData.length > 0) {
+    await renderChart(lastLoginStatsData)
   }
-)
+})
 
 onMounted(() => {
   loadLoginStats()

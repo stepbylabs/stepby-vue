@@ -320,7 +320,7 @@ import type { SysFrontendError, FrontendErrorQueryParams, FrontendErrorStats } f
 import type { EChartsOption } from '@/utils/echarts'
 import { writeBoolean } from '@/utils/epModel'
 
-const { t, te } = useI18n()
+const { t, te, locale } = useI18n()
 const queryRef = useTemplateRef('queryRef')
 const tableRef = useTemplateRef('tableRef')
 const dailyRef = useTemplateRef<HTMLElement>('dailyRef')
@@ -536,6 +536,10 @@ function refreshAll() {
 
 getList()
 loadStats()
+// b211：renderDailyChart 的 series.name 内 t() 是渲染期快照，切语言须复用 stats 重画（不重新请求）
+watch(locale, () => {
+  if (stats.value) void renderDailyChart()
+})
 // 自动刷新：跟随页面刷新回调，同时刷新统计
 useAutoRefresh(() => refreshAll())
 </script>

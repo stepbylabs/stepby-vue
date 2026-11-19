@@ -124,7 +124,7 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import echarts, { type ECharts, type EChartsOption } from '@/utils/echarts'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const loading = ref(false)
 /** 取数失败标记：驱动面板顶部的失败条（含重试），并使骨架屏不再冒充"还在加载" */
 const loadError = ref(false)
@@ -203,6 +203,9 @@ function renderTrend() {
 }
 
 watchEffect(() => {
+  // b211：option 内 t() 是渲染期快照；显式读 locale.value 让切语言重新触发 renderTrend。
+  // 可选链：测试桩/边界场景下 useI18n() 可能只提供 t，缺 locale 不得让 watchEffect 抛错。
+  void locale?.value
   if (stats.value && trendRef.value && !collapsed.value) renderTrend()
 })
 

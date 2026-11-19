@@ -251,7 +251,7 @@ import { getServer, type ServerInfo } from '@/api/monitor/server'
 import type { ECharts, EChartsOption } from '@/utils/echarts'
 import { writeBoolean } from '@/utils/epModel'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { fadeInUp, staggerChildren } = useMotionPresets()
 const { getChart, withDark } = useChart()
 const settingsStore = useSettingsStore()
@@ -398,14 +398,11 @@ function toggleAutoRefresh(val: boolean | string | number): void {
   poller.start() // 开或关都只是重新排期：interval 解析为 0 时自然不排
 }
 
-// 主题切换时复用最近数据重新渲染，保证暗色模式变量生效
-watch(
-  () => settingsStore.isDark,
-  async () => {
-    await nextTick()
-    await renderChart()
-  }
-)
+// 主题/语言切换时复用最近数据重新渲染：暗色变量与 option 内 t() 快照都要重算（b211）。
+watch([() => settingsStore.isDark, locale], async () => {
+  await nextTick()
+  await renderChart()
+})
 
 onMounted(async () => {
   await loadServer()

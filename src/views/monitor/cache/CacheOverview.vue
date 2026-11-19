@@ -117,7 +117,7 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import useSettingsStore from '@/store/modules/settings'
 import modal from '@/plugins/modal'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { getChart, withDark, waitForRef, resize } = useChart()
 const settingsStore = useSettingsStore()
 
@@ -357,16 +357,14 @@ function getList(): void {
     })
 }
 
-// 主题切换时复用最近一次数据重新渲染所有图表（不重新请求接口）
-watch(
-  () => settingsStore.isDark,
-  async () => {
-    await nextTick()
-    if (cache.value) {
-      await renderCharts(cache.value)
-    }
+// 主题/语言切换时复用最近一次数据重新渲染所有图表（不重新请求接口）。
+// b211：option 内 t() 是 setOption 期快照，切语言须重画（同 isDark 通道）。
+watch([() => settingsStore.isDark, locale], async () => {
+  await nextTick()
+  if (cache.value) {
+    await renderCharts(cache.value)
   }
-)
+})
 
 onMounted(() => {
   document.addEventListener('visibilitychange', handleVisibilityChange)
