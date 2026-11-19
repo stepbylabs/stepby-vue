@@ -255,7 +255,8 @@ const subRules: FormRules = {
   // 「收件邮箱格式不正确」——不点名是哪几个；反过来若按通用邮箱正则收紧，
   // `ops@mail` / `root@localhost` 这类自托管合法值会在本地就被挡死。
   receiveEmail: recipientRule(() => subChannels.value.includes('email'), {
-    empty: t('report.sub.validate.emailRequired'),
+    // b209：函数式惰性求值，切语言后校验提示跟随 locale（string 形态会冻结成快照）
+    empty: () => t('report.sub.validate.emailRequired'),
     invalid: (bad) => t('report.sub.validate.emailInvalidItems', { items: bad.join(', ') })
   })
 }

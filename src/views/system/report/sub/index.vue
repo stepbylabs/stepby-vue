@@ -351,7 +351,8 @@ const data = reactive({
     // `split_emails` + `is_valid_email` 同源。此前两个入口都**没有这一项规则**，
     // 填错要等一趟 400；而通用邮箱正则又会拒掉 `ops@mail` 这类自托管合法值。
     receiveEmail: recipientRule(() => channels.value.includes('email'), {
-      empty: t('report.sub.validate.emailRequired'),
+      // b209：函数式惰性求值，切语言后校验提示跟随 locale（string 形态会冻结成快照）
+      empty: () => t('report.sub.validate.emailRequired'),
       invalid: (bad) => t('report.sub.validate.emailInvalidItems', { items: bad.join(', ') })
     })
   }

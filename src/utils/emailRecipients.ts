@@ -64,17 +64,26 @@ export function recipientProblem(value: string | null | undefined): 'empty' | 'i
  * `enabled` 传"当前是否勾了邮件通道"——没勾时服务端根本不看这个字段（前端也不该拦），
  * 勾了才判。文案要点名具体是哪几个收件人不合法，只说"格式不对"等于让人整串重打。
  */
+/**
+ * b209：`empty` 接受 `string | (() => string)`。传函数式时每次校验惰性求值——
+ * setup 期写 `empty: t('k')` 会冻结成字符串快照，切语言后 AppMain 按 route.path 复用组件
+ * 不重挂载，校验提示会停在旧语言（同 b206/b208 根因）。函数式与同对象的 `invalid` 工厂
+ * 一致，validator 每次触发都取最新 locale；string 形态保留以兼容命令式调用（如守卫测试）。
+ */
+export type RuleMessage = string | (() => string)
+
 export function recipientRule(
   enabled: () => boolean,
-  messages: { empty: string; invalid: (bad: string[]) => string }
+  messages: { empty: RuleMessage; invalid: (bad: string[]) => string }
 ): FormItemRule {
+  const emptyText = (): string => (typeof messages.empty === 'function' ? messages.empty() : messages.empty)
   return {
     // 必须自定义校验而不是 required：`required` 会把"整串为空"和"含非法项"混成一句，
     // 且不会跑 trim/拆分口径（`" , , "` 在 required 眼里是非空字符串 ⇒ 放行后服务端 400）
     validator: (_rule: unknown, value: unknown, callback: (error?: Error) => void) => {
       if (!enabled()) return callback()
       const problem = recipientProblem(typeof value === 'string' ? value : String(value ?? ''))
-      if (problem === 'empty') return callback(new Error(messages.empty))
+      if (problem === 'empty') return callback(new Error(emptyText()))
       if (problem === 'invalid') return callback(new Error(messages.invalid(invalidRecipients(String(value ?? '')))))
       return callback()
     },

@@ -361,20 +361,23 @@ const {
 // 常用可插入变量
 const varList = ['userName', 'nickName', 'email', 'phone', 'code', 'content']
 
-// 变量预览示例值（渲染时替换）
-const sampleVars: Record<string, string> = {
+// 变量预览示例值（渲染时替换）。b209：改 computed——t() 在 setup 期求值会是字符串快照，
+// 切语言后 AppMain 按 route.path 复用组件不重挂载，预览会停在旧语言；computed 每次重算
+// 都跟随 locale（与同仓 alert/report/observability 的选项 label 同一标准写法）。
+const sampleVars = computed<Record<string, string>>(() => ({
   userName: t('msg.template.var.sampleName'),
   nickName: t('msg.template.var.sampleName'),
   email: 'user@example.com',
   phone: '13800000000',
   code: '123456',
   content: t('msg.template.var.sampleContent')
-}
+}))
 
 /** 将模板文本中的 {{var}} 变量替换为示例值，用于预览 */
 function renderPreview(text?: string): string {
   if (!text) return ''
-  return text.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_m, name: string) => sampleVars[name.trim()] ?? `[${name.trim()}]`)
+  const vars = sampleVars.value
+  return text.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_m, name: string) => vars[name.trim()] ?? `[${name.trim()}]`)
 }
 
 const previewSubject = computed(() => renderPreview(form.value.templateSubject))
