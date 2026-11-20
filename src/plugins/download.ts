@@ -1,4 +1,4 @@
-import { ElLoading } from 'element-plus'
+import { ElLoading, ElMessage } from 'element-plus'
 import i18n from '@/i18n'
 import { saveBlob } from '@/utils/saveBlob'
 import { blobValidate } from '@/utils/stepby'
@@ -100,7 +100,15 @@ async function runDownload(
     const blob = opts.mime ? new Blob([res.data], { type: opts.mime }) : new Blob([res.data])
     const name =
       opts.useHeaderName === false ? fallbackName : resolveFilename(res.headers['download-filename'], fallbackName)
-    return saveAs(blob, name)
+    const saved = saveAs(blob, name)
+    // b226：导出族共用同一枚截断标记（后端 `X-Export-Truncated: true`）。本通道当前只服务
+    // 文件/资源/代码包下载（这些端点不置位），但它与 `utils/request.download()` 是**同一族
+    // 下载出口**——不消费就等于给未来任何走这里的 xlsx 导出留一个"静默少行"的口子。
+    // 判定放在保存成功之后：保存失败已由 `saveAs` 报过，不再叠一条无关提示。
+    if (saved && res.headers['x-export-truncated'] === 'true') {
+      ElMessage.warning(i18n.global.t('common.exportTruncated'))
+    }
+    return saved
   } catch (e) {
     // 原语不抛；这里只兜住保存/解析环节的意外（例如宿主环境裁掉了 Blob 构造）
     if (import.meta.env.DEV) console.error('[download]', e)

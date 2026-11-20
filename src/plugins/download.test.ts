@@ -42,7 +42,12 @@ const h = vi.hoisted(() => {
 
 vi.mock('axios', () => ({ default: h.axiosRequest }))
 vi.mock('file-saver', () => ({ saveAs: h.saveAs }))
-vi.mock('element-plus', () => ({ ElLoading: { service: h.elLoadingService }, ElMessage: h.elMessage }))
+// 真实 Element Plus 的 ElMessage 既可调用又带 `.warning/.success` 方法；
+// 本通道只用 `.warning`（b226 截断提示），mock 必须保持同一形状。
+vi.mock('element-plus', () => ({
+  ElLoading: { service: h.elLoadingService },
+  ElMessage: Object.assign(h.elMessage, { warning: h.elMessage })
+}))
 vi.mock('@/i18n', () => ({ default: { global: { t: h.t } } }))
 vi.mock('@/utils/auth', () => ({ getToken: h.getToken }))
 // b138：直连原语在 401 时动态 import 主通道的会话失效入口；这里接管它，
@@ -199,6 +204,26 @@ describe('plugins/download', () => {
       headers: { Authorization: 'Bearer test-token' }
     })
     expect(h.closeFns[0]).toHaveBeenCalledTimes(1)
+  })
+
+  it('导出截断标记：X-Export-Truncated=true 时保存后给"仅导出部分"警告（b226）', async () => {
+    h.axiosRequest.mockResolvedValue({
+      data: blobOf('xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+      headers: { 'x-export-truncated': 'true' }
+    })
+
+    // 走通用通道（zip 不解析文件名，行为与 xlsx 导出通道一致）
+    await expect(download.zip('/system/user/export', 'u.xlsx')).resolves.toBe(true)
+
+    expect(h.saveAs).toHaveBeenCalledTimes(1)
+    expect(h.elMessage).toHaveBeenCalledWith('T:common.exportTruncated')
+  })
+
+  it('导出未截断：不弹截断警告（对照组，防"恒警告"假修复）', async () => {
+    h.axiosRequest.mockResolvedValue({ data: blobOf('xlsx', 'application/octet-stream'), headers: {} })
+    await expect(download.zip('/system/user/export', 'u.xlsx')).resolves.toBe(true)
+
+    expect(h.elMessage).not.toHaveBeenCalledWith('T:common.exportTruncated')
   })
 
   it('name() 请求契约：GET + responseType blob + timeout 常量 + Bearer 头 + fileName/delete 参数', async () => {

@@ -180,8 +180,16 @@ async function exportHistory() {
       errorHub.report('error', 'download', t('aiHistory.exportFailed'))
       return
     }
-    // saveBlob 的 true 只证明"载荷非空且保存通道未抛错"，不证明已落盘（b112 口径）
-    ElMessage.success(t('aiHistory.exportStarted'))
+    // 行数触及后端 `EXPORT_MAX_ROWS` 时后端置 `X-Export-Truncated: true`（N5 口径）。
+    // b226：本页是**直连 blobRequest** 的独立通道，不走 `utils/request.download()` 的
+    // 截断消费 ⇒ 修好行数上限后仍会出现"导出成功、文件少一半且无人提示"。
+    // 截断时只给警告（"导出成功"与"仅导出部分"同时出现是自相矛盾的两句话）。
+    if (res.headers['x-export-truncated'] === 'true') {
+      ElMessage.warning(t('common.exportTruncated'))
+    } else {
+      // saveBlob 的 true 只证明"载荷非空且保存通道未抛错"，不证明已落盘（b112 口径）
+      ElMessage.success(t('aiHistory.exportStarted'))
+    }
   } catch (e) {
     if (import.meta.env.DEV) console.error('[aiHistory] export failed:', e)
     errorHub.report('error', 'download', t('aiHistory.exportFailed'))

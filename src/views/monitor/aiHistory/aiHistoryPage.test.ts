@@ -15,11 +15,23 @@ const hoisted = vi.hoisted(() => ({
   request: vi.fn(),
   warning: vi.fn(),
   error: vi.fn(),
-  success: vi.fn()
+  success: vi.fn(),
+  // 导出通道（直连 blobRequest，不走 @/utils/request 的响应拦截器）
+  blobRequest: vi.fn(),
+  saveBlob: vi.fn()
 }))
 
 vi.mock('@/utils/request', () => ({
   default: (...a: unknown[]) => hoisted.request(...a)
+}))
+
+vi.mock('@/utils/blobRequest', () => ({
+  blobRequest: (...a: unknown[]) => hoisted.blobRequest(...a),
+  failureText: () => 'T:common.downloadError'
+}))
+
+vi.mock('@/utils/saveBlob', () => ({
+  saveBlob: (...a: unknown[]) => hoisted.saveBlob(...a)
 }))
 
 vi.mock('element-plus', () => ({
@@ -81,6 +93,9 @@ beforeEach(() => {
   hoisted.warning.mockReset()
   hoisted.error.mockReset()
   hoisted.success.mockReset()
+  hoisted.blobRequest.mockReset()
+  hoisted.saveBlob.mockReset()
+  hoisted.saveBlob.mockReturnValue(true)
 })
 
 describe('aiHistory page', () => {
@@ -113,6 +128,42 @@ describe('aiHistory page', () => {
     }
     expect(last.params.tenantFilter, '数字 7').toBe(7)
     expect(last.params.page).toBe(1)
+  })
+
+  it('导出截断：后端置 X-Export-Truncated 时只提示"仅导出部分"，不得再说"导出成功"', async () => {
+    hoisted.request.mockResolvedValue(ok())
+    hoisted.blobRequest.mockResolvedValue({
+      ok: true,
+      data: new Blob(['xlsx']),
+      headers: { 'x-export-truncated': 'true' }
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    // 第三个按钮是「导出」（模板顺序：搜索 / 刷新 / 导出）
+    await wrapper.findAll('.btn')[2].trigger('click')
+    await flushPromises()
+
+    expect(hoisted.saveBlob).toHaveBeenCalledTimes(1)
+    expect(hoisted.warning).toHaveBeenCalledWith('common.exportTruncated')
+    expect(hoisted.success, '截断时再说"导出已开始"与"仅导出部分"自相矛盾').not.toHaveBeenCalled()
+  })
+
+  it('导出未截断：正常给"已发起下载"（对照组，防"恒警告"假修复）', async () => {
+    hoisted.request.mockResolvedValue(ok())
+    hoisted.blobRequest.mockResolvedValue({
+      ok: true,
+      data: new Blob(['xlsx']),
+      headers: {}
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.findAll('.btn')[2].trigger('click')
+    await flushPromises()
+
+    expect(hoisted.success).toHaveBeenCalledWith('aiHistory.exportStarted')
+    expect(hoisted.warning).not.toHaveBeenCalled()
   })
 
   it('加载失败显示 ListEmpty 的失败分支，重试成功后回到正常空态', async () => {
