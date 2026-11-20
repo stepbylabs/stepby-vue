@@ -88,4 +88,18 @@ describe('components/EditableCell', () => {
     expect(w.find('input').exists()).toBe(false)
     w.unmount()
   })
+
+  it('b218 脏基线：编辑中父级刷新 modelValue，commit 的 oldVal 仍是进入编辑时的快照', async () => {
+    const w = factory({})
+    await enterEdit(w)
+    // 模拟父级列表刷新：编辑中把 modelValue 推成服务端新值（watch 因 editing 不同步 localValue）
+    await w.setProps({ modelValue: 'refreshed' })
+    const input = w.find('input')
+    await input.setValue('bar')
+    await input.trigger('keyup.enter')
+    // 旧实现读实时 props.modelValue ⇒ oldVal='refreshed'（脏基线，回滚会覆盖服务端新值）；
+    // 新实现用进入编辑时的快照 ⇒ oldVal='foo'（用户实际替换掉的值）
+    expect(w.emitted('commit')?.at(-1)).toEqual(['bar', 'foo'])
+    w.unmount()
+  })
 })

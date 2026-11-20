@@ -236,9 +236,16 @@ const displayText = computed(() => {
   return String(val)
 })
 
+/** b218：进入编辑时快照基线。编辑中父级可能因列表刷新更新 props.modelValue，
+ *  watch 刻意不跟随（editing 时不同步 localValue），若 commit 再读实时 props.modelValue
+ *  当 oldVal，回滚基线就会错位（用户看到刷新后的新值、失败回滚却变回旧值）。
+ *  用进入编辑那一刻的快照当 oldVal，才是用户实际替换掉的值。 */
+let editBaseline: string | number | boolean | null | undefined = undefined
+
 async function startEdit() {
   if (props.readonly || editing.value) return
   editing.value = true
+  editBaseline = props.modelValue
   localValue.value = props.modelValue
   await nextTick()
   // 让子组件获取焦点
@@ -247,15 +254,15 @@ async function startEdit() {
 
 async function commit() {
   if (!editing.value) return
-  const oldVal = props.modelValue
+  const oldVal = editBaseline
   const newVal = localValue.value
   // 校验
   if (props.validate) {
     const result = props.validate(newVal)
     if (result !== true) {
       modal.msgError(result || t('editableCell.validateFailed'))
-      // 校验失败时恢复 localValue，避免下次进入编辑显示非法值
-      localValue.value = props.modelValue
+      // 校验失败时恢复 localValue 到编辑基线（b218：非实时 props，避免父级刷新后的值被写回）
+      localValue.value = editBaseline
       editing.value = false
       return
     }
@@ -272,7 +279,7 @@ async function commit() {
 
 function cancel() {
   editing.value = false
-  localValue.value = props.modelValue
+  localValue.value = editBaseline
 }
 
 // 暴露方法

@@ -385,6 +385,13 @@ function handleSelectionChange(selection: SysNotice[]) {
   selectedIds.value = selection.map((n) => n.noticeId as number)
 }
 
+/** b218：标记已读完成后同步清选中集——批量已读与全部已读共用一把尺，避免两处漂移。
+ *  noticeList 整体替换（map 生成新对象）会让 el-table 依 row-key 重新渲染、清掉勾选态，
+ *  但 selectedIds 是独立的 ref，必须显式清空，否则"批量已读 (N)"按钮计数残留、可再点。 */
+function clearSelectionAfterRead(): void {
+  selectedIds.value = []
+}
+
 // 标记单条已读
 async function handleMarkRead(row: SysNotice) {
   if (!row.noticeId) return
@@ -421,7 +428,7 @@ async function handleBatchRead() {
     noticeList.value = noticeList.value.map((n: SysNotice) =>
       idSet.has(n.noticeId as number) ? { ...n, isRead: true } : n
     )
-    selectedIds.value = []
+    clearSelectionAfterRead()
     modal.msgSuccess(t('common.success'))
   } catch (e) {
     if (e !== 'cancel') {
@@ -443,6 +450,7 @@ async function handleMarkAllRead() {
     const count = await noticeStore.markAllUnreadRead()
     // 同步更新当前页列表项的 isRead 字段
     noticeList.value = noticeList.value.map((n: SysNotice) => ({ ...n, isRead: true }))
+    clearSelectionAfterRead()
     modal.msgSuccess(
       count > 0 ? t('noticeCenter.markAllReadSuccessCount', { count }) : t('noticeCenter.markAllReadSuccess')
     )

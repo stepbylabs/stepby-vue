@@ -83,7 +83,8 @@ export function scanWindowOpens(rel: string, src: string): WindowOpenScan {
   openRe.lastIndex = 0
   let m: RegExpExecArray | null
   while ((m = openRe.exec(code))) {
-    const args = topLevelArgs(code, m.index + m[0].length - 1)
+    const siteIndex = m.index
+    const args = topLevelArgs(code, siteIndex + m[0].length - 1)
     if (!args || args.length < 2) continue
     const target = args[1].trim()
     if (/^(['"])_blank\1$/.test(target)) {
@@ -92,12 +93,12 @@ export function scanWindowOpens(rel: string, src: string): WindowOpenScan {
       if (!/\bnoopener\b/.test(features)) {
         // 条件型豁免：文件登记 + 本站点责任区内确实显式断开 opener，两者同时成立。
         const ex = OPENER_CLEAR_EXEMPTIONS.find((e) => e.rel === rel)
-        const next = sitePositions.find((p) => p > m.index) ?? code.length
-        const siteRegion = code.slice(m.index, next)
+        const next = sitePositions.find((p) => p > siteIndex) ?? code.length
+        const siteRegion = code.slice(siteIndex, next)
         if (ex && hasExplicitOpenerClear(siteRegion)) {
           out.exempted++
         } else {
-          out.violations.push({ rel, line: lineNumberAt(code, m.index), features })
+          out.violations.push({ rel, line: lineNumberAt(code, siteIndex), features })
         }
       }
     } else if (target && !/^(['"])/.test(target)) {

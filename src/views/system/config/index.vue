@@ -622,6 +622,11 @@ function validateConfigValue(v: unknown): string | true {
  * dataList 为 shallowRef（行非深层响应），故乐观写与失败回滚都必须通过
  * 整体重新赋值数组触发单元格重渲染；直接改 row.configValue 不会刷新视图。
  */
+// b218：行内编辑的**独立**在途闸（与 refreshCache 的固定键闸分离，互不阻塞）。
+// EditableCell commit 后置回查看态，用户可在首个 updateConfig 在途时再次编辑同一行提交；
+// 无闸时两次 PUT 的终态由网络到达顺序决定（last-write-wins），UI 显示 B、库里落 A。
+const { guarded: guardInlineEdit } = useRowActionGuard<string>()
+
 async function onConfigValueCommit(
   row: SysConfig,
   newVal: string | number | boolean | null | undefined,
@@ -634,16 +639,22 @@ async function onConfigValueCommit(
       r.configId === row.configId ? { ...r, configValue: value } : r
     )
   }
-  patch(next)
-  try {
-    await updateConfig({ ...row, configValue: next })
-    invalidateConfigCache()
-    refreshCache().catch(() => {})
-    modal.msgSuccess(t('config.inlineEdit.saveSuccess'))
-  } catch {
-    patch(prev)
-    modal.msgError(t('config.inlineEdit.saveFailed'))
-  }
+  await guardInlineEdit(
+    String(row.configId),
+    async () => {}, // 无确认步骤；同步闸判定由 useRowActionGuard 内部完成
+    async () => {
+      patch(next)
+      try {
+        await updateConfig({ ...row, configValue: next })
+        invalidateConfigCache()
+        refreshCache().catch(() => {})
+        modal.msgSuccess(t('config.inlineEdit.saveSuccess'))
+      } catch {
+        patch(prev)
+        modal.msgError(t('config.inlineEdit.saveFailed'))
+      }
+    }
+  )
 }
 
 getList()
