@@ -417,12 +417,14 @@ import { FIELD_PERM_TABLES, toCheckedMap, buildHiddenFields } from '@/utils/fiel
 import type { SysRole, RoleQueryParams } from '@/types/api/system/role'
 import type { FieldPermFieldDef } from '@/utils/fieldPerm'
 import type { TreeSelect, TableShowColumns } from '@/types/api/common'
+import type { TableColumnDef } from '@/utils/userPrefs'
 import type { RoleDeptTreeResult } from '@/types/api/system/role'
 import type { RoleMenuTreeselectResult } from '@/types/api/system/menu'
 import type { TreeInstance } from 'element-plus'
 import useUserStore from '@/store/modules/user'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import { useColumnPreferences } from '@/composables/useColumnPreferences'
+import { useTableColumns } from '@/composables/useTableColumns'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
@@ -442,6 +444,33 @@ const { sys_normal_disable } = useDict('sys_normal_disable')
 // 读写 glue 收敛到 useColumnPreferences（合并写，避免覆盖其它页面偏好）
 const ROLE_TABLE_KEY = 'system:role'
 const columnPrefs = useColumnPreferences(ROLE_TABLE_KEY)
+// 列定义顺序即设置面板展示顺序；常驻列不参与显隐偏好
+const ROLE_COLUMN_DEFS: TableColumnDef[] = [
+  { key: 'roleName' },
+  { key: 'roleKey' },
+  { key: 'roleSort' },
+  { key: 'status' },
+  { key: 'createTime' }
+]
+// P2a：label 工厂——locale 切换时由 composable 重建 columns label（visible 偏好保留）
+const ROLE_COLUMN_LABELS = () => ({
+  roleName: t('role.column.roleName'),
+  roleKey: t('role.column.roleKey'),
+  roleSort: t('role.column.sort'),
+  status: t('role.column.status'),
+  createTime: t('role.column.createTime')
+})
+const {
+  visibleKeys: roleVisibleKeys,
+  toggle: toggleRoleColumn,
+  bindLabels: bindRoleLabels
+} = useTableColumns({
+  pageKey: ROLE_TABLE_KEY,
+  columns: ROLE_COLUMN_DEFS,
+  labels: ROLE_COLUMN_LABELS,
+  getSaved: () => columnPrefs.saved(),
+  save: columnPrefs.save
+})
 const columns = ref<Record<string, TableShowColumns>>({
   roleName: { label: t('role.column.roleName'), visible: true },
   roleKey: { label: t('role.column.roleKey'), visible: true },
@@ -449,8 +478,30 @@ const columns = ref<Record<string, TableShowColumns>>({
   status: { label: t('role.column.status'), visible: true },
   createTime: { label: t('role.column.createTime'), visible: true }
 })
-columnPrefs.applyTo(columns)
-columnPrefs.watchColumns(columns)
+// P2a：locale 切换 → columns label 自动更新（labelMap immediate 应用 + watch 跟随）
+bindRoleLabels(columns)
+// 偏好 → columns ref（immediate：setup 内同步应用，先于深 watch 注册避免回写回环）
+watch(
+  roleVisibleKeys,
+  (keys: string[]) => {
+    for (const key of Object.keys(columns.value)) {
+      columns.value[key].visible = keys.includes(key)
+    }
+  },
+  { immediate: true }
+)
+// RightToolbar 直改 columns.visible → 回写 useTableColumns（内部仅在真正变化时持久化）
+const columnsVisibleSig = computed(() =>
+  (Object.values(columns.value) as TableShowColumns[]).map((c) => (c.visible ? 1 : 0)).join('')
+)
+watch(columnsVisibleSig, () => {
+  const v = columns.value
+  for (const key of Object.keys(v)) {
+    if (roleVisibleKeys.value.includes(key) !== v[key].visible) {
+      toggleRoleColumn(key, v[key].visible)
+    }
+  }
+})
 
 const dateRange = ref<string[]>([])
 const menuOptions = ref<TreeSelect[]>([])

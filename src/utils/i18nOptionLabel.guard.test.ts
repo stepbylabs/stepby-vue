@@ -14,18 +14,27 @@
  * 同仓多页已用正确写法 `computed(() => [{ label: t('k') }])`（alert/report/observability/
  * DataScopeDialog）——computed 每次重算 `t()` 天然跟随 locale，证明是遗漏而非设计。
  *
+ * b213 扩容（对象形态 + 嵌套泛型 + 补偿识别）：原判据只认数组 `[`，漏掉整族
+ * `const columns = ref<Record<string, TableShowColumns>>({ key: { label: t('k') } })`——
+ * 两处盲区：① 容器只认 `[` 不认 `{`；② `ref<[^>]*>` 在嵌套泛型 `Record<string, T>` 的
+ * 第一个 `>` 处断裂。b213 实证 5 页对象形态 columns：user/logininfor/operlog/task 已接
+ * `useTableColumns({labels})` + `bind*Labels(columns)` 补偿，role 漏接 ⇒ 列显隐面板列名
+ * 切语言后冻结。本守卫扩容后同时覆盖两形态，并识别 `bind*Labels(<var>)` 补偿：
+ * 有补偿 = label 随 locale 重建 = 不违规；无补偿 = 冻结 = 违规。
+ *
  * ## 判定口径
  *
- * 扫 `<script setup>` 块里**立即求值**的选项数组声明：
- *   `(const|let|var) <名字含 Options/Columns 或任意名> = [ ... ]`
- *   或 `= ref([...])` / `reactive([...])` / `ref<Type>([...])`（大小写不敏感）。
- *   数组体内出现 `label: t(` 即违规。
+ * 扫 `<script setup>` 块里**立即求值**的选项容器声明：
+ *   `(const|let|var) <名字> = [ ... ]` 或 `= { ... }`
+ *   （含 `ref(...)` / `reactive(...)` / `ref<Type>(...)` 任意嵌套泛型包裹）。
+ *   容器内出现 `label: t(` 即候选违规，除非同文件存在 `bind\w*Labels?\s*\(\s*<var>\s*\)`。
  *
  * 不算缺陷（明确豁免，避免一刀切误报）：
- * - `computed(() => [...])` / `computed<T>(() => [...])`：每次重算 `t()`，跟随 locale；
- * - 函数体内声明的局部数组（在打开对话框/事件回调里构造，每次都重算）；
+ * - `computed(() => [...] / {...})`：每次重算 `t()`，跟随 locale；
+ * - 函数体内声明的局部容器（在打开对话框/事件回调里构造，每次都重算）；
  * - template 里的 `t('k')`（vue-i18n 直接追踪，天然响应）；
- * - 名字含 Rules 的容器（由 i18nRuleMessage.guard 覆盖，本守卫不重复）。
+ * - 名字含 Rules 的容器（由 i18nRuleMessage.guard 覆盖，本守卫不重复）；
+ * - 有 `bind*Labels(var)` 补偿的容器（useTableColumns P2a 机制，label 随 locale 重建）。
  *
  * b208 同类横向检索：本守卫与 i18nRuleMessage.guard 是同一根因的两族（选项 label vs
  * 规则 message），判据按"容器名 + label 键"锚定，互不重叠、互不误报。
@@ -77,27 +86,35 @@ function blankComputedBodies(script: string): string {
   return out.join('')
 }
 
-/** 纯函数：一个 .vue 源文件 → setup 期冻结 label 的选项数组站点。合成夹具与真树共用同一入口。 */
+/** 纯函数：一个 .vue 源文件 → setup 期冻结 label 的选项容器站点。合成夹具与真树共用同一入口。 */
 export function scanFrozenOptionLabels(rel: string, src: string): FrozenOptionLabel[] {
   const out: FrozenOptionLabel[] = []
-  // 先抹掉 computed 体（含其中的局部数组），再扫顶层声明；保字符串长度使行号仍对齐。
+  // 先抹掉 computed 体（含其中的局部容器），再扫顶层声明；保字符串长度使行号仍对齐。
   const script = blankComputedBodies(setupScript(src))
-  // 顶层声明：行首（允许缩进）const/let/var 名 = [ 或 = ref(<T>)([ 或 reactive([。
-  // 排除 `= computed(`（computed 每次重算 t()）。用负向先行断言挡在等号之后。
+  // 顶层声明：行首 const/let/var 名 = [包裹器] 容器符。
+  // 包裹器显式匹配 ref/reactive/shallowRef 的调用，泛型部分用 <[^;\n]*> 贪婪跨过 `>` 嵌套
+  // （Record<string,T>> / Opt[] 等都不再被 `<[^>]*>` 的首个 `>` 截断），最后捕获容器符 [ 或 {。
+  // 排除 `= computed(`（computed 每次重算 t()）。
   const decl =
-    /(?:^|\n)[ \t]*(?:const|let|var)\s+(\w+)\s*(?::[^=;\n]+)?=\s*(?!computed\s*\()(?:(?:ref|reactive|shallowRef)\s*(?:<[^>]*>)?\s*\(\s*)?\[/g
+    /(?:^|\n)[ \t]*(?:const|let|var)\s+(\w+)\s*(?::[^=;\n]+)?=\s*(?!computed\s*\()(?:(?:ref|reactive|shallowRef)\s*<[^;\n]*>\s*\(\s*|(?:ref|reactive|shallowRef)\s*\(\s*)?([{[])/g
+  // b213：补偿识别——`bind<X>Labels?(<var>)` / `bindLabels(<var>)` 表示 label 随 locale 重建
+  // （useTableColumns P2a 机制），容器虽有 t() 快照但被补偿，不算冻结。
+  const compensated = (varName: string): boolean =>
+    new RegExp(`\\bbind\\w*Labels?\\s*\\(\\s*${varName}\\s*\\)`).test(script)
   let m: RegExpExecArray | null
   while ((m = decl.exec(script))) {
     const varName = m[1]
     // 名字含 Rules 的由 i18nRuleMessage.guard 覆盖，避免重复
     if (/[Rr]ules/.test(varName)) continue
-    const bracketPos = script.indexOf('[', m.index + m[0].length - 1)
-    if (bracketPos < 0) continue
+    const openCh = m[2]
+    const closeCh = openCh === '[' ? ']' : '}'
+    const openPos = script.indexOf(openCh, m.index + m[0].length - 1)
+    if (openPos < 0) continue
     let depth = 0
     let end = -1
-    for (let i = bracketPos; i < script.length; i++) {
-      if (script[i] === '[') depth++
-      else if (script[i] === ']') {
+    for (let i = openPos; i < script.length; i++) {
+      if (script[i] === openCh) depth++
+      else if (script[i] === closeCh) {
         depth--
         if (depth === 0) {
           end = i
@@ -105,9 +122,9 @@ export function scanFrozenOptionLabels(rel: string, src: string): FrozenOptionLa
         }
       }
     }
-    const body = end > bracketPos ? script.slice(bracketPos, end) : ''
+    const body = end > openPos ? script.slice(openPos, end) : ''
     const count = (body.match(/label:\s*t\s*\(/g) || []).length
-    if (count) out.push({ rel, varName, count })
+    if (count && !compensated(varName)) out.push({ rel, varName, count })
   }
   return out
 }
@@ -149,6 +166,37 @@ describe('i18n 静态守卫 · 选项数组 label 不得在 setup 期被冻结�
     for (const src of bad) {
       expect(scanFrozenOptionLabels('synthetic/bad.vue', src).length, src).toBe(1)
     }
+  })
+
+  it('b213 对象形态坏形状：ref<嵌套泛型>({...}) 无补偿的冻结 label 必须被抓', () => {
+    const bad = [
+      "<script setup>const columns = ref({ a: { label: t('a') } })</script>",
+      "<script setup>const columns = reactive({ a: { label: t('a') } })</script>",
+      "<script setup>const columns = ref<Record<string, Col>>({ a: { label: t('a') } })</script>",
+      // 对象值里多层嵌套的 label: t()（b213 role 真实形态）
+      "<script setup>const columns = ref<Record<string, TableShowColumns>>({ roleName: { label: t('role.column.roleName'), visible: true } })</script>"
+    ]
+    for (const src of bad) {
+      expect(scanFrozenOptionLabels('synthetic/obj-bad.vue', src).length, src).toBe(1)
+    }
+  })
+
+  it('b213 补偿好形状：bind*Labels(<var>) 随 locale 重建 label，不得误报', () => {
+    const good = [
+      "<script setup>const columns = ref({ a: { label: t('a') } }); bindLabels(columns)</script>",
+      "<script setup>const columns = ref<Record<string, Col>>({ a: { label: t('a') } }); bindRoleLabels(columns)</script>"
+      // 补偿函数的实参是另一个变量时，本容器仍算冻结（防止"随便写个 bind 就洗绿"）
+    ]
+    for (const src of good) {
+      expect(scanFrozenOptionLabels('synthetic/obj-good.vue', src).length, src).toBe(0)
+    }
+    // 负控：bind 的实参不是本容器 ⇒ 不算补偿，必须报
+    expect(
+      scanFrozenOptionLabels(
+        'synthetic/obj-neg.vue',
+        "<script setup>const columns = ref({ a: { label: t('a') } }); bindLabels(other)</script>"
+      ).length
+    ).toBe(1)
   })
 
   it('合成好形状：computed / 函数内 / template / Rules 容器不得误报', () => {
