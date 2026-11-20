@@ -449,6 +449,10 @@ const { dataList, listRequestId } = useCrudTable<Row>({ listApi })
       fns: ['getSlowList', 'getSlowStats', 'getErrorList', 'getErrorStats', 'getRedisStats']
     },
     { rel: 'views/monitor/aiHistory/index.vue', fns: ['load'] },
+    // b217 P2-1：告警规则「立即评估」——行级异步取数后写 evaluateResult + 开结果弹窗，
+    // 与 job/handleView 同族（点 A 再点 B，A 迟到响应会把结果写成 A）。
+    // 独立 evaluateDetailGuard 时间线 + useRowActionGuard 行级闸，两者都须被本承诺面锁住。
+    { rel: 'views/monitor/alert/index.vue', fns: ['handleEvaluate'] },
     { rel: 'views/system/task/index.vue', fns: ['silentRefresh'] },
     { rel: 'views/system/report/SubReportSection.vue', fns: ['getSubList', 'handleSubEdit'] },
     // b144 新接：设计器/数据集的「编辑」是把详情**派生成可编辑态**（写侧事故面），

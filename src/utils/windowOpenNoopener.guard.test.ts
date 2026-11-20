@@ -59,9 +59,11 @@ const OPENER_CLEAR_EXEMPTIONS: Array<{ rel: string; why: string }> = [
   }
 ]
 
-/** 合成样本验证"显式断开 opener"存在（排除注释，保留字符串） */
+/** 合成样本验证"显式断开 opener"存在（排除注释，保留字符串）。
+ *  接收者变量名无关（const w = window.open(...); w.opener = null 同样是真断开），
+ *  b217 起放宽为任意标识符，与真实写法（printWindow）和合成夹具（a）都对齐。 */
 function hasExplicitOpenerClear(code: string): boolean {
-  return /(?:window|printWindow|newWindow|popup)\s*\.\s*opener\s*=\s*null/.test(code)
+  return /\b[A-Za-z_$][\w$]*\s*\.\s*opener\s*=\s*null/.test(code)
 }
 
 /** 纯判据：一份源码 → JS window.open(_blank) 缺 noopener 的站点（真实树与合成夹具共用） */
@@ -69,9 +71,18 @@ export function scanWindowOpens(rel: string, src: string): WindowOpenScan {
   const out: WindowOpenScan = { violations: [], blankSites: 0, boundTargets: 0, exempted: 0 }
   // 注释抹成等长空白（保留行号），字符串内容保留（_blank/features 是字符串字面量）
   const code = muteComments(src)
-  const re = /window\s*\.\s*open\s*\(/g
+  const openRe = /window\s*\.\s*open\s*\(/g
+  // b217：先收集所有 window.open 位置，用于**站点级**豁免判定。
+  // 旧实现 hasExplicitOpenerClear(整份 code) 是文件级：登记文件里若有两个站点，
+  // A 站点写了 opener=null、B 站点没有，B 也会被 A 的 opener=null 误豁免（假绿）。
+  // 责任区取 [本站点, 下一个 window.open)——每个站点只能用它**自己后面**的 opener=null。
+  const sitePositions: number[] = []
+  let pm: RegExpExecArray | null
+  while ((pm = openRe.exec(code))) sitePositions.push(pm.index)
+
+  openRe.lastIndex = 0
   let m: RegExpExecArray | null
-  while ((m = re.exec(code))) {
+  while ((m = openRe.exec(code))) {
     const args = topLevelArgs(code, m.index + m[0].length - 1)
     if (!args || args.length < 2) continue
     const target = args[1].trim()
@@ -79,9 +90,11 @@ export function scanWindowOpens(rel: string, src: string): WindowOpenScan {
       out.blankSites++
       const features = (args[2] ?? '').trim()
       if (!/\bnoopener\b/.test(features)) {
-        // 条件型豁免：必须"该文件登记过 + 源码确实显式断开 opener"两者同时成立
+        // 条件型豁免：文件登记 + 本站点责任区内确实显式断开 opener，两者同时成立。
         const ex = OPENER_CLEAR_EXEMPTIONS.find((e) => e.rel === rel)
-        if (ex && hasExplicitOpenerClear(code)) {
+        const next = sitePositions.find((p) => p > m.index) ?? code.length
+        const siteRegion = code.slice(m.index, next)
+        if (ex && hasExplicitOpenerClear(siteRegion)) {
           out.exempted++
         } else {
           out.violations.push({ rel, line: lineNumberAt(code, m.index), features })
@@ -185,18 +198,38 @@ describe('安全静态守卫 · JS window.open(_blank) 必须带 noopener（b204
     expect(scanWindowOpens('synthetic/y.ts', good[0]).blankSites).toBe(1)
   })
 
-  it('刀口活性：非豁免文件的合成违规插入后命中数 +1', () => {
+  it('b217 站点级豁免：登记文件里第二个站点不得被第一个的 opener=null 误豁免', () => {
+    // 反控：A 站点写了 opener=null，B 站点（外部 URL 窗口）没有。
+    // 文件级检测会让 B 也拿到豁免 ⇒ 假绿；站点级责任区让 B 照常判违规。
+    const twoSites = [
+      "const a = window.open('', '_blank', 'width=1')",
+      'a.opener = null',
+      "const b = window.open('https://evil.example', '_blank', 'width=2')",
+      'use(a, b)'
+    ].join('\n')
+    const r = scanWindowOpens(OPENER_CLEAR_EXEMPTIONS[0].rel, twoSites)
+    expect(r.blankSites, '两个 _blank 站点都要进面').toBe(2)
+    expect(r.exempted, '只有 A 站点命中 opener=null 豁免').toBe(1)
+    expect(r.violations.length, 'B 站点缺 noopener 且无自己的 opener=null ⇒ 必须报').toBe(1)
+    expect(r.violations[0].line, '违规行应落在第二个站点').toBe(3)
+    // 正控：两个站点都各自断开 opener ⇒ 都豁免（站点级不误伤合规写法）。
+    const bothClear = twoSites.replace('use(a, b)', 'b.opener = null')
+    const r2 = scanWindowOpens(OPENER_CLEAR_EXEMPTIONS[0].rel, bothClear)
+    expect(r2.violations.length, '两站点各自断开 opener ⇒ 0 违规').toBe(0)
+    expect(r2.exempted, '两站点各自命中豁免').toBe(2)
+  })
+
+  it('刀口活性：任何文件的合成违规插入后命中数 +1', () => {
     const plant = "window.open('', '_blank', 'width=1')"
-    // 豁免文件（printTable.ts）对整文件生效，插入的第二条违规也被豁免 ⇒ 不能混进本探针。
-    // 它的刀口活性由上面"豁免击穿"专项测试单独证伪（删 opener=null 即报红）。
-    const unexempted = sources.filter((s) => !OPENER_CLEAR_EXEMPTIONS.some((e) => e.rel === s.rel))
+    // b217：豁免改为站点级后，插入的新站点有自己独立的责任区（其后无 opener=null），
+    // 因此即便插在豁免文件里也必须被抓——本探针不再需要排除豁免文件。
     let caught = 0
-    for (const s of unexempted) {
+    for (const s of sources) {
       const base = scanWindowOpens(s.rel, s.src).violations.length
       const after = scanWindowOpens(s.rel, s.src + '\n' + plant).violations.length
       if (after === base + 1) caught++
     }
-    expect(caught, '每条非豁免文件的合成违规都必须让命中数 +1').toBe(unexempted.length)
-    expect(unexempted.length, '非豁免面体量探针').toBeGreaterThanOrEqual(500)
+    expect(caught, '每条文件的合成违规都必须让命中数 +1').toBe(sources.length)
+    expect(sources.length, '面体量探针').toBeGreaterThanOrEqual(500)
   })
 })

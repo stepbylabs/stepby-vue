@@ -172,6 +172,7 @@
             link
             type="primary"
             icon="VideoPlay"
+            :loading="evaluateLoadingIds.includes(scope.row.id)"
             @click="handleEvaluate(scope.row as SysAlertRule)"
             v-hasPermi="['monitor:alert:edit']"
           >
@@ -363,6 +364,7 @@ import { useSortArrow } from '@/composables/useSortArrow'
 import type { SortEffect } from '@/utils/sortDirection'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { createLatestGuard } from '@/composables/latestRequest'
 import {
   listAlert,
   getAlert,
@@ -605,15 +607,34 @@ async function handleEnabledChange(row: SysAlertRule): Promise<void> {
 // ----- 立即评估 -----
 const evaluateOpen = ref(false)
 const evaluateResult = ref<AlertEvaluateResult | null>(null)
+// b217 P2-1：立即评估是"行级异步取数 → 写 ref → 开结果弹窗"的 disclosure，
+// 与 job/handleView / notice-center/handleViewDetail 同族。两条缺口一并收：
+// ① 展示竞态——慢网下点 A 再点 B，A 的迟到响应后到会把结果写成 A ⇒ 用户点 B 看 A。
+//    用独立 detailGuard 时间线（与列表/启停的闸分离），落地前 isCurrent(ticket) 判票。
+// ② 重资源连点——evaluateAlert 是服务端 alert:evaluate 资源闸（permit 2）覆盖的重端点，
+//    前端无行级闸时连点两次必吃 429。用独立 useRowActionGuard 按 row.id 挡同键在飞。
+const evaluateDetailGuard = createLatestGuard()
+const { runningIds: evaluateLoadingIds, guarded: guardedEvaluate } = useRowActionGuard<number>()
 
 /** 立即评估：采集指标并按规则判定，弹结果 */
-function handleEvaluate(row: SysAlertRule): void {
-  evaluateAlert(row.id)
-    .then((res) => {
-      evaluateResult.value = res.data ?? null
-      evaluateOpen.value = true
-    })
-    .catch(() => {})
+async function handleEvaluate(row: SysAlertRule): Promise<void> {
+  // 取票必须在任何 await 之前（b144：await 让出后票序与点击序相反，旧响应会作废新票）。
+  evaluateDetailGuard.invalidate()
+  const ticket = evaluateDetailGuard.begin()
+  await guardedEvaluate(
+    row.id,
+    () => Promise.resolve(true),
+    async () => {
+      try {
+        const res = await evaluateAlert(row.id)
+        if (!evaluateDetailGuard.isCurrent(ticket)) return // 迟到响应：另一个规则的评估已接管
+        evaluateResult.value = res.data ?? null
+        evaluateOpen.value = true
+      } catch {
+        // request 拦截器已弹错，此处不重复提示（与同文件其它 .catch(() => {}) 同口径）
+      }
+    }
+  )
 }
 
 // 初始化：列表 + 渠道名展示所需的渠道列表

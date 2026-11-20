@@ -32255,11 +32255,21 @@ async function testFeature132(page) {
   await itemByLabel('规则值').locator('input').first().fill(`e2e-132-${uniq}`)
 
   // 生效角色：选第一个非超管角色（避免数据规则在保存窗口内过滤 admin 自身查询）
+  // b217 F132 判据修复（双假绿）：旧实现用 `roleIdSelected ? … : null` + `tagOk === null ? true`
+  // ——前端角色下拉加载失败（optOk=false）时 roleIdSelected 恒 null，③ 无条件记 true，
+  // ④ 又拿空 roleIds 数组当合法（Array.isArray([])=true），于是"角色根本绑不上"这个
+  // 真产品缺陷被两条判据同时洗绿（Node 侧直连 API 成功 ≠ 浏览器侧下拉可选可绑）。
+  // 修法：用**两条独立通道交叉验证**——API 侧事实（到底有没有可选角色）决定"能否合法跳过"，
+  // 浏览器侧事实（optOk/roleIdSelected）决定"用户是否真绑上"。任一背离即判红。
   let roleIdSelected = null
+  let optOk = false
+  let apiRoleCount = null // null=API 都没拿到（异常），数字=已知可选角色数
   try {
     const roles = await apiWithBackoff('/system/role/optionselect', { headers: jsonHeaders })
-    const roleList = (roles.body?.data || []).filter((r) => r.roleId !== 1)
-    const target = roleList[0] || (roles.body?.data || [])[0] || null
+    const allRoles = roles.body?.data || []
+    apiRoleCount = allRoles.length
+    const roleList = allRoles.filter((r) => r.roleId !== 1)
+    const target = roleList[0] || allRoles[0] || null
     if (target) {
       await dlg
         .locator('input[aria-label="选择生效角色"]')
@@ -32270,7 +32280,7 @@ async function testFeature132(page) {
         .locator('.el-select-dropdown:visible .el-select-dropdown__item')
         .filter({ hasText: target.roleName })
         .first()
-      const optOk = await opt
+      optOk = await opt
         .waitFor({ state: 'visible', timeout: 4000 })
         .then(() => true)
         .catch(() => false)
@@ -32282,12 +32292,20 @@ async function testFeature132(page) {
       }
     }
   } catch {}
+  // "合法跳过"的唯一条件：API 侧确认角色列表确实为空（而非浏览器侧加载失败）。
+  const rolesTrulyEmpty = apiRoleCount === 0
   const tagOk = roleIdSelected ? (await dlg.locator('.el-select').last().locator('.el-tag').count()) > 0 : null
+  const roleSkipLegit = roleIdSelected === null && rolesTrulyEmpty
+  const rolePass3 = roleIdSelected !== null ? tagOk : roleSkipLegit
   record(
     132,
     '③ 生效角色多选回显（选中角色 tag 渲染）',
-    tagOk === null ? true : tagOk,
-    tagOk === null ? '无可用角色，跳过选择' : `roleId=${roleIdSelected}, tag=${tagOk}`
+    rolePass3,
+    roleIdSelected !== null
+      ? `roleId=${roleIdSelected}, tag=${tagOk}`
+      : rolesTrulyEmpty
+        ? 'API 确认无可用角色，合法跳过'
+        : `roleId=null 但 API 有 ${apiRoleCount} 个角色 / optOk=${optOk} ⇒ 下拉加载或绑定失败（不得跳过）`
   )
 
   // 保存：先挂 POST 响应监听再点确定 → 200 + 对话框关闭
@@ -32319,16 +32337,20 @@ async function testFeature132(page) {
   await row.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {})
   const rowOk = await row.isVisible().catch(() => false)
   const apiRow = await findRowByName(ruleName)
+  // b217 F132：roleIdSelected=null 时旧实现 `Array.isArray(apiRow.roleIds)` 对空数组恒 true，
+  // 把"有角色可选却一个都没绑上"洗绿。现在要求 API 侧确实无角色才允许空绑定。
   const roleIdsOk = apiRow
     ? roleIdSelected
       ? Array.isArray(apiRow.roleIds) && apiRow.roleIds.includes(roleIdSelected)
-      : Array.isArray(apiRow.roleIds)
+      : rolesTrulyEmpty
+        ? Array.isArray(apiRow.roleIds)
+        : false
     : false
   record(
     132,
     '④ 列表出现 e2e-132- 行且 API 复核 roleIds 字段',
     rowOk && !!apiRow && roleIdsOk,
-    `ui=${rowOk}, api=${apiRow ? 'hit' : 'miss'}, roleIds=${JSON.stringify(apiRow?.roleIds)}, expect=${roleIdSelected}`
+    `ui=${rowOk}, api=${apiRow ? 'hit' : 'miss'}, roleIds=${JSON.stringify(apiRow?.roleIds)}, expect=${roleIdSelected}, apiRoles=${apiRoleCount}`
   )
 
   // ⑤ UI 删除恢复初态（MessageBox 确认 → API 复核已删）
