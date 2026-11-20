@@ -96,8 +96,13 @@ export function codeOnly(src: string): string {
 const INSTANCE_RE = /echarts\.init\s*\(|getChart\s*\(/
 const SET_OPTION_RE = /\.setOption\s*\(/
 const DARK_ADAPT_RE = /\bwithDarkOption\s*\(|\bwithDark\s*\(/
+// b219：切主题时暗色配置（withDark 在 setOption 那刻求值）必须重算。页面级站点须有
+// isDark 依赖驱动重绘——或 watch([isDark,locale])、或 watchEffect 里 void isDark，
+// 二者都是 b211/b215 已验证的有效通道。composable(.ts) 的重绘由宿主页面 watch 负责，
+// 不在本判据面内（useAuditCharts.ts 自身无 isDark，宿主 audit-dashboard/index.vue 有）。
+const REDRAW_RE = /settingsStore\??\.isDark|settingsStore['"]?\)?\s*,\s*['"]isDark['"]|isDark/
 
-/** 纯判据：一个承诺站点是否缺暗色适配 */
+/** 纯判据：一个承诺站点是否缺暗色适配 / 主题重绘通道 */
 export function auditChartDark(rel: string, code: string): string[] {
   const problems: string[] = []
   if (!INSTANCE_RE.test(code) || !SET_OPTION_RE.test(code)) {
@@ -105,6 +110,12 @@ export function auditChartDark(rel: string, code: string): string[] {
   }
   if (!DARK_ADAPT_RE.test(code)) {
     problems.push(`${rel}: 有命令式 ECharts setOption 但无 withDark/withDarkOption —— 暗黑主题下文字不可读`)
+  }
+  // b219：页面级（.vue）站点必须在自身含 isDark 重绘依赖；接了 withDark 但切主题不重绘
+  // 是"半个修复"——withDark 只在 setOption 那刻求值，ECharts 不响应式，切主题配色卡旧值。
+  // composable(.ts) 的重绘由宿主页面负责，不在此面内，避免 useAuditCharts.ts 误报。
+  if (rel.endsWith('.vue') && DARK_ADAPT_RE.test(code) && !REDRAW_RE.test(code)) {
+    problems.push(`${rel}: 有 withDark 但无 isDark 重绘通道 —— 切暗黑主题后图表配色卡在旧主题`)
   }
   return problems
 }
@@ -131,13 +142,27 @@ describe('命令式 ECharts 页面暗黑主题适配守卫（b215 第六族）',
     expect(violations, `图表暗黑主题适配违规：\n${violations.join('\n')}`).toEqual([])
   })
 
-  it('③ 合成双向：漏 withDark 必须点名，合规不误报，站点消失响亮失败', () => {
+  it('③ 合成双向：漏 withDark / 漏 isDark 重绘各自点名，合规不误报，站点消失响亮失败', () => {
     const bad = auditChartDark('bad.vue', codeOnly('const c = echarts.init(el)\nc.setOption({ legend: { data: [] } })'))
     expect(bad.some((p) => p.includes('暗黑主题下文字不可读'))).toBe(true)
-    const good = auditChartDark('good.vue', codeOnly('const c = getChart(el)\nc.setOption(withDarkOption(option))'))
+    const good = auditChartDark(
+      'good.vue',
+      codeOnly(
+        'const c = getChart(el)\nc.setOption(withDarkOption(option))\nwatch([() => settingsStore.isDark], render)'
+      )
+    )
     expect(good).toEqual([])
     const gone = auditChartDark('gone.vue', codeOnly('const x = 1'))
     expect(gone.some((p) => p.includes('承诺站点消失'))).toBe(true)
+    // b219 半接线：有 withDark 但无 isDark 重绘 ⇒ 页面站点必须被点名
+    const half = auditChartDark('half.vue', codeOnly('const c = getChart(el)\nc.setOption(withDarkOption(option))'))
+    expect(half.some((p) => p.includes('无 isDark 重绘通道'))).toBe(true)
+    // composable(.ts) 的重绘由宿主负责，不得因自身无 isDark 误报
+    const composable = auditChartDark(
+      'useX.ts',
+      codeOnly('export function useX(){ const c = getChart(el); c.setOption(withDark(c, option)) }')
+    )
+    expect(composable).toEqual([])
     // DOM 事件处理里的 setOptionValue 不含实例创建，不得进面
     const domEvent = codeOnly('function setOptionValue(i,v){}\n<input @input="setOptionValue(i,$event)" />')
     expect(INSTANCE_RE.test(domEvent) && SET_OPTION_RE.test(domEvent)).toBe(false)
@@ -154,6 +179,25 @@ describe('命令式 ECharts 页面暗黑主题适配守卫（b215 第六族）',
         `${f}: 摘掉 withDark 后必须被抓`
       ).toBe(true)
     }
+  })
+
+  it('④b b219 逐站点差异：摘掉页面站点的 isDark 重绘依赖必须被抓', () => {
+    // 只从"页面站点且当前合规"的文件做变异：把 settingsStore.isDark 替换掉后必须点名。
+    // 若某站点用其它 isDark 形态（watchEffect 的 isDark 变量），用通用 isDark 抹除兜底。
+    const pages = realSites().filter((f) => f.endsWith('.vue'))
+    expect(pages.length).toBeGreaterThan(0)
+    let mutated = 0
+    for (const f of pages) {
+      const code = codeOnly(readFileSync(f, 'utf8'))
+      if (!REDRAW_RE.test(code)) continue // 非自身驱动站点（由宿主负责），跳过
+      const stripped = code.replace(/isDark/g, 'THEME_FLAG')
+      expect(
+        auditChartDark(f, stripped).some((p) => p.includes('无 isDark 重绘通道')),
+        `${f}: 摘掉 isDark 后必须被抓`
+      ).toBe(true)
+      mutated++
+    }
+    expect(mutated, '至少要有一个页面站点被成功变异（防判据空跑）').toBeGreaterThan(0)
   })
 
   it('⑤ 承诺面稳定性：已知两处修复站点必须仍在面内（防改动把站点洗出采集面）', () => {

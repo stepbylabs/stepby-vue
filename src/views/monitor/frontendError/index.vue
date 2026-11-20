@@ -316,11 +316,13 @@ import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useChart } from '@/composables/useChart'
+import useSettingsStore from '@/store/modules/settings'
 import type { SysFrontendError, FrontendErrorQueryParams, FrontendErrorStats } from '@/types/api/monitor/frontendError'
 import type { EChartsOption } from '@/utils/echarts'
 import { writeBoolean } from '@/utils/epModel'
 
 const { t, te, locale } = useI18n()
+const settingsStore = useSettingsStore()
 const queryRef = useTemplateRef('queryRef')
 const tableRef = useTemplateRef('tableRef')
 const dailyRef = useTemplateRef<HTMLElement>('dailyRef')
@@ -536,8 +538,10 @@ function refreshAll() {
 
 getList()
 loadStats()
-// b211：renderDailyChart 的 series.name 内 t() 是渲染期快照，切语言须复用 stats 重画（不重新请求）
-watch(locale, () => {
+// b211：renderDailyChart 的 series.name 内 t() 是渲染期快照，切语言须复用 stats 重画（不重新请求）。
+// b219：withDark 的暗色配置在 setOption 那一刻求值成快照，切主题同样须复用 stats 重画——
+// 与 server/index.vue / views/index.vue 同口径的 [isDark, locale] 单一重绘通道。
+watch([() => settingsStore.isDark, locale], () => {
   if (stats.value) void renderDailyChart()
 })
 // 自动刷新：跟随页面刷新回调，同时刷新统计

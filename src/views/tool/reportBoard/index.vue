@@ -206,6 +206,7 @@ import type { ComponentPublicInstance } from 'vue'
 import type { EChartsOption } from '@/utils/echarts'
 import { formatClockTime } from '@/utils'
 import { readCssVar, useChart } from '@/composables/useChart'
+import useSettingsStore from '@/store/modules/settings'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import {
@@ -227,6 +228,7 @@ import { addCard, genCardId, parseConfig, removeCard, sizeToGridClass, validateC
 import { writeBoolean, writeIf, writeReactiveField } from '@/utils/epModel'
 
 const { t } = useI18n()
+const settingsStore = useSettingsStore()
 
 /** useChart：图表实例复用 + ResizeObserver 尺寸自适应 + 卸载清理 */
 const { getChart, withDark } = useChart()
@@ -319,6 +321,16 @@ function setChartEl(id: string, el: Element | ComponentPublicInstance | null): v
 // ==================== 数据加载 ====================
 
 onMounted(loadPage)
+
+// b219：buildOption 的 textColor=readCssVar('--el-text-color-primary') 与 withDark 的暗色配置
+// 都在 setOption 那一刻取值并写死进 option（ECharts 非响应式）。切主题后必须复用内存中的
+// dataMap 重绘，否则标题/坐标轴配色停留旧主题。与 server/index.vue 等页同口径。
+watch(
+  () => settingsStore.isDark,
+  () => {
+    if (config.value.cards.length) void renderCharts()
+  }
+)
 
 /**
  * 页面初始加载：数据源白名单 + 看板清单，任一失败都算整页没读到。

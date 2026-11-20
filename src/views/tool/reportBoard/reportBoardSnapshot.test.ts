@@ -48,6 +48,11 @@ vi.mock('@/composables/useChart', () => ({
   readCssVar: (_name: string, fallback: string) => fallback
 }))
 
+// b219：页面新增 settingsStore.isDark 重绘通道，测试桩无 pinia ⇒ 按全仓既有约定补默认导出
+vi.mock('@/store/modules/settings', () => ({
+  default: () => ({ isDark: false })
+}))
+
 vi.mock('vue-i18n', async (orig) => {
   const actual = await orig<typeof import('vue-i18n')>()
   return {
