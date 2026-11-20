@@ -121,10 +121,13 @@ import { useI18n } from 'vue-i18n'
 import { getJobLogStats } from '@/api/monitor/jobLog'
 import type { JobLogStats, JobStatsDaily } from '@/types'
 import { createLatestGuard } from '@/composables/latestRequest'
+import { withDarkOption } from '@/composables/useChart'
+import useSettingsStore from '@/store/modules/settings'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import echarts, { type ECharts, type EChartsOption } from '@/utils/echarts'
 
 const { t, locale } = useI18n()
+const settingsStore = useSettingsStore()
 const loading = ref(false)
 /** 取数失败标记：驱动面板顶部的失败条（含重试），并使骨架屏不再冒充"还在加载" */
 const loadError = ref(false)
@@ -199,13 +202,17 @@ function renderTrend() {
       }
     ]
   }
-  trendChart.setOption(option, true)
+  // b215：withDarkOption 是顶层纯函数（不依赖 useChart 实例、不依赖 pinia）。
+  // 此前 option 用固定深色文字、切暗黑主题后不可读且不重绘；统一走单一源注入暗色配置。
+  trendChart.setOption(withDarkOption(option), true)
 }
 
 watchEffect(() => {
   // b211：option 内 t() 是渲染期快照；显式读 locale.value 让切语言重新触发 renderTrend。
+  // b215：isDark 纳入同一条重绘通道——切暗黑主题后颜色常量与文字必须重算。
   // 可选链：测试桩/边界场景下 useI18n() 可能只提供 t，缺 locale 不得让 watchEffect 抛错。
   void locale?.value
+  void settingsStore?.isDark
   if (stats.value && trendRef.value && !collapsed.value) renderTrend()
 })
 

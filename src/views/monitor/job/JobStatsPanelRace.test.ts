@@ -29,6 +29,10 @@ vi.mock('@/api/monitor/jobLog', () => ({
 vi.mock('@/utils/echarts', () => ({
   default: { init: () => ({ setOption: vi.fn(), dispose: vi.fn() }) }
 }))
+// b215：JobStatsPanel 的 isDark 重绘触发走 settingsStore；测试桩无 pinia，按全仓统一口径补 mock。
+vi.mock('@/store/modules/settings', () => ({
+  default: () => ({ isDark: false })
+}))
 
 import JobStatsPanel from './JobStatsPanel.vue'
 

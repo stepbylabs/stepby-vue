@@ -66,6 +66,20 @@ function isDarkMode(): boolean {
   return document.documentElement.classList.contains('dark')
 }
 
+/**
+ * b215：把暗色适配做成**顶层纯函数**（不依赖 useChart 的实例状态、不依赖 pinia）。
+ *
+ * withDark 原是 useChart 闭包内的方法，但它的 `chart` 参数根本没被用到——暗色配置只取决于
+ * `getDarkOption(isDarkMode())`。把它提成单源纯函数后，绕过 useChart 直接 `echarts.init` 的
+ * 页面（如 JobStatsPanel）与解构 useChart 的页面（如 ChartCard）都能用同一个口径注入暗色，
+ * 不必各自硬编码颜色常量漂移；也不用为拿到 withDark 而改写测试桩里被 mock 的实例获取方式。
+ * 测试桩无需 mock 本函数（纯函数、读 document class，jsdom 安全）。
+ */
+export function withDarkOption<T extends EChartsOption>(option: T): T {
+  const dark = getDarkOption(isDarkMode())
+  return { ...dark, ...option } as T
+}
+
 export function useChart() {
   /** 实例缓存：key 为容器 DOM 元素 */
   const instances = new Map<HTMLElement, ECharts>()
@@ -256,8 +270,7 @@ export function useChart() {
    * @returns 合并暗色配置后的 option
    */
   function withDark<T extends EChartsOption>(chart: ECharts, option: T): T {
-    const dark = getDarkOption(isDarkMode())
-    return { ...dark, ...option } as T
+    return withDarkOption(option)
   }
 
   /** resize 所有缓存的图表实例（防抖 150ms） */

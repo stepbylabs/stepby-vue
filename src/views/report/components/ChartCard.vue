@@ -51,12 +51,14 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { previewDataset, type DashboardChart } from '@/api/report'
 import { buildChartOption, buildStatValue } from '../designer/chartOption'
-import { useChart } from '@/composables/useChart'
+import { useChart, withDarkOption } from '@/composables/useChart'
 import { createLatestGuard } from '@/composables/latestRequest'
+import useSettingsStore from '@/store/modules/settings'
 import { formatClockTime } from '@/utils'
 
 const props = defineProps<{ chart: DashboardChart }>()
 const { t } = useI18n()
+const settingsStore = useSettingsStore()
 
 const rows = ref<Record<string, unknown>[]>([])
 const columns = ref<string[]>([])
@@ -126,7 +128,9 @@ async function renderEcharts() {
   if (!option || !chartRef.value) return
   const inst = await getChart(chartRef.value)
   if (!inst) return // 容器未就绪等场景：下次 watch 触发重渲染
-  inst.setOption(option, true)
+  // b215：buildChartOption 是纯函数、不读 CSS 变量，暗色文字/背景必须渲染期注入。
+  // 此前解构了 useChart 却漏了 withDark，切暗黑主题后坐标轴/图例保持深色不可读。
+  inst.setOption(withDarkOption(option), true)
   resize()
 }
 
@@ -140,7 +144,16 @@ watch(() => props.chart.datasetId, load)
 // nextTick 必须等：从 table/stat 切到 echarts 时容器在 v-else 分支，
 // 本轮渲染前 chartRef 还是空的（renderEcharts 会静默 return，屏幕上什么都不画）。
 watch(
-  () => [props.chart.chartType, props.chart.xField, props.chart.yField, props.chart.nameField, props.chart.valueField],
+  // b215：isDark 纳入同一条重绘通道——切主题时纯函数 buildChartOption 的输出不含暗色配置，
+  // 必须重跑 renderEcharts 让 withDarkOption 按当前主题重算（与 server/index.vue 同口径）。
+  () => [
+    props.chart.chartType,
+    props.chart.xField,
+    props.chart.yField,
+    props.chart.nameField,
+    props.chart.valueField,
+    settingsStore?.isDark
+  ],
   async () => {
     await nextTick()
     await renderEcharts()

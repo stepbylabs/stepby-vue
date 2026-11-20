@@ -22,12 +22,18 @@ vi.mock('@/api/report', () => ({
   previewDataset: (...a: unknown[]) => hoisted.previewDataset(...a)
 }))
 
-vi.mock('@/composables/useChart', () => ({
+vi.mock('@/composables/useChart', async (orig) => ({
+  ...(await orig<typeof import('@/composables/useChart')>()), // b215：保留顶层纯函数 withDarkOption 真实实现
   useChart: () => ({
     getChart: async () => ({ setOption: hoisted.setOption }),
     resize: vi.fn(),
     dispose: vi.fn()
   })
+}))
+// b215：ChartCard 的 isDark 重绘触发走 settingsStore；测试桩无 pinia，按全仓统一口径补 mock。
+// withDarkOption 是 useChart 顶层纯函数（未被本 mock 覆盖），走真实实现读 document class，jsdom 安全。
+vi.mock('@/store/modules/settings', () => ({
+  default: () => ({ isDark: false })
 }))
 
 vi.mock('vue-i18n', async (orig) => {
