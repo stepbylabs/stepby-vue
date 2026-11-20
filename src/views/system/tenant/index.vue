@@ -404,6 +404,7 @@ import type { TenantVo, TenantPackageOption, TenantAddDto, TenantEditDto } from 
 import type { PackageFeatureItemVo } from '@/types/api/generated/PackageFeatureItemVo'
 import TenantDomainDrawer from './TenantDomainDrawer.vue'
 import { downloadBackup } from '@/api/system/backup'
+import { computed } from 'vue'
 import type { ComponentInternalInstance } from 'vue'
 import { checkPermi } from '@/utils/permission'
 import { confirmAction } from '@/utils/confirm'
@@ -515,7 +516,8 @@ const rules = {
 }
 
 const formTitle = computed(() => (isEdit.value ? t('tenant.editTitle') : t('tenant.addTitle')))
-const hasEditPermi = checkPermi(['system:tenant:edit'])
+// b216：权限判定用惰性 computed，与全仓同判据口径一致（权限运行时刷新时按钮态可重算）
+const hasEditPermi = computed(() => checkPermi(['system:tenant:edit']))
 
 /** 时间格式化为 YYYY-MM-DD HH:mm:ss（后端返回 RFC3339 / 空格分隔两种形态均兼容） */
 function formatTime(value?: string): string {
@@ -532,7 +534,7 @@ function isExpired(value?: string): boolean {
 
 /** 状态开关可用性：回收站行不可切换；需编辑权限；租户操作者不可自行启停 */
 function canToggleStatus(row: TenantVo): boolean {
-  return isPlatform.value && row.delFlag !== '2' && hasEditPermi
+  return isPlatform.value && row.delFlag !== '2' && hasEditPermi.value
 }
 
 function packageLabel(pkg: TenantPackageOption): string {

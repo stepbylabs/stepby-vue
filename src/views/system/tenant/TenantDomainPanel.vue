@@ -185,6 +185,7 @@ import {
   delTenantDomain
 } from '@/api/system/tenantDomain'
 import type { TenantDomainVo, TenantDomainAddDto, TenantDomainVerifyVo } from '@/api/system/tenantDomain'
+import { computed } from 'vue'
 import type { ComponentInternalInstance } from 'vue'
 import { checkPermi } from '@/utils/permission'
 import { confirmAction } from '@/utils/confirm'
@@ -219,7 +220,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { proxy } = getCurrentInstance() as ComponentInternalInstance
 const userStore = useUserStore()
-const hasDomainPermi = checkPermi(['system:tenant:domain:list'])
+// b216：权限判定用惰性 computed，与全仓 15+ 处同判据口径一致；一次性快照只能反映挂载瞬间的权限
+const hasDomainPermi = computed(() => checkPermi(['system:tenant:domain:list']))
 
 /** 平台模式判定：显式传入 tenantId（0 亦视为有效值） */
 const isPlatformMode = computed(() => props.tenantId != null)
@@ -286,7 +288,7 @@ function verifyTagType(status?: string): 'success' | 'danger' | 'warning' {
 const listGuard = createLatestGuard()
 
 async function loadList() {
-  if (!hasDomainPermi) return
+  if (!hasDomainPermi.value) return
   const ticket = listGuard.begin()
   loading.value = true
   loadError.value = false

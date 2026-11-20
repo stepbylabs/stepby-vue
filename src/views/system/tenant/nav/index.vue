@@ -210,6 +210,7 @@ import { listTenantNav, tenantNavOptions, addTenantNav, updateTenantNav, delTena
 import { listTenant } from '@/api/system/tenant'
 import type { SysTenantMenuVo, TenantNavMenuOptionVo } from '@/api/system/tenantNav'
 import type { TenantVo } from '@/api/system/tenant'
+import { computed } from 'vue'
 import type { ComponentInternalInstance } from 'vue'
 import { checkPermi } from '@/utils/permission'
 import { confirmAction } from '@/utils/confirm'
@@ -235,9 +236,10 @@ const { t } = useI18n()
 const { proxy } = getCurrentInstance() as ComponentInternalInstance
 const userStore = useUserStore()
 /** 页面查看权限（无此权限 ⇒ 多半是能力位未开启或角色未授权，展示提示而非空表） */
-const hasNavPermi = checkPermi(['system:tenantMenu:list'])
+// b216：权限判定用惰性 computed，与全仓同判据口径一致（权限运行时刷新时按钮态可重算）
+const hasNavPermi = computed(() => checkPermi(['system:tenantMenu:list']))
 /** 写权限（用于「只读档」提示） */
-const canWrite = checkPermi(['system:tenantMenu:add'])
+const canWrite = computed(() => checkPermi(['system:tenantMenu:add']))
 
 /** 平台操作者（tid=0）：自助页必须先选目标租户 */
 const isPlatform = userStore.tenantId === 0
@@ -299,7 +301,7 @@ const loadGuard = createLatestGuard()
 
 async function loadAll() {
   const ticket = loadGuard.begin()
-  if (!hasNavPermi) {
+  if (!hasNavPermi.value) {
     blocked.value = true
     blockedTip.value = t('tenantNav.disabledTip')
     return
