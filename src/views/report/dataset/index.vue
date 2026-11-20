@@ -244,6 +244,10 @@ const previewResult = ref<DatasetPreviewVo>()
 /** 预览取数失败（b141）：试跑失败必须与"查询结果为 0 行"可区分 */
 const previewError = ref(false)
 const previewInput = ref<Record<string, string>>({})
+/** 服务端保留参数：租户数据集的行级作用域值由后端按数据集归属租户注入，
+ * 客户端既不填也不该显示（b223：输入框会让作者以为"填了就会生效"） */
+const SCOPE_PARAM = '__scope_tid'
+
 /** 由 params_schema 渲染参数输入行 */
 const previewParams = computed<{ name: string; type: string; required: boolean }[]>(() => {
   const schema = previewTarget.value?.paramsSchema
@@ -255,7 +259,7 @@ const previewParams = computed<{ name: string; type: string; required: boolean }
       type: String(x.type ?? 'string'),
       required: x.required === true
     }))
-    .filter((x) => x.name)
+    .filter((x) => x.name && x.name !== SCOPE_PARAM)
 })
 
 /** 关闭语义（b135）：填一半按 Esc / 点遮罩原先会静默丢弃 */

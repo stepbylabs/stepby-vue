@@ -86,3 +86,28 @@ describe('数据集 SQL 明文回填链路', () => {
     expect(openEditBody(mutatedView)).toMatch(/sqlTemplate:\s*d\?\.sqlTemplate/)
   })
 })
+
+// b223：租户数据集**行级作用域**的两条前端契约（后端判据见 common::dataset_scope）。
+//
+// 实证动机：`__scope_tid` 由服务端按数据集归属租户注入并覆盖客户端传值。若把作者在
+// `paramsSchema` 里声明的它渲染成输入框，作者会得到一个"填了也不生效"的控件——
+// 这比不显示更坏（它承诺了一个不存在的能力）。
+describe('数据集租户行级作用域（b223）', () => {
+  it('保留参数不出现在"查询参数"输入行（服务端注入，填了也会被覆盖）', () => {
+    expect(viewSrc).toContain("const SCOPE_PARAM = '__scope_tid'")
+    // 过滤必须与 `x.name` 的真值判定同一条 `.filter`：空名先被剔掉，保留参数也必须被剔掉
+    expect(viewSrc).toMatch(/\.filter\(\(x\) => x\.name && x\.name !== SCOPE_PARAM\)/)
+    // 变异证伪：抹掉保留参数过滤后，本判据的锚点必须消失（否则测不到东西）
+    expect(viewSrc.replace('x.name !== SCOPE_PARAM', 'true')).not.toBe(viewSrc)
+  })
+
+  it('SQL 规则提示写明租户过滤与聚合能力（zh/en 双侧，不是同一句）', () => {
+    for (const locale of [zhCN, enUS]) {
+      const v = localeLeaf(locale, 'rp.sqlRuleHint')
+      expect(typeof v, 'rp.sqlRuleHint 缺词条').toBe('string')
+      expect(String(v)).toContain('tenant_id = :__scope_tid')
+      expect(String(v)).toContain('COUNT')
+    }
+    expect(String(localeLeaf(zhCN, 'rp.sqlRuleHint'))).not.toBe(String(localeLeaf(enUS, 'rp.sqlRuleHint')))
+  })
+})

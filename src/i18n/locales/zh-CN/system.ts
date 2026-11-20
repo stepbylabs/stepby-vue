@@ -1715,7 +1715,9 @@ export default {
     datasetName: '数据集名称',
     sqlTemplate: 'SQL 模板',
     sqlPlaceholder: 'SELECT id, name, cnt FROM ... WHERE day <= :days',
-    sqlRuleHint: '仅允许单条参数化 SELECT（:param 命名占位符）；DML/DDL/注释/多语句/子查询/UNION 一律拒绝',
+    sqlRuleHint:
+      '仅允许单条参数化 SELECT（:param 命名占位符）；DML/DDL/注释/多语句/子查询/UNION/LIMIT 一律拒绝；' +
+      '聚合函数（COUNT/SUM 等）可用。租户数据集必须对每张带 tenant_id 的表加 `tenant_id = :__scope_tid` 过滤（该值由服务端注入）',
     paramsSchema: '参数 Schema',
     sqlLoadFailed: 'SQL 明文加载失败，请手动填写完整 SQL 后再保存',
     paramsSchemaInvalid: '参数 Schema 不是合法 JSON',
