@@ -11,7 +11,7 @@
     <el-upload
       ref="uploadRef"
       :limit="1"
-      accept=".xlsx, .xls"
+      accept=".xlsx"
       :disabled="isUploading"
       :http-request="handleHttpRequest"
       :on-change="handleFileChange"

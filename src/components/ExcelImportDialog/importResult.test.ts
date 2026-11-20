@@ -11,6 +11,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 vi.mock('@/composables/useDialogDirtyGuard', () => ({
   useDialogDirtyGuard: () => ({ beforeClose: vi.fn(), cancel: vi.fn() })
@@ -99,6 +102,15 @@ describe('ExcelImportDialog 导入结局接线（b201）', () => {
     expect(w.html()).toContain('成功的记录已入库')
     // resultMessage 也是 el-alert 的 title，成功计数如实呈现
     expect(w.html()).toContain('成功 2')
+  })
+
+  it('上传接受类型与后端一致：只允许 .xlsx（.xls 会被后端 400）', () => {
+    // b225：后端 `import_data` 只收 `.xlsx`（扩展名二次校验），而选择器此前写着
+    // `accept=".xlsx, .xls"` —— 用户能选一个必然失败的文件，错误还得上传完才看到。
+    const here = path.dirname(fileURLToPath(import.meta.url))
+    const src = fs.readFileSync(path.join(here, 'index.vue'), 'utf8')
+    expect(src).toContain('accept=".xlsx"')
+    expect(src).not.toContain('accept=".xlsx, .xls"')
   })
 
   it('全部成功时 emit(success) 恰好一次（防重复刷新回归）', async () => {
