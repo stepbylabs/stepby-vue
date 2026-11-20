@@ -87,6 +87,7 @@ interface DesignerVm {
   removing: boolean
   createOpen: boolean
   selectedId?: number
+  selectedChartId?: string
   charts: unknown[]
   newChartDataset?: number
   loadDashboards: () => Promise<boolean>
@@ -96,6 +97,9 @@ interface DesignerVm {
   handleSave: () => Promise<void>
   handleRemove: () => Promise<void>
   handleAddChart: () => void
+  editingParams: { name: string; type: string; required: boolean }[]
+  missingRequiredParams: string[]
+  setChartParam: (name: string, raw: string, type: string) => void
 }
 
 function vmOf(wrapper: ReturnType<typeof mount>): DesignerVm {
@@ -256,5 +260,56 @@ describe('报告设计器（b94）', () => {
     hoisted.confirm.mockResolvedValueOnce('confirm')
     await vm.handleCreate()
     expect(hoisted.saveDashboard).toHaveBeenCalledTimes(1)
+  })
+
+  it('参数化数据集：列探测带图表参数、改参数按 schema 归型并重探（b224）', async () => {
+    hoisted.listDashboard.mockResolvedValue({
+      rows: [{ dashboardId: 1, dashboardCode: 'b', dashboardName: 'B' }]
+    })
+    hoisted.listDataset.mockResolvedValue({
+      rows: [
+        {
+          datasetId: 7,
+          datasetName: '参数化',
+          paramsSchema: [
+            { name: 'days', type: 'number', required: true },
+            { name: '__scope_tid', type: 'string', required: true }
+          ]
+        }
+      ]
+    })
+    hoisted.getDashboard.mockResolvedValue({
+      data: {
+        layoutJson: {
+          schemaVersion: 2,
+          charts: [{ chartId: 'c1', chartType: 'bar', datasetId: 7, title: 'T', span: 12, params: { days: 7 } }]
+        }
+      }
+    })
+    const wrapper = mount(Designer, { global: globalOptions })
+    await flushPromises()
+    const vm = vmOf(wrapper)
+    vm.selectedId = 1
+    await flushPromises()
+    vm.selectedChartId = 'c1'
+    await flushPromises()
+
+    // 选中卡片 ⇒ 列探测必须带上它自己的参数（恒传 {} 时后端 400，字段下拉永远为空）
+    expect(hoisted.previewDataset).toHaveBeenCalledWith(expect.objectContaining({ datasetId: 7, params: { days: 7 } }))
+    // 参数区只展示业务参数：服务端保留参数不渲染（传了也会被覆盖）
+    expect(vm.editingParams.map((p: { name: string }) => p.name)).toEqual(['days'])
+
+    // 改参数：number 归型 + 重新探测
+    vm.setChartParam('days', '30', 'number')
+    await flushPromises()
+    const charts = vm.charts as { params?: Record<string, unknown> }[]
+    expect(charts[0].params).toEqual({ days: 30 })
+    expect(hoisted.previewDataset).toHaveBeenLastCalledWith({ datasetId: 7, params: { days: 30 } })
+
+    // 清空即删除该键；必填缺失要能提前提示（保存时后端同样会拦）
+    vm.setChartParam('days', '', 'number')
+    await flushPromises()
+    expect(charts[0].params).toBeUndefined()
+    expect(vm.missingRequiredParams).toEqual(['days'])
   })
 })

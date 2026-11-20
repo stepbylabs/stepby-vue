@@ -1756,8 +1756,9 @@ export default {
     sqlPlaceholder: 'SELECT id, name, cnt FROM ... WHERE day <= :days',
     sqlRuleHint:
       'Single parameterized SELECT only (:param placeholders); DML/DDL/comments/multi-statement/subquery/UNION/LIMIT rejected; ' +
-      'aggregate functions (COUNT/SUM) are allowed. Tenant datasets must filter every table that has tenant_id ' +
-      'with `tenant_id = :__scope_tid` (the value is injected by the server)',
+      'aggregate functions (COUNT/SUM) are allowed. Every :param must be declared in params_schema ' +
+      '(inputs are rendered from the schema, so undeclared params cannot be filled). Tenant datasets must filter ' +
+      'every table that has tenant_id with `tenant_id = :__scope_tid` (the value is injected by the server)',
     paramsSchema: 'Params Schema',
     sqlLoadFailed: 'Failed to load the plaintext SQL; type the full SQL before saving',
     paramsSchemaInvalid: 'Params schema is not valid JSON',
@@ -1791,6 +1792,8 @@ export default {
     canvasEmpty: 'Canvas is empty: pick a dataset and add charts',
     chartProps: 'Chart properties',
     chartTitle: 'Title',
+    chartParams: 'Query params',
+    chartParamMissing: 'Required params missing; the chart will not load data',
     span: 'Width',
     nameField: 'Name field',
     valueField: 'Value field',

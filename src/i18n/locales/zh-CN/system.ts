@@ -1717,7 +1717,8 @@ export default {
     sqlPlaceholder: 'SELECT id, name, cnt FROM ... WHERE day <= :days',
     sqlRuleHint:
       '仅允许单条参数化 SELECT（:param 命名占位符）；DML/DDL/注释/多语句/子查询/UNION/LIMIT 一律拒绝；' +
-      '聚合函数（COUNT/SUM 等）可用。租户数据集必须对每张带 tenant_id 的表加 `tenant_id = :__scope_tid` 过滤（该值由服务端注入）',
+      '聚合函数（COUNT/SUM 等）可用。模板里的每个 :param 都必须在 params_schema 声明（参数输入框只按 schema 渲染，未声明就无处可填）；' +
+      '租户数据集必须对每张带 tenant_id 的表加 `tenant_id = :__scope_tid` 过滤（该值由服务端注入）',
     paramsSchema: '参数 Schema',
     sqlLoadFailed: 'SQL 明文加载失败，请手动填写完整 SQL 后再保存',
     paramsSchemaInvalid: '参数 Schema 不是合法 JSON',
@@ -1749,6 +1750,8 @@ export default {
     canvasEmpty: '画布为空：选择数据集后添加图表',
     chartProps: '图表属性',
     chartTitle: '标题',
+    chartParams: '查询参数',
+    chartParamMissing: '以下必填参数未填，图表将取不到数据',
     span: '宽度',
     nameField: '名称字段',
     valueField: '数值字段',

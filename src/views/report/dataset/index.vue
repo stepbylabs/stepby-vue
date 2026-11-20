@@ -158,6 +158,7 @@
 <script setup lang="ts">
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { createLatestGuard } from '@/composables/latestRequest'
+import { coerceParamValue, paramFieldsOf } from '../params'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -244,23 +245,9 @@ const previewResult = ref<DatasetPreviewVo>()
 /** 预览取数失败（b141）：试跑失败必须与"查询结果为 0 行"可区分 */
 const previewError = ref(false)
 const previewInput = ref<Record<string, string>>({})
-/** 服务端保留参数：租户数据集的行级作用域值由后端按数据集归属租户注入，
- * 客户端既不填也不该显示（b223：输入框会让作者以为"填了就会生效"） */
-const SCOPE_PARAM = '__scope_tid'
 
-/** 由 params_schema 渲染参数输入行 */
-const previewParams = computed<{ name: string; type: string; required: boolean }[]>(() => {
-  const schema = previewTarget.value?.paramsSchema
-  if (!Array.isArray(schema)) return []
-  return schema
-    .filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null)
-    .map((x) => ({
-      name: String(x.name ?? ''),
-      type: String(x.type ?? 'string'),
-      required: x.required === true
-    }))
-    .filter((x) => x.name && x.name !== SCOPE_PARAM)
-})
+/** 由 params_schema 渲染参数输入行（schema 解析/保留参数过滤的唯一实现在 `../params`） */
+const previewParams = computed(() => paramFieldsOf(previewTarget.value?.paramsSchema))
 
 /** 关闭语义（b135）：填一半按 Esc / 点遮罩原先会静默丢弃 */
 const { beforeClose, cancel } = useDialogDirtyGuard(editOpen, form)
@@ -359,12 +346,13 @@ async function runPreview() {
   previewing.value = true
   previewError.value = false
   try {
-    // 参数按 schema 归型：number 走 Number()，其余原样字符串（空串按缺失处理 → NULL 语义）
+    // 参数按 schema 归型（空串按缺失处理 → 不传该键，模板可写 IS NULL 语义）。
+    // 与设计器属性面板共用 `coerceParamValue`：同一份数据集在两个入口填同样的值必须同效。
     const params: Record<string, unknown> = {}
     for (const p of previewParams.value) {
-      const raw = previewInput.value[p.name]
-      if (raw === undefined || raw === '') continue
-      params[p.name] = p.type === 'number' ? Number(raw) : raw
+      const v = coerceParamValue(previewInput.value[p.name], p.type)
+      if (v === undefined) continue
+      params[p.name] = v
     }
     const res = await previewDataset({ datasetId: previewTarget.value.datasetId, params })
     previewResult.value = res.data

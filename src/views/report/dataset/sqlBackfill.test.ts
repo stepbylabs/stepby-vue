@@ -94,11 +94,12 @@ describe('数据集 SQL 明文回填链路', () => {
 // 这比不显示更坏（它承诺了一个不存在的能力）。
 describe('数据集租户行级作用域（b223）', () => {
   it('保留参数不出现在"查询参数"输入行（服务端注入，填了也会被覆盖）', () => {
-    expect(viewSrc).toContain("const SCOPE_PARAM = '__scope_tid'")
-    // 过滤必须与 `x.name` 的真值判定同一条 `.filter`：空名先被剔掉，保留参数也必须被剔掉
-    expect(viewSrc).toMatch(/\.filter\(\(x\) => x\.name && x\.name !== SCOPE_PARAM\)/)
-    // 变异证伪：抹掉保留参数过滤后，本判据的锚点必须消失（否则测不到东西）
-    expect(viewSrc.replace('x.name !== SCOPE_PARAM', 'true')).not.toBe(viewSrc)
+    // b224：schema 解析与保留参数过滤收成 `../params` 的单一实现（此前数据集页/设计器各一份，
+    // 严格度不同）。页面不得再自带一份 `__scope_tid` 字面量——否则新入口又会抄一份。
+    expect(viewSrc).not.toContain("'__scope_tid'")
+    expect(viewSrc).toContain('paramFieldsOf(previewTarget.value?.paramsSchema)')
+    // 过滤本体在 params.ts（行为由 params.test.ts 钉住）；这里钉"页面对它没有旁路副本"
+    expect(viewSrc).not.toMatch(/x\.name !== SCOPE_PARAM/)
   })
 
   it('SQL 规则提示写明租户过滤与聚合能力（zh/en 双侧，不是同一句）', () => {

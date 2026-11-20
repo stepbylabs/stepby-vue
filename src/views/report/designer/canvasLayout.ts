@@ -5,7 +5,8 @@
  * layout_json 存「增量」——图表卡片只存 chartType/datasetId/字段绑定，
  * echarts option 由 chartOption.ts 运行时合成（升级不兼容风险最小化）。
  */
-import type { DashboardChart, ChartType } from '@/api/report'
+import type { ChartParamValue, DashboardChart, ChartType } from '@/api/report'
+import { RESERVED_PARAM } from '../params'
 
 /** 布局持久化结构（后端仅校验 schemaVersion ∈ 1..=10） */
 export interface ReportLayout {
@@ -48,6 +49,38 @@ export function nextChartId(existing: DashboardChart[]): string {
   }
 }
 
+/** 单张图表最多带多少个查询参数（防脏数据把 layout_json 撑爆；正常报表远小于此） */
+export const MAX_CHART_PARAMS = 32
+
+/**
+ * 清洗图表参数（未知来源 JSON → 可绑定标量）。
+ *
+ * 只收 `string | number | boolean`：SQL 模板的 `:name` 只能绑标量，对象/数组到后端会被
+ * `bind_named_params` 拒成 400。键名与值的长度也设上限——`layout_json` 是用户可写字段，
+ * 无上限等于把大屏变成存储放大面。
+ */
+export function sanitizeParams(raw: unknown): Record<string, ChartParamValue> | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const out: Record<string, ChartParamValue> = {}
+  let count = 0
+  for (const [rawKey, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= MAX_CHART_PARAMS) break
+    const key = rawKey.trim()
+    if (!key || key.length > 64 || key === RESERVED_PARAM) continue
+    if (typeof v === 'string') {
+      out[key] = v.slice(0, 512)
+    } else if (typeof v === 'number' && Number.isFinite(v)) {
+      out[key] = v
+    } else if (typeof v === 'boolean') {
+      out[key] = v
+    } else {
+      continue
+    }
+    count++
+  }
+  return count > 0 ? out : undefined
+}
+
 /** 清洗单张图表卡片（未知来源 JSON → 合法卡片，缺省补齐；chartId 缺失或与已有重复则重新排号） */
 export function sanitizeChart(raw: unknown, existing: DashboardChart[]): DashboardChart | null {
   if (typeof raw !== 'object' || raw === null) return null
@@ -62,6 +95,7 @@ export function sanitizeChart(raw: unknown, existing: DashboardChart[]): Dashboa
     datasetId,
     title: typeof v.title === 'string' ? v.title.slice(0, 64) : '',
     span: clampSpan(v.span),
+    params: sanitizeParams(v.params),
     xField: typeof v.xField === 'string' ? v.xField : undefined,
     yField: typeof v.yField === 'string' ? v.yField : undefined,
     nameField: typeof v.nameField === 'string' ? v.nameField : undefined,

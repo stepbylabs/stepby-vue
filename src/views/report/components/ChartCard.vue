@@ -70,7 +70,8 @@ const lastSuccessAt = ref<number | null>(null)
 const chartRef = ref<HTMLElement>()
 const { getChart, resize, dispose } = useChart()
 /** 当前屏上数据来自哪个数据集（换数据集 = 换了问题，旧值不得冒充新结果） */
-let loadedDatasetId: number | null = null
+/** 上次成功取数时的"查询身份"（数据集 + 参数签名）：身份变了就必须先丢旧值 */
+let loadedIdentity: string | null = null
 /** 刷新守卫：属性面板 deep 快改时只让最后一次请求的结局生效（b119 单一实现） */
 const guard = createLatestGuard()
 
@@ -90,23 +91,31 @@ function resetSnapshot(): void {
   columns.value = []
   loaded.value = false
   lastSuccessAt.value = null
-  loadedDatasetId = null
+  loadedIdentity = null
 }
 
 async function load() {
   // 换数据集：必须先丢旧值，否则新数据集失败时屏上是另一个数据集的结果
-  if (loadedDatasetId !== null && loadedDatasetId !== props.chart.datasetId) resetSnapshot()
+  const identity = fetchIdentity()
+  // b224：参数也是查询身份——改了参数（7 天 → 30 天）却取数失败时，屏上保留"7 天的数"配
+  // "30 天的配置"就是错的；与换数据集同一条规则（b109）：身份变了先丢旧值
+  if (loadedIdentity !== null && loadedIdentity !== identity) resetSnapshot()
   const my = guard.begin()
   loading.value = true
   loadError.value = ''
   try {
-    // 数据集执行走 preview 通道（LIMIT 100 硬顶 + Semaphore fail-closed，A2 铁律复用）
-    const res = await previewDataset({ datasetId: props.chart.datasetId, params: {} })
+    // 数据集执行走 preview 通道（LIMIT 100 硬顶 + Semaphore fail-closed，A2 铁律复用）。
+    // b224：参数必须按图表配置传齐——恒传 `{}` 时参数化数据集一律 400「缺少必填参数」，
+    // 大屏上永远是错误横幅（设计器侧连字段都探不出来，链路半边通）。
+    const res = await previewDataset({
+      datasetId: props.chart.datasetId,
+      params: props.chart.params ?? {}
+    })
     if (!guard.isCurrent(my)) return
     columns.value = res.data?.columns ?? []
     rows.value = res.data?.rows ?? []
     loaded.value = true
-    loadedDatasetId = props.chart.datasetId
+    loadedIdentity = identity
     lastSuccessAt.value = Date.now()
     await renderEcharts()
   } catch (e) {
@@ -138,8 +147,13 @@ async function renderEcharts() {
 // 但不能再用一个 deep 监听全量重拉：此前改标题/栅格宽度（纯展示字段）也会重新执行
 // 数据集查询，属性面板每敲一个字就发一次 preview 请求（b110）。
 //
-// 取数身份：只有"取哪份数据"变化才重新请求
-watch(() => props.chart.datasetId, load)
+// 取数身份：只有"取哪份数据"变化才重新请求。
+// b224：参数值也是取数身份的一部分（同一个数据集换参数 = 另一个问题），
+// 但属性面板是在原对象上逐键改的 ⇒ 用序列化签名做身份，deep 监听会把纯展示字段也算进来。
+function fetchIdentity(): string {
+  return `${props.chart.datasetId}|${JSON.stringify(props.chart.params ?? {})}`
+}
+watch(fetchIdentity, load)
 // 展示身份：换图型/换字段只改变"怎么用已有行画"，本地重画即可，不打接口。
 // nextTick 必须等：从 table/stat 切到 echarts 时容器在 v-else 分支，
 // 本轮渲染前 chartRef 还是空的（renderEcharts 会静默 return，屏幕上什么都不画）。

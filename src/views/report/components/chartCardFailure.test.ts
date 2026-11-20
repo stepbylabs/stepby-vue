@@ -222,4 +222,39 @@ describe('报表图表卡：展示字段与取数字段分开（b110）', () => 
     expect(hoisted.previewDataset).toHaveBeenCalledTimes(2)
     expect(hoisted.previewDataset).toHaveBeenLastCalledWith(expect.objectContaining({ datasetId: 4 }))
   })
+
+  it('参数化数据集：参数按图表配置传给 preview，参数变化重新取数（b224）', async () => {
+    hoisted.previewDataset.mockResolvedValue({
+      data: { columns: ['amount'], rows: [{ amount: 10 }] }
+    })
+    const chartObj = reactive({
+      chartId: 'c1',
+      chartType: 'table' as const,
+      datasetId: 7,
+      title: '明细',
+      span: 12 as const,
+      params: { days: 7 } as Record<string, string | number | boolean>
+    })
+    const w = mount(ChartCard, { props: { chart: chartObj }, global: globalOptions })
+    await flushPromises()
+
+    expect(hoisted.previewDataset).toHaveBeenCalledWith({ datasetId: 7, params: { days: 7 } })
+
+    const before = hoisted.previewDataset.mock.calls.length
+    chartObj.params = { days: 30 }
+    await flushPromises()
+    expect(
+      hoisted.previewDataset.mock.calls.length,
+      '参数是取数身份的一部分：改参数必须重新请求，否则界面写着 30 天、数据还是 7 天'
+    ).toBe(before + 1)
+    expect(hoisted.previewDataset).toHaveBeenLastCalledWith({ datasetId: 7, params: { days: 30 } })
+
+    // 身份变了但取数失败：不得把"7 天的数"配着"30 天的配置"继续展示（b109 同一条规则）
+    hoisted.previewDataset.mockRejectedValueOnce(new Error('down'))
+    chartObj.params = { days: 60 }
+    await flushPromises()
+    expect(w.find('.table-stub').text()).not.toContain('"amount":10')
+    expect(w.text()).toContain('rp.chartLoadFail')
+    expect(w.text()).not.toContain('common.staleDataHintAt:')
+  })
 })

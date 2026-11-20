@@ -50,6 +50,9 @@ export interface ReportDashboard {
   createTime?: string
 }
 
+/** 图表参数值（`sql_template` 里 `:name` 的绑定值；仅标量） */
+export type ChartParamValue = string | number | boolean
+
 /** 设计器图表卡片（layout_json.charts 元素） */
 export interface DashboardChart {
   chartId: string
@@ -58,6 +61,12 @@ export interface DashboardChart {
   title: string
   /** 栅格宽度（24 列制档位，与 dashboardLayout 一致） */
   span: 8 | 12 | 16 | 24
+  /**
+   * 数据集参数（b224）：`preview_dataset` 需要按 `params_schema` 传齐必填项，
+   * 否则后端 400「缺少必填参数」——此前 ChartCard 恒传 `{}`，参数化数据集在大屏上
+   * 必然取不到数（设计器连字段都探不出来），"能建数据集"与"能上大屏"之间断了链。
+   */
+  params?: Record<string, ChartParamValue>
   /** bar/line：类目轴字段 */
   xField?: string
   /** bar/line：数值字段 */

@@ -8,7 +8,8 @@ import {
   moveChart,
   nextChartId,
   parseLayout,
-  removeChart
+  removeChart,
+  sanitizeParams
 } from './canvasLayout'
 import { buildChartOption, buildStatValue, pickLabels, pickValues } from './chartOption'
 import type { DashboardChart } from '@/api/report'
@@ -134,5 +135,47 @@ describe('chartOption', () => {
   it('pickValues 过滤非有限值', () => {
     expect(pickValues([{ v: 1 }, { v: 'x' }, {}], 'v')).toEqual([1])
     expect(pickLabels([{ k: 'a' }, { k: '' }], 'k')).toEqual(['a'])
+  })
+})
+
+describe('canvasLayout · 图表参数（b224）', () => {
+  it('parseLayout：参数只留标量，保留参数/对象/数组/非有限数一律丢弃', () => {
+    const layout = parseLayout({
+      schemaVersion: 2,
+      charts: [
+        {
+          chartId: 'c1',
+          chartType: 'bar',
+          datasetId: 1,
+          params: {
+            days: 7,
+            name: 'a',
+            flag: true,
+            bad: { x: 1 },
+            list: [1],
+            nan: Number.NaN,
+            __scope_tid: 0
+          }
+        }
+      ]
+    })
+    expect(layout.charts[0].params).toEqual({ days: 7, name: 'a', flag: true })
+  })
+
+  it('parseLayout：没有有效参数时不留空对象（脏判定/快照不被空对象扰动）', () => {
+    expect(parseLayout({ charts: [{ datasetId: 1 }] }).charts[0].params).toBeUndefined()
+    expect(parseLayout({ charts: [{ datasetId: 1, params: {} }] }).charts[0].params).toBeUndefined()
+    expect(parseLayout({ charts: [{ datasetId: 1, params: { __scope_tid: 9 } }] }).charts[0].params).toBeUndefined()
+  })
+
+  it('sanitizeParams：空白/超长键丢弃，超长值截断，最多 32 个', () => {
+    const many: Record<string, number> = {}
+    for (let i = 0; i < 40; i++) many[`p${i}`] = i
+    const out = sanitizeParams({ '  ': 1, ['k'.repeat(65)]: 1, s: 'x'.repeat(600), ...many })
+    expect(out).toBeTruthy()
+    expect(Object.keys(out as Record<string, unknown>)).toHaveLength(32)
+    expect((out as Record<string, string>).s).toHaveLength(512)
+    expect(Object.keys(out as Record<string, unknown>)).not.toContain('')
+    expect(Object.keys(out as Record<string, unknown>)).not.toContain('k'.repeat(65))
   })
 })

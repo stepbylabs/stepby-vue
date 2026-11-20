@@ -290,6 +290,7 @@ import { useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useRemoteOptions } from '@/composables/useRemoteOptions'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { recipientRule } from '@/utils/emailRecipients'
 import modal from '@/plugins/modal'
 
@@ -314,17 +315,35 @@ const {
 )
 
 /**
+ * 候选补齐的竞态票据（b224 解 b211 挂账）。
+ *
+ * 立的案：快速关开对话框（先 A 后 B）时有两条 ensureReportOption 在飞，先发的 `getReport(A)`
+ * 后到时会把 **A 的报表**插进 B 的候选头——下拉标签指向另一份报表，用户按"看着的名字"提交，
+ * 存进去的是 B。原实现只看"当下 reportId 是否已在候选里"，管不住"谁有权写候选"。
+ */
+const reportOptionGuard = createLatestGuard()
+
+/**
  * 打开对话框时刷新候选，并为"编辑一条不在第一页的报表"补上它自己的标签：
  * 只靠首屏 100 条会让 v-model 的 reportId 显示成裸 ID（数据没错，但用户看不出选的是哪条）。
  */
 async function ensureReportOption(): Promise<void> {
+  const ticket = reportOptionGuard.begin()
   await searchReports('')
+  // 搜索期间对话框可能已切到另一条（或已关闭）：以**当下**的 reportId 为准，
+  // 且只有最新那次调用才有写权
+  if (!reportOptionGuard.isCurrent(ticket)) return
   const id = form.value.reportId
   if (!id || reportOptions.value.some((o: SysReport) => o.reportId === id)) return
   try {
     const res = await getReport(id)
+    if (!reportOptionGuard.isCurrent(ticket) || form.value.reportId !== id) return
     const hit = res.data
-    if (hit?.reportId) reportOptions.value = [hit, ...reportOptions.value]
+    // 只接受**问的那一条**（响应自证身份）+ 去重：搜索可能在等待期间已经把它带回来了，
+    // 再插一次就是重复选项
+    if (hit?.reportId === id && !reportOptions.value.some((o: SysReport) => o.reportId === hit.reportId)) {
+      reportOptions.value = [hit, ...reportOptions.value]
+    }
   } catch {
     // 拦截器已提示；标签回落成 ID，不影响提交
   }
@@ -416,9 +435,11 @@ const {
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
 
-// 打开对话框（新增/编辑）时刷新报表候选，并确保当前选中项有可见标签
+// 打开对话框（新增/编辑）时刷新报表候选，并确保当前选中项有可见标签；
+// 关闭时让在飞的补齐请求失去写权（否则关闭后仍会往候选里插一条）
 watch(open, (val: boolean) => {
   if (val) void ensureReportOption()
+  else reportOptionGuard.invalidate()
 })
 
 // 表单数据与渠道勾选同步：打开新增时默认邮件；修改时按提交内容回填

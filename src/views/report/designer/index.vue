@@ -147,6 +147,26 @@
         >
           <el-button link type="primary" @click="loadEditingColumns">{{ t('common.retry') }}</el-button>
         </el-alert>
+        <el-form-item v-if="editingParams.length > 0" :label="t('rp.chartParams')">
+          <div class="w-full">
+            <div v-for="p in editingParams" :key="p.name" class="mb-2 flex items-center gap-2" :data-param="p.name">
+              <span class="w-32 shrink-0 truncate text-xs" :title="p.name">
+                {{ p.name }}
+                <span v-if="p.required" class="text-[var(--el-color-danger)]">*</span>
+              </span>
+              <el-input
+                :model-value="paramDraft(p.name)"
+                :placeholder="p.type"
+                :aria-label="p.name"
+                @update:model-value="(v: string) => (paramDrafts[p.name] = v)"
+                @change="(v: string) => setChartParam(p.name, v, p.type)"
+              />
+            </div>
+            <div v-if="missingRequiredParams.length > 0" class="text-xs text-[var(--el-color-warning)]">
+              {{ t('rp.chartParamMissing') }}: {{ missingRequiredParams.join('、') }}
+            </div>
+          </div>
+        </el-form-item>
         <el-form-item :label="t('rp.chartTitle')">
           <el-input v-model="editing.title" maxlength="64" />
         </el-form-item>
@@ -245,6 +265,8 @@ import { checkPermi } from '@/utils/permission'
 import { confirmAction } from '@/utils/confirm'
 import { useUnsavedChangesGuard } from '@/composables/useUnsavedChangesGuard'
 import { fetchAllPages } from '@/utils/paging'
+import { createLatestGuard } from '@/composables/latestRequest'
+import { coerceParamValue, paramFieldsOf } from '../params'
 import modal from '@/plugins/modal'
 
 const { t } = useI18n()
@@ -254,7 +276,7 @@ const canEdit = computed(() => checkPermi(['report:dashboard:edit']))
 const canRemove = computed(() => checkPermi(['report:dashboard:remove']))
 
 const dashboards = ref<ReportDashboard[]>([])
-const datasets = ref<{ datasetId: number; datasetName: string }[]>([])
+const datasets = ref<{ datasetId: number; datasetName: string; paramsSchema?: unknown }[]>([])
 const selectedId = ref<number>()
 const charts = ref<DashboardChart[]>([])
 const selectedChartId = ref<string>()
@@ -280,6 +302,9 @@ const editing = computed<DashboardChart | undefined>(() =>
 const editingColumns = ref<string[]>([])
 /** 字段候选读取失败（b141）：空下拉必须可区分"数据集真的没有字段" */
 const editingColumnsError = ref(false)
+/** 列探测的竞态票据（b224）：改参数会连发探测，先发后到不得覆盖当前列集合 */
+const columnsGuard = createLatestGuard()
+
 const createForm = ref({ dashboardCode: '', dashboardName: '' })
 
 // b113：未保存改动保护。设计器是"改即生效"的内存态——加卡片/排序/改字段/调宽度都不落库，
@@ -338,7 +363,10 @@ async function loadDatasets(): Promise<boolean> {
     const ds = await fetchAllPages((pageNum, pageSize) => listDataset({ pageNum, pageSize }))
     datasets.value = ds.rows.map((d) => ({
       datasetId: d.datasetId,
-      datasetName: d.datasetName
+      datasetName: d.datasetName,
+      // b224：属性面板要按 params_schema 渲染参数输入；此前只留 id/name，
+      // 参数化数据集在选中后连"缺哪个参数"都显示不出来
+      paramsSchema: d.paramsSchema
     }))
     datasetsTotal.value = ds.total
     datasetsTruncated.value = ds.truncated
@@ -379,21 +407,78 @@ async function loadLayout(id: number): Promise<boolean> {
 
 async function loadEditingColumns(): Promise<void> {
   editingColumnsError.value = false
-  if (!editing.value) {
+  const chart = editing.value
+  if (!chart) {
+    columnsGuard.invalidate()
     editingColumns.value = []
     return
   }
+  // 必填参数没填全时探测必然 400：直接不打扰后端，把"缺哪几个参数"交给参数区的提示
+  //（否则属性面板同时挂一条"字段候选读取失败"，看起来像数据集坏了）
+  if (missingRequiredParams.value.length > 0) {
+    columnsGuard.invalidate()
+    editingColumns.value = []
+    return
+  }
+  // b224：连改两个参数会并发两条探测，先发的后到会把列集合写回旧参数的结果
+  const ticket = columnsGuard.begin()
   try {
     const res = await import('@/api/report').then((m) =>
-      m.previewDataset({ datasetId: editing.value!.datasetId, params: {} })
+      m.previewDataset({ datasetId: chart.datasetId, params: chart.params ?? {} })
     )
+    if (!columnsGuard.isCurrent(ticket)) return
     editingColumns.value = res.data?.columns ?? []
   } catch (e) {
+    if (!columnsGuard.isCurrent(ticket)) return
     // 下拉为空不得冒充"这个数据集没有字段"：失败态在属性面板内可见且可重试（b141）
     editingColumns.value = []
     editingColumnsError.value = true
     if (import.meta.env.DEV) console.warn('[report/designer] 加载图表列失败:', e)
   }
+}
+
+/** 属性面板参数输入行（来自所选数据集的 params_schema；解析/保留参数过滤见 `../params`） */
+const editingParams = computed(() =>
+  paramFieldsOf(datasets.value.find((d) => d.datasetId === editing.value?.datasetId)?.paramsSchema)
+)
+
+/** 必填参数是否还没填（保存时后端也会拦，这里提前给出可行动提示） */
+const missingRequiredParams = computed(() =>
+  editingParams.value
+    .filter((p) => p.required)
+    .filter((p) => {
+      const v = editing.value?.params?.[p.name]
+      return v === undefined || v === null || (typeof v === 'string' && v.trim() === '')
+    })
+    .map((p) => p.name)
+)
+
+/** 参数输入草稿（受控输入的即时值）：只在 `change`（失焦/回车）时归型提交，
+ * 否则输入 `1.` / `1e` 这类中间态会被逐键转数字打断 */
+const paramDrafts = ref<Record<string, string>>({})
+
+/** 输入框显示值：草稿优先，其次是图表已存的参数 */
+function paramDraft(name: string): string {
+  const draft = paramDrafts.value[name]
+  if (draft !== undefined) return draft
+  const saved = editing.value?.params?.[name]
+  return saved === undefined ? '' : String(saved)
+}
+
+/** 写回一个参数值：按 schema 归型（number 转数字），清空即删除该键 */
+function setChartParam(name: string, raw: string, type: string): void {
+  const chart = editing.value
+  if (!chart) return
+  const params: Record<string, string | number | boolean> = { ...(chart.params ?? {}) }
+  const value = coerceParamValue(raw, type)
+  if (value === undefined) {
+    delete params[name]
+  } else {
+    params[name] = value
+  }
+  chart.params = Object.keys(params).length > 0 ? params : undefined
+  // 参数变了 ⇒ 列集合可能变（如 SELECT *），必须重探；属性面板的字段下拉跟着刷新
+  void loadEditingColumns()
 }
 
 watch(selectedId, (id: number | undefined) => {
@@ -423,7 +508,16 @@ async function requestSelect(id?: number): Promise<void> {
   }
   selectedId.value = id
 }
-watch(editing, () => void loadEditingColumns())
+watch(editing, () => {
+  // 换卡片 = 换一组参数：草稿必须清空，否则上一张图未提交的输入会显示在下一张图上
+  paramDrafts.value = {}
+  void loadEditingColumns()
+})
+// 数据集列表可能晚于画布到达：schema 到手后重探一次（首次探测时按"无 schema"放过，
+// 参数化数据集会拿到 400；这里补上参数后重新取列，避免属性面板一直空着）
+watch(editingParams, () => {
+  if (editing.value) void loadEditingColumns()
+})
 watch(canEdit, (v: boolean) => {
   if (!v) selectedChartId.value = undefined
 })
