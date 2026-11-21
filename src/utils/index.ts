@@ -195,14 +195,24 @@ export function escapeHtml(s: unknown): string {
 }
 
 /**
- * P1-4：格式化文件大小（字节 → 人类可读）
- * @param bytes 字节数
- * @returns 形如 "1.5 MB" / "800 KB" 的字符串
+ * 格式化字节数为人类可读字符串——**全项目唯一实现**（b233 F1）。
+ *
+ * 此前 6 处各写一份（utils 的 formatFileSize + CacheStats/health/observability 的 formatBytes
+ * + ip-location 的 formatSize + http-debugger 内联），口径互不相同：小数位 0/1/2 三种、
+ * 单位表止于 GB 或 TB 不一、非有限值与负数分别渲染成 "NaN undefined" / "Infinity TB" /
+ * "0 B" / "-"。同一业务概念不该有六种显示。
+ *
+ * @param bytes 字节数（number 或后端传来的数字字符串，兼容 observability 的 string 入参）
+ * @returns 形如 "1.5 MB" / "800 KB" 的字符串；0 → "0 B"；非有限值或负数 → "—"（不可读的坏值
+ *   不得伪装成 0 或 NaN，否则监控页把"取不到"显示成"零占用"）
  */
-export function formatFileSize(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 B'
+export function formatFileSize(bytes: number | string): string {
+  const n = typeof bytes === 'number' ? bytes : Number(bytes)
+  if (!Number.isFinite(n)) return '—'
+  if (n === 0) return '0 B'
+  if (n < 0) return '—'
   const k = 1024
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
+  const i = Math.min(Math.floor(Math.log(n) / Math.log(k)), sizes.length - 1)
+  return parseFloat((n / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
 }

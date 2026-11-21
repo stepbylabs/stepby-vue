@@ -4,7 +4,16 @@
  * className 工具无返回值（只验证副作用）、sanitizeHtml 剔除 script。
  */
 import { describe, it, expect } from 'vitest'
-import { formatDate, formatTime, formatClockTime, makeMap, titleCase, isNumberStr, sanitizeHtml } from './index'
+import {
+  formatDate,
+  formatTime,
+  formatClockTime,
+  makeMap,
+  titleCase,
+  isNumberStr,
+  sanitizeHtml,
+  formatFileSize
+} from './index'
 
 describe('utils/index formatDate', () => {
   it('null/undefined 返回空串或占位', () => {
@@ -91,5 +100,28 @@ describe('utils/index sanitizeHtml', () => {
   })
   it('普通文本原样保留', () => {
     expect(sanitizeHtml('<p>ok</p>')).toContain('ok')
+  })
+})
+
+describe('utils/index formatFileSize（b233 F1 单一实现）', () => {
+  it('0 → 0 B', () => {
+    expect(formatFileSize(0)).toBe('0 B')
+  })
+  it('1024 进制、2 位小数去零', () => {
+    expect(formatFileSize(1536)).toBe('1.5 KB')
+    expect(formatFileSize(800)).toBe('800 B')
+    expect(formatFileSize(2 * 1024 * 1024)).toBe('2 MB')
+  })
+  it('数字字符串入参（兼容后端 string 字段）', () => {
+    expect(formatFileSize('1536')).toBe('1.5 KB')
+  })
+  it('非有限值与负数 → —（不得渲染 NaN undefined / Infinity TB / 伪装成 0）', () => {
+    expect(formatFileSize(Number.NaN)).toBe('—')
+    expect(formatFileSize(Number.POSITIVE_INFINITY)).toBe('—')
+    expect(formatFileSize(-1)).toBe('—')
+    expect(formatFileSize('garbage')).toBe('—')
+  })
+  it('超出 TB 仍钳到 TB 单位（不产生 undefined）', () => {
+    expect(formatFileSize(1024 ** 5)).not.toContain('undefined')
   })
 })

@@ -244,10 +244,10 @@
               <span v-else>{{ UNKNOWN_METRIC }}</span>
             </el-descriptions-item>
             <el-descriptions-item :label="t('health.processRss')">
-              {{ metricsData.rssBytes != null ? formatBytes(metricsData.rssBytes) : UNKNOWN_METRIC }}
+              {{ metricsData.rssBytes != null ? formatFileSize(metricsData.rssBytes) : UNKNOWN_METRIC }}
             </el-descriptions-item>
             <el-descriptions-item :label="t('health.processVms')">
-              {{ metricsData.vmsBytes != null ? formatBytes(metricsData.vmsBytes) : UNKNOWN_METRIC }}
+              {{ metricsData.vmsBytes != null ? formatFileSize(metricsData.vmsBytes) : UNKNOWN_METRIC }}
             </el-descriptions-item>
           </el-descriptions>
           <el-empty v-else :description="t('health.metricsUnavailable')" :image-size="72" />
@@ -339,6 +339,7 @@
 </template>
 
 <script setup lang="ts" name="MonitorHealth">
+import { formatFileSize } from '@/utils'
 import {
   Monitor,
   Coin,
@@ -560,19 +561,6 @@ async function loadMetrics(): Promise<boolean> {
     metricsData.value.available = false
     return false
   }
-}
-
-/** 字节数 → 可读格式（B/KB/MB/GB/TB） */
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '-'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let v = bytes
-  let i = 0
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i++
-  }
-  return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${units[i]}`
 }
 
 /** 拉取数据库连接池状态（失败/无载荷都算没读到，不得让"200 但没有 data"记成成功） */

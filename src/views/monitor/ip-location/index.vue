@@ -124,7 +124,7 @@
         <el-card shadow="hover" class="stat-card mb-4 text-center transition-all duration-200 hover:-translate-y-1">
           <div class="stat-title text-sm text-text-secondary mb-2">{{ t('ipLocation.stat.fileSize') }}</div>
           <div class="stat-value text-xl font-semibold text-text-primary mb-2 min-h-7">
-            {{ formatSize(status?.mmdbSize || 0) }}
+            {{ formatFileSize(status?.mmdbSize || 0) }}
           </div>
           <div class="stat-desc text-xs text-text-placeholder">{{ t('ipLocation.stat.sizeDesc') }}</div>
         </el-card>
@@ -152,7 +152,7 @@
           {{ status?.mmdbPath || '-' }}
         </el-descriptions-item>
         <el-descriptions-item :label="t('ipLocation.field.mmdbSize')">
-          {{ formatSize(status?.mmdbSize || 0) }}
+          {{ formatFileSize(status?.mmdbSize || 0) }}
         </el-descriptions-item>
         <el-descriptions-item :label="t('ipLocation.field.mmdbModified')">
           {{ formatTime(status?.mmdbModified || 0) }}
@@ -312,6 +312,7 @@
 </template>
 
 <script setup lang="ts" name="IpLocation">
+import { formatFileSize } from '@/utils'
 import type { IpLocationStatus, IpLocationConfigVo, SaveConfigDto } from '@/api/monitor/ipLocation'
 import {
   getIpLocationStatus,
@@ -569,7 +570,7 @@ async function confirmUpdate() {
     if (res.data) {
       modal.msgSuccess(
         t('ipLocation.tip.updateSuccess', {
-          size: formatSize(res.data.newSize),
+          size: formatFileSize(res.data.newSize),
           elapsed: res.data.elapsedSeconds.toFixed(2)
         })
       )
@@ -624,18 +625,6 @@ async function submitConfig() {
 }
 
 // ==================== 工具函数 ====================
-
-function formatSize(bytes: number): string {
-  if (!bytes || bytes === 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB']
-  let i = 0
-  let size = bytes
-  while (size >= 1024 && i < units.length - 1) {
-    size /= 1024
-    i++
-  }
-  return `${size.toFixed(2)} ${units[i]}`
-}
 
 function formatTime(timestamp: number): string {
   // 后端返回的为秒级 Unix 时间戳，需 *1000 转毫秒供 Date 构造

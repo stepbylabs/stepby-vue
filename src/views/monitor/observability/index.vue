@@ -275,6 +275,7 @@
 </template>
 
 <script setup lang="ts" name="Observability">
+import { formatFileSize } from '@/utils'
 import { computed, onMounted, reactive, ref } from 'vue'
 import modal from '@/plugins/modal'
 import { createLatestGuard } from '@/composables/latestRequest'
@@ -531,20 +532,6 @@ function getRedisStats(): Promise<boolean> {
     })
 }
 
-/** 格式化字节数为可读容量 */
-function formatBytes(bytes: string): string {
-  const n = Number(bytes) || 0
-  if (n <= 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let v = n
-  let i = 0
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i++
-  }
-  return `${v.toFixed(1)} ${units[i]}`
-}
-
 /** 格式化运行秒数为可读时长 */
 function formatUptime(seconds: string): string {
   const s = Number(seconds) || 0
@@ -596,7 +583,7 @@ const statCards = computed(() => [
   },
   {
     label: t('observability.stat.usedMemory'),
-    value: isRedisStore.value ? formatBytes(redis.value?.usedMemoryBytes ?? '') : '—',
+    value: isRedisStore.value ? formatFileSize(redis.value?.usedMemoryBytes ?? '') : '—',
     tone: ''
   },
   {

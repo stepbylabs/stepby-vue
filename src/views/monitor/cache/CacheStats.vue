@@ -37,7 +37,7 @@
             <template #default="scope">
               <span :class="{ 'memory-large': isLargeMemory(scope.row.memoryBytes) }">
                 <el-icon v-if="isLargeMemory(scope.row.memoryBytes)"><WarningFilled /></el-icon>
-                {{ formatBytes(scope.row.memoryBytes) }}
+                {{ formatFileSize(scope.row.memoryBytes) }}
               </span>
             </template>
           </el-table-column>
@@ -79,7 +79,7 @@
           <el-table-column :label="t('cache.hot.column.key')" align="center" prop="key" show-overflow-tooltip />
           <el-table-column :label="t('cache.hot.column.type')" align="center" prop="keyType" width="90" />
           <el-table-column :label="t('cache.hot.column.memory')" align="center" width="120">
-            <template #default="scope">{{ formatBytes(scope.row.memoryBytes) }}</template>
+            <template #default="scope">{{ formatFileSize(scope.row.memoryBytes) }}</template>
           </el-table-column>
           <el-table-column :label="t('cache.hot.column.hotspot')" align="center" width="90">
             <template #default="scope">
@@ -116,6 +116,7 @@
 </template>
 
 <script setup lang="ts" name="CacheStats">
+import { formatFileSize } from '@/utils'
 import { Histogram, Warning, WarningFilled } from '@element-plus/icons-vue'
 import { getHotKeys, getPrefixStats, clearCacheKey } from '@/api/monitor/cache'
 import { createLatestGuard } from '@/composables/latestRequest'
@@ -147,18 +148,6 @@ let initStats = false
 
 function handleListResize(): void {
   statsTableHeight.value = window.innerHeight - 300
-}
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let v = bytes
-  let i = 0
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i++
-  }
-  return `${v.toFixed(2)} ${units[i]}`
 }
 
 function isLargeMemory(bytes: number): boolean {

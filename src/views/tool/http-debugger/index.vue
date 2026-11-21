@@ -126,7 +126,7 @@
           </el-tag>
           <el-tag type="info">
             <el-icon class="mr-1"><ScaleToOriginal /></el-icon>
-            {{ formatSize(result.sizeBytes) }}
+            {{ formatFileSize(result.sizeBytes) }}
           </el-tag>
           <el-tag v-if="result.redirected > 0" type="warning">
             {{ t('httpDebug.redirects', { n: result.redirected }) }}
@@ -151,6 +151,7 @@
 </template>
 
 <script setup lang="ts" name="ToolHttpDebug">
+import { formatFileSize } from '@/utils'
 import {
   Connection,
   Position,
@@ -190,12 +191,6 @@ const statusTagType = computed<'success' | 'danger' | 'info'>(() => {
   if (s >= 400) return 'danger'
   return 'info'
 })
-
-function formatSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(2) + ' MB'
-  if (bytes >= 1024) return (bytes / 1024).toFixed(2) + ' KB'
-  return bytes + ' B'
-}
 
 async function send(): Promise<void> {
   const url = form.url.trim()
