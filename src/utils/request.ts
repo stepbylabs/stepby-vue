@@ -526,8 +526,25 @@ service.interceptors.response.use(
       // b229 D3：409（冲突）此前没有专门分支，掉到 statusText 兜底 ⇒ 后端精心构造的
       // 可操作文案（如"该录制已有回放正在运行，请等N或查看结论"）被丢弃，用户只看到
       // "系统接口409异常 + 英文 axios 原文"。与 400/403 同构：优先展示后端 msg，
-      // 缺失时回落 error.409（"数据已存在/请勿重复操作"），都比通用 409 异常可操作。
-      errorHub.report('warning', 'api', backendMsg || t('error.409'), traceId)
+      // 缺失时回落 409 映射文案（"数据已存在/请勿重复操作"），都比通用 409 异常可操作。
+      // b231 修正：原回落用的是 error 命名空间下的 409 键——i18n 里 409 只登记在
+      // errorCode 命名空间，原写法那个键不存在 ⇒ 缺后端 msg 时渲染裸键（i18n-keys 守卫实测红）。
+      // 改用单一解析出口：它与成功拦截器同源、后端 msg 优先、映射码兜底，杜绝手写键漂移。
+      errorHub.report('warning', 'api', resolveApiErrorMessage(409, backendMsg), traceId)
+      return Promise.reject(attachTraceId(error, traceId))
+    }
+    if (httpStatus === 422) {
+      // b231：restful 档下 422（请求体不可处理：extractor 反序列化失败 / 参数校验不过）
+      // 走真实 HTTP 状态，此前无专门分支 ⇒ 掉 statusText 兜底，后端 msg 被吞成
+      // "系统接口422异常 + axios 原文"。在 success 分支里 resolveApiErrorMessage 已登记 422
+      // （"请求数据格式错误，请检查输入"），错误分支必须同源，否则同一码随部署档位两种文案。
+      errorHub.report('warning', 'api', resolveApiErrorMessage(422, backendMsg), traceId)
+      return Promise.reject(attachTraceId(error, traceId))
+    }
+    if (httpStatus === 500) {
+      // b231：与 503 同构。HTTP 层 500（边界层 AppError / 网关错误）此前无专门分支，
+      // 掉 statusText 兜底丢后端 msg；映射码 500 已登记，统一走单一解析出口。
+      errorHub.report('error', 'api', resolveApiErrorMessage(500, backendMsg), traceId)
       return Promise.reject(attachTraceId(error, traceId))
     }
     if (httpStatus === 404) {
@@ -562,9 +579,12 @@ service.interceptors.response.use(
     } else if (transportKind === 'timeout') {
       message = t('common.requestTimeout')
     } else if (transportKind === 'statusText') {
-      // 状态码取 `error.response.status` 这个事实，而不是 `message.slice(-3)`——
-      // 后者依赖 axios 的措辞恰好把数字放在末尾（只有三位数才成立）
-      message = t('common.requestError', { code: String(httpStatus) })
+      // b231：此前这里无条件用通用文案，把后端 msg 吞掉——上面虽已覆盖 400/401/403/404/
+      // 409/422/429/500/503，但 405/408/413/415/502/504 等仍落此兜底，后端精心构造的
+      // msg（网关/反代给出的可操作提示）被 "系统接口NNN异常 + axios 原文" 顶掉。
+      // 与所有专门分支同一优先级：后端 msg 优先，缺失才用通用文案。
+      // 状态码仍取 `error.response.status` 这个事实，不用 `message.slice(-3)`。
+      message = backendMsg || t('common.requestError', { code: String(httpStatus) })
     }
     // U4 优化：网络错误/超时提供重试按钮，避免用户只能刷新页面
     // 仅对 GET 请求提供重试，避免非幂等请求（POST/PUT/DELETE）重复提交导致数据重复

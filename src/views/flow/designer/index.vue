@@ -819,25 +819,28 @@ function openGraphSubmit(row: FlowDefinition): void {
 }
 
 async function confirmGraphSubmit(): Promise<void> {
-  // 兜底判据与 rules 同口径：表单实例未挂载时仍不许空标题出站。
-  if (!graphSubmitTitle.value.trim()) {
-    ElMessage.warning(t('flowDef.submitTitleRequired'))
-    return
-  }
-  if (graphSubmitFormRef.value?.validate && !(await validateForm(graphSubmitFormRef.value))) return
-  let fields: Record<string, unknown>
-  try {
-    const parsed: unknown = JSON.parse(graphSubmitFields.value)
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      throw new Error('not an object')
-    }
-    fields = parsed as Record<string, unknown>
-  } catch {
-    ElMessage.warning(t('flowDef.fieldsJsonInvalid'))
-    return
-  }
+  // b231（busyGateGuard）：占闸必须是函数体第一件事——校验/JSON 解析里都有 await，
+  // 旧写法在它们之后才置 graphSubmitting=true，两次点击都停在 await 上、都还没占闸 ⇒
+  // 同一份单据提交两次。同步占闸后，第二次点击被按钮的 :loading 挡住。
   graphSubmitting.value = true
   try {
+    // 兜底判据与 rules 同口径：表单实例未挂载时仍不许空标题出站。
+    if (!graphSubmitTitle.value.trim()) {
+      ElMessage.warning(t('flowDef.submitTitleRequired'))
+      return
+    }
+    if (graphSubmitFormRef.value?.validate && !(await validateForm(graphSubmitFormRef.value))) return
+    let fields: Record<string, unknown>
+    try {
+      const parsed: unknown = JSON.parse(graphSubmitFields.value)
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        throw new Error('not an object')
+      }
+      fields = parsed as Record<string, unknown>
+    } catch {
+      ElMessage.warning(t('flowDef.fieldsJsonInvalid'))
+      return
+    }
     const res = await submitGraphDoc({
       flowCode: graphSubmitCode.value,
       title: graphSubmitTitle.value.trim(),

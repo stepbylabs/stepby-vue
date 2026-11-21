@@ -305,23 +305,26 @@ async function openEdit(row?: ReportDataset) {
 }
 
 async function handleSave() {
-  // 兜底判据与 rules 同口径：表单实例未挂载（如组件单测桩）时也不得跳过必填校验。
-  if (!form.value.datasetCode.trim() || !form.value.datasetName.trim() || !form.value.sqlTemplate.trim()) {
-    ElMessage.warning(t('rp.formRequired'))
-    return
-  }
-  if (formRef.value?.validate && !(await validateForm(formRef.value))) return
-  let schema: unknown
-  if (paramsSchemaText.value.trim()) {
-    try {
-      schema = JSON.parse(paramsSchemaText.value)
-    } catch {
-      ElMessage.warning(t('rp.paramsSchemaInvalid'))
-      return
-    }
-  }
+  // b231（busyGateGuard）：占闸必须是函数体第一件事——validateForm 是 await，
+  // 旧写法在它之后才置 saving=true，两次点击都停在校验上、都还没占闸 ⇒ 同一数据集提交两次。
+  // 同步占闸后第二次点击被按钮的 :loading 挡住；校验/解析失败在 finally 里释放。
   saving.value = true
   try {
+    // 兜底判据与 rules 同口径：表单实例未挂载（如组件单测桩）时也不得跳过必填校验。
+    if (!form.value.datasetCode.trim() || !form.value.datasetName.trim() || !form.value.sqlTemplate.trim()) {
+      ElMessage.warning(t('rp.formRequired'))
+      return
+    }
+    if (formRef.value?.validate && !(await validateForm(formRef.value))) return
+    let schema: unknown
+    if (paramsSchemaText.value.trim()) {
+      try {
+        schema = JSON.parse(paramsSchemaText.value)
+      } catch {
+        ElMessage.warning(t('rp.paramsSchemaInvalid'))
+        return
+      }
+    }
     const payload: DatasetUpsertForm = {
       ...form.value,
       sqlTemplate: form.value.sqlTemplate.trim(),

@@ -45,6 +45,7 @@ import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 
 import { ElMessage } from 'element-plus'
 import service, { classifyTransportFailure } from '@/utils/request'
 import { errorHub } from '@/utils/errorHub'
+import { resolveApiErrorMessage } from '@/utils/apiError'
 import i18n from '@/i18n'
 
 const t = i18n.global.t
@@ -74,7 +75,18 @@ function messageTexts(): string[] {
  *   （`node_modules/axios/lib/adapters/xhr.js:179-192` 实测）⇒ 文本里没有 "timeout"，只有 code 认得它。
  */
 function stubAdapter(
-  replies: Array<'network' | 'networkText' | 'timeout' | 'timeoutText' | 'conflict' | 'conflictMsg' | 'ok'>,
+  replies: Array<
+    | 'network'
+    | 'networkText'
+    | 'timeout'
+    | 'timeoutText'
+    | 'conflict'
+    | 'conflictMsg'
+    | 'unprocessable'
+    | 'serverError'
+    | 'gatewayMsg'
+    | 'ok'
+  >,
   calls: string[]
 ) {
   const prev = service.defaults.adapter
@@ -99,6 +111,24 @@ function stubAdapter(
         headers: {},
         config,
         data: { code: 409, msg: '该录制已有回放正在运行，请稍后再试' }
+      } as unknown as AxiosResponse)
+    }
+    // b231：422（extractor 不可处理）/ 500（边界层 AppError）走真实 HTTP 状态且 body 无 msg，
+    // 验证错误分支回落到映射码文案而非 statusText 兜底；gatewayMsg 是未列举的 502 带后端 msg，
+    // 验证 statusText 兜底不再吞掉后端可操作提示。
+    const httpCase: Record<string, { status: number; statusText: string; data: unknown }> = {
+      unprocessable: { status: 422, statusText: 'Unprocessable Entity', data: { code: 422, msg: '' } },
+      serverError: { status: 500, statusText: 'Internal Server Error', data: { code: 500, msg: '' } },
+      gatewayMsg: { status: 502, statusText: 'Bad Gateway', data: { msg: '网关上游暂时不可用，请稍后重试' } }
+    }
+    if (httpCase[mode]) {
+      const c = httpCase[mode]
+      throw new AxiosError(`Request failed with status code ${c.status}`, AxiosError.ERR_BAD_REQUEST, config, {}, {
+        status: c.status,
+        statusText: c.statusText,
+        headers: {},
+        config,
+        data: c.data
       } as unknown as AxiosResponse)
     }
     if (mode !== 'ok') {
@@ -275,10 +305,51 @@ describe('网络错误的重试通道（src/utils/request.ts）', () => {
     await runRequest('get', '/__retry_probe_conflict__')
     await nextTick()
     expect(messageNodes(), `409 不该长出重试入口：${JSON.stringify(messageTexts())}`).toHaveLength(0)
-    await vi.waitFor(() => expect(toasts.captured[0]?.message).toBe(t('error.409')), {
+    await vi.waitFor(() => expect(toasts.captured[0]?.message).toBe(resolveApiErrorMessage(409)), {
       timeout: 2000
     })
+    // b231 反裸键守卫：旧断言 `t('error.409')` 与缺陷同源（缺失键渲染成键本身），
+    // 两边都得到裸键 "error.409" ⇒ 假绿。真实文案必须是已翻译的 errorCode.409，
+    // 绝不能是 "error.409" 这个不存在的键名。
+    expect(toasts.captured[0]?.message).not.toBe('error.409')
+    expect(resolveApiErrorMessage(409)).not.toBe('error.409')
     expect(calls).toEqual(['GET /__retry_probe_conflict__'])
+  })
+
+  it('⑨c HTTP 422（不可处理）回落映射码文案，不吞成 statusText 通用异常', async () => {
+    // b231：restful 档 422 走真实状态码且 body.msg 为空 ⇒ 必须展示已登记的 422 文案。
+    restoreAdapter = stubAdapter(['unprocessable'], calls)
+    const toasts = captureAggregateToasts()
+    restoreToasts = toasts.restore
+    await runRequest('get', '/__retry_probe_422__')
+    await nextTick()
+    await vi.waitFor(() => expect(toasts.captured[0]?.message).toBe(resolveApiErrorMessage(422)), {
+      timeout: 2000
+    })
+    expect(toasts.captured[0]?.message).not.toBe('系统接口422异常')
+  })
+
+  it('⑨d HTTP 500（边界层）回落映射码文案', async () => {
+    restoreAdapter = stubAdapter(['serverError'], calls)
+    const toasts = captureAggregateToasts()
+    restoreToasts = toasts.restore
+    await runRequest('get', '/__retry_probe_500__')
+    await nextTick()
+    await vi.waitFor(() => expect(toasts.captured[0]?.message).toBe(resolveApiErrorMessage(500)), {
+      timeout: 2000
+    })
+  })
+
+  it('⑨e 未列举的 HTTP 502 带后端 msg 时展示 msg，不再吞成 axios 通用异常', async () => {
+    // b231 statusText 兜底：502 无专门分支，后端 msg 必须原样透出。
+    restoreAdapter = stubAdapter(['gatewayMsg'], calls)
+    const toasts = captureAggregateToasts()
+    restoreToasts = toasts.restore
+    await runRequest('get', '/__retry_probe_502__')
+    await nextTick()
+    await vi.waitFor(() => expect(toasts.captured[0]?.message).toBe('网关上游暂时不可用，请稍后重试'), {
+      timeout: 2000
+    })
   })
 
   it('⑨b HTTP 409 带后端 msg 时展示可操作文案（不吞掉后端提示）', async () => {
