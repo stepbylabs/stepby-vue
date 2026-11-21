@@ -721,7 +721,8 @@ function openTestDialog(row?: SysWebHook) {
 
 function doTest() {
   const hook = currentHook.value
-  if (!hook) return
+  if (!hook || testLoading.value) return
+  // 同步占闸：按钮 :loading 要等下一次渲染才置位，连点仍会在第三个微任务前发出第二次真实投递。
   testLoading.value = true
   let payload: unknown = testForm.payload
   if (testForm.payload && testForm.payload.trim()) {
@@ -753,7 +754,8 @@ const testSendLoadingId = ref<number | string | null>(null)
 
 /** 行内"测试发送"下拉：选中事件后以该事件的 payload_example 真实投递 */
 function handleTestSendByEvent(row: SysWebHook, eventKey: string): void {
-  if (!eventKey) return
+  // 不可重放的真实出站投递：整页同步闸，任一在途测试期间拒绝第二次点击。
+  if (!eventKey || testSendLoadingId.value !== null) return
   testSendLoadingId.value = row.id
   testSendByEvent(row.id, eventKey)
     .then((res) => {

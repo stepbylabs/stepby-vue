@@ -219,11 +219,11 @@
       :close-on-click-modal="false"
       :before-close="beforeClose"
     >
-      <el-form label-width="90px">
-        <el-form-item :label="t('rp.dashboardCode')" required>
+      <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="90px">
+        <el-form-item :label="t('rp.dashboardCode')" prop="dashboardCode" required>
           <el-input v-model="createForm.dashboardCode" maxlength="64" />
         </el-form-item>
-        <el-form-item :label="t('rp.dashboardName')" required>
+        <el-form-item :label="t('rp.dashboardName')" prop="dashboardName" required>
           <el-input v-model="createForm.dashboardName" maxlength="128" />
         </el-form-item>
       </el-form>
@@ -268,6 +268,8 @@ import { fetchAllPages } from '@/utils/paging'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { coerceParamValue, paramFieldsOf } from '../params'
 import modal from '@/plugins/modal'
+import type { FormInstance, FormRules } from 'element-plus'
+import { validateForm } from '@/utils/formValidate'
 
 const { t } = useI18n()
 
@@ -306,6 +308,11 @@ const editingColumnsError = ref(false)
 const columnsGuard = createLatestGuard()
 
 const createForm = ref({ dashboardCode: '', dashboardName: '' })
+const createFormRef = ref<FormInstance | null>(null)
+const createRules: FormRules = {
+  dashboardCode: [{ required: true, whitespace: true, message: () => t('rp.codeNameRequired'), trigger: 'blur' }],
+  dashboardName: [{ required: true, whitespace: true, message: () => t('rp.codeNameRequired'), trigger: 'blur' }]
+}
 
 // b113：未保存改动保护。设计器是"改即生效"的内存态——加卡片/排序/改字段/调宽度都不落库，
 // 只有点保存才写。改造前切大屏、切模式、离开页面三条路径都静默丢改动。
@@ -531,6 +538,7 @@ function openCreate() {
     dashboardCode: `board_${Date.now()}`,
     dashboardName: t('rp.newDashboardDefaultName')
   }
+  createFormRef.value?.clearValidate()
   createOpen.value = true
 }
 
@@ -540,10 +548,12 @@ async function handleCreate() {
   if (!canEdit.value || creating.value) return
   creating.value = true
   try {
-    if (!createForm.value.dashboardCode || !createForm.value.dashboardName) {
+    // 单测/无表单实例时的兜底仍按同一必填判据拦住，不让缺 ref 变成"跳过校验"。
+    if (!createForm.value.dashboardCode.trim() || !createForm.value.dashboardName.trim()) {
       modal.msgWarning(t('rp.codeNameRequired'))
       return
     }
+    if (createFormRef.value?.validate && !(await validateForm(createFormRef.value))) return
     // 新建后会切到新大屏：脏了必须先问，否则当前画布的未保存改动被静默丢弃
     if (isDirty.value && !(await confirmAction(t('rp.unsavedSwitchConfirm')))) return
     const res = await saveDashboard({

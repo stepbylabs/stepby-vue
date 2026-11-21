@@ -63,14 +63,14 @@
       :close-on-click-modal="false"
       :before-close="beforeClose"
     >
-      <el-form label-width="110px">
-        <el-form-item :label="t('rp.datasetCode')" required>
+      <el-form ref="formRef" :model="form" :rules="formRules" label-width="110px">
+        <el-form-item :label="t('rp.datasetCode')" prop="datasetCode" required>
           <el-input v-model="form.datasetCode" maxlength="64" :disabled="!!form.datasetId" />
         </el-form-item>
-        <el-form-item :label="t('rp.datasetName')" required>
+        <el-form-item :label="t('rp.datasetName')" prop="datasetName" required>
           <el-input v-model="form.datasetName" maxlength="128" />
         </el-form-item>
-        <el-form-item :label="t('rp.sqlTemplate')" required>
+        <el-form-item :label="t('rp.sqlTemplate')" prop="sqlTemplate" required>
           <el-input
             v-model="form.sqlTemplate"
             type="textarea"
@@ -161,7 +161,7 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import { coerceParamValue, paramFieldsOf } from '../params'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { writeRefWithin } from '@/utils/epModel'
 import {
   addDataset,
@@ -178,6 +178,7 @@ import {
 import { checkPermi } from '@/utils/permission'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
+import { validateForm } from '@/utils/formValidate'
 
 const { t } = useI18n()
 
@@ -199,8 +200,13 @@ const form = ref<DatasetUpsertForm>({
 })
 // EP radio-group 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
 const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
-// 数据集页无 el-form rules 校验（保存前手工校验），formRef 仅为契约占位
-const formRef = ref<unknown>(null)
+// 红星号必须对应真实规则：required 属性只画星号，不拦提交；三个必填字段统一走 validateForm。
+const formRef = ref<FormInstance | null>(null)
+const formRules: FormRules = {
+  datasetCode: [{ required: true, whitespace: true, message: () => t('rp.formRequired'), trigger: 'blur' }],
+  datasetName: [{ required: true, whitespace: true, message: () => t('rp.formRequired'), trigger: 'blur' }],
+  sqlTemplate: [{ required: true, whitespace: true, message: () => t('rp.formRequired'), trigger: 'blur' }]
+}
 const queryRef = ref<unknown>(null)
 
 const {
@@ -294,14 +300,17 @@ async function openEdit(row?: ReportDataset) {
     form.value = { datasetCode: '', datasetName: '', sqlTemplate: '', status: '0' }
     paramsSchemaText.value = ''
   }
+  formRef.value?.clearValidate()
   editOpen.value = true
 }
 
 async function handleSave() {
-  if (!form.value.datasetCode || !form.value.datasetName || !form.value.sqlTemplate.trim()) {
+  // 兜底判据与 rules 同口径：表单实例未挂载（如组件单测桩）时也不得跳过必填校验。
+  if (!form.value.datasetCode.trim() || !form.value.datasetName.trim() || !form.value.sqlTemplate.trim()) {
     ElMessage.warning(t('rp.formRequired'))
     return
   }
+  if (formRef.value?.validate && !(await validateForm(formRef.value))) return
   let schema: unknown
   if (paramsSchemaText.value.trim()) {
     try {

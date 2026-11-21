@@ -146,10 +146,15 @@ export function previewDataset(data: {
 
 // ---------- 大屏 ----------
 
-export function listDashboard(): Promise<TableDataInfo<ReportDashboard>> {
+export function listDashboard(query?: {
+  pageNum?: number
+  pageSize?: number
+  dashboardName?: string
+}): Promise<TableDataInfo<ReportDashboard>> {
   return request({
     url: '/report/dashboard/list',
-    method: 'get'
+    method: 'get',
+    params: query
   })
 }
 

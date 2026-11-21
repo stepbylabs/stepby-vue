@@ -157,8 +157,8 @@
 
     <!-- 添加卡片对话框（表单配置，非拖拽——大屏路线 v1） -->
     <el-dialog v-model="dialogVisible" :title="t('reportBoard.addCard')" :before-close="beforeAddClose" width="480px">
-      <el-form :model="form" label-width="90px">
-        <el-form-item :label="t('reportBoard.cardTitle')" required>
+      <el-form ref="formRef" :model="form" :rules="formRules" label-width="90px">
+        <el-form-item :label="t('reportBoard.cardTitle')" prop="title" required>
           <el-input
             v-model="form.title"
             maxlength="64"
@@ -166,14 +166,14 @@
             :aria-label="t('reportBoard.cardTitlePlaceholder')"
           />
         </el-form-item>
-        <el-form-item :label="t('reportBoard.chartType')" required>
+        <el-form-item :label="t('reportBoard.chartType')" prop="chartType" required>
           <el-radio-group :model-value="form.chartType" @update:model-value="setChartType">
             <el-radio-button value="line">{{ t('reportBoard.chartLine') }}</el-radio-button>
             <el-radio-button value="bar">{{ t('reportBoard.chartBar') }}</el-radio-button>
             <el-radio-button value="pie">{{ t('reportBoard.chartPie') }}</el-radio-button>
           </el-radio-group>
         </el-form-item>
-        <el-form-item :label="t('reportBoard.sourceKey')" required>
+        <el-form-item :label="t('reportBoard.sourceKey')" prop="sourceKey" required>
           <el-select
             v-model="form.sourceKey"
             :placeholder="t('reportBoard.sourceKeyPlaceholder')"
@@ -183,7 +183,7 @@
             <el-option v-for="s in sources" :key="s.sourceKey" :value="s.sourceKey" :label="s.name" />
           </el-select>
         </el-form-item>
-        <el-form-item :label="t('reportBoard.size')" required>
+        <el-form-item :label="t('reportBoard.size')" prop="sizeKey" required>
           <el-radio-group :model-value="form.sizeKey" @update:model-value="setSizeKey">
             <el-radio-button value="1x1">{{ t('reportBoard.sizeSmall') }}</el-radio-button>
             <el-radio-button value="2x1">{{ t('reportBoard.sizeWide') }}</el-radio-button>
@@ -201,7 +201,7 @@
 
 <script setup lang="ts" name="ToolReportBoard">
 import { DataBoard, DataAnalysis, Warning } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import type { ComponentPublicInstance } from 'vue'
 import type { EChartsOption } from '@/utils/echarts'
 import { formatClockTime } from '@/utils'
@@ -226,6 +226,7 @@ import {
 } from '@/api/tool/reportBoard'
 import { addCard, genCardId, parseConfig, removeCard, sizeToGridClass, validateConfig } from '@/utils/reportBoard'
 import { writeBoolean, writeIf, writeReactiveField } from '@/utils/epModel'
+import { validateForm } from '@/utils/formValidate'
 
 const { t } = useI18n()
 const settingsStore = useSettingsStore()
@@ -296,6 +297,15 @@ const form = reactive<{
   sourceKey: string
   sizeKey: '1x1' | '2x1' | '2x2'
 }>({ title: '', chartType: 'line', sourceKey: '', sizeKey: '1x1' })
+const formRef = ref<FormInstance | null>(null)
+// 红星号必须对应真实规则：required 属性在 EP 里只画星号，不拦提交（b229 F1 同族）。
+// 文案复用既有错误键，不新增 i18n 词条；radio/select 的必填走 change 触发。
+const formRules: FormRules = {
+  title: [{ required: true, whitespace: true, message: () => t('reportBoard.errTitle'), trigger: 'blur' }],
+  chartType: [{ required: true, message: () => t('reportBoard.chartType'), trigger: 'change' }],
+  sourceKey: [{ required: true, message: () => t('reportBoard.errSource'), trigger: 'change' }],
+  sizeKey: [{ required: true, message: () => t('reportBoard.size'), trigger: 'change' }]
+}
 // EP radio-group 写回是宽联合：三档图表 / 三档尺寸即全部值域
 const setChartType = writeReactiveField(
   form,
@@ -493,11 +503,19 @@ function openAddDialog(): void {
   form.chartType = 'line'
   form.sourceKey = ''
   form.sizeKey = '1x1'
+  formRef.value?.clearValidate()
   dialogVisible.value = true
 }
 
-/** 确认添加卡片：前端校验（与后端同口径）后加入工作副本并即时预览 */
-function confirmAddCard(): void {
+/** 确认添加卡片：字段必填先由 EP 规则拦住（红字 + 聚焦），再走配置语义校验 */
+async function confirmAddCard(): Promise<void> {
+  // 兜底判据与 rules 同口径：表单实例未挂载时仍拦住空标题/未选数据源。
+  if (!form.title.trim() || !form.sourceKey) {
+    ElMessage.warning(t(!form.title.trim() ? 'reportBoard.errTitle' : 'reportBoard.errSource'))
+    return
+  }
+  if (formRef.value?.validate && !(await validateForm(formRef.value))) return
+
   const sizeMap: Record<string, { w: 1 | 2; h: 1 | 2 }> = {
     '1x1': { w: 1, h: 1 },
     '2x1': { w: 2, h: 1 },

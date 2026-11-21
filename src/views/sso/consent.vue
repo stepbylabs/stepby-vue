@@ -117,6 +117,9 @@ function scopeLabel(s: string): string {
 
 const submitting = ref(false)
 function submit(approved: boolean): void {
+  // 授权确认会一次性消费 challenge；连点两次会让第二个请求打在已消费的 challenge 上，
+  // 用户看到的是"刚同意完就报无效授权"。同步闸必须在任何异步之前。
+  if (submitting.value) return
   submitting.value = true
   const payload: SsoConsentForm = { ...form.value, approved }
   submitSsoConsent(payload)

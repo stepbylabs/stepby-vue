@@ -395,7 +395,8 @@ function handleTest(row: SysMsgChannel) {
 
 /** 执行连通性测试 */
 function runTest() {
-  if (!testRow.value.channelId) return
+  // 连通性测试会真实投递邮件/短信：必须先同步占闸，连点不得重复出站。
+  if (!testRow.value.channelId || testLoading.value) return
   testLoading.value = true
   testChannel(testRow.value.channelId)
     .then(() => {

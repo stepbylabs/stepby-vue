@@ -219,7 +219,7 @@
               :sort-orders="['descending', 'ascending']"
             >
               <template #default="scope">
-                <span v-desensitize="'phone'" :data-value="scope.row.phonenumber">{{ scope.row.phonenumber }}</span>
+                <span v-desensitize="'phone'" class="desensitized-phone">{{ scope.row.phonenumber }}</span>
               </template>
             </el-table-column>
             <el-table-column

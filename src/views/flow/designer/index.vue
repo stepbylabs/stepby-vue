@@ -354,8 +354,8 @@
       :before-close="beforeGraphSubmitClose"
       width="480px"
     >
-      <el-form label-width="90px">
-        <el-form-item :label="t('flowDef.docTitle')" required>
+      <el-form ref="graphSubmitFormRef" :model="graphSubmitForm" :rules="graphSubmitRules" label-width="90px">
+        <el-form-item :label="t('flowDef.docTitle')" prop="title" required>
           <el-input
             v-model="graphSubmitTitle"
             maxlength="200"
@@ -363,7 +363,7 @@
             :aria-label="t('flowDef.submitTitlePh')"
           />
         </el-form-item>
-        <el-form-item :label="t('flowDef.fieldsJson')" required>
+        <el-form-item :label="t('flowDef.fieldsJson')" prop="fields" required>
           <el-input
             v-model="graphSubmitFields"
             type="textarea"
@@ -795,6 +795,14 @@ const graphSubmitting = ref(false)
 const graphSubmitCode = ref('')
 const graphSubmitTitle = ref('')
 const graphSubmitFields = ref('{\n  "days": 5\n}')
+// 同 b229 F1：required 只画星号不拦提交，这里补真实 rules + 字段级红字。
+// 表单模型用 computed 包住现有 ref，避免改坏 dirty guard 的取值形状。
+const graphSubmitForm = computed(() => ({ title: graphSubmitTitle.value, fields: graphSubmitFields.value }))
+const graphSubmitFormRef = ref<FormInstance>()
+const graphSubmitRules: FormRules = {
+  title: [{ required: true, whitespace: true, message: () => t('flowDef.submitTitleRequired'), trigger: 'blur' }],
+  fields: [{ required: true, whitespace: true, message: () => t('flowDef.fieldsJsonInvalid'), trigger: 'blur' }]
+}
 
 // 关闭语义（b135）：单据标题 / 字段 JSON 改了一半按 Esc、点遮罩原先会静默丢弃
 const { beforeClose: beforeGraphSubmitClose, cancel: cancelGraphSubmit } = useDialogDirtyGuard(graphSubmitOpen, () => ({
@@ -806,14 +814,17 @@ function openGraphSubmit(row: FlowDefinition): void {
   graphSubmitCode.value = row.flowCode
   graphSubmitTitle.value = t('flowDef.submitTitleDefault', { code: row.flowCode })
   graphSubmitFields.value = '{\n  "days": 5\n}'
+  graphSubmitFormRef.value?.clearValidate()
   graphSubmitOpen.value = true
 }
 
 async function confirmGraphSubmit(): Promise<void> {
+  // 兜底判据与 rules 同口径：表单实例未挂载时仍不许空标题出站。
   if (!graphSubmitTitle.value.trim()) {
     ElMessage.warning(t('flowDef.submitTitleRequired'))
     return
   }
+  if (graphSubmitFormRef.value?.validate && !(await validateForm(graphSubmitFormRef.value))) return
   let fields: Record<string, unknown>
   try {
     const parsed: unknown = JSON.parse(graphSubmitFields.value)

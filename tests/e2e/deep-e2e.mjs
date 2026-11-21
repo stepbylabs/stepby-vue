@@ -14387,53 +14387,84 @@ async function testModule52(page, consoleErrors, pageErrors) {
     }
   }
 
-  // ---------- 52.D v-desensitize：逐元素对账（视图层只有手机号一列挂了该指令） ----------
-  if (await safeGoto(page, `${CONFIG.frontendUrl}/system/user`, { moduleName: M, waitMs: 2500 })) {
-    const mask = await page
-      .evaluate(() => {
-        const spans = Array.from(document.querySelectorAll('span[data-value]'))
-        const cells = spans
-          .map((s) => ({
-            raw: (s.getAttribute('data-value') || '').trim(),
-            shown: (s.textContent || '').trim(),
-            title: s.getAttribute('title') || ''
-          }))
-          .filter((c) => /^1[3-9]\d{9}$/.test(c.raw))
-        // 与指令实现同一条规则：保留前 3 后 4，中间 4 个星号
-        const expect = (v) => v.replace(/(\d{3})\d*(\d{4})/, '$1****$2')
-        const exact = cells.filter((c) => c.shown === expect(c.raw))
-        const titled = cells.filter((c) => c.title.length > 0)
-        return {
-          total: spans.length,
-          phones: cells.length,
-          exact: exact.length,
-          titled: titled.length,
-          sample: cells[0] ? { raw: cells[0].raw, shown: cells[0].shown, title: cells[0].title } : null
-        }
-      })
-      .catch(() => null)
+  // ---------- 52.D v-desensitize：从 API 响应取原文对账（原文绝不进 DOM / e2e 日志） ----------
+  // b217 F3 / b230：旧用例靠手机号单元格的 data-value 属性读完整原文，页面因此把原文写进 DOM，
+  // 绕过指令"原始内容仅保留在内存"契约。原文改由拦截 /system/user/list 响应取得；
+  // DOM 只留掩码结果，日志也只打印掩码样例。
+  {
+    const rawPhones = new Set()
+    const pendingCaptures = []
+    const captureUserList = (resp) => {
+      if (!resp.url().includes('/system/user/list')) return
+      pendingCaptures.push(
+        resp
+          .json()
+          .then((body) => {
+            const rows = Array.isArray(body?.rows) ? body.rows : []
+            for (const row of rows) {
+              const raw = String(row?.phonenumber ?? '').trim()
+              if (/^1[3-9]\d{9}$/.test(raw)) rawPhones.add(raw)
+            }
+          })
+          .catch(() => {})
+      )
+    }
+    page.on('response', captureUserList)
+    const reached = await safeGoto(page, `${CONFIG.frontendUrl}/system/user`, {
+      moduleName: M,
+      waitMs: 2500
+    })
+    await Promise.all(pendingCaptures)
+    page.off('response', captureUserList)
 
-    if (!mask || mask.phones === 0) {
-      recordSkip(
-        M,
-        'v-desensitize: 手机号按规则精确掩码',
-        `当前页无 11 位有效手机号单元格（span[data-value]=${mask ? mask.total : 'n/a'}）——指令面由 desensitize.test.ts 覆盖`
-      )
-      recordSkip(M, 'v-desensitize: 脱敏提示挂在本元素', '同上')
-    } else {
-      record(
-        M,
-        'v-desensitize: 手机号按规则精确掩码',
-        mask.exact === mask.phones && mask.phones > 0,
-        `有效手机号单元格=${mask.phones}，精确匹配=${mask.exact}，样例=${JSON.stringify(mask.sample)}`
-      )
-      // title 是指令写在**被脱敏元素**上的（旧用例在 td[title] 找，结构上永远找不到）
-      record(
-        M,
-        'v-desensitize: 脱敏提示挂在本元素',
-        mask.titled === mask.phones && mask.phones > 0,
-        `带 title 单元格=${mask.titled}/${mask.phones}，title=${mask.sample ? JSON.stringify(mask.sample.title) : 'n/a'}`
-      )
+    if (reached) {
+      const mask = await page
+        .evaluate((rawList) => {
+          const expect = (v) => v.replace(/(\d{3})\d*(\d{4})/, '$1****$2')
+          const rawByMask = new Map(rawList.map((v) => [expect(v), v]))
+          const spans = Array.from(document.querySelectorAll('.desensitized-phone'))
+          const cells = spans
+            .map((s) => ({
+              shown: (s.textContent || '').trim(),
+              title: s.getAttribute('title') || ''
+            }))
+            .filter((c) => rawByMask.has(c.shown))
+          const exact = cells.filter((c) => rawByMask.has(c.shown))
+          const titled = spans.filter((s) => (s.getAttribute('title') || '').length > 0)
+          return {
+            total: spans.length,
+            rawCount: rawList.length,
+            phones: cells.length,
+            exact: exact.length,
+            titled: titled.length,
+            sample: cells[0] ? { shown: cells[0].shown, title: cells[0].title } : null,
+            leakedRawAttrs: spans.filter((s) => s.hasAttribute('data-value')).length
+          }
+        }, Array.from(rawPhones))
+        .catch(() => null)
+
+      if (!mask || mask.phones === 0) {
+        recordSkip(
+          M,
+          'v-desensitize: 手机号按规则精确掩码',
+          `API 响应有效手机号=${mask ? mask.rawCount : 'n/a'}，DOM 匹配单元格=${mask ? mask.phones : 'n/a'}——指令面由 desensitize.test.ts 覆盖`
+        )
+        recordSkip(M, 'v-desensitize: 脱敏提示挂在本元素', '同上')
+      } else {
+        record(
+          M,
+          'v-desensitize: 手机号按规则精确掩码',
+          mask.exact === mask.phones && mask.phones > 0 && mask.leakedRawAttrs === 0,
+          `API 原文=${mask.rawCount}，DOM 匹配=${mask.phones}，精确=${mask.exact}，原文属性残留=${mask.leakedRawAttrs}，掩码样例=${JSON.stringify(mask.sample)}`
+        )
+        // title 是指令写在**被脱敏元素**上的（旧用例在 td[title] 找，结构上永远找不到）
+        record(
+          M,
+          'v-desensitize: 脱敏提示挂在本元素',
+          mask.titled === mask.total && mask.total > 0,
+          `带 title 单元格=${mask.titled}/${mask.total}，title=${mask.sample ? JSON.stringify(mask.sample.title) : 'n/a'}`
+        )
+      }
     }
   }
 
