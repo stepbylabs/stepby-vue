@@ -522,6 +522,14 @@ service.interceptors.response.use(
       errorHub.report('warning', 'api', backendMsg || t('common.noPermission'), traceId)
       return Promise.reject(attachTraceId(error, traceId))
     }
+    if (httpStatus === 409) {
+      // b229 D3：409（冲突）此前没有专门分支，掉到 statusText 兜底 ⇒ 后端精心构造的
+      // 可操作文案（如"该录制已有回放正在运行，请等N或查看结论"）被丢弃，用户只看到
+      // "系统接口409异常 + 英文 axios 原文"。与 400/403 同构：优先展示后端 msg，
+      // 缺失时回落 error.409（"数据已存在/请勿重复操作"），都比通用 409 异常可操作。
+      errorHub.report('warning', 'api', backendMsg || t('error.409'), traceId)
+      return Promise.reject(attachTraceId(error, traceId))
+    }
     if (httpStatus === 404) {
       // 端点不存在 / 能力位关闭（如 WebAuthn 关闭态端点表现"不存在"）：
       // 优先展示后端 msg（后端已做不泄漏存在性的统一文案），缺失时回落通用提示

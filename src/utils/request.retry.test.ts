@@ -74,7 +74,7 @@ function messageTexts(): string[] {
  *   （`node_modules/axios/lib/adapters/xhr.js:179-192` 实测）⇒ 文本里没有 "timeout"，只有 code 认得它。
  */
 function stubAdapter(
-  replies: Array<'network' | 'networkText' | 'timeout' | 'timeoutText' | 'conflict' | 'ok'>,
+  replies: Array<'network' | 'networkText' | 'timeout' | 'timeoutText' | 'conflict' | 'conflictMsg' | 'ok'>,
   calls: string[]
 ) {
   const prev = service.defaults.adapter
@@ -89,6 +89,16 @@ function stubAdapter(
         headers: {},
         config,
         data: { code: 409, msg: '' }
+      } as unknown as AxiosResponse)
+    }
+    if (mode === 'conflictMsg') {
+      // b229 D3：后端 409 带可操作文案（真实场景：回放并发锁点名"请等 N 秒或查看结论"）
+      throw new AxiosError('Request failed with status code 409', AxiosError.ERR_BAD_REQUEST, config, {}, {
+        status: 409,
+        statusText: 'Conflict',
+        headers: {},
+        config,
+        data: { code: 409, msg: '该录制已有回放正在运行，请稍后再试' }
       } as unknown as AxiosResponse)
     }
     if (mode !== 'ok') {
@@ -256,20 +266,33 @@ describe('网络错误的重试通道（src/utils/request.ts）', () => {
     await vi.waitFor(() => expect(calls).toHaveLength(2), { timeout: 2000 })
   })
 
-  it('⑨ 其他 HTTP 状态（409）落到 statusText：码值来自 response.status，且不给重试', async () => {
-    // 三族里的第三族：它和"能否重试"无关，只决定提示里那个码是哪来的。
-    // 改造前码是从 axios 文案尾部 `slice(-3)` 抠出来的——把事实换成措辞，
-    // 一旦 axios 改文案或状态码不是三位数，界面就显示一个猜出来的码。
+  it('⑨ HTTP 409（冲突）有专门分支：回落 error.409 且不重试', async () => {
+    // b229 D3：409 不再掉到 statusText 兜底（旧行为显示"系统接口409异常"+英文 axios 原文）。
+    // 空 msg 时回落 error.409（"数据已存在/请勿重复操作"），比通用异常可操作；且仍不给重试。
     restoreAdapter = stubAdapter(['conflict'], calls)
     const toasts = captureAggregateToasts()
     restoreToasts = toasts.restore
     await runRequest('get', '/__retry_probe_conflict__')
     await nextTick()
     expect(messageNodes(), `409 不该长出重试入口：${JSON.stringify(messageTexts())}`).toHaveLength(0)
-    await vi.waitFor(() => expect(toasts.captured[0]?.message).toBe(t('common.requestError', { code: '409' })), {
+    await vi.waitFor(() => expect(toasts.captured[0]?.message).toBe(t('error.409')), {
       timeout: 2000
     })
     expect(calls).toEqual(['GET /__retry_probe_conflict__'])
+  })
+
+  it('⑨b HTTP 409 带后端 msg 时展示可操作文案（不吞掉后端提示）', async () => {
+    // b229 D3 核心：后端 409 精心构造的文案（回放并发锁等）必须原样展示，
+    // 否则用户只看到泛化文案，不知道"等 N 秒/查看结论"这类下一步动作。
+    restoreAdapter = stubAdapter(['conflictMsg'], calls)
+    const toasts = captureAggregateToasts()
+    restoreToasts = toasts.restore
+    await runRequest('get', '/__retry_probe_conflict_msg__')
+    await nextTick()
+    await vi.waitFor(() => expect(toasts.captured[0]?.message).toBe('该录制已有回放正在运行，请稍后再试'), {
+      timeout: 2000
+    })
+    expect(messageNodes()).toHaveLength(0)
   })
 
   it('⑦ 归因对照：EP 的透传通道本身在位（否则上面几条红的是库不是我们的分支）', async () => {

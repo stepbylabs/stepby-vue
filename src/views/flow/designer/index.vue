@@ -326,14 +326,16 @@
 
       <!-- 新增边弹窗 -->
       <el-dialog v-model="addEdgeOpen" :title="t('flowDef.addEdge')" :before-close="beforeAddEdgeClose" width="380px">
-        <el-form label-width="70px">
-          <el-form-item :label="t('flowDef.edgeFrom')" required>
-            <el-select v-model="newEdgeFrom" filterable>
+        <!-- b229：原先 required 只是红星号（无 prop/rules），confirmAddEdge 靠手写 if 校验，
+             留空时零反馈、弹窗不关。改为真实 rules + validateForm，字段级红字 + 聚焦定位。 -->
+        <el-form ref="addEdgeFormRef" :model="newEdgeForm" :rules="addEdgeRules" label-width="70px">
+          <el-form-item :label="t('flowDef.edgeFrom')" prop="from">
+            <el-select v-model="newEdgeForm.from" filterable>
               <el-option v-for="n in formNodes" :key="n.id" :value="n.id" :label="n.id" />
             </el-select>
           </el-form-item>
-          <el-form-item :label="t('flowDef.edgeTo')" required>
-            <el-select v-model="newEdgeTo" filterable>
+          <el-form-item :label="t('flowDef.edgeTo')" prop="to">
+            <el-select v-model="newEdgeForm.to" filterable>
               <el-option v-for="n in formNodes" :key="n.id" :value="n.id" :label="n.id" />
             </el-select>
           </el-form-item>
@@ -382,9 +384,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import type { FormInstance, FormRules } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { validateForm } from '@/utils/formValidate'
 import {
   addFlowDefinition,
   editFlowDefinition,
@@ -459,15 +463,24 @@ const isEditDirty = (): boolean => mode.value === 'edit' && currentSnapshot() !=
 useUnsavedChangesGuard(isEditDirty, () => t('common.unsavedConfirm'))
 
 const addEdgeOpen = ref(false)
-const newEdgeFrom = ref('')
-const newEdgeTo = ref('')
+// b229：两个独立 ref 合并为 reactive form，配合 el-form rules 消除"假星号"
+const newEdgeForm = reactive({ from: '', to: '' })
+const addEdgeFormRef = ref<FormInstance>()
+const addEdgeRules: FormRules = {
+  from: [{ required: true, message: () => t('flowDef.edgeFrom'), trigger: 'change' }],
+  to: [{ required: true, message: () => t('flowDef.edgeTo'), trigger: 'change' }]
+}
+const clearNewEdge = () => {
+  newEdgeForm.from = ''
+  newEdgeForm.to = ''
+}
 
 // 关闭语义（b135）：新增边选了一端就按 Esc / 点遮罩原先会静默丢弃
 const { beforeClose: beforeAddEdgeClose, cancel: cancelAddEdge } = useDialogDirtyGuard(
   addEdgeOpen,
   () => ({
-    from: newEdgeFrom.value,
-    to: newEdgeTo.value
+    from: newEdgeForm.from,
+    to: newEdgeForm.to
   }),
   // b196：取消（含 Esc/遮罩确认离开）后必须清空半填的端点。此前只在 confirmAddEdge
   // 成功路径清零，取消路径保留脏值——下次点「新增连线」时弹窗带着上次的起点/终点，
@@ -475,10 +488,7 @@ const { beforeClose: beforeAddEdgeClose, cancel: cancelAddEdge } = useDialogDirt
   // onClosed 只在「确认离开」后触发，confirmAddEdge 直接置 false 不走这里（它自己清零），
   // 两条路径互不干扰。
   {
-    onClosed: () => {
-      newEdgeFrom.value = ''
-      newEdgeTo.value = ''
-    }
+    onClosed: clearNewEdge
   }
 )
 
@@ -672,19 +682,21 @@ function addNode(type: FlowNodeType): void {
   formNodes.value.push(type === 'end' ? { id, type: 'end' } : nodeSkeleton(id))
 }
 
-function confirmAddEdge(): void {
-  if (!newEdgeFrom.value || !newEdgeTo.value) return
+async function confirmAddEdge(): Promise<void> {
+  // b229：旧实现 `if (!from || !to) return` 在必填留空时零反馈、弹窗不关——
+  // 假星号（required 无 prop/rules）让用户以为有校验。改走统一 validateForm：
+  // 字段级红字 + focusFirstError 定位聚焦，不隐藏错误。
+  if (!(await validateForm(addEdgeFormRef.value))) return
   formEdges.value.push({
-    from: newEdgeFrom.value,
-    to: newEdgeTo.value,
+    from: newEdgeForm.from,
+    to: newEdgeForm.to,
     hasCondition: false,
     condField: '',
     condOp: '=',
     condValue: ''
   })
   addEdgeOpen.value = false
-  newEdgeFrom.value = ''
-  newEdgeTo.value = ''
+  clearNewEdge()
 }
 
 /** 表单 → graph_json（条件值按数字优先归型） */
