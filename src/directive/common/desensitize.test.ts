@@ -9,9 +9,11 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { nextTick } from 'vue'
 import directive, { desensitize } from './desensitize'
 import type { DesensitizeType } from './desensitize'
 import type { DirectiveBinding } from 'vue'
+import i18n from '@/i18n'
 
 interface TestEl {
   textContent: string
@@ -129,5 +131,41 @@ describe('v-desensitize 指令生命周期', () => {
     expect(el.textContent).toBe('110101********1234')
     directive.updated!(el, binding({ type: 'idCard' }))
     expect(el.textContent).toBe('110101********1234')
+  })
+
+  it('b217 F2：title 是 i18n 文案，locale 切换后必须刷新（不得冻结在挂载时语言）', async () => {
+    const el = makeEl('alice@example.com')
+    const originalLocale = i18n.global.locale.value
+    const elAttrs = (el as unknown as TestEl).attrs
+    // messages 在此类型下是 ComputedRef，取 .value 后按字符串键索引（测试夹具，不影响生产码）
+    const messages = (i18n.global.messages as unknown as { value: Record<string, object> }).value
+    const originalMessages = JSON.parse(JSON.stringify(messages))
+    // 注入可预测的文案，避免依赖 lazy 加载的 en-US 报文是否存在
+    i18n.global.setLocaleMessage('en-US', {
+      ...(messages['en-US'] || {}),
+      desensitize: { maskedData: 'MASKED-TITLE-EN' }
+    } as never)
+    i18n.global.setLocaleMessage('zh-CN', {
+      ...(messages['zh-CN'] || {}),
+      desensitize: { maskedData: '脱敏标题-ZH' }
+    } as never)
+    try {
+      ;(i18n.global.locale as { value: string }).value = 'zh-CN'
+      directive.beforeMount!(el, binding('email'))
+      expect(elAttrs['title']).toBe('脱敏标题-ZH')
+      ;(i18n.global.locale as { value: string }).value = 'en-US'
+      await nextTick()
+      expect(elAttrs['title']).toBe('MASKED-TITLE-EN')
+      // unmounted 后停止订阅：再切回不应改动已卸载元素的属性
+      directive.unmounted!(el)
+      ;(i18n.global.locale as { value: string }).value = 'zh-CN'
+      await nextTick()
+      expect(elAttrs['title']).toBe('MASKED-TITLE-EN')
+    } finally {
+      ;(i18n.global.locale as { value: string }).value = originalLocale
+      for (const [loc, msg] of Object.entries(originalMessages)) {
+        i18n.global.setLocaleMessage(loc, msg as never)
+      }
+    }
   })
 })

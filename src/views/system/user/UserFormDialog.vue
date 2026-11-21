@@ -219,6 +219,7 @@ import type { TreeSelect } from '@/types/api/common'
 import modal from '@/plugins/modal'
 import { usePasswordRule } from '@/utils/passwordRule'
 import { writeRefWithin } from '@/utils/epModel'
+import { FIELD_LIMITS } from '@/utils/fieldLimits'
 
 const { t } = useI18n()
 
@@ -306,9 +307,30 @@ const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
 const rules = computed(() => ({
   userName: [
     { required: true, message: t('user.validate.userNameRequired'), trigger: 'blur' },
-    { min: 2, max: 20, message: t('user.validate.userNameLength'), trigger: 'blur' }
+    {
+      min: FIELD_LIMITS.userName.min,
+      max: FIELD_LIMITS.userName.max,
+      message: t('user.validate.userNameLength', {
+        min: FIELD_LIMITS.userName.min,
+        max: FIELD_LIMITS.userName.max
+      }),
+      trigger: 'blur'
+    }
   ],
-  nickName: [{ required: true, message: t('user.validate.nickNameRequired'), trigger: 'blur' }],
+  // b217 A1：后端 nick_name garde 2..30，前端此前只 required（1 字放行→后端 400）
+  nickName: [
+    { required: true, message: t('user.validate.nickNameRequired'), trigger: 'blur' },
+    {
+      min: FIELD_LIMITS.nickName.min,
+      max: FIELD_LIMITS.nickName.max,
+      message: t('user.validate.lengthRange', {
+        field: t('user.form.nickName'),
+        min: FIELD_LIMITS.nickName.min,
+        max: FIELD_LIMITS.nickName.max
+      }),
+      trigger: 'blur'
+    }
+  ],
   email: [{ type: 'email', message: t('user.validate.emailFormat'), trigger: ['blur', 'change'] }],
   // b179：字符类里写 [3|4|…] 的 `|` 是字面竖线，会放行 1|123456789；改为区间 [3-9]。
   phonenumber: [{ pattern: /^1[3-9]\d{9}$/, message: t('user.validate.phoneFormat'), trigger: 'blur' }]

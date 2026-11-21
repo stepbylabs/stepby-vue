@@ -14,6 +14,7 @@
  * 类型：phone / idCard / email / name / bankCard / address / custom
  */
 
+import { watch, type WatchStopHandle } from 'vue'
 import i18n from '@/i18n'
 
 type DesensitizeType = 'phone' | 'idCard' | 'email' | 'name' | 'bankCard' | 'address' | 'custom'
@@ -87,6 +88,11 @@ interface DesensitizeHTMLElement extends HTMLElement {
   _desensitized?: string
 }
 
+// b217 F2：title 是 i18n 文案，必须在 locale 切换时刷新。指令不在组件 setup 上下文里，
+// 改用 watch(i18n.global.locale) 订阅，stopper 按元素存 WeakMap 并在 unmounted 释放——
+// 这样即使宿主组件未因语言切换重渲染（纯数据展示单元常见），文案也不会冻结在旧语言。
+const titleWatchers = new WeakMap<HTMLElement, WatchStopHandle>()
+
 export default {
   beforeMount(el: HTMLElement, { value }: DirectiveBinding) {
     const opts: DesensitizeOptions = typeof value === 'string' ? { type: value } : value
@@ -103,8 +109,14 @@ export default {
     // 且行为依赖规则幂等巧合（规则一旦调整立即劣化为数据破坏）。
     dEl._desensitized = masked
     el.textContent = masked
-    // 提示：hover 显示脱敏提示文案（i18n）
-    el.setAttribute('title', i18n.global.t('desensitize.maskedData'))
+    // b217 F2：hover 提示是 i18n 文案，挂载时求值一次会冻结在旧语言。
+    // 订阅 locale，切换时重设 title；stopper 存 WeakMap，unmounted 释放（无泄漏）。
+    const refreshTitle = () => el.setAttribute('title', i18n.global.t('desensitize.maskedData'))
+    refreshTitle()
+    titleWatchers.set(
+      el,
+      watch(() => i18n.global.locale.value, refreshTitle)
+    )
   },
   updated(el: HTMLElement, { value }: DirectiveBinding) {
     const opts: DesensitizeOptions = typeof value === 'string' ? { type: value } : value
@@ -116,6 +128,13 @@ export default {
       const masked = desensitize(raw, opts)
       dEl._desensitized = masked
       el.textContent = masked
+    }
+  },
+  unmounted(el: HTMLElement) {
+    const stop = titleWatchers.get(el)
+    if (stop) {
+      stop()
+      titleWatchers.delete(el)
     }
   }
 }

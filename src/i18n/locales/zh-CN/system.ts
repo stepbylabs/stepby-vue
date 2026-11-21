@@ -326,7 +326,9 @@ export default {
     },
     validate: {
       userNameRequired: '用户名称不能为空',
-      userNameLength: '用户名称长度必须介于 2 和 20 之间',
+      userNameLength: '用户名称长度必须介于 {min} 和 {max} 之间',
+      /** 通用长度区间文案（b217 A1）：min/max 由 fieldLimits 单一事实源注入 */
+      lengthRange: '{field}长度必须介于 {min} 和 {max} 之间',
       nickNameRequired: '用户昵称不能为空',
       emailRequired: '邮箱地址不能为空',
       emailFormat: '请输入正确的邮箱地址',

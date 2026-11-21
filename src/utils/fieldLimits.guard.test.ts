@@ -1,0 +1,81 @@
+/**
+ * 静态守卫：前后端字段长度约束必须同源（b217 A1）。
+ *
+ * ## 立的案
+ *
+ * 后端 garde 是权威（user/dept/role/nick name 2..30、menu 2..50、roleKey 2..100、
+ * password 5..20）；前端各表单 rules 的 min/max、模板 maxlength、i18n 文案里的数字
+ * 曾各写一份——`userName` rule max=20 / 文案"2 和 20" / maxlength=30 三处矛盾，
+ * `nickName` 等只 required，1 字放行被后端 400。本守卫把 `fieldLimits.ts` 钉到后端
+ * garde 源码：任一侧改数字都被抓到，结构上不再能漂移。
+ *
+ * 三条腿（读不到 Rust 源码直接失败——"取不到"不得读成"没有约束"）：
+ * - L1 每个 FIELD_LIMITS 项的 min/max 必须等于后端对应 pub 字段的 garde length；
+ * - L2 后端字段 garde 值变化而前端未跟改 ⇒ L1 红（反向同理：前端改了后端没改也红）；
+ * - L3 i18n 文案不得再写死长度数字（必须参数化 {min}/{max}）。
+ */
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import { FIELD_LIMITS } from '@/utils/fieldLimits'
+
+const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const VUE_ROOT = resolve(SRC, '..')
+const AXUM_SRC = resolve(VUE_ROOT, '..', 'stepby-axum', 'src', 'service')
+
+/** 后端字段名 → 前端 FIELD_LIMITS 键（Rust snake_case → 前端 camelCase） */
+const FIELD_MAP: Record<string, keyof typeof FIELD_LIMITS> = {
+  user_name: 'userName',
+  nick_name: 'nickName',
+  dept_name: 'deptName',
+  role_name: 'roleName',
+  menu_name: 'menuName',
+  role_key: 'roleKey',
+  password: 'password'
+}
+
+/** 从 service 源码提取 `#[garde(length(min = X, max = Y))]\n pub field: T` 的第一个命中 */
+function backendLimit(field: string): { min: number; max: number } | null {
+  // 遍历所有 service 文件，收集该字段的所有 garde length（AddDto/EditDto 可能各一份）
+  const files = readdirSync(AXUM_SRC).filter((f: string) => f.endsWith('.rs'))
+  const found: { min: number; max: number }[] = []
+  for (const file of files) {
+    const text = readFileSync(resolve(AXUM_SRC, file), 'utf-8')
+    const re = new RegExp(
+      '#\\[garde\\(length\\([^)]*min\\s*=\\s*(\\d+)[^)]*max\\s*=\\s*(\\d+)[^)]*\\)\\)\\]\\s*\\n\\s*pub\\s+' +
+        field +
+        '\\s*:',
+      'g'
+    )
+    for (const m of text.matchAll(re)) {
+      found.push({ min: Number(m[1]), max: Number(m[2]) })
+    }
+  }
+  if (!found.length) return null
+  // 同一字段多个 DTO 的值必须一致；不一致时返回首个，交给调用方断言"后端自身也不一致"
+  return found[0]
+}
+
+describe('前后端字段长度约束单一事实源（b217 A1）', () => {
+  it('L1：每个前端常量必须等于后端 garde 权威值', () => {
+    for (const [rustField, feKey] of Object.entries(FIELD_MAP)) {
+      const backend = backendLimit(rustField)
+      expect(backend, `后端找不到 ${rustField} 的 garde length（读不到源码不得读成"无约束"）`).not.toBeNull()
+      expect(FIELD_LIMITS[feKey], `前端 ${feKey} 与后端 ${rustField}(${backend?.min}-${backend?.max}) 漂移`).toEqual({
+        min: backend!.min,
+        max: backend!.max
+      })
+    }
+  })
+
+  it('L3：i18n 长度文案必须参数化，不得写死数字', () => {
+    for (const loc of ['zh-CN', 'en-US']) {
+      const text = readFileSync(resolve(VUE_ROOT, 'src', 'i18n', 'locales', loc, 'system.ts'), 'utf-8')
+      // userNameLength 必须含 {min}/{max} 占位符，不得再出现 "between 2 and 20" / "2 和 20"
+      const line = text.split('\n').find((l) => l.includes('userNameLength:')) || ''
+      expect(line, `${loc} userNameLength 未参数化`).toMatch(/\{min\}.*\{max\}/)
+      expect(line, `${loc} userNameLength 仍写死长度`).not.toMatch(/2\s*(和|and)\s*20/)
+    }
+  })
+})

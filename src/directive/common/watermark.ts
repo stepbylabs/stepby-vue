@@ -40,6 +40,12 @@ function resolveWatermarkColor(el: HTMLElement, explicit?: string): string {
 // 多实例支持：每个 el 拥有独立的 observer，避免后挂载元素 disconnect 前一个的监听器
 const watermarkObservers = new WeakMap<HTMLElement, MutationObserver>()
 
+// b217 F1：水印颜色画进 canvas PNG，挂载时读一次 CSS 变量；切主题（html.dark class 变化）
+// 时若不重绘，暗色背景下深水印不可见，防截图泄露静默失效。主题 observer 监听根元素的
+// class 变化，每个 el 独立持有，unmounted 断开——所有 v-watermark 使用点自动受益，
+// 不依赖调用方 computed 是否把 isDark 编进绑定值（修一类，而非修一处）。
+const themeObservers = new WeakMap<HTMLElement, MutationObserver>()
+
 function clearWatermark(el: HTMLElement) {
   // 移除所有水印样式元素
   el.querySelectorAll('style[data-watermark="true"]').forEach((s) => s.remove())
@@ -120,6 +126,22 @@ function buildWatermark(el: HTMLElement, opts: WatermarkOptions) {
   watermarkObservers.set(el, observer)
 }
 
+/** b217 F1：监听 `html.dark` 切换，重绘水印以采用新主题的颜色。 */
+function attachThemeObserver(el: HTMLElement, opts: WatermarkOptions) {
+  const prev = themeObservers.get(el)
+  if (prev) prev.disconnect()
+  let lastDark = document.documentElement.classList.contains('dark')
+  const observer = new MutationObserver(() => {
+    // View Transitions 等会频繁改 class；仅在暗色态**真正翻转**时重绘，避免无谓重画。
+    const dark = document.documentElement.classList.contains('dark')
+    if (dark === lastDark) return
+    lastDark = dark
+    buildWatermark(el, opts)
+  })
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+  themeObservers.set(el, observer)
+}
+
 export default {
   mounted(el: HTMLElement, { value }: DirectiveBinding) {
     const opts: WatermarkOptions = typeof value === 'string' ? { text: value } : value
@@ -128,6 +150,7 @@ export default {
       el.style.position = 'relative'
     }
     buildWatermark(el, opts)
+    attachThemeObserver(el, opts)
   },
   updated(el: HTMLElement, { value }: DirectiveBinding) {
     const opts: WatermarkOptions = typeof value === 'string' ? { text: value } : value
@@ -140,9 +163,16 @@ export default {
         observer.disconnect()
         watermarkObservers.delete(el)
       }
+      const themeObserver = themeObservers.get(el)
+      if (themeObserver) {
+        themeObserver.disconnect()
+        themeObservers.delete(el)
+      }
       return
     }
     buildWatermark(el, opts)
+    // 绑定值变化时更新主题 observer 持有的 opts（attach 内部先 disconnect 旧的）
+    attachThemeObserver(el, opts)
   },
   unmounted(el: HTMLElement) {
     clearWatermark(el)
@@ -150,6 +180,11 @@ export default {
     if (observer) {
       observer.disconnect()
       watermarkObservers.delete(el)
+    }
+    const themeObserver = themeObservers.get(el)
+    if (themeObserver) {
+      themeObserver.disconnect()
+      themeObservers.delete(el)
     }
   }
 }

@@ -431,6 +431,7 @@ import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { createLatestGuard } from '@/composables/latestRequest'
 import modal from '@/plugins/modal'
 import { addDateRange } from '@/utils/stepby'
+import { FIELD_LIMITS } from '@/utils/fieldLimits'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -530,8 +531,33 @@ const data = reactive({
 
 // M1: rules 改为 computed 以响应语言切换；el-form 通过 :rules 绑定读取最新值，validate 仍可正常工作
 const rules = computed(() => ({
-  roleName: [{ required: true, message: t('role.validate.roleNameRequired'), trigger: 'blur' }],
-  roleKey: [{ required: true, message: t('role.validate.roleKeyRequired'), trigger: 'blur' }],
+  // b217 A1：后端 role_name garde 2..30 / role_key 2..100，前端此前只 required
+  roleName: [
+    { required: true, message: t('role.validate.roleNameRequired'), trigger: 'blur' },
+    {
+      min: FIELD_LIMITS.roleName.min,
+      max: FIELD_LIMITS.roleName.max,
+      message: t('user.validate.lengthRange', {
+        field: t('role.form.roleName'),
+        min: FIELD_LIMITS.roleName.min,
+        max: FIELD_LIMITS.roleName.max
+      }),
+      trigger: 'blur'
+    }
+  ],
+  roleKey: [
+    { required: true, message: t('role.validate.roleKeyRequired'), trigger: 'blur' },
+    {
+      min: FIELD_LIMITS.roleKey.min,
+      max: FIELD_LIMITS.roleKey.max,
+      message: t('user.validate.lengthRange', {
+        field: t('role.form.roleKey'),
+        min: FIELD_LIMITS.roleKey.min,
+        max: FIELD_LIMITS.roleKey.max
+      }),
+      trigger: 'blur'
+    }
+  ],
   roleSort: [{ required: true, message: t('role.validate.roleSortRequired'), trigger: 'blur' }]
 }))
 

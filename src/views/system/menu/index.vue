@@ -417,6 +417,7 @@ import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { resetQueryDefaults, useCrudTable, type CrudPageQuery } from '@/composables/useCrudTable'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { writeRefField } from '@/utils/epModel'
+import { FIELD_LIMITS } from '@/utils/fieldLimits'
 
 const { t } = useI18n()
 const { translateTitle } = useMenuTitle()
@@ -447,7 +448,21 @@ const data = reactive({
     visible: undefined
   } as MenuCrudQueryParams,
   rules: {
-    menuName: [{ required: true, message: () => t('menuModule.validate.menuNameRequired'), trigger: 'blur' }],
+    // b217 A1：后端 menu_name garde 2..50，前端此前只 required（模板 maxlength=50 但无 min 校验）
+    menuName: [
+      { required: true, message: () => t('menuModule.validate.menuNameRequired'), trigger: 'blur' },
+      {
+        min: FIELD_LIMITS.menuName.min,
+        max: FIELD_LIMITS.menuName.max,
+        message: () =>
+          t('user.validate.lengthRange', {
+            field: t('menuModule.form.menuName'),
+            min: FIELD_LIMITS.menuName.min,
+            max: FIELD_LIMITS.menuName.max
+          }),
+        trigger: 'blur'
+      }
+    ],
     orderNum: [{ required: true, message: () => t('menuModule.validate.orderNumRequired'), trigger: 'blur' }],
     path: [{ required: true, message: () => t('menuModule.validate.pathRequired'), trigger: 'blur' }]
   }

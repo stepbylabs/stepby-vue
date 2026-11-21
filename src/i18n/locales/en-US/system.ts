@@ -333,7 +333,9 @@ export default {
     },
     validate: {
       userNameRequired: 'Username is required',
-      userNameLength: 'Username length must be between 2 and 20',
+      userNameLength: 'Username length must be between {min} and {max}',
+      /** Generic length-range message (b217 A1): min/max injected from fieldLimits single source */
+      lengthRange: '{field} length must be between {min} and {max}',
       nickNameRequired: 'Nickname is required',
       emailRequired: 'Email is required',
       emailFormat: 'Please enter a valid email address',

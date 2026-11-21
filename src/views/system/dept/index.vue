@@ -208,6 +208,7 @@ import { handleTree } from '@/utils/stepby'
 import { useTreeTableSort } from '@/composables/useTreeTableSort'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { writeRefWithin } from '@/utils/epModel'
+import { FIELD_LIMITS } from '@/utils/fieldLimits'
 
 const { t } = useI18n()
 const deptRefRef = useTemplateRef('deptRef')
@@ -229,7 +230,21 @@ const data = reactive({
   } as DeptCrudQueryParams,
   rules: {
     parentId: [{ required: true, message: () => t('dept.validate.parentDeptRequired'), trigger: 'blur' }],
-    deptName: [{ required: true, message: () => t('dept.validate.deptNameRequired'), trigger: 'blur' }],
+    // b217 A1：后端 dept_name garde 2..30，前端此前只 required（1 字放行→后端 400）
+    deptName: [
+      { required: true, message: () => t('dept.validate.deptNameRequired'), trigger: 'blur' },
+      {
+        min: FIELD_LIMITS.deptName.min,
+        max: FIELD_LIMITS.deptName.max,
+        message: () =>
+          t('user.validate.lengthRange', {
+            field: t('dept.form.deptName'),
+            min: FIELD_LIMITS.deptName.min,
+            max: FIELD_LIMITS.deptName.max
+          }),
+        trigger: 'blur'
+      }
+    ],
     orderNum: [{ required: true, message: () => t('dept.validate.orderNumRequired'), trigger: 'blur' }],
     email: [{ type: 'email', message: () => t('dept.validate.emailFormat'), trigger: ['blur', 'change'] }],
     // b179：字符类里写 [3|4|…] 的 `|` 是字面竖线，会放行 1|123456789；改为区间 [3-9]。
