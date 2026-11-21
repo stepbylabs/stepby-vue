@@ -310,7 +310,11 @@ async function submitRule() {
         fieldName: form.fieldName,
         op: form.op,
         valueType: form.valueType,
-        ruleValue: form.ruleValue || undefined,
+        // b235：规则值输入框仅在 fixed/in 时可见（同 ruleValueRequired 判据）。
+        // 从 fixed 切到 current_user 等非必填态时输入框隐藏，但 form 里可能还留着旧值——
+        // 裸发 form.ruleValue 会把这段不可见的旧值写回库（编辑切回 fixed 时凭空冒出）。
+        // 非必填态一律发 undefined（后端 Set(None) ⇒ NULL，清空语义），与可见性同源。
+        ruleValue: ruleValueRequired(form.valueType, form.op) ? form.ruleValue || undefined : undefined,
         status: form.enabled ? '0' : '1',
         // b181：始终发完整选择集（含空数组）。后端 role_ids=Some([]) 会 delete_many 清空
         // 全部绑定，正是"取消全选"的预期；传 undefined → None → 跳过覆盖 → 旧绑定残留，

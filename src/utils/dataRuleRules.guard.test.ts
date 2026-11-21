@@ -95,6 +95,13 @@ describe('数据权限规则校验单一事实源（b234）', () => {
     const page = readFileSync(PAGE, 'utf-8')
     expect(page, '输入框可见性未用单一判据').toContain('v-if="ruleValueRequired(form.valueType, form.op)"')
     expect(page, '仍只认 fixed 显示规则值框').not.toContain('v-if="form.valueType === \'fixed\'"')
+    // b235 L3b：提交时规则值必须与可见性同源——非必填态不得把隐藏的旧值写回库。
+    expect(page, '提交规则值未走 ruleValueRequired 判据（隐藏旧值会落库）').toMatch(
+      /ruleValue:\s*ruleValueRequired\(form\.valueType,\s*form\.op\)/
+    )
+    expect(page, '提交仍裸发 form.ruleValue（隐藏旧值残留）').not.toMatch(
+      /ruleValue:\s*form\.ruleValue\s*\|\|\s*undefined/
+    )
   })
 
   it('L4：规则对象里 ruleValue 条件必填 validator 与判据同源', () => {
