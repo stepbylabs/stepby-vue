@@ -295,11 +295,16 @@ function openEdit(row: DataRuleRow) {
 }
 
 async function submitRule() {
-  // b234：字段级校验先行——把后端 validate_dto 的判据前移到表单，
-  // 用户当场看到哪一格错，而不是填满点保存才收到一条笼统 400。
-  if (formRef.value?.validate && !(await validateForm(formRef.value))) return
+  // b237（b140 项8 C2 同类）：占闸必须早于校验的 await。b234 把 validateForm 插在占闸之前后，
+  // validateForm 是 async，两次快速点击会各自通过校验、各发一次 POST（同一规则落两份）。
+  // 与本仓 flow/tenant/tenantNav 的既定范式一致：先同步占闸 + 防重入，校验/请求都在闸内，
+  // 校验失败在 try 里 return、由 finally 释放（见 busyGateOrder.guard）。
+  if (saving.value) return
   saving.value = true
   try {
+    // b234：字段级校验先行——把后端 validate_dto 的判据前移到表单，
+    // 用户当场看到哪一格错，而不是填满点保存才收到一条笼统 400。
+    if (formRef.value?.validate && !(await validateForm(formRef.value))) return
     await request({
       url: '/system/dataRule',
       method: 'post',

@@ -62,10 +62,20 @@ describe('flow designer 新增连线取消复位（b196）', () => {
     expect(call, '未找到 addEdgeOpen 的脏值守卫调用——采集面坏了，不得据此报干净').toContain('addEdgeOpen')
   })
 
-  it('守卫第三个参数带 onClosed，且复位 from/to 两个端点 ref', () => {
+  it('守卫第三个参数带 onClosed，且回调体内复位 from/to 两个端点', () => {
     expect(call, 'addEdgeOpen 守卫缺 onClosed：取消后脏值残留').toMatch(/onClosed\s*:/)
-    expect(call, 'onClosed 未复位 newEdgeFrom').toMatch(/newEdgeFrom\.value\s*=\s*''/)
-    expect(call, 'onClosed 未复位 newEdgeTo').toMatch(/newEdgeTo\.value\s*=\s*''/)
+    // b237：守卫只钉「接线 + 复位两个端点」，不钉具体载体名（注释开头的设计原则）。
+    // b196 原实现是独立 ref `newEdgeFrom.value` / `newEdgeTo.value`；后续重构成 reactive
+    // `newEdgeForm.from` / `.to`（同一 clearNewEdge 回调，功能等价），旧正则写死 ref 名 ⇒
+    // 真树假红。改为从 `onClosed: NAME` 取回调名、定位其函数体，断言体内**同时**给
+    // from / to 赋空串——删任一端点即转红（变异实证），换载体不误报。
+    const cb = call.match(/onClosed\s*:\s*([A-Za-z_$][\w$]*)/)?.[1]
+    expect(cb, 'onClosed 必须是具名回调（便于钉其复位体）').toBeTruthy()
+    const decl = new RegExp(`(?:const|let)\\s+${cb}\\s*=\\s*\\([^)]*\\)\\s*=>\\s*\\{([\\s\\S]*?)\\n\\s*\\}`)
+    const body = src.match(decl)?.[1] ?? ''
+    expect(body, `${cb} 回调体为空或找不到：取消后半填端点不会复位`).not.toBe('')
+    expect(body, `${cb} 未复位起点 from`).toMatch(/\bfrom\s*=\s*''/)
+    expect(body, `${cb} 未复位终点 to`).toMatch(/\bto\s*=\s*''/)
   })
 
   it('正控：另一处 useDialogDirtyGuard（无 onClosed 需求）不得被本锁误纳', () => {

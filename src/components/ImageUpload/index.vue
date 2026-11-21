@@ -170,9 +170,24 @@ async function handleBeforeUpload(file: File): Promise<boolean> {
       return false
     }
   }
-  modal.loading(t('imageUpload.uploadingImage'))
-  number.value++
+  beginUploadMask()
   return true
+}
+
+/**
+ * 多图共用单个 loading 遮罩（b237；与 FileUpload / system/file/index.vue 同范式）。
+ * `number` 兼作在飞引用计数：首个（0→1）开一层、归零关一层；默认 limit=5/multiple，
+ * 旧实现每图压一层、收敛只关一次 ⇒ 多图上传残留 lock 遮罩卡死页面。
+ * handleBeforeUpload 虽是 async（magic bytes 校验），`number.value++` 本身同步原子，
+ * 并发 await 交错也不会让两个文件同时读到 0 而各开一层。
+ */
+function beginUploadMask(): void {
+  if (number.value++ === 0) modal.loading(t('imageUpload.uploadingImage'))
+}
+/** number 递减后调用，归零才关遮罩。 */
+function endUploadMask(): void {
+  if (number.value > 0) number.value--
+  if (number.value === 0) modal.closeLoading()
 }
 
 // 文件个数超出
@@ -186,8 +201,7 @@ function handleUploadSuccess(res: UploadFileResult, file: ElUploadFile): void {
     uploadList.value.push({ name: res.fileName, url: res.fileName })
     uploadedSuccessfully()
   } else {
-    number.value--
-    modal.closeLoading()
+    endUploadMask()
     modal.msgError(res.msg)
     imageUploadRef.value?.handleRemove(file)
     uploadedSuccessfully()
@@ -230,8 +244,7 @@ async function handleHttpRequest(options: UploadRequestOptions): Promise<void> {
 function handleUploadError(err: unknown): void {
   if (import.meta.env.DEV) console.error('[ImageUpload] upload failed:', err)
   // 递减上传计数并触发同步，避免上传失败后 number.value 与 uploadList 长度不匹配
-  number.value = Math.max(0, number.value - 1)
-  modal.closeLoading()
+  endUploadMask()
   uploadedSuccessfully()
 }
 

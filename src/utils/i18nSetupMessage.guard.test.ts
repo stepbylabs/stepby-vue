@@ -101,6 +101,42 @@ function blankBraceBodies(s: string, re: RegExp): string {
   return out.join('')
 }
 
+/** b237：抹白「**无参数**箭头函数体是直接函数调用」的形态 `() => t(...)`。
+ *
+ *  现有 `=>\s*\{` 只抹花括号体、`() =>\s*\(` 只抹括号包裹的表达式体（`() => ({...})`），
+ *  漏了第三种同样**每次调用都重算 locale**的形态：空参数箭头 + 直接函数调用，尤其带换行的
+ *  `message: () =>\n  t('k', { field: t('f') })`（rules 里 `lengthRange` 的嵌套参数文案，
+ *  b232 引入）。漏抹 ⇒ 调用参数对象里的 `field: t('f')` 被本守卫当成 setup 期顶层冻结对象
+ *  误报（假红，两个 i18n 守卫共用本单源同时中招）。
+ *
+ *  判据：必须 **`()` 空参数** `=>` `IDENT(` 起，抹到该调用闭合括号。带参数箭头 `(key) => t(key)`
+ *  是 i18nFactoryTranslation 守卫要抓的**冻结坏形状**，绝不能抹——这是第一版只写 `=>\s*IDENT(`
+ *  时踩的回归（上传后那把守卫的合成坏形状与刀口活性同时转红）。`key: t(...)` 真冻结前面是 `:`
+ *  而非 `=>`，也不会命中。
+ */
+function blankArrowCallBodies(s: string): string {
+  const out = s.split('')
+  const re = /\(\s*\)\s*=>\s*[A-Za-z_$][\w$]*\s*\(/g
+  for (const m of s.matchAll(re)) {
+    const open = s.indexOf('(', m.index + m[0].length - 1)
+    if (open < 0) continue
+    let depth = 0
+    let end = -1
+    for (let i = open; i < s.length; i++) {
+      if (s[i] === '(') depth++
+      else if (s[i] === ')') {
+        depth--
+        if (depth === 0) {
+          end = i
+          break
+        }
+      }
+    }
+    if (end > open) blankSpan(out, s, m.index, end)
+  }
+  return out.join('')
+}
+
 /** b210：导出为同族守卫的抹白单源——所有"执行体每次重算跟随 locale"的判据共用同一把刀，
  *  避免两处各写一份正则导致口径漂移（AGENTS ㉘ 单一事实源）。 */
 export function stripExecutableBodies(script: string): string {
@@ -108,6 +144,7 @@ export function stripExecutableBodies(script: string): string {
   s = blankBraceBodies(s, /\b(?:async\s+)?function\s+\w*\s*\([^)]*\)\s*(?::[^{]+)?/g)
   s = blankBraceBodies(s, /=>\s*\{/g)
   s = blankCallBodies(s, /\(\s*\)\s*=>\s*\(/g)
+  s = blankArrowCallBodies(s)
   return s
 }
 
@@ -205,7 +242,11 @@ describe('i18n 静态守卫 · setup 期立即求值容器不得有冻结的 t()
       `<script setup>function f() { const vars = { name: t('k') }; return vars }</script>`,
       `<script setup>const opts = [{ label: t('k') }]</script>`,
       `<script setup>const rules = { name: [{ message: t('k') }] }</script>`,
-      `<script setup>const rules = { email: recipientRule(() => true, { empty: () => t('k'), invalid: (b) => t('i') }) }</script>`
+      `<script setup>const rules = { email: recipientRule(() => true, { empty: () => t('k'), invalid: (b) => t('i') }) }</script>`,
+      // b237：箭头体是直接函数调用（含换行 + 嵌套 t 参数对象）——每次校验重算，不是冻结。
+      // 真树对应 userInfo.vue 的 `message: () =>\n t('lengthRange', { field: t('nickName') })`。
+      `<script setup>const rules = { nick: [{ message: () =>\n    t('range', { field: t('nickName'), min: 2 }) }] }</script>`,
+      `<script setup>const rules = { nick: [{ message: () => t('range', { field: t('nickName') }) }] }</script>`
     ]
     for (const src of good) {
       expect(scanFrozenSetupMessages('good.vue', src), `不应报：${src}`).toEqual([])

@@ -182,13 +182,30 @@ function handleBeforeUpload(file: File): boolean {
   }
   // 分流：在声明上限之内、但超过单请求阈值 ⇒ 走分片链
   if (shouldChunk(file.size)) {
-    modal.loading(t('fileUpload.uploadingFile'))
-    number.value++
+    beginUploadMask()
     void handleChunkedUpload(file)
     return false
   }
-  modal.loading(t('fileUpload.uploadingFile'))
-  number.value++
+  beginUploadMask()
+  return true
+}
+
+/**
+ * 多文件共用单个 loading 遮罩（b237；与 system/file/index.vue 的 beginChunkedMask 同范式）。
+ *
+ * 旧实现每个文件 `modal.loading()` 各压一层、`uploadedSuccessfully` 收敛时只 close 一次：
+ * 默认 `limit=5 / multiple=true`，一次选 3 个文件会残留 2 层 `lock:true` 遮罩 ⇒ 页面卡死。
+ * `number` 本身就是"在飞文件数"，让它兼作引用计数：首个文件（0→1）开一层，归零时关一层；
+ * 中途失败（number-- 但仍 >0）不得关别人的遮罩。progress 文案仍由 updateLoading 刷栈顶。
+ */
+function beginUploadMask(): void {
+  if (number.value++ === 0) modal.loading(t('fileUpload.uploadingFile'))
+}
+/** number 递减后调用：归零才关遮罩；返回是否归零供调用方决定是否继续收敛。 */
+function endUploadMask(): boolean {
+  if (number.value > 0) number.value--
+  if (number.value > 0) return false
+  modal.closeLoading()
   return true
 }
 
@@ -207,8 +224,7 @@ async function handleChunkedUpload(file: File): Promise<void> {
       throw new Error(result.msg || 'chunk upload failed')
     }
   } catch {
-    number.value--
-    modal.closeLoading()
+    endUploadMask()
     modal.msgError(t('fileUpload.uploadFailed'))
     // b194：与单请求失败收尾 handleUploadError 对齐——失败项扣掉在飞计数后**必须**收敛一次，
     // 否则混合场景（一枚分片大文件失败 + 另一枚成功）里，成功项的 uploadList 永远等不到
@@ -237,8 +253,7 @@ async function handleHttpRequest(options: UploadRequestOptions): Promise<void> {
 function handleUploadError(err: unknown): void {
   if (import.meta.env.DEV) console.error('[FileUpload] upload failed:', err)
   // 失败必须从在飞计数里扣掉：否则一次失败会让后续成功的文件永远等不到 number === uploadList.length
-  number.value = Math.max(0, number.value - 1)
-  modal.closeLoading()
+  endUploadMask()
   uploadedSuccessfully()
 }
 
@@ -248,8 +263,7 @@ function handleUploadSuccess(res: UploadFileResult, file: ElUploadFile): void {
     uploadList.value.push({ name: res.fileName, url: res.fileName })
     uploadedSuccessfully()
   } else {
-    number.value--
-    modal.closeLoading()
+    endUploadMask()
     modal.msgError(res.msg)
     fileUploadRef.value?.handleRemove(file)
     uploadedSuccessfully()
