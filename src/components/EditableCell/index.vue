@@ -4,12 +4,14 @@
        刻意不写 aria-label：`role="button"` 的可访问名由内容计算，单元格里的值本身就是名字，
        再叠一个 label 反而会把读屏念到的内容换成固定文案。 -->
   <div
+    ref="rootRef"
     class="editable-cell inline-flex items-center gap-1 cursor-pointer min-h-[24px] py-0.5 px-1 rounded-[3px] w-full"
     role="button"
     tabindex="0"
     @dblclick="startEdit"
     @keydown.enter.prevent="startEdit"
     @keydown.space.prevent="startEdit"
+    @keydown.esc="onRootEsc"
   >
     <Transition name="fade" mode="out-in">
       <!-- 编辑状态 -->
@@ -68,6 +70,7 @@
           :inactive-value="inactiveValue"
           @update:model-value="setSwitch"
           @change="commit"
+          @keydown.esc.stop="cancel"
         />
       </div>
       <!-- 显示状态 -->
@@ -145,6 +148,8 @@ const emit = defineEmits<{
 const editing = ref(false)
 const localValue = ref<CellValue>(props.modelValue)
 const inputRef = ref<{ focus?: () => void } | null>(null)
+/** b232：根单元格（tabindex=0）——退出编辑态后把焦点还给它，键盘用户才能接着 Tab 到下一格 */
+const rootRef = ref<HTMLElement | null>(null)
 
 watch(
   () => props.modelValue,
@@ -252,6 +257,18 @@ async function startEdit() {
   inputRef.value?.focus?.()
 }
 
+/**
+ * b232：退出编辑态的**唯一出口**——所有分支（校验失败/值未变/成功/cancel）都走这里，
+ * 避免"某条分支忘了归还焦点"再度发生（同类横向检索：一个出口覆盖五个 return 点）。
+ * 焦点归还放在 nextTick 之后：`<Transition mode="out-in">` 要先卸载内层 input，
+ * 立刻 focus 会被随后卸载的元素把焦点带回 body；延迟一拍等 DOM 稳定才落回根单元格。
+ */
+async function exitEdit(): Promise<void> {
+  editing.value = false
+  await nextTick()
+  rootRef.value?.focus?.()
+}
+
 async function commit() {
   if (!editing.value) return
   const oldVal = editBaseline
@@ -263,23 +280,30 @@ async function commit() {
       modal.msgError(result || t('editableCell.validateFailed'))
       // 校验失败时恢复 localValue 到编辑基线（b218：非实时 props，避免父级刷新后的值被写回）
       localValue.value = editBaseline
-      editing.value = false
+      await exitEdit()
       return
     }
   }
   // 值未变化
   if (newVal === oldVal) {
-    editing.value = false
+    await exitEdit()
     return
   }
   emit('update:modelValue', newVal)
   emit('commit', newVal, oldVal)
-  editing.value = false
+  await exitEdit()
 }
 
-function cancel() {
-  editing.value = false
+async function cancel() {
+  if (!editing.value) return
   localValue.value = editBaseline
+  await exitEdit()
+}
+
+/** b232：编辑态下按 Esc 取消——根 div 的 keydown.enter/space 只在非编辑态进编辑（有 editing guard），
+ *  但 Esc 此前根层没监听、内层除 text/number 外也没绑，键盘用户无法取消 switch/select/date 的编辑。 */
+function onRootEsc(): void {
+  if (editing.value) void cancel()
 }
 
 // 暴露方法

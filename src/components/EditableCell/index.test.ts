@@ -102,4 +102,33 @@ describe('components/EditableCell', () => {
     expect(w.emitted('commit')?.at(-1)).toEqual(['bar', 'foo'])
     w.unmount()
   })
+
+  // ===== b232：退出编辑态必须把键盘焦点归还根单元格 =====
+
+  it('b232 提交后焦点回到可 Tab 的根单元格（不再落到 body）', async () => {
+    const w = factory({})
+    await enterEdit(w)
+    const input = w.find('input')
+    await input.setValue('bar')
+    await input.trigger('keyup.enter')
+    await w.vm.$nextTick()
+    await w.vm.$nextTick()
+    const root = w.find('.editable-cell').element
+    expect(document.activeElement, '提交后焦点应还给根单元格').toBe(root)
+    w.unmount()
+  })
+
+  it('b232 编辑态 Esc 取消并归还焦点（值不变）', async () => {
+    const w = factory({})
+    await enterEdit(w)
+    const input = w.find('input')
+    await input.setValue('bar')
+    await w.find('.editable-cell').trigger('keydown.esc')
+    await w.vm.$nextTick()
+    await w.vm.$nextTick()
+    expect(w.emitted('commit')).toBeUndefined()
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    expect(document.activeElement).toBe(w.find('.editable-cell').element)
+    w.unmount()
+  })
 })

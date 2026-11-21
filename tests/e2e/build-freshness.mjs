@@ -41,14 +41,33 @@ export const VUE_ROOT = path.resolve(HERE, '..', '..')
 /** 根仓根（stepby-vue 的上一层）——内嵌产物放在 stepby-axum 里 */
 export const REPO_ROOT = path.resolve(VUE_ROOT, '..')
 
-/** 会被打进产物的源码扩展名（配置/样式/脚本；`.md`、`.json` 不参与构建判据） */
-const APP_EXT = new Set(['.vue', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.css', '.scss'])
+/** 会被打进产物的源码扩展名（配置/样式/脚本/图标；`.md`、`.json` 不参与构建判据）。
+ *  `.svg` 必须进面（b232-G1）：src/assets/icons/svg 下 113 个图标经 `import.meta.glob` 被
+ *  vite 打进产物，改图标不重建时浏览器加载的仍是旧图，而此前 APP_EXT 全盲。 */
+const APP_EXT = new Set(['.vue', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.css', '.scss', '.svg'])
 /** 生成类型只参与类型检查，不进包：mtime 新鲜但内容没变，判它只会制造假红 */
 const GENERATED_RE = /^src[\\/]types[\\/]api[\\/]generated[\\/]/
 /** 单测文件不被 vite 打包（vitest 直接读），改它们不要求重建产物 */
 const TEST_FILE_RE = /\.(test|spec)\.[cm]?[jt]sx?$/
-/** 仓根上会影响构建的文件 */
-const ROOT_FILES = ['index.html', 'vite.config.ts', 'tailwind.config.js', 'postcss.config.js']
+/**
+ * 仓根上会影响构建的**文件模式**（b232）。
+ *
+ * 原实现是硬编码清单 `['index.html','vite.config.ts','tailwind.config.js','postcss.config.js']`，
+ * 四个里两个后缀早就不存在（真实是 `postcss.config.mjs`、没有 tailwind.config），
+ * 而 `eslint.config.mjs`/`vitest.config.ts`/`.env.*`/`tsconfig*.json` 这些**真参与构建**的文件
+ * 一个都没进面 ⇒ 改它们不会让产物判陈旧，这套新鲜度闸对整组 e2e 形同虚设（白名单漂移假绿）。
+ *
+ * 更优方案：按**模式派生**而非枚举文件名——凡仓根的 `*.config.*` / `index.html` / `.env.*` /
+ * `tsconfig*.json` 自动进面，新增配置文件不必改这里。文件名清单是第二事实源，模式才是从
+ * "哪些文件影响 vite 构建"这个事实派生出来的。
+ */
+const ROOT_FILE_RE = /^(index\.html|[^/]+\.config\.[cm]?[jt]sx?|tsconfig[^/]*\.json|\.env\.[^/]+|\.env)$/
+/** 仓根构建相关文件的实际清单（模式派生，不存在的不进面——与旧 existsSync 行为一致） */
+function rootBuildFiles(vueRoot = VUE_ROOT) {
+  return fs
+    .readdirSync(vueRoot)
+    .filter((name) => ROOT_FILE_RE.test(name) && fs.statSync(path.join(vueRoot, name)).isFile())
+}
 
 /**
  * 本地默认 exe 位置——"判哪一枚二进制陈旧"与"端口上跑的是哪一枚"必须共用这一个路径事实源，
@@ -61,12 +80,12 @@ export function defaultExeFile(axumRoot = path.join(REPO_ROOT, 'stepby-axum')) {
 
 const log = (...a) => console.log(...a)
 
-function walk(dir, base, out) {
+function walk(dir, base, out, allFiles = false) {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
     if (ent.name === 'node_modules' || ent.name === 'dist' || ent.name.startsWith('.')) continue
     const abs = path.join(dir, ent.name)
-    if (ent.isDirectory()) walk(abs, base, out)
-    else if (APP_EXT.has(path.extname(ent.name))) out.push(abs)
+    if (ent.isDirectory()) walk(abs, base, out, allFiles)
+    else if (allFiles || APP_EXT.has(path.extname(ent.name))) out.push(abs)
   }
   return out
 }
@@ -77,7 +96,13 @@ export function appSources(vueRoot = VUE_ROOT, minFiles = 100) {
   if (!fs.existsSync(srcDir)) throw new Error(`源码目录不存在：${srcDir}（判据无法执行，不得当成"没有改动"）`)
   const rels = walk(srcDir, srcDir, []).map((abs) => path.relative(vueRoot, abs))
   const kept = rels.filter((r) => !GENERATED_RE.test(r) && !TEST_FILE_RE.test(r))
-  for (const r of ROOT_FILES) if (fs.existsSync(path.join(vueRoot, r))) kept.push(r)
+  // public/ 被 vite 原样拷入产物根（pwa/icon.svg、favicon、bg-login.webp 实证），改它必须重建。
+  // 整目录纳入（不限扩展名——public 下任何文件都是产物输入），缺失时不进面（与旧行为一致）。
+  const publicDir = path.join(vueRoot, 'public')
+  if (fs.existsSync(publicDir)) {
+    for (const abs of walk(publicDir, publicDir, [], true)) kept.push(path.relative(vueRoot, abs))
+  }
+  for (const r of rootBuildFiles(vueRoot)) kept.push(r)
   if (kept.length < minFiles) {
     // 采集面腐化必须响亮失败：扫出 3 个文件说明遍历坏了，
     // 而"什么都没扫到"会被读成"产物比所有源码都新"——正是本闸要防的那一侧。
@@ -558,6 +583,37 @@ async function selftest() {
   mk('src/types/api/generated/Type.ts', 1)
   const r3 = staleAppSources(opts)
   if (r3.stale.length !== 1) fail.push(`③ 单测/生成类型被误计入陈旧：${JSON.stringify(r3.stale)}`)
+  // ③b b232 白名单漂移：仓根的 .env.* / *.config.mjs 晚于产物必须被点名。
+  // 旧实现硬编码 'postcss.config.js'（真实是 .mjs）且完全不扫 .env.* ⇒ 这类文件永远判不出陈旧。
+  mk('.env.production', 1)
+  mk('postcss.config.mjs', 1)
+  const r3b = staleAppSources(opts).stale.map((s) => s.rel)
+  if (!r3b.includes('.env.production') || !r3b.includes('postcss.config.mjs'))
+    fail.push(`③b 根构建配置漂移没被抓（.env/postcss.config.mjs 应判陈旧）：${JSON.stringify(r3b)}`)
+  // ③c 对照组：仓根的普通文件（非构建配置）不得进面（否则判据被噪声灌满）
+  mk('README-notes.txt', 1)
+  const r3c = staleAppSources(opts).stale.map((s) => s.rel)
+  if (r3c.includes('README-notes.txt')) fail.push(`③c 非构建根文件被误计入：${JSON.stringify(r3c)}`)
+  // ③d b232-G1：src 内 .svg 图标（import.meta.glob 打进产物）晚于产物必须点名
+  mk('src/assets/icons/svg/late.svg', 1)
+  // ③e b232-G1：public/ 下资源（vite 原样拷入产物根）晚于产物必须点名
+  mk('public/pwa/late-icon.svg', 1)
+  mk('public/bg-late.webp', 1)
+  const r3de = staleAppSources(opts).stale.map((s) => s.rel)
+  if (!r3de.includes(path.join('src', 'assets', 'icons', 'svg', 'late.svg')))
+    fail.push(`③d src 内 svg 图标没被点名：${JSON.stringify(r3de)}`)
+  if (
+    !r3de.includes(path.join('public', 'pwa', 'late-icon.svg')) ||
+    !r3de.includes(path.join('public', 'bg-late.webp'))
+  )
+    fail.push(`③e public 资源没被点名（含非 svg 的 webp）：${JSON.stringify(r3de)}`)
+  // 用例后清理，避免污染 ④–⑧ 对陈旧集合的期望（它们假设只有 late.vue 陈旧）
+  fs.rmSync(path.join(dir, '.env.production'))
+  fs.rmSync(path.join(dir, 'postcss.config.mjs'))
+  fs.rmSync(path.join(dir, 'README-notes.txt'))
+  fs.rmSync(path.join(dir, 'src', 'assets', 'icons', 'svg', 'late.svg'))
+  fs.rmSync(path.join(dir, 'public', 'pwa', 'late-icon.svg'))
+  fs.rmSync(path.join(dir, 'public', 'bg-late.webp'))
   // ④ 产物缺失必须响亮失败（"没有陈旧文件"不得读成"产物是新的"）
   try {
     staleAppSources({ vueRoot, artifactFile: path.join(dir, 'nope', 'index.html') })

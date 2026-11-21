@@ -45,6 +45,7 @@ import tab from '@/plugins/tab'
 import useUserStore from '@/store/modules/user'
 import { REGION_OPTIONS, isValidPhoneByRegion, normalizePhoneNumber } from '@/utils/phone'
 import { writeRefWithin } from '@/utils/epModel'
+import { FIELD_LIMITS } from '@/utils/fieldLimits'
 
 const { t } = useI18n()
 interface Props {
@@ -66,7 +67,23 @@ const form = ref<SysUser>({})
 // EP radio-group 写回是宽联合，性别值域是 '0'/'1'/'2'：越界值丢弃
 const setSex = writeRefWithin(form, 'sex', ['0', '1', '2'] as const)
 const rules = {
-  nickName: [{ required: true, message: () => t('user.validate.nickNameRequired'), trigger: 'blur' }],
+  // b232-F1：后端 ProfileUpdateDto.nick_name 有 garde(length 2..30)，此处此前只 required
+  // （1 字前端放行→后端 400）。与 UserFormDialog 同源走 FIELD_LIMITS 单一事实源，
+  // 任一侧改数字即由 fieldLimits.guard.test.ts 跨仓钉住。
+  nickName: [
+    { required: true, message: () => t('user.validate.nickNameRequired'), trigger: 'blur' },
+    {
+      min: FIELD_LIMITS.nickName.min,
+      max: FIELD_LIMITS.nickName.max,
+      message: () =>
+        t('user.validate.lengthRange', {
+          field: t('user.form.nickName'),
+          min: FIELD_LIMITS.nickName.min,
+          max: FIELD_LIMITS.nickName.max
+        }),
+      trigger: 'blur'
+    }
+  ],
   email: [
     { required: true, message: () => t('user.validate.emailRequired'), trigger: 'blur' },
     { type: 'email', message: () => t('user.validate.emailFormat'), trigger: ['blur', 'change'] }

@@ -179,6 +179,11 @@ const visible = ref<boolean>(false)
 const top = ref<number>(0)
 const left = ref<number>(0)
 const selectedTag = ref<View>({ path: '', meta: {} })
+/**
+ * b232：打开右键菜单前的焦点归属——关闭时必须把焦点还给它，否则焦点停在已隐藏菜单的
+ * menuitem（display:none 后浏览器把焦点丢回 body），键盘用户得从头 Tab 一遍才能回到 tag。
+ */
+const menuTrigger = ref<HTMLElement | null>(null)
 const affixTags = ref<View[]>([])
 const scrollPaneRef = useTemplateRef<InstanceType<typeof ScrollPane>>('scrollPaneRef')
 const canScrollLeft = ref<boolean>(false)
@@ -243,6 +248,13 @@ onBeforeUnmount(() => {
 function handleKeyDown(event: KeyboardEvent): void {
   // b114：组合态里的 Esc 是「取消候选词」，不是「退出全屏」
   if (isImeComposing(event)) return
+  // b232：菜单打开时 Esc 先关菜单——必须早于全屏分支，否则全屏态下 Esc 会误退全屏而菜单还在。
+  // 菜单内部收到的 Esc 由 ContextMenu 的 @dismiss 也汇入这里，两条路径共用 closeMenu 的焦点归还。
+  if (event.key === 'Escape' && visible.value) {
+    event.preventDefault()
+    closeMenu()
+    return
+  }
   // 当按下Esc键且处于全屏状态时，退出全屏
   if (event.key === 'Escape' && isFullscreen.value) {
     toggleFullscreen()
@@ -520,6 +532,9 @@ function toLastView(visitedViews: View[], view?: View): void {
 }
 
 function openMenu(tag: View, e: MouseEvent): void {
+  // b232：记录触发元素（右键命中的 tag），供关闭时归还焦点。必须在 visible=true 之前取——
+  // 一旦菜单显示，activeElement 就可能已是菜单项，那时再取就丢了真正的触发源。
+  menuTrigger.value = document.activeElement as HTMLElement | null
   left.value = e.clientX
   top.value = e.clientY
   visible.value = true
@@ -527,7 +542,15 @@ function openMenu(tag: View, e: MouseEvent): void {
 }
 
 function closeMenu(): void {
+  if (!visible.value) return
   visible.value = false
+  // b232：菜单用 v-show（display:none），隐藏后聚焦在菜单项上的焦点会被浏览器丢回 body。
+  // nextTick 等 DOM 更新后再还：立刻 focus 会被随后的隐藏元素把焦点带走（与 EditableCell exitEdit 同族）。
+  const trigger = menuTrigger.value
+  menuTrigger.value = null
+  if (trigger && document.contains(trigger)) {
+    nextTick(() => trigger.focus())
+  }
 }
 
 function handleScroll(): void {

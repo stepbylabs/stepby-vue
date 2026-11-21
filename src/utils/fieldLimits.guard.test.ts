@@ -91,4 +91,13 @@ describe('前后端字段长度约束单一事实源（b217 A1）', () => {
       expect(text, `${page} username 规则未引用 FIELD_LIMITS.userName`).toContain('FIELD_LIMITS.userName')
     }
   })
+
+  it('L5 b232：个人资料页 nickName 规则必须引用 FIELD_LIMITS，不得只 required', () => {
+    const text = readFileSync(resolve(VUE_ROOT, 'src', 'views', 'system', 'user', 'profile', 'userInfo.vue'), 'utf-8')
+    expect(text, 'userInfo.vue 未引入 FIELD_LIMITS 单一事实源').toContain('FIELD_LIMITS')
+    expect(text, 'userInfo.vue nickName 规则未引用 FIELD_LIMITS.nickName').toContain('FIELD_LIMITS.nickName')
+    // 同一校验契约的姊妹页 UserFormDialog 也必须仍引用（防止一处被回退而守卫只盯另一处）
+    const dialog = readFileSync(resolve(VUE_ROOT, 'src', 'views', 'system', 'user', 'UserFormDialog.vue'), 'utf-8')
+    expect(dialog, 'UserFormDialog.vue nickName 规则未引用 FIELD_LIMITS.nickName').toContain('FIELD_LIMITS.nickName')
+  })
 })
