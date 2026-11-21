@@ -68,6 +68,12 @@ export function useEchartsWidget<T>(cfg: EchartsWidgetConfig<T>) {
     const my = guard.begin()
     loading.value = true
     error.value = false
+    // 「本次取数结局」的两个维度（error / empty）必须一起从干净态起算：empty 只由成功分支
+    // 依据 dataPresent 重新置位。若沿用上一次成功的 empty=true，则「上次空数据 + 本次刷新
+    // 失败」会同时命中模板的「暂无数据」与「陈旧数据」两个互斥空态，失败被掩盖、用户分不清
+    // 是服务抖动还是真没数据（b108/b107 立意被状态残留部分回退）。三个 widget 共用本
+    // composable，一处重置即覆盖 LoginTrend / OperPie / UserTrend 全族的渲染分支。
+    empty.value = false
     try {
       const next = await cfg.fetchData()
       if (!guard.isCurrent(my)) return

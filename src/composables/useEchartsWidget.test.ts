@@ -189,4 +189,29 @@ describe('useEchartsWidget：失败不得把旧图换成"加载失败"', () => {
     expect(vm.error).toBe(false)
     expect(w.find('.chart-host').attributes('style')).toContain('display: none')
   })
+
+  it('空数据后再刷新失败 ⇒ empty 被撤、error 置真（两个互斥空态不得并存掩盖失败）', async () => {
+    // 真实可达序列：自动刷新让"上次空数据 + 本次抖动失败"无需用户操作即可发生。
+    // 旧实现 empty 只在成功分支写、失败不撤 ⇒ empty=true 与 error=true 同时在模板命中
+    // 「暂无数据」(loaded && empty) 与「陈旧数据」(error && loaded)，失败被掩盖。
+    let call = 0
+    const { w, vm } = mountWidget(() => {
+      call += 1
+      return call === 1 ? Promise.resolve(0) : Promise.reject(new Error('down'))
+    })
+    await vm.refresh()
+    await flushPromises()
+    expect(vm.empty).toBe(true)
+    expect(vm.error).toBe(false)
+
+    await vm.refresh()
+    await flushPromises()
+    // 失败态必须单一：empty 被撤，只有 error 为真，容器可见（图表 div 靠 error&&!loaded 隐藏，
+    // 此时 loaded=true 故容器保留），模板因此只显示一个「陈旧数据 + 重试」横幅。
+    expect(vm.empty).toBe(false)
+    expect(vm.error).toBe(true)
+    expect(vm.loaded).toBe(true)
+    // loaded=true ⇒ 容器保留（失败态靠 error&&loaded 的横幅呈现，not error&&!loaded 空态）
+    expect(w.find('.chart-host').attributes('style')).toBeUndefined()
+  })
 })
