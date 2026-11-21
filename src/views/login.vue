@@ -233,6 +233,7 @@ import {
 import { takePendingHandoff } from '@/utils/oauth'
 import { resolveLoginTarget } from '@/utils/redirect'
 import { useRetryAfterLock } from '@/composables/useRetryAfterLock'
+import { FIELD_LIMITS } from '@/utils/fieldLimits'
 import Cookies from 'js-cookie'
 import useUserStore from '@/store/modules/user'
 import defaultSettings from '@/settings'
@@ -264,7 +265,21 @@ const loginForm = ref<LoginForm>({
 })
 
 const loginRules = computed(() => ({
-  username: [{ required: true, trigger: 'blur', message: t('common.form.inputPlaceholder') + t('login.username') }],
+  // b228：后端 LoginDto.username garde 2..30；旧规则只 required，1 字符用户名前端放行、
+  // 后端 garde 400（用户只看到通用 400）。与 fieldLimits 单一事实源对齐，提前给出字段级提示。
+  username: [
+    { required: true, trigger: 'blur', message: t('common.form.inputPlaceholder') + t('login.username') },
+    {
+      min: FIELD_LIMITS.userName.min,
+      max: FIELD_LIMITS.userName.max,
+      message: t('user.validate.lengthRange', {
+        field: t('login.username'),
+        min: FIELD_LIMITS.userName.min,
+        max: FIELD_LIMITS.userName.max
+      }),
+      trigger: 'blur'
+    }
+  ],
   password: [{ required: true, trigger: 'blur', message: t('common.form.inputPlaceholder') + t('login.password') }],
   code: captchaEnabled.value
     ? [{ required: true, trigger: 'change', message: t('common.form.inputPlaceholder') + t('login.code') }]

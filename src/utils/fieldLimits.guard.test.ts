@@ -12,7 +12,9 @@
  * 三条腿（读不到 Rust 源码直接失败——"取不到"不得读成"没有约束"）：
  * - L1 每个 FIELD_LIMITS 项的 min/max 必须等于后端对应 pub 字段的 garde length；
  * - L2 后端字段 garde 值变化而前端未跟改 ⇒ L1 红（反向同理：前端改了后端没改也红）；
- * - L3 i18n 文案不得再写死长度数字（必须参数化 {min}/{max}）。
+ * - L3 i18n 文案不得再写死长度数字（必须参数化 {min}/{max}）；
+ * - L4 认证模块（登录/注册）的 username 规则必须引用 FIELD_LIMITS，不得再写死 max=20
+ *   （b228：注册页 rule max=20 / maxlength=30 / 后端 garde 30 三方矛盾，登录页只 required）。
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -76,6 +78,17 @@ describe('前后端字段长度约束单一事实源（b217 A1）', () => {
       const line = text.split('\n').find((l) => l.includes('userNameLength:')) || ''
       expect(line, `${loc} userNameLength 未参数化`).toMatch(/\{min\}.*\{max\}/)
       expect(line, `${loc} userNameLength 仍写死长度`).not.toMatch(/2\s*(和|and)\s*20/)
+    }
+  })
+
+  it('L4 b228：认证模块 username 规则必须引用 fieldLimits，不得写死 max=20 或只 required', () => {
+    for (const page of ['login.vue', 'register.vue']) {
+      const text = readFileSync(resolve(VUE_ROOT, 'src', 'views', page), 'utf-8')
+      expect(text, `${page} 未引入 FIELD_LIMITS 单一事实源`).toContain('FIELD_LIMITS')
+      // username 规则块内不得再有写死的 max: 20（b228 注册页原形）
+      expect(text, `${page} username 规则仍写死 max: 20`).not.toMatch(/\bmax:\s*20\b/)
+      // username 规则块必须引用 FIELD_LIMITS.userName（至少出现一次）
+      expect(text, `${page} username 规则未引用 FIELD_LIMITS.userName`).toContain('FIELD_LIMITS.userName')
     }
   })
 })

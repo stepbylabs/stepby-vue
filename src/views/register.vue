@@ -129,6 +129,7 @@ import { errorHub } from '@/utils/errorHub'
 import { getCodeImg, register } from '@/api/login'
 import defaultSettings from '@/settings'
 import { usePasswordRule } from '@/utils/passwordRule'
+import { FIELD_LIMITS } from '@/utils/fieldLimits'
 import PasswordStrength from '@/components/PasswordStrength/index.vue'
 import type { RegisterForm } from '@/types/api/login'
 
@@ -164,7 +165,18 @@ const equalToPassword = (rule: Record<string, unknown>, value: string, callback:
 const registerRules = computed(() => ({
   username: [
     { required: true, trigger: 'blur', message: t('common.form.inputPlaceholder') + t('register.username') },
-    { min: 2, max: 20, message: t('common.tip'), trigger: 'blur' }
+    // b228：后端 RegisterDto.username garde 2..30；旧 rule max=20 与 maxlength=30/后端三方矛盾，
+    // 且 message 是通用"提示"不说明范围。改从 fieldLimits 单一事实源取值 + 参数化文案。
+    {
+      min: FIELD_LIMITS.userName.min,
+      max: FIELD_LIMITS.userName.max,
+      message: t('user.validate.lengthRange', {
+        field: t('register.username'),
+        min: FIELD_LIMITS.userName.min,
+        max: FIELD_LIMITS.userName.max
+      }),
+      trigger: 'blur'
+    }
   ],
   password: registerPwdValidator.value,
   confirmPassword: [

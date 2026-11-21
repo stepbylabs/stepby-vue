@@ -64,7 +64,7 @@
       :total="eventCatalogTotal"
       v-model:page="eventCatalogQuery.pageNum"
       v-model:limit="eventCatalogQuery.pageSize"
-      @pagination="loadEventCatalog()"
+      @pagination="loadEventCatalog(true)"
     />
     <template #footer>
       <el-button @click="open = false">{{ t('common.close') }}</el-button>
@@ -104,23 +104,31 @@ const eventCatalogTotal = ref(0)
 // 目录是否已加载过（多选下拉/测试发送复用，避免重复请求）
 const eventCatalogLoaded = ref(false)
 const eventCatalogQuery = reactive<WebhookEventQueryParams>({ pageNum: 1, pageSize: 10 })
+// b228 F3：翻页/排序/改 pageSize 都是 force 拉取，快速连续操作时旧响应后到会覆盖新页
+// （显示停在上一种筛选）。用单调请求号保证只有最新一次有权落地，与 logtail 的
+// createLatestGuard 同思想；这里只需防"结果错页"，不引入额外 composable。
+let eventCatalogReqId = 0
 
-/** 加载事件目录（force=true 时重新拉取，如目录对话框分页） */
+/** 加载事件目录（force=true 时重新拉取，如目录对话框分页/排序） */
 async function loadEventCatalog(force = false): Promise<void> {
-  if (eventCatalogLoading.value) return
-  if (eventCatalogLoaded.value && !force) return
+  // force（翻页/排序）不得被 loading 闸挡掉——否则快速连翻时后一次请求被丢弃、
+  // 屏上停在旧页；并发由下面的 reqId 保证只有最新响应落地。
+  if (!force && (eventCatalogLoading.value || eventCatalogLoaded.value)) return
+  const reqId = ++eventCatalogReqId
   eventCatalogLoading.value = true
   eventCatalogLoadError.value = false
   try {
     const res = await listWebhookEvents({ ...eventCatalogQuery })
+    if (reqId !== eventCatalogReqId) return // 旧响应作废，不得覆盖新页结果
     eventCatalog.value = res.rows || []
     eventCatalogTotal.value = res.total || 0
     eventCatalogLoaded.value = true
   } catch {
+    if (reqId !== eventCatalogReqId) return
     // 失败不置 loaded：下次打开/分页会重试；页面本次渲染失败态 + 手动重试
     eventCatalogLoadError.value = true
   } finally {
-    eventCatalogLoading.value = false
+    if (reqId === eventCatalogReqId) eventCatalogLoading.value = false
   }
 }
 

@@ -808,8 +808,12 @@ async function handleStatusChange(row: TenantVo): Promise<void> {
   const executed = await guarded(
     row.tenantId,
     async () => {
+      // b228 F2：el-switch 的 change 事件里 row.status 已是**翻转后的目标值**。
+      // 后端契约 "0"=正常/启用、"1"=停用（common/tenant.rs TENANT_STATUS_NORMAL）。
+      // 旧判断 `=== '1' ? enable : disable` 用反了：管理员点停用（新值 '1'）时确认框
+      // 却说"确认启用？启用后可登录"——与即将执行的破坏性动作完全相反，属高危误导。
       const ok = await confirmAction(
-        row.status === '1' ? t('tenant.enableConfirm', [row.tenantName]) : t('tenant.disableConfirm', [row.tenantName])
+        row.status === '0' ? t('tenant.enableConfirm', [row.tenantName]) : t('tenant.disableConfirm', [row.tenantName])
       )
       if (!ok) throw new Error('cancelled')
     },
