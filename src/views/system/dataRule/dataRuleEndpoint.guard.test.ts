@@ -22,7 +22,11 @@
  *
  * 定位 `submitRule` 函数体 → 要求三件事同时成立：
  * ① 存在 `isEdit` 身份判定（`form.ruleId != null`）；
- * ② 方法按身份分流（`isEdit ? 'put' : 'post'`）；
+ * ② 方法按身份分流——**两种载体都认**：`method: isEdit ? 'put' : 'post'`（b239 三元），
+ *    或 `if (isEdit) { … 'put' … } else { … 'post' … }`（b241 显式双分支）。
+ *    b241 把三元拆成两条 `request({url: 字面量})`，是因为 link-audit 只认字面量路径，
+ *    三元让本页成为"url 表达式无法静态判定"的审计面破洞、新 PUT 端点在链路面上隐身。
+ *    判据必须**载体无关**——钉"按身份分流"这件事本身，不钉某一种写法（同 addEdgeReset 的教训）。
  * ③ 编辑时的 URL 带路径 id（`/system/dataRule/${form.ruleId}`）。
  * 任一条缺失即点名；`submitRule` 整体消失也要响亮失败（承诺站点消失 ≠ 通过）。
  */
@@ -52,8 +56,12 @@ export function auditSubmitEndpoint(body: string | null): string[] {
   if (!/form\.ruleId\s*!=\s*null/.test(body)) {
     out.push('缺少编辑身份判定 form.ruleId != null')
   }
-  if (!/method\s*:\s*isEdit\s*\?\s*'put'\s*:\s*'post'/.test(body)) {
-    out.push("方法未按身份分流（应为 method: isEdit ? 'put' : 'post'）")
+  // 载体①：三元 method；载体②：显式 if(isEdit){put}else{post} 两条请求。
+  const ternary = /method\s*:\s*isEdit\s*\?\s*'put'\s*:\s*'post'/.test(body)
+  const branched =
+    /if\s*\(\s*isEdit\s*\)\s*\{/.test(body) && /'put'/.test(body) && /\belse\s*\{/.test(body) && /'post'/.test(body)
+  if (!ternary && !branched) {
+    out.push('方法未按身份分流（应为 method 三元或 if(isEdit){put}else{post} 显式双分支）')
   }
   if (!/\/system\/dataRule\/\$\{\s*form\.ruleId\s*\}/.test(body)) {
     out.push('编辑 URL 未带路径 id（应为 `/system/dataRule/${form.ruleId}`）')
@@ -91,6 +99,19 @@ async function submitRule() {
         view(sfc("isEdit ? `/system/dataRule/${form.ruleId}` : '/system/dataRule'", "isEdit ? 'put' : 'post'"))
       )
     ).toEqual([])
+    // b241 载体②：显式双分支 + 字面量 URL 同样合规（link-audit 可见形态）
+    const explicit = `<script setup lang="ts">
+async function submitRule() {
+  const isEdit = form.ruleId != null
+  const payload = { ruleId: form.ruleId }
+  if (isEdit) {
+    await request({ url: \`/system/dataRule/\${form.ruleId}\`, method: 'put', data: payload })
+  } else {
+    await request({ url: '/system/dataRule', method: 'post', data: payload })
+  }
+}
+</script>`
+    expect(auditSubmitEndpoint(view(explicit))).toEqual([])
     // 坏 ①：固定 POST（缺陷原形态）
     const badPost = auditSubmitEndpoint(view(sfc("'/system/dataRule'", "'post'"))).join()
     expect(badPost).toContain('方法未按身份分流')
@@ -115,6 +136,18 @@ async function submitRule() {
 </script>`)
     ).join()
     expect(commented).toContain('方法未按身份分流')
+    // 坏 ④：显式 if 存在但两分支都发 post —— 载体② 也不得被 if 的形状本身洗绿
+    const bothPost = `<script setup lang="ts">
+async function submitRule() {
+  const isEdit = form.ruleId != null
+  if (isEdit) {
+    await request({ url: \`/system/dataRule/\${form.ruleId}\`, method: 'post' })
+  } else {
+    await request({ url: '/system/dataRule', method: 'post' })
+  }
+}
+</script>`
+    expect(auditSubmitEndpoint(view(bothPost)).join()).toContain('方法未按身份分流')
     // 站点消失：必须响亮失败而不是静默通过
     expect(auditSubmitEndpoint(null).join()).toContain('承诺站点消失')
   })

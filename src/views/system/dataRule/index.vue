@@ -309,28 +309,32 @@ async function submitRule() {
     // 此前新增与编辑共用 POST（后端只认 `add`），"有 edit 无 add"的角色看得见编辑按钮、
     // 点了必 403（假入口）。路径 id 为准，body 里的 ruleId 仅作兼容保留。
     const isEdit = form.ruleId != null
-    await request({
-      url: isEdit ? `/system/dataRule/${form.ruleId}` : '/system/dataRule',
-      method: isEdit ? 'put' : 'post',
-      data: {
-        ruleId: form.ruleId,
-        ruleName: form.ruleName,
-        tableName: form.tableName,
-        fieldName: form.fieldName,
-        op: form.op,
-        valueType: form.valueType,
-        // b235：规则值输入框仅在 fixed/in 时可见（同 ruleValueRequired 判据）。
-        // 从 fixed 切到 current_user 等非必填态时输入框隐藏，但 form 里可能还留着旧值——
-        // 裸发 form.ruleValue 会把这段不可见的旧值写回库（编辑切回 fixed 时凭空冒出）。
-        // 非必填态一律发 undefined（后端 Set(None) ⇒ NULL，清空语义），与可见性同源。
-        ruleValue: ruleValueRequired(form.valueType, form.op) ? form.ruleValue || undefined : undefined,
-        status: form.enabled ? '0' : '1',
-        // b181：始终发完整选择集（含空数组）。后端 role_ids=Some([]) 会 delete_many 清空
-        // 全部绑定，正是"取消全选"的预期；传 undefined → None → 跳过覆盖 → 旧绑定残留，
-        // 用户以为已解绑实际未解绑。"空集"与"未提供"是两个事实，不得用 length 折叠。
-        roleIds: form.roleIds
-      }
-    })
+    const payload = {
+      ruleId: form.ruleId,
+      ruleName: form.ruleName,
+      tableName: form.tableName,
+      fieldName: form.fieldName,
+      op: form.op,
+      valueType: form.valueType,
+      // b235：规则值输入框仅在 fixed/in 时可见（同 ruleValueRequired 判据）。
+      // 从 fixed 切到 current_user 等非必填态时输入框隐藏，但 form 里可能还留着旧值——
+      // 裸发 form.ruleValue 会把这段不可见的旧值写回库（编辑切回 fixed 时凭空冒出）。
+      // 非必填态一律发 undefined（后端 Set(None) ⇒ NULL，清空语义），与可见性同源。
+      ruleValue: ruleValueRequired(form.valueType, form.op) ? form.ruleValue || undefined : undefined,
+      status: form.enabled ? '0' : '1',
+      // b181：始终发完整选择集（含空数组）。后端 role_ids=Some([]) 会 delete_many 清空
+      // 全部绑定，正是"取消全选"的预期；传 undefined → None → 跳过覆盖 → 旧绑定残留，
+      // 用户以为已解绑实际未解绑。"空集"与"未提供"是两个事实，不得用 length 折叠。
+      roleIds: form.roleIds
+    }
+    // b241：两条端点各写一次 `request({url: 字面量})`，不在单个 url/method 里放三元。
+    // link-audit 只认字面量路径：三元形态把本页记成"url 表达式无法判定"的审计面破洞，
+    // b239 新加的 PUT 端点也因此在链路面上隐身。分叉后两条端点都进面，行为完全等价。
+    if (isEdit) {
+      await request({ url: `/system/dataRule/${form.ruleId}`, method: 'put', data: payload })
+    } else {
+      await request({ url: '/system/dataRule', method: 'post', data: payload })
+    }
     ElMessage.success(t('common.success'))
     dialogVisible.value = false
     load(page.value)
