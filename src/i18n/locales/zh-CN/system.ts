@@ -187,7 +187,18 @@ export default {
     value: '规则值',
     status: '状态',
     role: '生效角色',
-    ph: { roles: '选择生效角色', confirmRemove: '确认删除该规则？删除后关联角色立即失效' }
+    ph: { roles: '选择生效角色', confirmRemove: '确认删除该规则？删除后关联角色立即失效' },
+    validation: {
+      nameRequired: '请输入规则名',
+      nameMax: '规则名最多 {max} 个字符',
+      tableRequired: '请输入目标表',
+      fieldRequired: '请输入目标列',
+      identifier: '{field}只能包含小写字母、数字与下划线，且不以数字开头',
+      opInvalid: '操作符不合法',
+      valueTypeInvalid: '值类型不合法',
+      valueRequired: '固定值与 in 操作符必须填写规则值',
+      valueMax: '规则值最多 {max} 个字符'
+    }
   },
   aiHistory: {
     title: 'AI 问数历史',

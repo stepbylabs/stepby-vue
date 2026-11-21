@@ -1,0 +1,120 @@
+/**
+ * 静态守卫：数据权限规则表单校验的单一事实源必须与后端权威判据同源（b234）。
+ *
+ * 后端 `service/data_rule_service.rs::validate_dto` 是权威：
+ * - `is_valid_identifier`：非空、不以数字开头、仅 `[a-z0-9_]`；
+ * - `OPS` 白名单、`VALUE_TYPES` 白名单、`RULE_VALUE_MAX = 500`、规则名 64；
+ * - `fixed` 或 `in` 时规则值必填。
+ *
+ * 四条腿：
+ * - L1 前端白名单/上限常量必须逐项等于后端源码里的集合与数字（集合相等，非仅包含）；
+ * - L2 表单页必须引用单一事实源并绑定 prop + :rules + validateForm（不得写死本地白名单）；
+ * - L3 规则值输入框可见性与必填判据共用 `ruleValueRequired`（op=in 不能再隐藏必填框）；
+ * - L4 读不到后端源码直接失败（"取不到"不得读成"没有约束"）。
+ */
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import {
+  DATA_RULE_OPS,
+  DATA_RULE_VALUE_TYPES,
+  IDENTIFIER_PATTERN,
+  RULE_NAME_MAX,
+  RULE_VALUE_MAX,
+  buildDataRuleRules,
+  ruleValueRequired
+} from '@/utils/dataRuleRules'
+
+const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const VUE_ROOT = resolve(SRC, '..')
+const AXUM_SRC = resolve(VUE_ROOT, '..', 'stepby-axum', 'src', 'service', 'data_rule_service.rs')
+const PAGE = resolve(VUE_ROOT, 'src', 'views', 'system', 'dataRule', 'index.vue')
+
+/** 从 Rust 源码提取 `const NAME: &[&str] = &[...];` 的字符串数组。 */
+function backendArray(name: string): string[] {
+  const text = readFileSync(AXUM_SRC, 'utf-8')
+  const re = new RegExp(`const\\s+${name}\\s*:\\s*&\\[&str\\]\\s*=\\s*&\\[([^\\]]*)\\]`)
+  const m = re.exec(text)
+  if (!m) throw new Error(`后端找不到常量 ${name}（读不到不得读成无约束）`)
+  return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1])
+}
+
+/** 从 Rust 源码提取 `const NAME: usize = N;`。 */
+function backendNumber(name: string): number {
+  const text = readFileSync(AXUM_SRC, 'utf-8')
+  const re = new RegExp(`const\\s+${name}\\s*:\\s*usize\\s*=\\s*(\\d+)`)
+  const m = re.exec(text)
+  if (!m) throw new Error(`后端找不到数字常量 ${name}`)
+  return Number(m[1])
+}
+
+describe('数据权限规则校验单一事实源（b234）', () => {
+  it('L1：前端 op / valueType 白名单、长度上限必须逐项等于后端判据', () => {
+    // 集合相等（顺序无关），任一侧增删一项都会红。
+    expect([...DATA_RULE_OPS].sort()).toEqual([...backendArray('OPS')].sort())
+    expect([...DATA_RULE_VALUE_TYPES].sort()).toEqual([...backendArray('VALUE_TYPES')].sort())
+    expect(RULE_VALUE_MAX).toBe(backendNumber('RULE_VALUE_MAX'))
+    // 规则名上限：后端 `dto.rule_name.chars().count() > 64` 字面量。
+    const text = readFileSync(AXUM_SRC, 'utf-8')
+    const m = /rule_name\.chars\(\)\.count\(\)\s*>\s*(\d+)/.exec(text)
+    expect(m, '后端规则名长度判据缺失').not.toBeNull()
+    expect(RULE_NAME_MAX).toBe(Number(m![1]))
+  })
+
+  it('L1b：标识符正则必须与后端 is_valid_identifier 的三条判据一致', () => {
+    const text = readFileSync(AXUM_SRC, 'utf-8')
+    // 后端判据：!starts_with(digit) + chars().all(lowercase || digit || '_')
+    expect(text, '后端标识符判据丢失').toMatch(/is_ascii_digit\(\)/)
+    expect(text).toMatch(/is_ascii_lowercase\(\)/)
+    // 前端正则：小写开头（隐含非数字开头）+ 仅 [a-z0-9_]。
+    expect('sys_user').toMatch(IDENTIFIER_PATTERN)
+    expect('9user').not.toMatch(IDENTIFIER_PATTERN)
+    expect('User').not.toMatch(IDENTIFIER_PATTERN)
+    expect('a-b').not.toMatch(IDENTIFIER_PATTERN)
+  })
+
+  it('L2：表单页绑定真实 prop + :rules + validateForm，不再写死本地白名单', () => {
+    const page = readFileSync(PAGE, 'utf-8')
+    expect(page, '未引入单一事实源').toContain('buildDataRuleRules')
+    expect(page, '未绑定 form ref').toContain('ref="formRef"')
+    expect(page, '未绑定 :rules').toContain(':rules="rules"')
+    expect(page, '提交前未 validateForm').toContain('validateForm(formRef.value)')
+    // 五个可校验字段都必须有 prop（roleIds/status 非校验字段）。
+    for (const prop of ['ruleName', 'tableName', 'fieldName', 'op', 'valueType', 'ruleValue']) {
+      expect(page, `${prop} 缺少 prop`).toContain(`prop="${prop}"`)
+    }
+    expect(page, '仍写死本地 op 白名单').not.toMatch(/const\s+ops\s*=\s*\[/)
+    expect(page, '仍写死本地 valueTypes 白名单').not.toMatch(/const\s+valueTypes\s*=\s*\[/)
+  })
+
+  it('L3：规则值必填判据与可见性同源（fixed 或 in）', () => {
+    expect(ruleValueRequired('fixed', 'eq')).toBe(true)
+    expect(ruleValueRequired('current_user', 'eq')).toBe(false)
+    expect(ruleValueRequired('current_user', 'in')).toBe(true)
+    const page = readFileSync(PAGE, 'utf-8')
+    expect(page, '输入框可见性未用单一判据').toContain('v-if="ruleValueRequired(form.valueType, form.op)"')
+    expect(page, '仍只认 fixed 显示规则值框').not.toContain('v-if="form.valueType === \'fixed\'"')
+  })
+
+  it('L4：规则对象里 ruleValue 条件必填 validator 与判据同源', () => {
+    const rules = buildDataRuleRules(
+      (k) => k,
+      () => ({ op: 'in', valueType: 'current_user' })
+    )
+    const valueRule = (
+      rules.ruleValue as unknown as Array<{ validator?: (r: unknown, v: string, cb: (e?: Error) => void) => void }>
+    )[1]
+    expect(valueRule.validator, 'ruleValue 缺少条件必填 validator').toBeTypeOf('function')
+    let err: Error | undefined
+    valueRule.validator!({}, '', (e) => {
+      err = e
+    })
+    expect(err, 'op=in 时空值必须报错').toBeInstanceOf(Error)
+    err = undefined
+    valueRule.validator!({}, 'a,b', (e) => {
+      err = e
+    })
+    expect(err, 'op=in 且填了值必须放行').toBeUndefined()
+  })
+})

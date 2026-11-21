@@ -192,7 +192,18 @@ export default {
     value: 'Rule Value',
     status: 'Status',
     role: 'Effective Roles',
-    ph: { roles: 'Select effective roles', confirmRemove: 'Remove this rule? Bindings take effect immediately' }
+    ph: { roles: 'Select effective roles', confirmRemove: 'Remove this rule? Bindings take effect immediately' },
+    validation: {
+      nameRequired: 'Rule name is required',
+      nameMax: 'Rule name is at most {max} characters',
+      tableRequired: 'Target table is required',
+      fieldRequired: 'Target column is required',
+      identifier: '{field} may only contain lowercase letters, digits and underscores, and cannot start with a digit',
+      opInvalid: 'Invalid operator',
+      valueTypeInvalid: 'Invalid value type',
+      valueRequired: 'A value is required for fixed values and the in operator',
+      valueMax: 'Rule value is at most {max} characters'
+    }
   },
   aiHistory: {
     title: 'AI Query History',

@@ -78,28 +78,29 @@
       :close-on-click-modal="false"
       :before-close="beforeClose"
     >
-      <el-form :model="form" label-width="110px">
-        <el-form-item :label="t('dataRule.name')">
-          <el-input v-model="form.ruleName" maxlength="64" />
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px">
+        <el-form-item :label="t('dataRule.name')" prop="ruleName">
+          <el-input v-model="form.ruleName" :maxlength="RULE_NAME_MAX" />
         </el-form-item>
-        <el-form-item :label="t('dataRule.table')">
+        <el-form-item :label="t('dataRule.table')" prop="tableName">
           <el-input v-model="form.tableName" placeholder="sys_user" />
         </el-form-item>
-        <el-form-item :label="t('dataRule.field')">
+        <el-form-item :label="t('dataRule.field')" prop="fieldName">
           <el-input v-model="form.fieldName" placeholder="create_by" />
         </el-form-item>
-        <el-form-item :label="t('dataRule.op')">
+        <el-form-item :label="t('dataRule.op')" prop="op">
           <el-select v-model="form.op" class="w-full">
-            <el-option v-for="op in ops" :key="op" :value="op" :label="op" />
+            <el-option v-for="op in DATA_RULE_OPS" :key="op" :value="op" :label="op" />
           </el-select>
         </el-form-item>
-        <el-form-item :label="t('dataRule.valueType')">
+        <el-form-item :label="t('dataRule.valueType')" prop="valueType">
           <el-select v-model="form.valueType" class="w-full">
-            <el-option v-for="vt in valueTypes" :key="vt" :value="vt" :label="vt" />
+            <el-option v-for="vt in DATA_RULE_VALUE_TYPES" :key="vt" :value="vt" :label="vt" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="form.valueType === 'fixed'" :label="t('dataRule.value')">
-          <el-input v-model="form.ruleValue" />
+        <!-- 可见性与必填判据同源（b234）：op=in 也必须填规则值，输入框不能再只认 fixed。 -->
+        <el-form-item v-if="ruleValueRequired(form.valueType, form.op)" :label="t('dataRule.value')" prop="ruleValue">
+          <el-input v-model="form.ruleValue" :maxlength="RULE_VALUE_MAX" />
         </el-form-item>
         <el-form-item :label="t('dataRule.role')">
           <el-select
@@ -138,15 +139,24 @@
 </template>
 
 <script setup lang="ts" name="DataRule">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, type FormInstance } from 'element-plus'
 import request from '@/utils/request'
 import { confirmAction } from '@/utils/confirm'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { validateForm } from '@/utils/formValidate'
 import { isBoolean, writeReactiveField } from '@/utils/epModel'
+import {
+  DATA_RULE_OPS,
+  DATA_RULE_VALUE_TYPES,
+  RULE_NAME_MAX,
+  RULE_VALUE_MAX,
+  buildDataRuleRules,
+  ruleValueRequired
+} from '@/utils/dataRuleRules'
 
 interface DataRuleRow {
   ruleId: number
@@ -177,8 +187,6 @@ const size = 20
 const total = ref(0)
 /** 列表请求守卫：连点翻页/重试时只让最后一次请求的结局生效（b119 同款手写页写法） */
 const loadGuard = createLatestGuard()
-const ops = ['eq', 'ne', 'like', 'gt', 'lt', 'ge', 'le', 'in']
-const valueTypes = ['fixed', 'current_user', 'current_dept', 'current_dept_children', 'current_tenant']
 const roles = ref<RoleOption[]>([])
 /** 角色下拉读取失败（与"没有角色"是两个事实：失败时下拉空白但可重试） */
 const rolesLoadFailed = ref(false)
@@ -198,6 +206,10 @@ const form = reactive({
 })
 // EP switch 写回宽域 → boolean（越界丢弃；switch 实测会回弹）
 const setEnabled = writeReactiveField(form, 'enabled', isBoolean)
+
+const formRef = ref<FormInstance | null>(null)
+// computed 而非 setup 期求值：i18n 校验文案随语言切换重算（b206 同类）。
+const rules = computed(() => buildDataRuleRules(t, () => form))
 
 /** 关闭语义（b135）：填一半按 Esc / 点遮罩原先会静默丢弃 */
 const { beforeClose, cancel } = useDialogDirtyGuard(dialogVisible, form)
@@ -283,6 +295,9 @@ function openEdit(row: DataRuleRow) {
 }
 
 async function submitRule() {
+  // b234：字段级校验先行——把后端 validate_dto 的判据前移到表单，
+  // 用户当场看到哪一格错，而不是填满点保存才收到一条笼统 400。
+  if (formRef.value?.validate && !(await validateForm(formRef.value))) return
   saving.value = true
   try {
     await request({
