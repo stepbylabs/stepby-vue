@@ -212,6 +212,17 @@ aside {
     margin: 5vh auto !important;
   }
 
+  // b246：el-drawer 的 size 走内联样式（Element Plus 把 size 直接写进 .el-drawer 的
+  // width），固定 px 的抽屉（designer 480px / scimGroup 560px / TenantDomain 860px 等）
+  // 在窄屏上会整块溢出视口、关闭按钮落到屏幕外。dialog 早有上面的 95% 盖帽，drawer
+  // 一直是漏网面——这里补一条同样的盖帽，一处覆盖当前全部固定宽度抽屉及未来新增者，
+  // 不必逐个改 size 属性（那些 min(80%, 700px) 的合规写法也仍工作，只是窄屏下统一 95%）。
+  // ltr/rtl 是左右抽屉（宽度方向），ttb/btt 是上下抽屉（高度方向），只盖宽度轴。
+  .el-drawer.ltr,
+  .el-drawer.rtl {
+    width: 95% !important;
+  }
+
   // el-dialog 的 body 内边距缩小
   .el-dialog__body {
     padding: 16px 16px;
