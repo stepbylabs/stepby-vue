@@ -522,6 +522,52 @@ describe('composables/useCrudTable', () => {
       expect(modal.msgSuccess).toHaveBeenCalledWith('common.editSuccess')
     })
 
+    // b239：身份由**入口**决定，不由载荷里的 id 值推断。
+    // 缺陷形状（recording 页真实形态）：defaultForm 给 id 填 0 占位 ⇒ `0 != null` 成立
+    // ⇒ 点「新增」提交走 updateApi(0)，后端 404，记录根本建不出来。
+    it('handleAdd 后即使默认表单带 id 占位值也走新增分支', async () => {
+      const { ctx, form, addApi, updateApi } = makeCtx({
+        defaultForm: () => ({ postId: 0, postName: '' })
+      })
+      ctx.handleAdd()
+      expect(ctx.open.value).toBe(true)
+      form.value.postName = 'new-by-handle-add'
+      ctx.submitForm()
+      await flush()
+      expect(addApi).toHaveBeenCalledTimes(1)
+      expect(updateApi).not.toHaveBeenCalled()
+      expect(modal.msgSuccess).toHaveBeenCalledWith('common.addSuccess')
+    })
+
+    it('handleUpdate 落地后按修改分支提交（详情 id 为 0 也不例外）', async () => {
+      // 断言必须打在**注入给组合子的那个** spy 上（makeCtx 返回的 getApi 是默认实现，
+      // 被 overrides 覆盖后就不再被调用了 —— 断言错对象会得到"没被调用"的假阴性）
+      const getRow = vi.fn(async (_id: number | string) => ({
+        data: { postId: 0, postName: 'platform-row' }
+      }))
+      const { ctx, form, addApi, updateApi } = makeCtx({ getApi: getRow })
+      ctx.handleUpdate({ postId: 0, postName: 'platform-row' })
+      await flush()
+      expect(getRow).toHaveBeenCalledTimes(1)
+      expect(ctx.open.value).toBe(true)
+      expect(form.value.postId).toBe(0)
+      ctx.submitForm()
+      await flush()
+      expect(updateApi).toHaveBeenCalledTimes(1)
+      expect(addApi).not.toHaveBeenCalled()
+    })
+
+    // 存量语义：未经本组合子入口打开弹窗的自定义流程，仍按 id 推断（不得被本项改动降级成新增）
+    it('未登记身份的弹窗保持按 id 推断的存量语义', async () => {
+      const { ctx, form, addApi, updateApi } = makeCtx()
+      form.value = { postId: 7, postName: 'custom-flow' }
+      ctx.open.value = true
+      ctx.submitForm()
+      await flush()
+      expect(updateApi).toHaveBeenCalledTimes(1)
+      expect(addApi).not.toHaveBeenCalled()
+    })
+
     it('校验不通过时直接返回，不调用任何 API', async () => {
       const { ctx, formRef, addApi, updateApi } = makeCtx()
       formRef.value!.validate = vi.fn((cb: (v: boolean) => void) => cb(false))

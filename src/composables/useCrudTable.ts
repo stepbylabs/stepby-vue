@@ -374,6 +374,19 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
   const multiple = ref(true)
   const total = ref(0)
   const title = ref('')
+  /**
+   * 弹窗身份（b239）：`add` / `edit` / `null`（未登记）。
+   *
+   * 缺陷形状：`submitForm` 原先只看 `form[idField] != null` 推断新增还是修改。
+   * 页面若在 `defaultForm` 里给 id 填了**占位值**（`recordingId: 0`），`0 != null` 成立
+   * ⇒ 点「新增」提交时走 updateApi，带上一个不存在的 id，后端 404，用户根本建不出记录。
+   * 判据打在"载荷里有没有 id"上，而"这次是新增还是修改"是**入口**决定的事实，两者不是一回事。
+   *
+   * 落法：本组合子自己的两个入口显式登记身份；`null` 表示弹窗不是经它们打开的
+   * （存量自定义流程直接赋值表单再开弹窗），此时**保留**按 id 推断的旧语义——
+   * 不给那些页面改行为，也就不存在"更新被降级成新增"的静默回归。
+   */
+  const formIntent = ref<'add' | 'edit' | null>(null)
   // 列表请求失败标记：失败置真 / 成功置假（供空态区分「加载失败」与「暂无数据」）
   const loadError = ref(false)
 
@@ -524,6 +537,9 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
   function reset(): void {
     Object.assign(form.value, defaultForm())
     formRef.value?.resetFields()
+    // b239：身份随表单一起归零——`handleAdd` / `handleUpdate` 各自在 reset 之后重新登记，
+    // 不登记（自定义流程）时回落到"按 id 推断"的存量语义。
+    formIntent.value = null
   }
 
   /** 搜索按钮操作 */
@@ -582,6 +598,8 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     // 并以「修改」标题打开（写错对象）。必须在 reset 之前，确保旧 .then 的判票立即失效。
     detailGuard.invalidate()
     reset()
+    // b239：先 reset（会清身份）再登记"新增"——顺序反了等于没登记。
+    formIntent.value = 'add'
     snapshotForm(form.value)
     open.value = true
     title.value = t('common.add') + t(titleKey)
@@ -625,6 +643,8 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
         }
         form.value = data
         snapshotForm(form.value)
+        // b239：详情落地即"修改"身份——不依赖详情里 id 的取值形态
+        formIntent.value = 'edit'
         open.value = true
         title.value = t('common.edit') + t(titleKey)
       })
@@ -656,7 +676,7 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
       }
       submitLoading.value = true
       try {
-        const isUpdate = form.value[idField] != null
+        const isUpdate = formIntent.value === 'edit' || (formIntent.value === null && form.value[idField] != null)
         const payload = beforeSubmit ? beforeSubmit(form.value) : form.value
         const api = isUpdate ? updateApi(payload) : addApi(payload)
         api

@@ -305,9 +305,13 @@ async function submitRule() {
     // b234：字段级校验先行——把后端 validate_dto 的判据前移到表单，
     // 用户当场看到哪一格错，而不是填满点保存才收到一条笼统 400。
     if (formRef.value?.validate && !(await validateForm(formRef.value))) return
+    // b239：编辑走 PUT /system/dataRule/{id}，与后端权限键 `system:dataRule:edit` 同源。
+    // 此前新增与编辑共用 POST（后端只认 `add`），"有 edit 无 add"的角色看得见编辑按钮、
+    // 点了必 403（假入口）。路径 id 为准，body 里的 ruleId 仅作兼容保留。
+    const isEdit = form.ruleId != null
     await request({
-      url: '/system/dataRule',
-      method: 'post',
+      url: isEdit ? `/system/dataRule/${form.ruleId}` : '/system/dataRule',
+      method: isEdit ? 'put' : 'post',
       data: {
         ruleId: form.ruleId,
         ruleName: form.ruleName,
