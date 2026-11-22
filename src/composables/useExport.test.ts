@@ -118,4 +118,33 @@ describe('composables/useExport', () => {
     const { handleExport } = useExport('/u', 'pre')
     expect(handleExport({})).toBeUndefined()
   })
+
+  // ===== b261：同步重入闸——连点只发一份请求 =====
+  it('b261 在途导出未结束时再次点击不发第二份请求', async () => {
+    // 永不 settle 的 Promise 模拟"慢导出"（后端报表/大文件），保证第二次点击时闸仍持有
+    let resolveFirst: ((v: boolean) => void) | undefined
+    download.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveFirst = resolve
+        })
+    )
+    const { downloadLoading, handleExport } = useExport('/u', 'pre')
+
+    handleExport({ pageNum: 1 })
+    expect(downloadLoading.value).toBe(true)
+    expect(download).toHaveBeenCalledTimes(1)
+
+    // 连点：同步闸必须当场返回，不许发第二份
+    handleExport({ pageNum: 1 })
+    expect(download).toHaveBeenCalledTimes(1)
+
+    // 释放第一份，闸复位后应可再次导出（闸不粘死）
+    resolveFirst!(true)
+    await flush()
+    expect(downloadLoading.value).toBe(false)
+    download.mockResolvedValueOnce(true)
+    handleExport({ pageNum: 2 })
+    expect(download).toHaveBeenCalledTimes(2)
+  })
 })

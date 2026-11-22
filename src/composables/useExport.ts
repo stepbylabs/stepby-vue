@@ -46,6 +46,11 @@ export function useExport(url: string, filenamePrefix: string, options: UseExpor
    * 事件对象既不能当查询条件（会静默丢筛选），也不能当文件名。
    */
   function handleExport(params?: unknown, filename?: unknown): void {
+    // b261：同步重入闸——Element Plus 的 loading 只改样式不拦点击，连点/双击会并发发出
+    // 多份同一查询的导出请求（重复落盘、后端重复跑报表）。与 ExportDialog::handleConfirm
+    // 的 `if (exporting.value) return` 同族；ref 读写同步（b259 已证），可当同步互斥闸。
+    // 必须在任何异步（download）之前置位，失败/成功由 finally 复位。
+    if (downloadLoading.value) return
     downloadLoading.value = true
     const query: Record<string, unknown> =
       params instanceof Event ? {} : ((params as Record<string, unknown> | undefined) ?? {})
