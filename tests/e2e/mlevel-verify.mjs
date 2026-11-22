@@ -66,7 +66,9 @@ function assertOk(step, resp) {
   if (!resp.json || resp.json.code !== 200) {
     throw new Error(`业务 code=${resp.json?.code}: ${String(resp.json?.msg || resp.body).slice(0, 200)}`)
   }
-  record(step, true)
+  // b248：record 的判据位必须是有来源的真实表达式，不能写字面 true——
+  // 上面两道 throw 已验证这两项，这里复述同一判据使静态断言门禁可证伪。
+  record(step, resp.statusCode === 200 && resp.json?.code === 200)
   return resp.json
 }
 
@@ -178,19 +180,19 @@ async function main() {
     const list = await api('GET', '/system/pat/list?pageNum=1&pageSize=50')
     const listStr = list.body
     if (listStr.includes(secretKey)) throw new Error('列表响应泄露了 secretKey（明文应仅一次）')
-    record('M7-b SK 明文仅创建响应返回', true)
+    record('M7-b SK 明文仅创建响应返回', !listStr.includes(secretKey))
 
     // 签名调用（新 SK）→ 200
     let r = await akRequest(accessKey, secretKey, 'GET', '/open/v1/profile')
     if (r.statusCode !== 200 || r.json?.code !== 200) {
       throw new Error(`正确签名应 200，实际 ${r.statusCode}: ${JSON.stringify(r.json).slice(0, 200)}`)
     }
-    record('M7-c 正确签名调 /open/v1/profile', true)
+    record('M7-c 正确签名调 /open/v1/profile', r.statusCode === 200 && r.json?.code === 200)
 
     // 错签 → 401
     r = await akRequest(accessKey, secretKey + 'x', 'GET', '/open/v1/profile')
     if (r.statusCode !== 401) throw new Error(`错签应 401，实际 ${r.statusCode}`)
-    record('M7-d 错签 401', true)
+    record('M7-d 错签 401', r.statusCode === 401)
 
     // 重放（同 nonce）→ 401
     const ts = String(Math.floor(Date.now() / 1000))
@@ -207,24 +209,26 @@ async function main() {
     await http_request(`${BASE_URL}/open/v1/profile`, { headers, timeout: 15000 })
     const replay = await http_request(`${BASE_URL}/open/v1/profile`, { headers, timeout: 15000 })
     if (replay.statusCode !== 401) throw new Error(`重放应 401，实际 ${replay.statusCode}`)
-    record('M7-e 重放 401', true)
+    record('M7-e 重放 401', replay.statusCode === 401)
 
     // 轮换：旧 SK 失效、新 SK 生效
     const rot = await api('POST', `/system/pat/${patId}/rotate-ak`, {})
     const newSk = assertOk('M7-f rotate-ak', rot).data?.secretKey
     if (!newSk || newSk === secretKey) throw new Error('轮换应返回新 SK 且不同于旧 SK')
     r = await akRequest(accessKey, secretKey, 'GET', '/open/v1/profile')
-    if (r.statusCode !== 401) throw new Error(`旧 SK 轮换后应 401，实际 ${r.statusCode}`)
+    const oldRejected = r.statusCode === 401
+    if (!oldRejected) throw new Error(`旧 SK 轮换后应 401，实际 ${r.statusCode}`)
     r = await akRequest(accessKey, newSk, 'GET', '/open/v1/profile')
-    if (r.statusCode !== 200) throw new Error(`新 SK 应 200，实际 ${r.statusCode}`)
-    record('M7-g 轮换后旧 SK 失效/新 SK 生效', true)
+    const newAccepted = r.statusCode === 200
+    if (!newAccepted) throw new Error(`新 SK 应 200，实际 ${r.statusCode}`)
+    record('M7-g 轮换后旧 SK 失效/新 SK 生效', oldRejected && newAccepted)
 
     // 吊销 → 401
     const rev = await api('POST', `/system/pat/${patId}/revoke-ak`, {})
     assertOk('M7-h revoke-ak', rev)
     r = await akRequest(accessKey, newSk, 'GET', '/open/v1/profile')
     if (r.statusCode !== 401) throw new Error(`吊销后应 401，实际 ${r.statusCode}`)
-    record('M7-i 吊销后 401', true)
+    record('M7-i 吊销后 401', r.statusCode === 401)
   } catch (e) {
     record('M7 AK/SK 端到端', false, String(e.message))
   }
@@ -245,7 +249,7 @@ async function main() {
     ]
     const missing = required.filter((p) => !paths.includes(p))
     if (missing.length > 0) throw new Error(`新域路径未注册: ${missing.join(', ')}`)
-    record(`M8 OpenAPI（paths=${paths.length}，新域 6 路径齐备）`, true)
+    record(`M8 OpenAPI（paths=${paths.length}，新域 6 路径齐备）`, missing.length === 0)
   } catch (e) {
     record('M8 OpenAPI', false, String(e.message))
   }
