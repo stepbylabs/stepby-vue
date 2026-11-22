@@ -30,10 +30,13 @@ const cacheMap = new Map<string, { entry: CacheEntry<unknown>; timer: ReturnType
 const pendingMap = new Map<string, Promise<unknown>>()
 
 /**
- * 会话代次（b253 F-B）：登出/换号会 clearAllApiCache 清空缓存与 pending，但**已发出的
- * Promise 不会取消**——其 `.then` 仍会把旧账号的部门树/菜单树/配置写进新会话缓存。
- * epoch 在每次清空时递增，回写前比对发起时的代次，过期则丢弃结果；同理 `.finally`
- * 只删自己那枚 pending，避免旧请求误删新会话刚建立的同 key 在途项。
+ * 缓存代次（b253 F-B 引入、b257 升格）：任何显式失效（会话清空、单 key 失效、前缀失效）
+ * 都会递增它，令此前发出的在途 Promise 回写全部失效——已发出的 Promise 不会取消，其
+ * `.then` 仍会把失效前的数据写回缓存（部门树刷新拿到旧树、配置改完拿到旧口令）。
+ *
+ * 回写前比对发起时的代次，过期则丢弃结果；同理 `.finally` 只删自己那枚 pending，
+ * 避免过期请求误删失效后刚建立的同 key 在途项。命名保留 sessionEpoch 是历史 API
+ * （b253 测试与注释沿用），语义已升格为通用缓存代次，不再只指会话边界。
  */
 let sessionEpoch = 0
 
@@ -137,10 +140,17 @@ export function cachedApi<TArgs extends unknown[], TResult>(
 /**
  * 显式失效指定 key 的缓存（下次调用会重新请求）
  *
+ * b257：原实现只删 cacheMap（removeEntry），漏删 pendingMap——若该 key 有在途请求（只在
+ * pendingMap、尚无 cacheMap 条目），失效后立即再调会命中旧 pending 直接复用 ⇒ 刷新按钮
+ * 空操作（部门树 refreshDeptTree 的真实受害者）。且代次不递增 ⇒ 旧响应 resolve 后仍写回
+ * 缓存污染 TTL。修法：删 pending + 代次 +1（与会话边界同一单一事实源）。
+ *
  * @param key 缓存 key（与创建时一致）
  */
 export function invalidateApiCache(key: string): void {
+  sessionEpoch++
   removeEntry(key)
+  pendingMap.delete(key)
 }
 
 /**
@@ -171,13 +181,14 @@ export function clearAllApiCache(): void {
  * @param prefix  缓存 key 前缀
  */
 export function invalidateByPrefix(prefix: string): void {
-  for (const [key, record] of cacheMap) {
+  // b257：代次 +1，令命中前缀的在途响应 resolve 时不写回旧值（配置改完仍拿旧口令的受害者）。
+  sessionEpoch++
+  // 采集面必须取 cacheMap ∪ pendingMap：纯在途的 key 不在 cacheMap 里，原实现只遍历
+  // cacheMap ⇒ 在途项漏删，失效后立即再调命中旧 pending（同 invalidateApiCache 的空操作）。
+  const keys = new Set([...cacheMap.keys(), ...pendingMap.keys()])
+  for (const key of keys) {
     if (key.startsWith(prefix)) {
-      // v8 ignore next —— timer 由 setEntry 恒写入，record 存在时必非空，false 分支不可达
-      if (record.timer) {
-        clearTimeout(record.timer)
-      }
-      cacheMap.delete(key)
+      removeEntry(key) // 清 timer + 删 cacheMap（幂等，纯在途 key 无记录也不抛）
       pendingMap.delete(key)
     }
   }

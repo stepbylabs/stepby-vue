@@ -92,6 +92,11 @@ const EXEMPTIONS: Exemption[] = [
     file: 'src/store/modules/notification.ts',
     event: 'system',
     why: '系统通知按 kind 过滤后写入全局 store（离开页面也必须继续记）；页面级的新鲜度由各页自己的守卫或取数负责，不在这一层'
+  },
+  {
+    file: 'src/store/modules/notification.ts',
+    event: 'reconnectFailed',
+    why: 'b255 新增的全局重连失败标记：与同文件 open/close/system 同构——pinia store 没有 onActivated 可用，处理器写的是"WS 连接已耗尽重连"这一全局事实供 App 级横幅与通知中心读取，不是某一页的取数；重连成功（open）时双向清标记，不包守卫反而会丢失耗尽态'
   }
 ]
 

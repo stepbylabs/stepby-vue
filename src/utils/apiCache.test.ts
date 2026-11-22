@@ -253,6 +253,51 @@ describe('apiCache', () => {
       expect(() => invalidateApiCache('not-exist-key')).not.toThrow()
     })
 
+    // b257：在途请求期间显式失效——原实现只删 cacheMap 漏删 pendingMap，失效后立即再调
+    // 命中旧 pending ⇒ 刷新按钮空操作（部门树 refreshDeptTree 的真实受害者）。
+    it('在途请求期间失效：下次调用必须真正出网，旧响应不得写回缓存', async () => {
+      let resolveOld: ((v: string) => void) | undefined
+      const oldFn = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveOld = resolve
+          })
+      )
+      const cached = cachedApi('test:invalidate:inflight', oldFn)
+
+      const oldP = cached() // 发起，挂在途（只在 pendingMap，cacheMap 无条目）
+      expect(oldFn).toHaveBeenCalledTimes(1)
+
+      invalidateApiCache('test:invalidate:inflight') // 失效：删 pending + 代次 +1
+
+      // 失效后立即再调：必须真正出网（不复用旧 pending）
+      let resolveNew: ((v: string) => void) | undefined
+      const newFn = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveNew = resolve
+          })
+      )
+      const cachedNew = cachedApi('test:invalidate:inflight', newFn)
+      const newP = cachedNew()
+      expect(newFn).toHaveBeenCalledTimes(1)
+
+      // 旧响应回来：代次过期，不得写缓存、不得删新 pending
+      resolveOld!('STALE')
+      await oldP
+      resolveNew!('FRESH')
+      await newP
+
+      // 探针命中新值 ⇒ 旧值没污染
+      let extra = 0
+      const probe = cachedApi('test:invalidate:inflight', () => {
+        extra++
+        return Promise.resolve('PROBE')
+      })
+      expect(await probe()).toBe('FRESH')
+      expect(extra).toBe(0)
+    })
+
     it('只清除指定 key，不影响其他 key', async () => {
       const mockA = vi.fn().mockResolvedValue('a')
       const mockB = vi.fn().mockResolvedValue('b')
@@ -313,6 +358,47 @@ describe('apiCache', () => {
     it('对不存在的前缀调用不抛错', async () => {
       await cachedApi('pre:noop', vi.fn().mockResolvedValue('x'))()
       expect(() => invalidateByPrefix('never-used-prefix:')).not.toThrow()
+    })
+
+    // b257：纯在途（无 cacheMap 条目）的前缀 key 也必须被失效——原实现只遍历 cacheMap，
+    // 在途项漏删且代次不变 ⇒ 下次调用命中旧 pending + 旧响应写回（配置改完拿旧口令形态）。
+    it('前缀失效覆盖纯在途 key，旧响应不写回', async () => {
+      let resolveOld: ((v: string) => void) | undefined
+      const oldFn = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveOld = resolve
+          })
+      )
+      const cached = cachedApi('cfg:inflight:initPassword', oldFn)
+      const oldP = cached() // 挂在途，cacheMap 无此 key
+      expect(oldFn).toHaveBeenCalledTimes(1)
+
+      invalidateByPrefix('cfg:') // 必须删纯在途 key + 代次 +1
+
+      let resolveNew: ((v: string) => void) | undefined
+      const newFn = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveNew = resolve
+          })
+      )
+      const cachedNew = cachedApi('cfg:inflight:initPassword', newFn)
+      const newP = cachedNew()
+      expect(newFn).toHaveBeenCalledTimes(1)
+
+      resolveOld!('OLD_PWD')
+      await oldP
+      resolveNew!('NEW_PWD')
+      await newP
+
+      let extra = 0
+      const probe = cachedApi('cfg:inflight:initPassword', () => {
+        extra++
+        return Promise.resolve('PROBE')
+      })
+      expect(await probe()).toBe('NEW_PWD')
+      expect(extra).toBe(0)
     })
   })
 
