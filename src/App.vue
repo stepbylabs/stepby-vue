@@ -19,6 +19,8 @@
     <NetworkStatusBanner />
     <!-- b151：字典加载失败的全局出口（N-150-A）——把"因为失败而空"与"本来就没有项"分开说 -->
     <DictFailureNotice />
+    <!-- b255：WS 自动重连耗尽后的手动恢复入口（App 级，避免通知静默失效而用户无感知） -->
+    <WsReconnectNotice />
   </el-config-provider>
 </template>
 
@@ -44,6 +46,8 @@ import SwUpdateNotice from '@/components/SwUpdateNotice/index.vue'
 import NetworkStatusBanner from '@/components/NetworkStatusBanner/index.vue'
 // b151：字典加载失败的全局出口（App 级：30 个消费页各自都没有失败态，逐页补就是 30 份实现）
 import DictFailureNotice from '@/components/DictFailureNotice/index.vue'
+// b255：WS 重连耗尽恢复入口（App 级：登录后的布局外也要能看到连接中断）
+import WsReconnectNotice from '@/components/WsReconnectNotice/index.vue'
 
 const router = useRouter()
 const settingsStore = useSettingsStore()

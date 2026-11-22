@@ -297,6 +297,8 @@ export default {
     systemTitle: '系统消息',
     systemMessageTitle: '系统消息',
     wsConnected: 'WebSocket 连接成功',
+    wsReconnectFailed: '实时通知连接已中断，多次自动重连未成功。消息通知可能不及时，可点击重试恢复。',
+    wsReconnectRetry: '点击此处重试连接',
     forceLogoutMessage: '您的账号已被管理员强制下线。',
     forceLogoutMsg: '您的账号已被管理员强制下线'
   }

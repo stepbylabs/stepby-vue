@@ -304,6 +304,9 @@ export default {
     systemTitle: 'System Message',
     systemMessageTitle: 'System Message',
     wsConnected: 'WebSocket connected',
+    wsReconnectFailed:
+      'Real-time notifications disconnected after repeated retries. Messages may be delayed; retry to restore.',
+    wsReconnectRetry: 'Click here to retry',
     forceLogoutMessage: 'Your account has been forcibly logged out by the administrator.',
     forceLogoutMsg: 'Your account has been forcibly logged out by the administrator'
   }

@@ -17,6 +17,8 @@ interface NotificationState {
   list: NotificationItem[]
   unreadCount: number
   connected: boolean
+  /** b255：WS 自动重连耗尽后为 true，UI 可据此显示"连接中断"并给手动恢复入口 */
+  reconnectFailed: boolean
   /**
    * 公告数据变更序号（b116）
    *
@@ -39,6 +41,8 @@ let hasConnectedOnce = false
 const onOpen = () => {
   const store = useNotificationStore()
   store._setConnected(true)
+  // b255：手动重试或任何原因重新连上后清除耗尽标记（横幅随之消失）
+  store._setReconnectFailed(false)
   if (hasConnectedOnce) store._markNoticeDataChanged()
   hasConnectedOnce = true
   // R12：重连后补全断线期间错过的通知（首次连接也会加载顶部公告，幂等无副作用）
@@ -48,6 +52,19 @@ const onOpen = () => {
 }
 const onClose = () => {
   useNotificationStore()._setConnected(false)
+}
+// b255 P1：自动重连耗尽（10 次约 95s）后 websocket.ts 只 emit('reconnectFailed')，
+// 此前无任何订阅者 ⇒ WS 通知永久静默而用户浑然不觉。这里接住它：置状态供全局横幅
+// 显示"连接中断 + 手动重试"，并在通知中心留一条可追溯的系统消息。
+const onReconnectFailed = () => {
+  const store = useNotificationStore()
+  store._setReconnectFailed(true)
+  store.addNotification({
+    type: 'system',
+    title: i18n.global.t('notification.systemTitle'),
+    content: i18n.global.t('notification.wsReconnectFailed'),
+    timestamp: Date.now()
+  })
 }
 const onNotice = (msg: WsMessage) => {
   // b100：公告推送带 action。只有"新发布"进通知中心；updated/closed/deleted 只刷铃铛。
@@ -97,12 +114,22 @@ const useNotificationStore = defineStore('notification', {
     list: [],
     unreadCount: 0,
     connected: false,
+    reconnectFailed: false,
     noticeEventSeq: 0
   }),
   actions: {
     /** 内部使用：更新连接状态（供模块级回调调用） */
     _setConnected(val: boolean) {
       this.connected = val
+    },
+    /** 内部使用：更新自动重连耗尽标记（供模块级回调调用） */
+    _setReconnectFailed(val: boolean) {
+      this.reconnectFailed = val
+    },
+    /** b255：手动重试 WS（全局横幅"重新连接"按钮调用） */
+    reconnect() {
+      this._setReconnectFailed(false)
+      wsService.forceReconnect()
     },
     /** 内部使用：标记"服务端可能改动过公告数据"（WS notice 帧 / 重连） */
     _markNoticeDataChanged() {
@@ -125,6 +152,7 @@ const useNotificationStore = defineStore('notification', {
       wsService.on('notice', onNotice)
       wsService.on('operLog', onOperLog)
       wsService.on('system', onSystem)
+      wsService.on('reconnectFailed', onReconnectFailed)
       // forceLogout 事件由 layout/index.vue 统一处理（含跳转登录页逻辑），
       // 此处不再注册，避免重复弹窗与重复登出
     },
@@ -190,6 +218,7 @@ const useNotificationStore = defineStore('notification', {
     disconnect() {
       wsService.disconnect()
       this.connected = false
+      this.reconnectFailed = false
       // 显式断开是会话边界：下一次连接不是"重连"，不该记一笔"可能漏了公告帧"
       // （断网重连走的是 onclose → scheduleReconnect，不经过这里）
       hasConnectedOnce = false
@@ -200,6 +229,7 @@ const useNotificationStore = defineStore('notification', {
         wsService.off('notice', onNotice)
         wsService.off('operLog', onOperLog)
         wsService.off('system', onSystem)
+        wsService.off('reconnectFailed', onReconnectFailed)
         listenersRegistered = false
       }
     },

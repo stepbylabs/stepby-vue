@@ -8,6 +8,7 @@ const h = vi.hoisted(() => {
   const wsService = {
     connect: vi.fn(),
     disconnect: vi.fn(),
+    forceReconnect: vi.fn(),
     on: vi.fn((type: string, handler: (msg: never) => void) => {
       handlers.set(type, handler as unknown as (msg?: unknown) => void)
     }),
@@ -36,6 +37,7 @@ describe('store/modules/notification', () => {
     h.handlers.clear()
     h.wsService.connect.mockClear()
     h.wsService.disconnect.mockClear()
+    h.wsService.forceReconnect.mockClear()
     h.wsService.on.mockClear()
     h.wsService.off.mockClear()
     h.refreshTopNotices.mockClear()
@@ -52,16 +54,44 @@ describe('store/modules/notification', () => {
     expect(h.wsService.on).not.toHaveBeenCalled()
   })
 
-  it('init connects and registers the five listeners once', () => {
+  it('init connects and registers all six listeners once', () => {
     const store = useNotificationStore()
     store.init()
     expect(h.wsService.connect).toHaveBeenCalledTimes(1)
-    expect(h.wsService.on).toHaveBeenCalledTimes(5)
+    expect(h.wsService.on).toHaveBeenCalledTimes(6)
     expect(h.handlers.has('open')).toBe(true)
     expect(h.handlers.has('close')).toBe(true)
     expect(h.handlers.has('notice')).toBe(true)
     expect(h.handlers.has('operLog')).toBe(true)
     expect(h.handlers.has('system')).toBe(true)
+    // b255：重连耗尽事件必须有订阅者（此前 emit 无人收，WS 静默失效）
+    expect(h.handlers.has('reconnectFailed')).toBe(true)
+  })
+
+  it('b255 重连耗尽 → 置标记 + 通知中心留痕；open 恢复 → 清标记', () => {
+    const store = useNotificationStore()
+    store.init()
+    expect(store.reconnectFailed).toBe(false)
+    h.handlers.get('reconnectFailed')!()
+    expect(store.reconnectFailed).toBe(true)
+    expect(store.list[0]).toMatchObject({
+      type: 'system',
+      content: 'T:notification.wsReconnectFailed'
+    })
+    h.handlers.get('open')!()
+    expect(store.reconnectFailed).toBe(false)
+    store.disconnect()
+  })
+
+  it('b255 reconnect action → 清标记并触发手动重连', () => {
+    const store = useNotificationStore()
+    store.init()
+    h.handlers.get('reconnectFailed')!()
+    expect(store.reconnectFailed).toBe(true)
+    store.reconnect()
+    expect(store.reconnectFailed).toBe(false)
+    expect(h.wsService.forceReconnect).toHaveBeenCalledTimes(1)
+    store.disconnect()
   })
 
   it('init skips re-registering listeners but reconnects on second call', () => {
@@ -251,7 +281,7 @@ describe('store/modules/notification', () => {
     store.disconnect()
     expect(h.wsService.disconnect).toHaveBeenCalledTimes(1)
     expect(store.connected).toBe(false)
-    expect(h.wsService.off).toHaveBeenCalledTimes(5)
+    expect(h.wsService.off).toHaveBeenCalledTimes(6)
   })
 
   describe('requestBrowserPermission', () => {
