@@ -19,6 +19,10 @@ type RouteLike = {
   query: Record<string, unknown>
   hash: string
   meta: Record<string, unknown>
+  // b247 F-01：守卫重定向可走命名路由 + params（与 user.ts 引导口径一致）。
+  // 类型只声明本文件断言所需的最小字段，不引 vue-router 类型以避开 mock 边界。
+  name?: string
+  params?: Record<string, unknown>
 }
 /** 动态路由记录的最小形状（permission store 的返回值只需 path 字段即可被断言） */
 type RouteRecord = { path: string }
@@ -136,23 +140,34 @@ describe('① 锁屏绕过防线（P0-62）', () => {
 })
 
 describe('② 强制改密拦截', () => {
-  it('标志置位且用户信息已加载：非改密页一律转 /user/profile?activeTab=resetPwd', async () => {
+  it('标志置位且用户信息已加载：非资料页一律转命名路由 Profile + params.activeTab=resetPwd', async () => {
     mocks.getToken.value = 't'
     mocks.user.roles = ['admin']
     mocks.user.mustChangePassword = true
     const g = await guard()
+    // b247 F-01：必须是 params（路径段 /user/profile/:activeTab?），不能是 query——
+    // 资料页只读 route.params.activeTab，query 会让它回落到「基本信息」页。
     await expect(g(to('/system/user'), {})).resolves.toEqual({
-      path: '/user/profile',
-      query: { activeTab: 'resetPwd' }
+      name: 'Profile',
+      params: { activeTab: 'resetPwd' }
     })
   })
 
-  it('改密页签本身放行', async () => {
+  it('资料页裸路径 /user/profile 放行', async () => {
     mocks.getToken.value = 't'
     mocks.user.roles = ['admin']
     mocks.user.mustChangePassword = true
     const g = await guard()
     await expect(g(to('/user/profile'), {})).resolves.toBe(true)
+  })
+
+  it('资料页任意页签路径 /user/profile/resetPwd 放行（params 目标二次进入守卫不成死循环）', async () => {
+    mocks.getToken.value = 't'
+    mocks.user.roles = ['admin']
+    mocks.user.mustChangePassword = true
+    const g = await guard()
+    await expect(g(to('/user/profile/resetPwd'), {})).resolves.toBe(true)
+    await expect(g(to('/user/profile/passkeys'), {})).resolves.toBe(true)
   })
 
   it('冷加载（roles 尚空）不得误拦——先取用户信息再判定', async () => {

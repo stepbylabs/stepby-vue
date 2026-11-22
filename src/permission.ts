@@ -55,9 +55,17 @@ router.beforeEach(async (to, _from) => {
     const userStore = useUserStore()
     if (userStore.roles.length > 0 && userStore.mustChangePassword) {
       const profilePath = '/user/profile'
-      if (to.path !== profilePath) {
+      // b247 F-01：强制改密重定向必须与 user.ts 三处引导、路由定义
+      // `/user/profile/:activeTab?`、以及资料页 `route.params.activeTab` 的读取口径一致——
+      // 三者都走 params（路径段）。原实现用 `query: { activeTab }` 生成 `/user/profile?activeTab=resetPwd`，
+      // 该 URL 无路径段 ⇒ profile 页 `route.params.activeTab` 为 undefined ⇒ 回落「基本信息」页，
+      // 被强改用户看不到改密表单（后端 pwd_gate 又拦住其它业务，用户被卡住）。
+      // 判据覆盖资料页全路径（`/user/profile` 与 `/user/profile/resetPwd` 等任意页签），
+      // 避免 params 目标二次进入守卫时被再次重定向成死循环。
+      const isProfilePath = to.path === profilePath || to.path.startsWith(`${profilePath}/`)
+      if (!isProfilePath) {
         doneProgress()
-        return { path: profilePath, query: { activeTab: 'resetPwd' } }
+        return { name: 'Profile', params: { activeTab: 'resetPwd' } }
       }
     }
     if (useUserStore().roles.length === 0) {
