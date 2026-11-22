@@ -11,7 +11,18 @@
     >
       <template #suffix><i class="el-icon-search el-input__icon" /></template>
     </el-input>
-    <div class="icon-list" ref="listRef" @scroll.passive="handleScroll">
+    <!-- b272：listbox 语义 + 方向键导航（b202 给 HeaderSearch 定下的口径）。
+         虚拟滚动下窗口外的 DOM 不存在，导航走"光标绝对索引 + 按行滚动 + 窗口内
+         querySelector 聚焦"，aria-selected 标当前选中、roving tabindex 保证网格
+         内恰好一个可 tab 项（光标项）。 -->
+    <div
+      class="icon-list"
+      ref="listRef"
+      role="listbox"
+      :aria-label="t('iconSelect.listboxLabel')"
+      @scroll.passive="handleScroll"
+      @keydown="onGridKeydown"
+    >
       <!--
         虚拟滚动：list-container 只作为「撑起滚动高度」的占位层，
         list-viewport 按 scrollTop 计算出的窗口区间做 translateY 位移，
@@ -25,15 +36,17 @@
           :style="{ transform: `translateY(${offsetY}px)` }"
         >
           <div
-            v-for="item in visibleIcons"
+            v-for="(item, i) in visibleIcons"
             class="icon-item-wrapper"
             :key="item"
-            role="button"
-            tabindex="0"
+            role="option"
+            :data-icon-index="startRow * ICON_COLUMNS + i"
+            :aria-selected="activeIcon === item"
             :aria-label="t('iconSelect.selectIcon', { name: item })"
-            :aria-pressed="activeIcon === item"
+            :tabindex="startRow * ICON_COLUMNS + i === cursorIndex ? 0 : -1"
             @click="selectedIcon(item)"
             @keydown.enter.prevent="selectedIcon(item)"
+            @focusin="cursorIndex = startRow * ICON_COLUMNS + i"
           >
             <div :class="['icon-item', { active: activeIcon === item }]">
               <svg-icon :icon-class="item" class-name="icon" class="h-[25px] w-4" aria-hidden="true" />
@@ -50,7 +63,7 @@
 import icons from './requireIcons'
 
 const { t } = useI18n()
-defineProps({
+const props = defineProps({
   activeIcon: {
     type: String
   }
@@ -75,6 +88,13 @@ const emit = defineEmits(['selected'])
 
 const listRef = useTemplateRef('listRef')
 const scrollTop = ref(0)
+// b272：键盘光标（iconList 过滤结果中的**绝对索引**）。初值从选中项解析——
+// 打开面板直接方向键应从当前图标出发，而不是跳回第一项。
+const initialCursor = () => {
+  const idx = props.activeIcon ? iconList.value.indexOf(props.activeIcon) : -1
+  return idx >= 0 ? idx : 0
+}
+const cursorIndex = ref(initialCursor())
 
 function handleScroll(e: Event): void {
   scrollTop.value = (e.target as HTMLElement).scrollTop
@@ -97,6 +117,57 @@ const visibleIcons = computed(() => iconList.value.slice(startRow.value * ICON_C
 const offsetY = computed(() => startRow.value * ICON_ROW_HEIGHT)
 const totalHeight = computed(() => totalRows.value * ICON_ROW_HEIGHT)
 
+/** 把光标行滚进可视窗口（向上/向下越界才滚，避免每次按键都抖动滚动条） */
+function revealCursorRow(): void {
+  const listEl = listRef.value
+  if (!listEl) return
+  const targetTop = Math.floor(cursorIndex.value / ICON_COLUMNS) * ICON_ROW_HEIGHT
+  if (targetTop < listEl.scrollTop) {
+    listEl.scrollTop = targetTop
+  } else if (targetTop + ICON_ROW_HEIGHT > listEl.scrollTop + VIEWPORT_HEIGHT) {
+    listEl.scrollTop = targetTop + ICON_ROW_HEIGHT - VIEWPORT_HEIGHT
+  }
+}
+
+/** 聚焦光标项：虚拟滚动下目标 DOM 可能刚由滚动渲染出来，nextTick 后查窗口 */
+function focusCursorItem(): void {
+  nextTick(() => {
+    listRef.value?.querySelector<HTMLElement>(`[data-icon-index="${cursorIndex.value}"]`)?.focus()
+  })
+}
+
+function onGridKeydown(e: KeyboardEvent): void {
+  const list = iconList.value
+  if (list.length === 0) return
+  let next = cursorIndex.value
+  switch (e.key) {
+    case 'ArrowRight':
+      next = Math.min(cursorIndex.value + 1, list.length - 1)
+      break
+    case 'ArrowLeft':
+      next = Math.max(cursorIndex.value - 1, 0)
+      break
+    case 'ArrowDown':
+      next = Math.min(cursorIndex.value + ICON_COLUMNS, list.length - 1)
+      break
+    case 'ArrowUp':
+      next = Math.max(cursorIndex.value - ICON_COLUMNS, 0)
+      break
+    case 'Home':
+      next = 0
+      break
+    case 'End':
+      next = list.length - 1
+      break
+    default:
+      return
+  }
+  e.preventDefault()
+  cursorIndex.value = next
+  revealCursorRow()
+  focusCursorItem()
+}
+
 function filterIcons(): void {
   iconList.value = icons
   if (iconName.value) {
@@ -107,6 +178,8 @@ function filterIcons(): void {
   if (listRef.value) {
     listRef.value.scrollTop = 0
   }
+  // 光标随结果集重置：优先回到当前选中项，选中项不在过滤结果里则回第一项
+  cursorIndex.value = initialCursor()
 }
 
 function selectedIcon(name: string): void {
@@ -121,6 +194,7 @@ function reset(): void {
   if (listRef.value) {
     listRef.value.scrollTop = 0
   }
+  cursorIndex.value = initialCursor()
 }
 
 defineExpose({

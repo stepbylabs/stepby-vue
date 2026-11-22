@@ -329,21 +329,104 @@ describe('utils/dict useDict', () => {
     const epochAfterSwitch = store.epoch
     expect(epochAfterSwitch).toBeGreaterThan(0)
 
+    // b272：迟到响应被丢弃的同一拍会以**新代次补发一轮**（条目仍是 null、
+    // watch 无变化信号，不补发则已挂载组件空到下次交互）。先 stub 补发这轮的响应。
+    h.getDicts.mockResolvedValueOnce({
+      data: [{ dictValue: 'b_tenant', dictLabel: 'B 租户', dictType: 'sys_cross_session' } as SysDictData]
+    })
+
     // 旧账号（A 租户）的响应迟到
     resolveOld!({
       data: [{ dictValue: 'a_tenant_only', dictLabel: 'A 租户专属', dictType: 'sys_cross_session' } as SysDictData]
     })
     await flush()
 
-    expect(store.getDict('sys_cross_session'), '旧会话在途结果不得写入新会话字典缓存（跨租户污染）').toBeNull()
+    // 旧数据不得写入：此刻缓存里若有数据，只能是补发轮拿到的新会话数据
+    // （补发在同一拍以新 epoch 出网——旧值 a_tenant_only 必须缺席）
+    const got = store.getDict('sys_cross_session')?.map((o) => o.value) ?? []
+    expect(got, '旧会话在途结果不得写入新会话字典缓存（跨租户污染）').not.toContain('a_tenant_only')
+    expect(got).toEqual(['b_tenant'])
+    // 旧 1 次 + 补发 1 次：丢弃分支立即重新出网（补发走新 epoch 的 pendingKey）
+    expect(h.getDicts).toHaveBeenCalledTimes(2)
 
-    // 新会话请求同类型：pending key 带 epoch，不会被旧在途项挡住 ⇒ 真正重新出网
-    h.getDicts.mockResolvedValueOnce({
-      data: [{ dictValue: 'b_tenant', dictLabel: 'B 租户', dictType: 'sys_cross_session' } as SysDictData]
-    })
+    // 新会话再请求同类型：补发已落地（条目在缓存），不再出网
     useDict('sys_cross_session')
     await flush()
     expect(h.getDicts).toHaveBeenCalledTimes(2)
     expect(store.getDict('sys_cross_session')?.map((o) => o.value)).toEqual(['b_tenant'])
+  })
+
+  it('b272：removeDict 显式失效后，在途旧数据不得写回缓存且失效后的重取不被旧 pending 挡路', async () => {
+    const store = useDictStore()
+    // ① 在途请求挂起（字典数据编辑前的旧数据在路上）
+    const d = deferred<{ data?: SysDictData[] | null }>()
+    h.getDicts.mockReturnValueOnce(d.promise)
+    useDict('sys_edit_race')
+    await flush()
+    expect(h.getDicts).toHaveBeenCalledTimes(1)
+
+    // ② 显式失效：条目尚未落地 removeDict 返回 false，但代次必须递增——
+    //    无条件失效否则"无条目 + 在途"窗口里旧响应照常写回（b272 缺陷面）。
+    const epochBefore = store.epoch
+    expect(store.removeDict('sys_edit_race')).toBe(false)
+    expect(store.epoch).toBe(epochBefore + 1)
+
+    // ③ 失效后的重取（useDict 的 watch / 新挂载触发）：新代次 pendingKey 不被
+    //    旧在途挡住 ⇒ 真正出网拿编辑后的数据。
+    h.getDicts.mockResolvedValueOnce({
+      data: [{ dictValue: 'fresh', dictLabel: '新值', dictType: 'sys_edit_race' } as SysDictData]
+    })
+    useDict('sys_edit_race')
+    await flush()
+    expect(h.getDicts).toHaveBeenCalledTimes(2)
+    expect(store.getDict('sys_edit_race')?.map((o) => o.value)).toEqual(['fresh'])
+
+    // ④ 旧响应迟到：回写作废（不得覆盖 fresh）；丢弃分支的补发命中已落地条目
+    //    （ensureDictLoaded 首判 getDict 非 null 直接返回）⇒ 不重复出网。
+    d.resolve({
+      data: [{ dictValue: 'stale', dictLabel: '旧值', dictType: 'sys_edit_race' } as SysDictData]
+    })
+    await flush()
+    expect(h.getDicts).toHaveBeenCalledTimes(2)
+    expect(store.getDict('sys_edit_race')?.map((o) => o.value)).toEqual(['fresh'])
+  })
+
+  it('b272：removeDict 删除已落地条目时同样递增代次，失效后的在途旧数据不得复活', async () => {
+    const store = useDictStore()
+    // ① 首次加载落地
+    h.getDicts.mockResolvedValueOnce({
+      data: [{ dictValue: 'v1', dictLabel: '第一版', dictType: 'sys_edit_landed' } as SysDictData]
+    })
+    useDict('sys_edit_landed')
+    await flush()
+    expect(store.getDict('sys_edit_landed')?.map((o) => o.value)).toEqual(['v1'])
+
+    // ② removeDict 删条目（返回 true）→ 代次递增 → watch（条目 null）触发重取
+    const epochBefore = store.epoch
+    expect(store.removeDict('sys_edit_landed')).toBe(true)
+    expect(store.epoch).toBe(epochBefore + 1)
+    expect(store.getDict('sys_edit_landed')).toBeNull()
+
+    // ③ 重取在途挂起（编辑前旧版数据还在路上）
+    const d = deferred<{ data?: SysDictData[] | null }>()
+    h.getDicts.mockReturnValueOnce(d.promise)
+    useDict('sys_edit_landed')
+    await flush()
+    expect(h.getDicts).toHaveBeenCalledTimes(2)
+
+    // ④ 连续第二次显式失效（管理员又删了一次）：代次再递增 ⇒ ③ 的在途回写作废
+    expect(store.removeDict('sys_edit_landed')).toBe(false)
+    expect(store.epoch).toBe(epochBefore + 2)
+
+    // ⑤ ③ 的响应迟到：epoch 不匹配 ⇒ 不写回；丢弃分支补发一轮拿到最新数据
+    h.getDicts.mockResolvedValueOnce({
+      data: [{ dictValue: 'v2', dictLabel: '第二版', dictType: 'sys_edit_landed' } as SysDictData]
+    })
+    d.resolve({
+      data: [{ dictValue: 'v1', dictLabel: '第一版', dictType: 'sys_edit_landed' } as SysDictData]
+    })
+    await flush()
+    expect(h.getDicts).toHaveBeenCalledTimes(3)
+    expect(store.getDict('sys_edit_landed')?.map((o) => o.value)).toEqual(['v2'])
   })
 })

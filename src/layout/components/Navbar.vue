@@ -115,6 +115,7 @@
             role="button"
             tabindex="0"
             :aria-label="safeT('layout.navbar.themeMode')"
+            :aria-pressed="settingsStore.isDark"
             @click="toggleTheme"
             @keydown.enter.prevent="toggleTheme"
             @keydown.space.prevent="toggleTheme"

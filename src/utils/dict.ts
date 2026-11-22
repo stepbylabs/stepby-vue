@@ -63,12 +63,21 @@ function ensureDictLoaded(dictType: string): void {
       const data = toRawOptions(resp.data as SysDictData[])
       if (store.epoch === epochAtStart) {
         store.setDict(dictType, data)
+      } else {
+        // b272：失效（cleanDict 会话边界 / removeDict 显式失效）发生在途期间 ⇒
+        // 回写作废。此时条目仍是 null，而 `useDict` 的 watch 只在条目值**变化**时
+        // 补发（null→null 没有信号）——若不在这里主动补发一轮，"挂载后缓存尚未
+        // 落地 + 中途一次失效"的组件会把空下拉保留到下一次交互。补发走
+        // ensureDictLoaded 自身：新代次的 pendingKey 判据保证幂等（已在途就不重发）。
+        ensureDictLoaded(dictType)
       }
       return data
     })
     .catch((err: unknown) => {
       if (store.epoch !== epochAtStart) {
-        // 会话已切换：旧账号的失败归因不得进新会话（新会话的失败由它自己的请求登记）
+        // 会话已切换/显式失效：旧请求的失败归因不得进新会话（新会话的失败由
+        // 它自己的请求登记）。与 then 分支同理补发一轮，避免条目悬在 null 无人补。
+        ensureDictLoaded(dictType)
         return [] as DictRawOption[]
       }
       const status = httpStatusOf(err)

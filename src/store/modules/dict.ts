@@ -65,8 +65,16 @@ const useDictStore = defineStore('dict', {
         this.clearFailed(_key)
       }
     },
-    // 删除字典
+    // 删除字典（显式失效：字典数据增/改/删后调用）
     removeDict(_key: string): boolean {
+      // b272：显式失效必须让**在途**请求的回写也失效（与 b253 cleanDict、b257
+      // apiCache 失效三入口同族）。此前只删缓存条目：若该类型恰有在途 getDicts，
+      // 它的回写判据（epoch 未变）仍然成立，resolve 后会把**编辑前**的旧数据
+      // setDict 写回缓存——条目回来了，`useDict` 的 watch 判据（条目变回 null）
+      // 不再成立，已挂载页面的下拉永远停在旧值。递增代次让旧回写整体作废，
+      // 条目已删 ⇒ watch 触发重取 ⇒ 落新数据。其它类型的在途响应被顺带作废，
+      // 由各自 watch 重拉一次（多一两次请求换正确性；编辑字典是低频管理动作）。
+      this.epoch++
       let bln = false
       try {
         for (let i = 0; i < this.dict.length; i++) {

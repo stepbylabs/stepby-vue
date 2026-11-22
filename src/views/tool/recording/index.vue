@@ -1188,7 +1188,17 @@ function slugifyFilename(raw: string): string {
   return out.replace(/^-+|-+$/g, '').slice(0, 60)
 }
 
+// 在途下载集合：键 = `${recordingId}:${format}`，同一份脚本的重复点击被拦下
+const exportInFlight = new Set<string>()
+
 async function handleExport(row: OpRecording, format: string): Promise<void> {
+  // b272：同步重入闸（b261 useExport/useCrudTable 同族的缺失副本）——下载在途时
+  // 连点下拉项会并发发多个 exportScript 请求（同一份脚本重复下载 + 触发多次保存框）。
+  // 占闸先于 await（b259 口径），按行+格式分键允许"不同行/不同格式"并行，
+  // 只有同一份脚本的重复点击被拦下。
+  const key = `${row.recordingId}:${format}`
+  if (exportInFlight.has(key)) return
+  exportInFlight.add(key)
   const fmt = (format === 'http' || format === 'json' ? format : 'curl') as 'curl' | 'http' | 'json'
   const ext = fmt === 'curl' ? 'sh' : fmt
   const slug = slugifyFilename(row.name || '')
@@ -1199,6 +1209,8 @@ async function handleExport(row: OpRecording, format: string): Promise<void> {
     if (ok) ElMessage.success(t('recording.exportStarted'))
   } catch {
     // 三类失败出口（超时 / 被取消 / 服务端拒绝）已在 download() 内分类提示，这里只收尾拒绝
+  } finally {
+    exportInFlight.delete(key)
   }
 }
 

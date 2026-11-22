@@ -48,6 +48,14 @@ interface NoticeState {
   refreshPromise: Promise<void> | null
   /** 在途期间又来了"代表新事件"的刷新请求（WS 公告帧），当前轮结束后必须补一轮 */
   refreshQueued: boolean
+  /**
+   * 会话代次（b272，与 b253 dict.epoch / b257 apiCache.sessionEpoch 同族）：clearAll 在
+   * 登出/换号时递增，令旧账号**在途**的 listNoticeTop 响应回写失效。clearAll 只能清
+   * 已落地的状态字段，动不了在途闭包——旧账号的响应 resolve 后若不判代次，
+   * topNotices/unreadCount/readIds 会被整个写回新会话（跨账号数据污染），且污染后
+   * HeaderNotice 的"空列表才重取"判据不再成立，新账号的铃铛永远停在上一个账号的公告。
+   */
+  sessionEpoch: number
 }
 
 const useNoticeStore = defineStore('notice', {
@@ -59,7 +67,8 @@ const useNoticeStore = defineStore('notice', {
     loading: false,
     loadFailed: false,
     refreshPromise: null,
-    refreshQueued: false
+    refreshQueued: false,
+    sessionEpoch: 0
   }),
   getters: {
     /** 判断指定公告是否已读 */
@@ -103,11 +112,16 @@ const useNoticeStore = defineStore('notice', {
         return this.refreshPromise
       }
       this.refreshPromise = (async () => {
+        // b272：在途判活票——闭包开头记录代次，写回前对表；clearAll 递增代次后，
+        // 旧账号在途响应的回写整体作废（不写任何状态字段，也不续跑补刷循环）。
+        const epochAtStart = this.sessionEpoch
+        const alive = () => this.sessionEpoch === epochAtStart
         try {
           do {
             this.refreshQueued = false
             this.loading = true
             const res = await listNoticeTop()
+            if (!alive()) return
             this.topNotices = res.data || []
             this.unreadCount =
               res.unreadCount !== undefined
@@ -120,16 +134,25 @@ const useNoticeStore = defineStore('notice', {
               this.topNotices.filter((n: SysNotice) => n.isRead).map((n: SysNotice) => n.noticeId as number)
             )
             this.loadFailed = false
-          } while (this.refreshQueued)
+          } while (this.refreshQueued && alive())
         } catch (e) {
+          if (!alive()) {
+            // 会话已切换：旧账号的失败归因不得进新会话（新会话的失败由它自己的请求登记）
+            return
+          }
           // 失败留痕并保留旧列表：调用方（HeaderNotice）据此渲染失败态与重试入口。
           // 拒绝继续上抛——调用方仍要能感知失败（不允许把错误吞成"刷新完成"）。
           this.loadFailed = true
           throw e
         } finally {
           this.loading = false
-          this.refreshPromise = null
-          this.refreshQueued = false
+          // 只在会话未切换时收尾：clearAll 已把 refreshPromise 置 null（或新会话已发起
+          // 新一轮刷新）——旧闭包不得清掉不属于自己的 refreshPromise，否则新会话的
+          // 并发去重被静默拆掉。
+          if (alive()) {
+            this.refreshPromise = null
+            this.refreshQueued = false
+          }
         }
       })()
       return this.refreshPromise
@@ -213,6 +236,9 @@ const useNoticeStore = defineStore('notice', {
      * 清空所有状态（登出时调用）
      */
     clearAll(): void {
+      // 会话边界（b272）：代次 +1，令旧账号在途的 listNoticeTop 响应回写/失败归因
+      // 全部失效——在途闭包持有了 store 引用，仅清字段挡不住它稍后写回。
+      this.sessionEpoch++
       this.topNotices = []
       this.unreadCount = 0
       this.totalCount = 0

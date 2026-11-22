@@ -288,4 +288,78 @@ describe('store/modules/notice', () => {
     expect(store.loading).toBe(false)
     expect(store.refreshPromise).toBeNull()
   })
+
+  // b272：会话代次（b253 dict.epoch / b257 apiCache.sessionEpoch 同族）——
+  // clearAll 只能清已落地字段，动不了在途闭包；登出瞬间恰有 listNoticeTop 在途时，
+  // 旧账号的响应 resolve 后**不得**把 topNotices/unreadCount/readIds 写回新会话，
+  // 否则 HeaderNotice 的"空列表才重取"判据失效，新账号铃铛永远停在上一个账号的公告。
+  it('b272: 清空会话后，在途刷新响应的回写整体作废', async () => {
+    let resolveInFlight!: (v: SysNoticeTopResult) => void
+    mocked.listNoticeTop.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveInFlight = resolve as (v: SysNoticeTopResult) => void
+        })
+    )
+    const store = useNoticeStore()
+    const p = store.refreshTopNotices() // 在途挂起（旧账号发起）
+    await Promise.resolve()
+
+    store.clearAll() // 登出：代次 +1、字段清零
+    expect(store.sessionEpoch).toBe(1)
+
+    // 新账号发起自己的刷新（另一份在途）
+    mocked.listNoticeTop.mockResolvedValue({
+      data: [{ noticeId: 9, isRead: false }],
+      unreadCount: 1,
+      totalCount: 3
+    } as SysNoticeTopResult)
+    await store.refreshTopNotices()
+    expect(store.topNotices).toHaveLength(1)
+
+    // 旧账号的响应迟到：必须整体作废——不得覆盖新账号已落地的数据
+    resolveInFlight({
+      data: [{ noticeId: 1, isRead: false }],
+      unreadCount: 99,
+      totalCount: 100
+    } as SysNoticeTopResult)
+    await p.catch(() => {}) // 旧闭包的 finally 正常收尾（不因会话切换而抛）
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(store.topNotices).toHaveLength(1)
+    expect(store.topNotices[0].noticeId).toBe(9)
+    expect(store.unreadCount).toBe(1)
+    expect(store.totalCount).toBe(3)
+    // 新会话的 refreshPromise 不被旧闭包的 finally 清掉（并发去重不被静默拆掉）
+    expect(store.refreshPromise).toBeNull()
+    expect(store.sessionEpoch).toBe(1)
+  })
+
+  it('b272: 会话切换期间旧闭包失败不污染新会话（loadFailed 归因随代次作废）', async () => {
+    let rejectInFlight!: (e: Error) => void
+    mocked.listNoticeTop.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectInFlight = reject as (e: Error) => void
+        })
+    )
+    const store = useNoticeStore()
+    const p = store.refreshTopNotices()
+    await Promise.resolve()
+
+    store.clearAll()
+    // 新账号的正常刷新已落地
+    mocked.listNoticeTop.mockResolvedValue({
+      data: [{ noticeId: 5, isRead: true }],
+      unreadCount: 0
+    } as SysNoticeTopResult)
+    await store.refreshTopNotices()
+    expect(store.loadFailed).toBe(false)
+
+    // 旧账号的请求失败：失败归因不得写进新会话
+    rejectInFlight(new Error('network dead'))
+    await p.catch(() => {})
+    expect(store.loadFailed).toBe(false)
+    expect(store.topNotices).toHaveLength(1)
+  })
 })

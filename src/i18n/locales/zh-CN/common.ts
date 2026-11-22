@@ -388,7 +388,8 @@ export default {
   },
   iconSelect: {
     placeholder: '请输入图标名称',
-    selectIcon: '选择图标 {name}'
+    selectIcon: '选择图标 {name}',
+    listboxLabel: '图标列表，使用方向键导航，回车选择'
   },
   envBanner: {
     tip: '当前为非生产环境，数据与操作仅用于测试',

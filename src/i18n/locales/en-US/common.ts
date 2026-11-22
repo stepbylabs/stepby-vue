@@ -390,7 +390,8 @@ export default {
   },
   iconSelect: {
     placeholder: 'Enter icon name',
-    selectIcon: 'Select icon {name}'
+    selectIcon: 'Select icon {name}',
+    listboxLabel: 'Icon list, use arrow keys to navigate, Enter to select'
   },
   envBanner: {
     tip: 'Non-production environment: data and actions are for testing only',

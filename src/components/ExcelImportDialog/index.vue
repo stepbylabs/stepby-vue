@@ -260,6 +260,11 @@ function handleError(_err: Error, _file: UploadFile) {
 
 // 提交上传
 function handleSubmit() {
+  // b272：入口重入闸。EP 的 `:loading="isUploading"` 只改样式不拦点击（与 b261 useExport
+  // 注释同一威胁模型），上传在途时连点"确定"会重复 submit() ⇒ 并发两次导入请求、
+  // 重复导入数据。写闸在 handleHttpRequest 同步首行，而 EP 的 submit() 同步派发
+  // http-request ⇒ 第一次点击返回前 isUploading 已置位，第二次点击在此被拦下。
+  if (isUploading.value) return
   const file = selectedFile.value
   if (!file || (!file.name.toLowerCase().endsWith('.xls') && !file.name.toLowerCase().endsWith('.xlsx'))) {
     modal.msgError(t('excelImport.fileTypeError'))

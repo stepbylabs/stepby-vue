@@ -899,14 +899,20 @@ function handleDelete(row?: SysUser) {
 }
 
 /** 导出按钮操作 */
+// b272：同步重入闸（b261 useExport 同族；此前本页直调 download 无闸，连点并发多请求）
+const exportInFlight = ref(false)
 function handleExport() {
+  if (exportInFlight.value) return
+  exportInFlight.value = true
   download(
     '/system/user/export',
     {
       ...queryParams.value
     },
     `user_${new Date().getTime()}.xlsx`
-  )
+  ).finally(() => {
+    exportInFlight.value = false
+  })
 }
 
 /** 打开批量导入对话框 */

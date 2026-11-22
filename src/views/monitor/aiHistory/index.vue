@@ -157,6 +157,9 @@ async function exportHistory() {
     ElMessage.warning(t('aiHistory.tenantInvalid'))
     return
   }
+  // b272：入口读闸（b261 同族）——占闸在 await 前，但没有读闸时连点两次
+  // 双双通过并在途并发（第二次占闸前第一次还没释放）。
+  if (exportLoading.value) return
   exportLoading.value = true
   try {
     const params: Record<string, string | number> = {}

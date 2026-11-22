@@ -369,12 +369,18 @@ function handleClean() {
 }
 
 /** 导出按钮操作 */
+// b272：同步重入闸（b261 useExport 同族；此前本页直调 download 无闸，连点并发多请求）
+const exportInFlight = ref(false)
 function handleExport() {
+  if (exportInFlight.value) return
+  exportInFlight.value = true
   download(
     '/monitor/jobLog/export',
     addDateRange({ ...queryParams.value }, dateRange.value),
     `job_log_${new Date().getTime()}.xlsx`
-  )
+  ).finally(() => {
+    exportInFlight.value = false
+  })
 }
 
 /** 页面初始化（重试入口同源）：深链带 jobId 时先取任务信息再查日志 */

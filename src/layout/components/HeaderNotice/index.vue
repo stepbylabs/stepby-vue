@@ -11,70 +11,75 @@
       popper-class="notice-popover"
     >
       <!-- 弹出内容 -->
-      <div class="notice-header">
-        <span class="notice-title">{{ t('notice.title') }}</span>
-        <span class="notice-mark-all" role="button" tabindex="0" @click="markAllRead" @keydown.enter="markAllRead">
-          {{ t('noticeCenter.markAllRead') }}
-        </span>
-      </div>
-      <!-- 注：保留 mode="out-in" 以保证 loading/empty/list 三态互不重叠。
+      <!-- b272：内容根挂 id + region 语义——触发器的 aria-controls/aria-expanded（见下方
+           #reference）需要有可指向的稳定目标；b201/b202 给 CommandPalette/HeaderSearch
+           定下的口径（弹层状态必须同步给读屏）在此补齐。 -->
+      <div id="notice-popover-panel" role="region" :aria-label="t('notice.title')">
+        <div class="notice-header">
+          <span class="notice-title">{{ t('notice.title') }}</span>
+          <span class="notice-mark-all" role="button" tabindex="0" @click="markAllRead" @keydown.enter="markAllRead">
+            {{ t('noticeCenter.markAllRead') }}
+          </span>
+        </div>
+        <!-- 注：保留 mode="out-in" 以保证 loading/empty/list 三态互不重叠。
            已知副作用：切到 list 瞬间内部 transition-group 的 enter 不会触发
            （因为外层 enter 完成后内层挂载已完成）。此处优先保证视觉清晰，
            牺牲列表项的进入动画。如需列表项淡入，可去掉 mode="out-in" 让
            loading 淡出与 list 淡入同步进行（但会有短暂重叠）。 -->
-      <Transition mode="out-in" name="fade">
-        <div v-if="noticeLoading" key="loading" class="notice-loading">
-          <el-icon class="is-loading"><Loading /></el-icon>
-          {{ t('common.loading') }}
-        </div>
-        <el-empty
-          v-else-if="noticeLoadFailed && noticeList.length === 0"
-          key="failed"
-          :description="t('layout.headerNotice.loadFailed')"
-          :image-size="48"
-        >
-          <el-button size="small" @click="refreshNoticeQuietly">{{ t('common.retry') }}</el-button>
-        </el-empty>
-        <el-empty
-          v-else-if="noticeList.length === 0"
-          key="empty"
-          :description="t('layout.headerNotice.empty')"
-          :image-size="48"
-        />
-        <div v-else key="list">
-          <!-- 旧列表仍在但刷新失败：数据可以继续看（比空白有用），但必须标明"不是最新"，
-               否则用户会把陈旧公告当现状（b90 §2：失败之后谁能看见什么）。 -->
-          <div
-            v-if="noticeLoadFailed"
-            class="mb-2 flex items-center justify-between gap-2 text-[12px] text-[var(--el-color-warning)]"
-            role="alert"
-          >
-            <span>{{ t('layout.headerNotice.loadFailed') }}</span>
-            <el-button link type="warning" size="small" @click="refreshNoticeQuietly">
-              {{ t('common.retry') }}
-            </el-button>
+        <Transition mode="out-in" name="fade">
+          <div v-if="noticeLoading" key="loading" class="notice-loading">
+            <el-icon class="is-loading"><Loading /></el-icon>
+            {{ t('common.loading') }}
           </div>
-          <transition-group name="list" tag="div">
+          <el-empty
+            v-else-if="noticeLoadFailed && noticeList.length === 0"
+            key="failed"
+            :description="t('layout.headerNotice.loadFailed')"
+            :image-size="48"
+          >
+            <el-button size="small" @click="refreshNoticeQuietly">{{ t('common.retry') }}</el-button>
+          </el-empty>
+          <el-empty
+            v-else-if="noticeList.length === 0"
+            key="empty"
+            :description="t('layout.headerNotice.empty')"
+            :image-size="48"
+          />
+          <div v-else key="list">
+            <!-- 旧列表仍在但刷新失败：数据可以继续看（比空白有用），但必须标明"不是最新"，
+               否则用户会把陈旧公告当现状（b90 §2：失败之后谁能看见什么）。 -->
             <div
-              v-for="item in noticeList"
-              :key="item.noticeId"
-              class="notice-item"
-              :class="{ 'is-read': item.isRead }"
-              role="button"
-              tabindex="0"
-              :aria-label="item.noticeTitle"
-              @click="previewNotice(item)"
-              @keydown.enter.prevent="previewNotice(item)"
+              v-if="noticeLoadFailed"
+              class="mb-2 flex items-center justify-between gap-2 text-[12px] text-[var(--el-color-warning)]"
+              role="alert"
             >
-              <el-tag size="small" :type="noticeTagType(item.noticeType)" class="notice-tag">
-                {{ noticeTagLabel(item.noticeType) }}
-              </el-tag>
-              <span class="notice-item-title">{{ item.noticeTitle }}</span>
-              <span class="notice-item-date">{{ item.createTime }}</span>
+              <span>{{ t('layout.headerNotice.loadFailed') }}</span>
+              <el-button link type="warning" size="small" @click="refreshNoticeQuietly">
+                {{ t('common.retry') }}
+              </el-button>
             </div>
-          </transition-group>
-        </div>
-      </Transition>
+            <transition-group name="list" tag="div">
+              <div
+                v-for="item in noticeList"
+                :key="item.noticeId"
+                class="notice-item"
+                :class="{ 'is-read': item.isRead }"
+                role="button"
+                tabindex="0"
+                :aria-label="item.noticeTitle"
+                @click="previewNotice(item)"
+                @keydown.enter.prevent="previewNotice(item)"
+              >
+                <el-tag size="small" :type="noticeTagType(item.noticeType)" class="notice-tag">
+                  {{ noticeTagLabel(item.noticeType) }}
+                </el-tag>
+                <span class="notice-item-title">{{ item.noticeTitle }}</span>
+                <span class="notice-item-date">{{ item.createTime }}</span>
+              </div>
+            </transition-group>
+          </div>
+        </Transition>
+      </div>
 
       <!-- 触发器 -->
       <template #reference>
@@ -83,6 +88,8 @@
           role="button"
           tabindex="0"
           :aria-label="triggerAriaLabel"
+          :aria-expanded="noticeVisible"
+          aria-controls="notice-popover-panel"
           @mouseenter="onNoticeEnter"
           @mouseleave="onNoticeLeave"
           @click="toggleNotice"
