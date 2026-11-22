@@ -73,6 +73,27 @@ let pending401Queue: Pending401[] = []
 type ReloginDecision = 'confirm' | 'cancel'
 let reloginPromise: Promise<ReloginDecision> | null = null
 
+/**
+ * b251：标记"重新登录流程内部发出的请求"（当前只有 /logout）。
+ *
+ * 为什么必须单独识别：用户确认重登录后 `triggerReloginDialog` 在 `await logout()` 期间
+ * `reloginPromise` 仍非 null（finally 尚未执行）。此时 /logout 携带的**过期** Bearer 被
+ * 后端 401 拒绝，若走通用 401 分支会因 `reloginPromise` 非空而 enqueue —— 但队列要等
+ * `flush401Queue` 才收场，而 flush 又卡在同一个 `await logout()` 上 ⇒ 死锁到 60s 超时
+ * 才跳登录页（端到端复现：确认后 3s 内 goLogin 未发生）。这类请求自身失败就该立刻收场，
+ * 交回 `logOut()` 的 catch/finally 清理会话，绝不能进"等待用户决策"的队列。
+ *
+ * 判据取请求头上的显式布尔标记（单一事实源：login.ts 的 logout() 与这里共用同名键），
+ * 不靠 URL 字符串匹配——避免后端改路径或加别名时静默漏判。
+ */
+export const RELOGIN_INTERNAL_HEADER = 'X-Relogin-Internal'
+function isReloginInternalRequest(config: { headers?: Record<string, unknown> } | undefined): boolean {
+  // axios 会把自定义 header 的布尔值字符化成 "true"（request 拦截器里原始值仍是 true），
+  // 两种形态都要认，否则发出的请求反而判不出内部标记。
+  const v = config?.headers?.[RELOGIN_INTERNAL_HEADER]
+  return v === true || v === 'true'
+}
+
 function triggerReloginDialog(): Promise<ReloginDecision> {
   // 若已有进行中的对话框 Promise，直接复用（队列合并）
   if (reloginPromise) return reloginPromise
@@ -389,6 +410,11 @@ service.interceptors.response.use(
       return Promise.reject(attachTraceId(new Error(message), traceId))
     }
     if (code === 401) {
+      // b251：重登录流程内部的 /logout 撞 401 直接 reject，不入队、不弹对话框
+      // （否则 await logout 与 flush401Queue 互等 ⇒ 死锁，见 isReloginInternalRequest 注释）
+      if (isReloginInternalRequest(res.config)) {
+        return Promise.reject(attachTraceId(sessionExpiredError(t('common.sessionExpired')), traceId))
+      }
       // U19 优化：首个 401 触发对话框，后续并发 401 进入队列等待统一处理
       if (!isRelogin.show && !reloginPromise) {
         triggerReloginDialog().then((decision) => {
@@ -465,6 +491,10 @@ service.interceptors.response.use(
     const traceId = pickTraceId(blobBody ?? responseError?.response?.data, responseError?.response?.headers)
     const traceSuffix = traceId ? t('error.monitor.traceSuffix', { id: traceId }) : ''
     if (httpStatus === 401) {
+      // b251：重登录流程内部的 /logout 撞 401 直接 reject，不入队（见上方同分支注释）
+      if (isReloginInternalRequest(error.config)) {
+        return Promise.reject(attachTraceId(sessionExpiredError(t('common.sessionExpired')), traceId))
+      }
       // 登录页/锁屏页的 401 是认证失败（用户名/密码错误），显示具体错误信息而非"重新登录"对话框
       const path = window.location.pathname
       if (path === '/login') {

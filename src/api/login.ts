@@ -1,4 +1,4 @@
-import request from '@/utils/request'
+import request, { RELOGIN_INTERNAL_HEADER } from '@/utils/request'
 import type { SysRegister, LoginInfoResult, UserInfoResult, CaptchaInfoResult, AjaxResult } from '@/types'
 
 // 登录方法
@@ -70,10 +70,15 @@ export function unlockScreen(password: string) {
 }
 
 // 退出方法
+// b251：/logout 必须带 Bearer（后端 protected 路由 + handler 都从 Authorization 取 token
+// 吊销），当用户 token 已过期、由"重新登录"对话框触发时它会撞自身 401。打上内部标记让
+// 响应拦截器直接 reject（不入 401 等待队列）——否则 enqueue 与对话框的 await logout
+// 互等，死锁到 60s 超时才跳登录页（端到端复现坐实）。常量与 request.ts 共用单一事实源。
 export function logout() {
   return request({
     url: '/logout',
-    method: 'post'
+    method: 'post',
+    headers: { [RELOGIN_INTERNAL_HEADER]: true }
   })
 }
 
