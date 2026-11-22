@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Stepby
  */
 import useUserStore from '@/store/modules/user'
+import { SUPER_ADMIN_ROLE } from '@/constants/identity'
 
 // P1 修复：缓存元素原始 display 值，恢复时还原（与 v-hasPermi 一致）
 const originalDisplay = new WeakMap<HTMLElement, string>()
@@ -26,7 +27,6 @@ function hide(el: HTMLElement): void {
 
 function checkRole(el: HTMLElement, binding: DirectiveBinding) {
   const { value } = binding
-  const super_admin = 'admin'
   const roles = useUserStore().roles
 
   // 空值检查：避免角色未加载或为空时抛错导致白屏（P0-47）
@@ -43,7 +43,7 @@ function checkRole(el: HTMLElement, binding: DirectiveBinding) {
 
   const roleFlag = value
   const hasRole = roles.some((role: string) => {
-    return super_admin === role || roleFlag.includes(role)
+    return SUPER_ADMIN_ROLE === role || roleFlag.includes(role)
   })
 
   // P0 修复：使用 display:none 隐藏而非物理移除（removeChild 不可逆），

@@ -40,7 +40,7 @@
               :key="s"
               size="small"
               class="my-[2px] mr-1"
-              :type="s === '*:*:*' ? 'danger' : 'info'"
+              :type="s === ALL_PERMISSION ? 'danger' : 'info'"
             >
               {{ scopeLabel(s) }}
             </el-tag>
@@ -122,6 +122,7 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { isRevoked, computeExpiryInfo, expiryTagType, summarizeScopes, type ExpiryStatus } from '@/utils/patUtils'
+import { ALL_PERMISSION } from '@/constants/identity'
 
 const { t } = useI18n()
 const queryRef = useTemplateRef<FormInstance>('queryRef')
@@ -184,7 +185,8 @@ function resetQuery(): void {
 }
 
 function scopeLabel(scope: string): string {
-  return scope === '*:*:*' ? t('pat.scopeAll') : scope
+  // b274（V'-2）：PAT scope 全量哨兵与权限通配同源（constants/identity）
+  return scope === ALL_PERMISSION ? t('pat.scopeAll') : scope
 }
 function displayScopes(scopes: string[]): string[] {
   return summarizeScopes(scopes || []).list

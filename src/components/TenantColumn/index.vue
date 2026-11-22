@@ -34,6 +34,7 @@
 
 <script setup lang="ts" name="TenantColumn">
 import useUserStore from '@/store/modules/user'
+import { PLATFORM_TENANT_ID } from '@/constants/identity'
 
 interface Props {
   /** 行对象上承载租户号的字段名（默认 `tenantId`，与各 Vo 的 camelCase 字段一致） */
@@ -55,8 +56,10 @@ const userStore = useUserStore()
  */
 const visible = computed<boolean>(() => userStore.showTenantColumn === true)
 
-/** `tenant_id === 0` 即平台租户（见 `common::tenant::tenant_scope`） */
+/** 行归属是否平台层。b274（V'-1）：哨兵值收敛到 constants/identity——注意本函数判
+ * 的是「**该行**的租户归属」（值可为字符串/空），与 `isPlatformTenant`（当前**操作者**
+ * 身份）是两个判据，不可合并；仅共享 PLATFORM_TENANT_ID 单一来源。 */
 function isPlatform(value: unknown): boolean {
-  return value === 0 || value === '0' || value === null || value === undefined || value === ''
+  return value === PLATFORM_TENANT_ID || value === '0' || value === null || value === undefined || value === ''
 }
 </script>

@@ -111,8 +111,9 @@
            单机模式（management=false ⇒ false）下隐藏——归属语义绑定租户体系 -->
       <el-table-column v-if="userStore.showTenantColumn" :label="t('oauth.ownership')" align="center" width="90">
         <template #default="scope">
-          <el-tag :type="scope.row.tenantId === 0 ? 'warning' : 'primary'" disable-transitions>
-            {{ scope.row.tenantId === 0 ? t('oauth.ownershipPlatform') : t('oauth.ownershipTenant') }}
+          <!-- b274（V'-1）：行归属哨兵走 constants/identity（行数据与 TenantColumn 同判据，仅共享常量） -->
+          <el-tag :type="scope.row.tenantId === PLATFORM_TENANT_ID ? 'warning' : 'primary'" disable-transitions>
+            {{ scope.row.tenantId === PLATFORM_TENANT_ID ? t('oauth.ownershipPlatform') : t('oauth.ownershipTenant') }}
           </el-tag>
         </template>
       </el-table-column>
@@ -361,6 +362,7 @@ import { writeRefField } from '@/utils/epModel'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import modal from '@/plugins/modal'
 import useUserStore from '@/store/modules/user'
+import { PLATFORM_TENANT_ID } from '@/constants/identity'
 
 const { t } = useI18n()
 const userStore = useUserStore()

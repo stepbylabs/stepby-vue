@@ -64,11 +64,13 @@ import TenantDomainPanel from '../TenantDomainPanel.vue'
 import { listTenant } from '@/api/system/tenant'
 import type { TenantVo } from '@/api/system/tenant'
 import useUserStore from '@/store/modules/user'
+import { isPlatformTenant } from '@/constants/identity'
 
 const { t } = useI18n()
 const userStore = useUserStore()
 /** 平台操作者（tid=0）：需先选目标租户再管理其域名 */
-const isPlatform = userStore.tenantId === 0
+// b274（V'-1）：哨兵判断统一走 constants/identity（此前 6 处两种写法）
+const isPlatform = isPlatformTenant(userStore.tenantId)
 const tenantOptions = ref<TenantVo[]>([])
 const selectedTenantId = ref<number | undefined>(undefined)
 const loading = ref(false)

@@ -96,7 +96,10 @@
             show-overflow-tooltip
           >
             <template #default="{ row }">
-              {{ row.tenantName || (row.tenantId === 0 ? t('common.platformTenant') : `#${row.tenantId}`) }}
+              {{
+                row.tenantName ||
+                (row.tenantId === PLATFORM_TENANT_ID ? t('common.platformTenant') : `#${row.tenantId}`)
+              }}
             </template>
           </el-table-column>
           <el-table-column
@@ -196,6 +199,7 @@ import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import MySessionPanel from './MySessionPanel.vue'
 import useUserStore from '@/store/modules/user'
 import { checkPermi } from '@/utils/permission'
+import { isPlatformTenant, PLATFORM_TENANT_ID } from '@/constants/identity'
 
 const { t } = useI18n()
 const queryRefRef = useTemplateRef('queryRef')
@@ -216,7 +220,8 @@ const queryParams = ref<OnlineQueryParams>({
 })
 
 // §27.13.2 分层视图：平台操作者（tenantId=0）可跨租户查看并筛选；租户操作者仅本租户
-const isPlatform = computed(() => (userStore.tenantId ?? 0) === 0)
+// b274（V'-1）：哨兵判断统一走 constants/identity（此前 6 处两种写法）
+const isPlatform = computed(() => isPlatformTenant(userStore.tenantId))
 
 // 权限判断：管理员视角需要 monitor:online:list，用户视角需要 monitor:session:list。
 // 一律走 checkPermi（超管 `*:*:*` 的判定只有那一处实现），禁裸 permissions.includes——

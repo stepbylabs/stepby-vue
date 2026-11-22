@@ -412,13 +412,15 @@ import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { validateForm } from '@/utils/formValidate'
 import useUserStore from '@/store/modules/user'
 import { writeReactiveField } from '@/utils/epModel'
+import { isPlatformTenant } from '@/constants/identity'
 
 const { t } = useI18n()
 const { proxy } = getCurrentInstance() as ComponentInternalInstance
 const userStore = useUserStore()
 
 // 多租户 Phase 3：平台操作者可管理全部租户（含套餐/配额/到期/回收站）；租户操作者仅本租户
-const isPlatform = computed(() => (userStore.tenantId ?? 0) === 0)
+// b274（V'-1）：哨兵判断统一走 constants/identity（此前 6 处两种写法）
+const isPlatform = computed(() => isPlatformTenant(userStore.tenantId))
 
 const showSearch = ref(true)
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）

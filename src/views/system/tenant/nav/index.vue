@@ -220,6 +220,7 @@ import { validateForm } from '@/utils/formValidate'
 import { httpStatusOf } from '@/utils/requestError'
 import useUserStore from '@/store/modules/user'
 import { writeReactiveField } from '@/utils/epModel'
+import { isPlatformTenant } from '@/constants/identity'
 
 /**
  * 租户自建导航 L3 页面（批次 3 / MT-1）
@@ -242,7 +243,8 @@ const hasNavPermi = computed(() => checkPermi(['system:tenantMenu:list']))
 const canWrite = computed(() => checkPermi(['system:tenantMenu:add']))
 
 /** 平台操作者（tid=0）：自助页必须先选目标租户 */
-const isPlatform = userStore.tenantId === 0
+// b274（V'-1）：哨兵判断统一走 constants/identity（此前 6 处两种写法）
+const isPlatform = isPlatformTenant(userStore.tenantId)
 
 const loading = ref(false)
 const saving = ref(false)

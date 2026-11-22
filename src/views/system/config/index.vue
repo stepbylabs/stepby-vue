@@ -358,12 +358,14 @@ import { writeRefField, writeWithin } from '@/utils/epModel'
 import modal from '@/plugins/modal'
 import request from '@/utils/request'
 import useUserStore from '@/store/modules/user'
+import { isPlatformTenant } from '@/constants/identity'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import EditableCell from '@/components/EditableCell/index.vue'
 
 const userStore = useUserStore()
 /** E-04 参数治理：治理编辑仅平台管理员（租户写治理字段被后端强制 tenant_private） */
-const isPlatform = computed(() => (userStore.tenantId ?? 0) === 0)
+// b274（V'-1）：哨兵判断统一走 constants/identity（此前 6 处两种写法）
+const isPlatform = computed(() => isPlatformTenant(userStore.tenantId))
 
 /** 平台锁定键清单（governance-locked 端点；Locked 键治理控件禁用，后端 resolve_governance fail-closed 兜底） */
 const lockedKeys = ref<Set<string>>(new Set())

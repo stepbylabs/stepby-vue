@@ -4,12 +4,13 @@ import ParentView from '@/components/ParentView/index.vue'
 import InnerLink from '@/layout/components/InnerLink/index.vue'
 import i18n from '@/i18n'
 import { errorHub } from '@/utils/errorHub'
+import { ALL_PERMISSION, SUPER_ADMIN_ROLE } from '@/constants/identity'
 import type { AppRouteRecord } from '@/types'
 import type { RouteRecordRaw } from 'vue-router'
 
-// 权限/角色校验：原先由 @/plugins/auth 提供，因仅本文件使用，已内联以消除冗余插件文件
-const SUPER_ADMIN_ROLE = 'admin'
-const ALL_PERMISSION = '*:*:*'
+// 权限/角色校验：原先由 @/plugins/auth 提供，因仅本文件使用，已内联以消除冗余插件文件。
+// b274（V'-2）：哨兵值收敛到 @/constants/identity（v-hasRole/v-hasPermi/快捷入口共用）。
+export { ALL_PERMISSION, SUPER_ADMIN_ROLE } from '@/constants/identity'
 
 /**
  * b124：权限/角色由**调用方注入**，本模块不再 import user store。
@@ -62,6 +63,12 @@ const usePermissionStore = defineStore('permission', {
         this.resetRoutes()
         // 向后端请求路由数据
         const res = await getRouters()
+        // b274（W-3）：`data` 是 200 分支的必要契约——缺省/非数组时 structuredClone
+        // 后续 filter 链 TypeError（守卫兜底落通用 /500，无精确诊断）。fail-fast 报
+        // 明确错误，由守卫归一处理。
+        if (!Array.isArray(res.data)) {
+          throw new Error('[generateRoutes] 响应缺少 data 数组（契约漂移）')
+        }
         // 恢复完整菜单（不再裁剪演示模块），便于全功能测试
         // L6 修复: trimmedData 命名误导（实际未做裁剪），重命名为 routeData 更准确
         const routeData = res.data

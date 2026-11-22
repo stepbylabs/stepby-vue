@@ -198,11 +198,21 @@ function handleExceed(): void {
 // 上传成功回调
 function handleUploadSuccess(res: UploadFileResult, file: ElUploadFile): void {
   if (res.code === 200) {
+    // b274（W-5）：fileName 是 200 分支的必要字段——缺省时 push 的 url=undefined
+    // 会被 listToString 过滤掉 ⇒ "上传成功但提交后静默丢图"。按契约断言失败时
+    // 走失败分支（可见报错 + 移除该文件），绝不静默。
+    if (typeof res.fileName !== 'string' || !res.fileName) {
+      endUploadMask()
+      modal.msgError(t('imageUpload.uploadFailed'))
+      imageUploadRef.value?.handleRemove(file)
+      uploadedSuccessfully()
+      return
+    }
     uploadList.value.push({ name: res.fileName, url: res.fileName })
     uploadedSuccessfully()
   } else {
     endUploadMask()
-    modal.msgError(res.msg)
+    modal.msgError(res.msg || t('imageUpload.uploadFailed'))
     imageUploadRef.value?.handleRemove(file)
     uploadedSuccessfully()
   }

@@ -64,6 +64,7 @@ import {
 import { useRouter } from 'vue-router'
 import useUserStore from '@/store/modules/user'
 import { checkPermi } from '@/utils/permission'
+import { SUPER_ADMIN_ROLE } from '@/constants/identity'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -152,7 +153,7 @@ const quickEntries = ref<QuickEntry[]>([])
 function hasPermission(perm?: string): boolean {
   if (!perm) return true
   // 超管拥有所有权限（角色态判定是既有行为，保留；`*:*:*` 那条由 checkPermi 统一处理）
-  if (userStore.roles?.includes('admin')) return true
+  if (userStore.roles?.includes(SUPER_ADMIN_ROLE)) return true
   return checkPermi([perm])
 }
 

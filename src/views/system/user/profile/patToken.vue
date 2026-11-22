@@ -28,7 +28,7 @@
             :key="s"
             size="small"
             class="scope-tag"
-            :type="s === '*:*:*' ? 'danger' : 'info'"
+            :type="s === ALL_PERMISSION ? 'danger' : 'info'"
           >
             {{ scopeLabel(s) }}
           </el-tag>
@@ -235,6 +235,7 @@ import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'elem
 import { listMyTokens, getScopeOptions, createToken, revokeMyToken, rotateAk, revokeAk } from '@/api/system/patToken'
 import type { SysPat } from '@/types/api/monitor/pat'
 import { isRevoked, computeExpiryInfo, expiryTagType, summarizeScopes, type ExpiryStatus } from '@/utils/patUtils'
+import { ALL_PERMISSION } from '@/constants/identity'
 import { copyText as writeClipboard } from '@/utils/clipboard'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
@@ -339,7 +340,8 @@ function loadScopes(): void {
 }
 
 function scopeLabel(scope: string): string {
-  return scope === '*:*:*' ? t('pat.scopeAll') : scope
+  // b274（V'-2）：PAT scope 全量哨兵与权限通配同源（constants/identity）
+  return scope === ALL_PERMISSION ? t('pat.scopeAll') : scope
 }
 function displayScopes(scopes: string[]): string[] {
   return summarizeScopes(scopes || []).list

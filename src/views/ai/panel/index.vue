@@ -294,7 +294,18 @@ async function replay(row: HistoryItem) {
       data: { historyId: row.id }
     })) as unknown as AiChatResp
     if (resp.code === 200 && resp.data) {
-      result.value = resp.data
+      // b274（W-1）：与 ask() 分支同口径的字段归一——此前原样赋值 resp.data，
+      // 契约漂移（老历史记录缺 rows/columns）时模板直接 .length 抛 TypeError
+      // 卸整页、exportCsv 同炸；两条赋值路径形状必须一致。
+      result.value = {
+        answer: resp.data.answer ?? '',
+        sql: resp.data.sql ?? '',
+        tables: resp.data.tables ?? [],
+        columns: resp.data.columns ?? [],
+        rows: resp.data.rows ?? [],
+        rowCount: resp.data.rowCount ?? 0,
+        tokenUsage: resp.data.tokenUsage ?? undefined
+      }
       loadHistory()
     } else {
       errorMsg.value = resp.msg || t('aiPanel.history.replayFailed')

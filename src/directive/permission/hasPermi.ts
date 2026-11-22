@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Stepby
  */
 import useUserStore from '@/store/modules/user'
+import { ALL_PERMISSION } from '@/constants/identity'
 
 // P1 修复：缓存元素原始 display 值（inline-flex/flex 等），
 // 恢复时还原而非写成 ''（原实现会把 inline-flex 按钮恢复成 block 导致布局错乱）
@@ -30,7 +31,6 @@ function hide(el: HTMLElement): void {
 
 function checkPermission(el: HTMLElement, binding: DirectiveBinding) {
   const { value } = binding
-  const all_permission = '*:*:*'
   const permissions = useUserStore().permissions
 
   // 空值检查：避免权限未加载或为空时抛错导致白屏（P0-47）
@@ -48,7 +48,7 @@ function checkPermission(el: HTMLElement, binding: DirectiveBinding) {
 
   const permissionFlag = value
   const hasPermissions = permissions.some((permission: string) => {
-    return all_permission === permission || permissionFlag.includes(permission)
+    return ALL_PERMISSION === permission || permissionFlag.includes(permission)
   })
 
   // 使用 display:none 隐藏而非物理移除，权限变化时可通过 updated 钩子恢复；

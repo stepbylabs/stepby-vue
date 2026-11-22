@@ -568,10 +568,13 @@ async function confirmUpdate() {
   try {
     const res = await updateIpLocationNow(updateSource.value)
     if (res.data) {
+      // b274（W-4）：elapsedSeconds/newSize 是后端可选字段——此前 .toFixed 直调在
+      // 字段缺省时抛 TypeError，被下方 catch 吞掉 ⇒ 对话框不关、状态不刷新、无任何
+      // 提示（假降级注释声称"拦截器已提示"，实际拦截器根本没弹）。可选字段归一。
       modal.msgSuccess(
         t('ipLocation.tip.updateSuccess', {
-          size: formatFileSize(res.data.newSize),
-          elapsed: res.data.elapsedSeconds.toFixed(2)
+          size: res.data.newSize != null ? formatFileSize(res.data.newSize) : '-',
+          elapsed: res.data.elapsedSeconds != null ? Number(res.data.elapsedSeconds).toFixed(2) : '-'
         })
       )
     } else {

@@ -151,7 +151,14 @@ const useUserStore = defineStore('user', {
     // 获取用户信息
     async getInfo() {
       const res = await getInfo()
+      // b274（W-2）：`user`/`roles`/`permissions` 是 200 分支的必要契约——此前 `res.user`
+      // 未判空，契约漂移时 `user.avatar` 直接 TypeError（守卫兜底落到通用 /500，
+      // 无精确诊断）。按契约 fail-fast：缺字段即明确报错，由守卫归一处理。
       const user = res.user
+      if (!user || typeof user !== 'object') {
+        throw new Error('[getInfo] 响应缺少 user 字段（契约漂移）')
+      }
+      const permissions = Array.isArray(res.permissions) ? res.permissions : []
       let avatar = user.avatar || ''
       if (!isHttp(avatar)) {
         if (isEmpty(avatar)) {
@@ -170,7 +177,7 @@ const useUserStore = defineStore('user', {
       if (res.roles && res.roles.length > 0) {
         // 验证返回的roles是否是一个非空数组
         this.roles = res.roles
-        this.permissions = res.permissions
+        this.permissions = permissions
       } else {
         this.roles = ['ROLE_DEFAULT']
       }
