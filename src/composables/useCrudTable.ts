@@ -392,10 +392,11 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
 
   // 请求版本守卫：防止并发请求时旧响应覆盖新数据（列表专用）
   const listGuard = createLatestGuard()
-  // b185：详情身份守卫。updateBusy 只保证「详情单飞」（同一时刻一条 GET），但不处理
-  // 「详情在途时点新增」——handleAdd 把表单重置成新模板后，旧详情响应后到会以「修改」身份
-  // 把 A 的数据写回表单并打开弹窗，保存即改错对象（30+ 个 useCrudTable 消费页共用这一条链）。
-  // 取票 + 落地判票 + 新增作废，与手写页的 detailGuard 同构。
+  // b185：详情身份守卫。取票 + 落地判票 + 新增作废，与手写页的 detailGuard 同构——
+  // handleAdd 把表单重置成新模板后，旧详情响应后到会以「修改」身份把 A 的数据写回表单
+  // 并打开弹窗，保存即改错对象（30+ 个 useCrudTable 消费页共用这一条链）。
+  // b258：与 updateBusy（详情单飞闸）统一由 invalidateDetail() 收口——作废票与释放锁
+  // 必须同时发生，否则在途点新增后再次点修改会被静默吞掉。
   const detailGuard = createLatestGuard()
 
   // 同步可重入闸（b105）：`validate()` 与 `modal.confirm()` 都是**异步**的，
@@ -596,7 +597,9 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     }
     // b185：切到「新增」身份，作废在飞的详情 GET——否则旧响应后到会把 A 的数据写进新模板，
     // 并以「修改」标题打开（写错对象）。必须在 reset 之前，确保旧 .then 的判票立即失效。
-    detailGuard.invalidate()
+    // b258：同时释放该 GET 的互斥锁（票与锁统一由 invalidateDetail 收口），否则关掉新增
+    // 弹窗后立刻点另一行「修改」会被 updateBusy 静默吞掉。
+    invalidateDetail()
     reset()
     // b239：先 reset（会清身份）再登记"新增"——顺序反了等于没登记。
     formIntent.value = 'add'
@@ -617,20 +620,35 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
    */
   let updateBusy = false
 
+  /**
+   * b258：作废在飞的详情 GET 时，**同步**释放它的互斥锁。
+   *
+   * 旧实现里 detailGuard.invalidate()（作废票）与 updateBusy=false（释放锁）分了两家：
+   * handleAdd 只调前者，后者要等那个已被作废、但可能 30s 才 settle 的 Promise `.finally`
+   * 才释放 ⇒ 用户点「修改」→「新增」→ 立刻点另一行「修改」，第二次被 updateBusy 静默吞。
+   * 两者描述的是同一件事（"详情 GET 在途"），必须同进同退：本函数就是那个唯一收口点。
+   */
+  function invalidateDetail(): void {
+    detailGuard.invalidate()
+    updateBusy = false
+  }
+
   function handleUpdate(row?: T): void {
     if (!getApi) {
       reportMissingCapability()
       return
     }
     if (updateBusy) return
+    // b258：先收口旧身份（作废旧票 + 释放旧锁），再置新锁、开新票——顺序反了会把
+    // 刚置的新锁一起释放掉。
+    invalidateDetail()
     reset()
     // 给了 row 就取这一行的 id，取不到（或该行为空）才回落到选中集合首项——与改造前语义一致；
     // 区别只在 `pickId` 是**运行时判定**，而 `as string | number` 是"我先假定它成立"。
     const targetId = row ? (pickId(row[idField]) ?? ids.value[0]) : ids.value[0]
     updateBusy = true
-    // b185：详情身份与列表分离——每次「修改」作废上一张票，落地处只认最新一张。
-    // 与 handleAdd 的 invalidate 同源：切换身份后旧详情无权再写表单。
-    detailGuard.invalidate()
+    // b185/b258：详情身份与列表分离——旧身份已由上面的 invalidateDetail() 统一作废，
+    // 这里只开新票；落地处（含 finally）只认最新一张。
     const ticket = detailGuard.begin()
     getApi(targetId)
       .then((response) => {
@@ -653,7 +671,10 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
         if (import.meta.env.DEV) console.error('[useCrudTable] handleUpdate:', e)
       })
       .finally(() => {
-        updateBusy = false
+        // b258：只释放**自己**那次的锁——createLatestGuard 第三条义务（finally 也要判票）。
+        // 无条件置 false 会让一个已作废的旧 GET 在 settle 时误清新请求的锁，重新打开
+        // "修改被静默吞掉"的窗口（与 .then 的 isCurrent 判据同源，不能只在落地处判）。
+        if (detailGuard.isCurrent(ticket)) updateBusy = false
       })
   }
 

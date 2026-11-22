@@ -494,6 +494,53 @@ describe('composables/useCrudTable', () => {
       expect(form.value).toEqual({ postId: 2, postName: 'fetched' })
       expect(ctx.title.value).toBe('common.editpost.title')
     })
+
+    // b258：b185 只作废了详情票（detailGuard），漏了与它配对的同步互斥锁 updateBusy。
+    // 旧 GET 未 settle 时点「新增」→ 再点另一行「修改」，第二次被 updateBusy 静默吞掉，
+    // 用户只能等 30s 超时或整页刷新。上面的 b185 用例在第④步前先 resolve 了 d，
+    // 恰好让 .finally 释放了锁，所以没测出这个窗口。
+    it('详情在途点「新增」后立刻点另一行「修改」⇒ 第二次不得被互斥锁吞掉（b258）', async () => {
+      const { ctx, getApi, form } = makeCtx()
+      const d = deferred<{ data: Row }>()
+      getApi.mockReturnValueOnce(d.promise)
+      ctx.handleUpdate({ postId: 1 }) // A 的详情 GET 在途
+      ctx.handleAdd() // 点新增：作废 A 的票，但旧 GET 仍未 settle
+      // 关键：不 resolve d —— 此时 updateBusy 仍为 true（缺陷态），下面这一点击会被吞
+      ctx.handleUpdate({ postId: 2 })
+      expect(getApi).toHaveBeenCalledTimes(2)
+      expect(getApi).toHaveBeenLastCalledWith(2)
+      await flush()
+      // B 的响应是同步 resolved 的默认 mock，应回填成功；A 即便后到也不得覆盖 B
+      expect(form.value).toEqual({ postId: 2, postName: 'fetched' })
+      d.resolve({ data: { postId: 1, postName: 'fetched-A' } })
+      await flush()
+      expect(form.value).toEqual({ postId: 2, postName: 'fetched' })
+      // 旧 GET 的 finally 不得误清新请求的锁（判票释放）——新请求后再点一行仍能发
+      ctx.handleUpdate({ postId: 3 })
+      expect(getApi).toHaveBeenCalledTimes(3)
+    })
+
+    // b258 第二道牙齿：已作废的旧 GET settle 时，其 .finally 不得误清新请求的互斥锁。
+    it('作废的旧详情后到 settle ⇒ 不得误清新详情的在途锁（finally 判票）', async () => {
+      const { ctx, getApi } = makeCtx()
+      const dA = deferred<{ data: Row }>()
+      const dB = deferred<{ data: Row }>()
+      getApi.mockReturnValueOnce(dA.promise).mockReturnValueOnce(dB.promise)
+      ctx.handleUpdate({ postId: 1 }) // A 在途（票A、锁true）
+      ctx.handleAdd() // 作废 A、释放锁
+      ctx.handleUpdate({ postId: 2 }) // B 在途（票B、锁true）
+      expect(getApi).toHaveBeenCalledTimes(2)
+      // A 后到 settle：旧实现 .finally 无条件 updateBusy=false，会把 B 的锁一起清掉
+      dA.resolve({ data: { postId: 1, postName: 'A' } })
+      await flush()
+      ctx.handleUpdate({ postId: 3 }) // B 仍在途 ⇒ 这一点击必须被挡住
+      expect(getApi).toHaveBeenCalledTimes(2)
+      // B 正常 settle 后，锁才释放，再点才能发
+      dB.resolve({ data: { postId: 2, postName: 'B' } })
+      await flush()
+      ctx.handleUpdate({ postId: 3 })
+      expect(getApi).toHaveBeenCalledTimes(3)
+    })
   })
 
   // ===== 提交 =====

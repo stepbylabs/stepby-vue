@@ -125,9 +125,15 @@ export function cachedApi<TArgs extends unknown[], TResult>(
         return result
       })
       .finally(() => {
-        // 只清理自己那枚 pending：会话切换后新会话可能已建立同 key 在途项，
-        // 无条件 delete 会把新请求从去重表里挤掉（并发重复出网）。
-        if (sessionEpoch === epochAtStart && pendingMap.get(cacheKey) === p) {
+        // 只清理自己那枚 pending：identity check（pendingMap.get(key) === p）已足以
+        // 防止误删——若失效/换号后同 key 已建立新在途项 p2，则 get !== p，不删。
+        // b258：原实现在此额外加了 `sessionEpoch === epochAtStart`，b257 让三个失效
+        // 入口都递增代次后，这枚多余条件会让**无关 key** 的在途请求完成时 epoch 已变、
+        // 不删自己的 pending ⇒ pendingMap 残留已 resolve 的僵尸 Promise（旧数据），
+        // 下次调用命中它直接返回旧值（配置页改配置后部门树仍看到旧树的真实受害者）。
+        // `.then` 的 epoch 判据保留（防止旧数据写缓存），这里只删自己的去重条目，
+        // 与 epoch 无关——删僵尸 pending 和"旧数据不写缓存"是两件独立的事。
+        if (pendingMap.get(cacheKey) === p) {
           pendingMap.delete(cacheKey)
         }
       })

@@ -400,6 +400,34 @@ describe('apiCache', () => {
       expect(await probe()).toBe('NEW_PWD')
       expect(extra).toBe(0)
     })
+
+    // b258：b257 让失效入口递增代次后，在途 .finally 里的 epoch 条件成了多余枷锁——
+    // 失效一个前缀令 epoch+1 时，**无关 key** 的在途请求完成会因 epoch 不匹配而不删
+    // 自己的 pending ⇒ pendingMap 残留已 resolve 的僵尸 Promise（旧数据），下次调用
+    // 直接命中它返回旧值（配置页改配置后部门树仍看到旧树的真实受害者）。
+    it('失效一个前缀不得让无关 key 的在途 pending 变僵尸', async () => {
+      let resolveDept: ((v: string) => void) | undefined
+      const deptFn = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveDept = resolve
+          })
+      )
+      const dept = cachedApi('dept:tree', deptFn)
+      const p1 = dept() // epoch=N，pendingMap['dept:tree']=p1
+      expect(deptFn).toHaveBeenCalledTimes(1)
+
+      invalidateByPrefix('cfg:') // 无关前缀，epoch N→N+1
+
+      resolveDept!('OLD_DEPT')
+      await p1
+
+      // 再调部门树：必须真正出网，不得命中僵尸 pending 返回旧值
+      const deptFn2 = vi.fn().mockResolvedValue('NEW_DEPT')
+      const result = await cachedApi('dept:tree', deptFn2)()
+      expect(result).toBe('NEW_DEPT')
+      expect(deptFn2).toHaveBeenCalledTimes(1)
+    })
   })
 
   // ==========================================================================
