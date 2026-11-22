@@ -378,6 +378,7 @@
 
 <script setup name="Flow" lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useAliveGuard } from '@/composables/useAliveGuard'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useDict } from '@/utils/dict'
@@ -809,6 +810,7 @@ function timelineType(action: string) {
 // "有待办却看不见"。所以包装层的语义是"失活记账、回来各补一轮"（AGENTS：复用可合并、
 // 事件必须补一轮）。
 const { guard: guardPush } = useActivatedEvents()
+const isAlive = useAliveGuard()
 const onFlowTodo = guardPush('flowTodo', () => {
   loadPendingCount()
   if (activeTab.value === 'todo') loadTodo()
@@ -825,6 +827,9 @@ onMounted(async () => {
     activeTab.value = 'todo'
   }
   await loadTodo()
+  // b252 F1：两个 await 期间组件可能已卸载——那时 onUnmounted 的 off/removeEventListener
+  // 已跑过（此刻还没有订阅可清），await 回来再注册就永久泄漏且触碰已销毁组件。
+  if (!isAlive()) return
   // W-17 移动端：窄屏取消操作列固定（EP 2 固定列用 sticky 实现，纯 CSS 无法可靠取消）
   mq = window.matchMedia('(max-width: 768px)')
   isNarrow.value = mq.matches

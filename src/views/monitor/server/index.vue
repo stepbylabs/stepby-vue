@@ -246,6 +246,7 @@ import { TrendCharts, Coin, Monitor, Cpu, Timer } from '@element-plus/icons-vue'
 import { useChart, readCssVar } from '@/composables/useChart'
 import { useMotionPresets } from '@/composables/useMotion'
 import { useVisiblePolling } from '@/composables/useVisiblePolling'
+import { useAliveGuard } from '@/composables/useAliveGuard'
 import useSettingsStore from '@/store/modules/settings'
 import { getServer, type ServerInfo } from '@/api/monitor/server'
 import type { ECharts, EChartsOption } from '@/utils/echarts'
@@ -388,6 +389,7 @@ async function renderChart(): Promise<void> {
 // b113：轮询走统一实现（隐藏即停、可见立即补一次、在途不叠加）。
 // 此前是裸 `setInterval(…, 2000)`：后台标签页每分钟仍发 30 次请求，
 // 而曲线只有 60 个点、全部采在没人看的时候。
+const isAlive = useAliveGuard()
 const poller = useVisiblePolling(
   () => loadServer(true),
   () => (autoRefresh.value ? POLL_INTERVAL : 0)
@@ -406,6 +408,9 @@ watch([() => settingsStore.isDark, locale], async () => {
 
 onMounted(async () => {
   await loadServer()
+  // b252 F1：await 期间组件可能已卸载（onBeforeUnmount 已 stop 过 poller）；
+  // 此时再 start() 会把 active 重新置 true 并排期，定时器在已销毁组件上复活。
+  if (!isAlive()) return
   poller.start()
 })
 

@@ -14,7 +14,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { AxiosError, type AxiosRequestConfig, type AxiosResponse } from 'axios'
+import { AxiosError, type InternalAxiosRequestConfig, type AxiosResponse } from 'axios'
 
 const h = vi.hoisted(() => ({
   confirm: vi.fn(),
@@ -33,7 +33,7 @@ import { registerReloginHandler } from '@/utils/reloginHandler'
 
 type TracedErr = Error & { httpStatus?: number; traceId?: string }
 
-function err401(config: AxiosRequestConfig): AxiosError {
+function err401(config: InternalAxiosRequestConfig): AxiosError {
   const response = {
     status: 401,
     statusText: 'Unauthorized',
