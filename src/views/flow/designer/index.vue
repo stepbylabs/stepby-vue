@@ -266,7 +266,7 @@
 
       <!-- 边表单列表 -->
       <h4 class="mt-4 mb-2 font-medium">{{ t('flowDef.edges') }}</h4>
-      <el-card v-for="(e, i) in formEdges" :key="i" shadow="never" class="mb-2">
+      <el-card v-for="(e, i) in formEdges" :key="e.uiKey" shadow="never" class="mb-2">
         <div class="flex flex-wrap items-center gap-2">
           <el-select
             v-model="e.from"
@@ -521,6 +521,19 @@ interface EdgeFormRow {
   condField: string
   condOp: string
   condValue: string
+  /**
+   * b273：v-for 的**稳定 key**（仅前端 UI 用，`buildGraphJson` 落库面显式挑字段，不会外泄）。
+   * 此前用列表 index 作 key 且支持中间删除（splice）——删中间一条边后，后续卡片按 index
+   * 原位复用补丁，条件分支输入框的 DOM 态（焦点/校验闪动）与数据错配；同页 formNodes
+   * 早已用 `:key="n.id"`，这里对齐同一口径。
+   */
+  uiKey: number
+}
+
+/** uiKey 发号器：组件生命周期内单调递增，重建画布（换详情）时旧值不复用 */
+let edgeUiKeySeq = 0
+function nextEdgeUiKey(): number {
+  return ++edgeUiKeySeq
 }
 
 const diffEmpty = computed(() => {
@@ -602,7 +615,8 @@ async function openEdit(row?: FlowDefinition): Promise<void> {
           hasCondition: !!e.condition,
           condField: e.condition?.field ?? '',
           condOp: e.condition?.op ?? '=',
-          condValue: e.condition?.value !== undefined ? String(e.condition.value) : ''
+          condValue: e.condition?.value !== undefined ? String(e.condition.value) : '',
+          uiKey: nextEdgeUiKey()
         }))
       }
     } catch (e) {
@@ -646,7 +660,15 @@ function nodeSkeleton(id: string): FlowGraphNode {
 
 /** 边的骨架行（无连线条件） */
 function edgeSkeletonRow(from: string, to: string): EdgeFormRow {
-  return { from, to, hasCondition: false, condField: '', condOp: '=', condValue: '' }
+  return {
+    from,
+    to,
+    hasCondition: false,
+    condField: '',
+    condOp: '=',
+    condValue: '',
+    uiKey: nextEdgeUiKey()
+  }
 }
 
 /**
@@ -693,7 +715,8 @@ async function confirmAddEdge(): Promise<void> {
     hasCondition: false,
     condField: '',
     condOp: '=',
-    condValue: ''
+    condValue: '',
+    uiKey: nextEdgeUiKey()
   })
   addEdgeOpen.value = false
   clearNewEdge()
