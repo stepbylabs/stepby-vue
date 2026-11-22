@@ -29,6 +29,14 @@ const cacheMap = new Map<string, { entry: CacheEntry<unknown>; timer: ReturnType
 // 进行中的 Promise 表：key -> Promise，用于并发去重
 const pendingMap = new Map<string, Promise<unknown>>()
 
+/**
+ * 会话代次（b253 F-B）：登出/换号会 clearAllApiCache 清空缓存与 pending，但**已发出的
+ * Promise 不会取消**——其 `.then` 仍会把旧账号的部门树/菜单树/配置写进新会话缓存。
+ * epoch 在每次清空时递增，回写前比对发起时的代次，过期则丢弃结果；同理 `.finally`
+ * 只删自己那枚 pending，避免旧请求误删新会话刚建立的同 key 在途项。
+ */
+let sessionEpoch = 0
+
 /** 内部：判断缓存是否过期 */
 function isExpired(entry: CacheEntry<unknown>): boolean {
   return Date.now() >= entry.expireAt
@@ -103,16 +111,22 @@ export function cachedApi<TArgs extends unknown[], TResult>(
       return pending as Promise<TResult>
     }
 
-    // 3. 发起新请求
+    // 3. 发起新请求（记下发起时的会话代次）
+    const epochAtStart = sessionEpoch
     const p = fn(...args)
       .then((result) => {
-        // 仅成功时写缓存
-        setEntry(cacheKey, result, ttl)
+        // 仅成功且会话未切换时写缓存：登出/换号后旧账号的在途响应不得污染新会话
+        if (sessionEpoch === epochAtStart) {
+          setEntry(cacheKey, result, ttl)
+        }
         return result
       })
       .finally(() => {
-        // 无论成功失败，都清理 pending，避免失败后该 key 永久卡住
-        pendingMap.delete(cacheKey)
+        // 只清理自己那枚 pending：会话切换后新会话可能已建立同 key 在途项，
+        // 无条件 delete 会把新请求从去重表里挤掉（并发重复出网）。
+        if (sessionEpoch === epochAtStart && pendingMap.get(cacheKey) === p) {
+          pendingMap.delete(cacheKey)
+        }
       })
 
     pendingMap.set(cacheKey, p)
@@ -135,6 +149,8 @@ export function invalidateApiCache(key: string): void {
  * 用途：用户登出 / 切换角色 / 显式刷新全部等场景
  */
 export function clearAllApiCache(): void {
+  // 会话边界：代次 +1，令此前发出的在途请求回写全部失效（b253 F-B）
+  sessionEpoch++
   for (const [, record] of cacheMap) {
     // v8 ignore next —— timer 由 setEntry 恒写入，record 存在时必非空，false 分支不可达
     if (record.timer) {

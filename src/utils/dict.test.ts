@@ -307,4 +307,43 @@ describe('utils/dict useDict', () => {
     expect(b['sys_null_data'].value).toEqual([])
     expect(useDictStore().getDict('sys_no_data')).toEqual([])
   })
+
+  // b253 F-B：登出/换号是会话边界。字典按 operator.tenant_id 过滤，若旧账号在途
+  // 请求在 cleanDict() 之后回来并写 store，会把 A 租户的字典选项污染进 B 租户新会话。
+  it('跨越 cleanDict 会话边界的在途字典响应不得写进新会话 store', async () => {
+    const store = useDictStore()
+    let resolveOld: ((v: { data: SysDictData[] }) => void) | undefined
+    h.getDicts.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOld = resolve
+        })
+    )
+
+    useDict('sys_cross_session')
+    await flush() // 请求已发出，挂在途
+    expect(h.getDicts).toHaveBeenCalledWith('sys_cross_session')
+
+    // 换号：clearLocalSession 调用 cleanDict（epoch++、清缓存与失败归因）
+    store.cleanDict()
+    const epochAfterSwitch = store.epoch
+    expect(epochAfterSwitch).toBeGreaterThan(0)
+
+    // 旧账号（A 租户）的响应迟到
+    resolveOld!({
+      data: [{ dictValue: 'a_tenant_only', dictLabel: 'A 租户专属', dictType: 'sys_cross_session' } as SysDictData]
+    })
+    await flush()
+
+    expect(store.getDict('sys_cross_session'), '旧会话在途结果不得写入新会话字典缓存（跨租户污染）').toBeNull()
+
+    // 新会话请求同类型：pending key 带 epoch，不会被旧在途项挡住 ⇒ 真正重新出网
+    h.getDicts.mockResolvedValueOnce({
+      data: [{ dictValue: 'b_tenant', dictLabel: 'B 租户', dictType: 'sys_cross_session' } as SysDictData]
+    })
+    useDict('sys_cross_session')
+    await flush()
+    expect(h.getDicts).toHaveBeenCalledTimes(2)
+    expect(store.getDict('sys_cross_session')?.map((o) => o.value)).toEqual(['b_tenant'])
+  })
 })

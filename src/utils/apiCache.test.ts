@@ -359,5 +359,49 @@ describe('apiCache', () => {
       const second = await cached()
       expect(second).toBe('v-2')
     })
+
+    // b253 F-B：会话边界在途请求回写污染——clearAllApiCache 后旧 Promise 仍会 resolve，
+    // 若无 epoch 代次，它把旧账号数据写进新会话缓存；且旧 finally 会误删新会话的 pending。
+    it('会话切换后在途响应不得写入新会话缓存，也不得误删新会话的 pending', async () => {
+      let resolveOld: ((v: string) => void) | undefined
+      const oldFn = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveOld = resolve
+          })
+      )
+      const cached = cachedApi('test:sessionBoundary', oldFn)
+
+      const oldP = cached() // 旧账号发起，挂在途
+      expect(oldFn).toHaveBeenCalledTimes(1)
+      clearAllApiCache() // 换号：epoch++、清缓存与 pending
+
+      // 新会话对同 key 发起新请求（应真正出网，不复用旧 pending）
+      let resolveNew: ((v: string) => void) | undefined
+      const newFn = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveNew = resolve
+          })
+      )
+      const cachedNew = cachedApi('test:sessionBoundary', newFn)
+      const newP = cachedNew()
+      expect(newFn).toHaveBeenCalledTimes(1)
+
+      // 旧响应回来：不得写缓存、不得删新 pending
+      resolveOld!('OLD_TENANT')
+      await oldP
+      resolveNew!('NEW_TENANT')
+      await newP
+
+      // 再调一次必须命中新会话的缓存 'NEW_TENANT'，而非旧值
+      let extraCalls = 0
+      const probe = cachedApi('test:sessionBoundary', () => {
+        extraCalls++
+        return Promise.resolve('PROBE')
+      })
+      expect(await probe()).toBe('NEW_TENANT')
+      expect(extraCalls).toBe(0)
+    })
   })
 })

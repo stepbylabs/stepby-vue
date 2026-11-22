@@ -51,14 +51,26 @@ function ensureDictLoaded(dictType: string): void {
   const store = useDictStore()
   if (!dictType) return
   if (store.getDict(dictType) !== null) return
-  if (pendingMap.has(dictType)) return
+  // b253 F-B：pending key 带会话代次。登出/换号 cleanDict() 会递增 epoch 并清缓存，
+  // 但 pendingMap 里的旧 Promise 仍在途——若 key 不带代次，新会话对同 dictType 的请求
+  // 会复用旧账号的在途结果（跨租户数据污染）。带代次后旧 key 自然不再命中。
+  const epochAtStart = store.epoch
+  const pendingKey = `${epochAtStart}:${dictType}`
+  if (pendingMap.has(pendingKey)) return
+  // 已发出的请求不会取消——回写/失败归因前再判一次代次，过期则丢弃。
   const p = getDicts(dictType)
     .then((resp) => {
       const data = toRawOptions(resp.data as SysDictData[])
-      store.setDict(dictType, data)
+      if (store.epoch === epochAtStart) {
+        store.setDict(dictType, data)
+      }
       return data
     })
     .catch((err: unknown) => {
+      if (store.epoch !== epochAtStart) {
+        // 会话已切换：旧账号的失败归因不得进新会话（新会话的失败由它自己的请求登记）
+        return [] as DictRawOption[]
+      }
       const status = httpStatusOf(err)
       store.markFailed(dictType, status)
       if (import.meta.env.DEV) {
@@ -69,9 +81,9 @@ function ensureDictLoaded(dictType: string): void {
       return [] as DictRawOption[]
     })
     .finally(() => {
-      pendingMap.delete(dictType)
+      pendingMap.delete(pendingKey)
     })
-  pendingMap.set(dictType, p)
+  pendingMap.set(pendingKey, p)
 }
 
 /**
