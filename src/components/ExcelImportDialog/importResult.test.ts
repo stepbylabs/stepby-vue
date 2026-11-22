@@ -104,6 +104,26 @@ describe('ExcelImportDialog 导入结局接线（b201）', () => {
     expect(w.html()).toContain('成功 2')
   })
 
+  it('b267：EP on-success 后的 nextTick(on-change, status=success) 不得清空部分成功结果', async () => {
+    // 真实链路（element-plus use-handlers.mjs）：上传成功先 file.status='success'
+    // + props.onSuccess（handleSuccess 写入结果），再 nextTick(props.onChange) 把同一
+    // success 文件再回调一次。旧 handleFileChange 无条件清空 ⇒ 数据已入库、列表已刷新，
+    // 用户却看到空白弹窗，无法修正失败行。b201 只测了直接调 handleSuccess，漏了这条链。
+    const w = factory()
+    const vm = w.vm as unknown as {
+      handleSuccess: (r: unknown) => void
+      handleFileChange: (f: { status: string; uid: number }) => void
+    }
+    vm.handleSuccess(partialResponse())
+    await nextTick()
+    expect(w.html()).toContain('成功的记录已入库') // 基线：引导先可见
+
+    vm.handleFileChange({ status: 'success', uid: 1 }) // EP 紧随 onSuccess 的 onChange
+    await nextTick()
+    expect(w.html()).toContain('成功的记录已入库') // 变异：无条件清空时此行红
+    expect(w.html()).toContain('成功 2')
+  })
+
   it('上传接受类型与后端一致：只允许 .xlsx（.xls 会被后端 400）', () => {
     // b225：后端 `import_data` 只收 `.xlsx`（扩展名二次校验），而选择器此前写着
     // `accept=".xlsx, .xls"` —— 用户能选一个必然失败的文件，错误还得上传完才看到。

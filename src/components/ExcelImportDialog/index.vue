@@ -195,9 +195,17 @@ function handleDownloadTemplate(): void {
 /** 文件选择处理 */
 const handleFileChange = (file: UploadFile): void => {
   selectedFile.value = file
-  // 重新选择文件时清空上一次的导入结果
-  successCount.value = 0
-  errorList.value = []
+  // b267：EP 的 onChange 不只是"用户选了新文件"——上传成功后 use-handlers 会
+  // 先 file.status='success' + props.onSuccess（我们的 handleSuccess 写入结果），
+  // 再 nextTick(props.onChange) 把同一个 success 文件再回调一次。旧实现无条件清空，
+  // 把刚写入的部分成功结果（错误明细 + 「勾选覆盖更新」引导）在下一拍抹掉：
+  // 数据已入库、列表已刷新，用户却只看到空白弹窗，无法修正失败行。
+  // 只有"新选择"（status=ready，即用户刚挑了文件、尚未上传）才清上一次结果；
+  // success/fail/uploading 都是同一次上传的生命周期回调，结果归 handleSuccess 管。
+  if (file.status === 'ready') {
+    successCount.value = 0
+    errorList.value = []
+  }
 }
 
 /** 文件删除处理 */
