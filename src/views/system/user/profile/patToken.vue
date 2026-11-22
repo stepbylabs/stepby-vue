@@ -381,9 +381,14 @@ function submitCreate(): void {
     ElMessage.warning(t('pat.form.scopeLoadFailed'))
     return
   }
+  // b259：占闸挪到 validate 之前——连点会创建两个 PAT，第二个密钥只展示一次再也看不到
+  if (creating.value) return
+  creating.value = true
   formRef.value?.validate((valid: boolean) => {
-    if (!valid) return
-    creating.value = true
+    if (!valid) {
+      creating.value = false
+      return
+    }
     createToken({
       name: form.name.trim(),
       scopes: form.scopes,

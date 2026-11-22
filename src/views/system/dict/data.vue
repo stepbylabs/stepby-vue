@@ -488,11 +488,15 @@ function handleUpdate(row?: SysDictData) {
 
 /** 提交按钮 */
 function submitForm() {
-  // b179：占闸在 validate 的异步回调里，回调执行前连点会双投；同步闸必须在 validate 之前
+  // b259：占闸挪到 validate 之前（回调里才置位 = 假闸，连点会双投字典数据）
   if (submitLoading.value) return
+  submitLoading.value = true
   dataRefRef.value?.validate((valid: boolean) => {
+    if (!valid) {
+      submitLoading.value = false
+      return
+    }
     if (valid) {
-      submitLoading.value = true
       if (form.value.dictCode != undefined) {
         updateData(form.value)
           .then(() => {

@@ -108,11 +108,15 @@ const rules = {
 
 /** 提交按钮 */
 function submit() {
-  // b179：占闸在 validate 的异步回调里，回调执行前连点会双投；同步闸必须在 validate 之前
+  // b259：占闸挪到 validate 之前（回调里才置位 = 假闸，连点会双投保存用户信息）
   if (submitLoading.value) return
+  submitLoading.value = true
   userRefRef.value?.validate((valid: boolean) => {
+    if (!valid) {
+      submitLoading.value = false
+      return
+    }
     if (valid) {
-      submitLoading.value = true
       // 归一化手机号（去分隔符）后提交
       const payload: SysUser = {
         ...form.value,

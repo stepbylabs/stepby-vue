@@ -98,11 +98,15 @@ onBeforeUnmount(() => {
 
 /** 提交按钮 */
 function submit() {
-  // b179：占闸在 validate 的异步回调里，回调执行前连点会双投（改密双投会触发两次 token 失效）；同步闸必须在 validate 之前
+  // b259：占闸挪到 validate 之前（回调里才置位 = 假闸，改密双投会触发两次 token 失效）
   if (submitLoading.value) return
+  submitLoading.value = true
   pwdRefRef.value?.validate((valid: boolean) => {
+    if (!valid) {
+      submitLoading.value = false
+      return
+    }
     if (valid) {
-      submitLoading.value = true
       updateUserPwd(user.oldPassword!, user.newPassword!)
         .then(() => {
           // FE-24: 清空表单，避免残留旧密码明文（安全）

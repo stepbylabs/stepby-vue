@@ -355,11 +355,14 @@ function handleSubEdit(row: SysReportSub) {
 }
 
 function submitSubForm() {
-  // b179：占闸在 validate 的异步回调里，回调执行前连点会双投；同步闸必须在 validate 之前
+  // b259：同步闸 + 占闸都在 validate 之前（原占闸在回调里 = 假闸，双击会建两条订阅）
   if (subSubmitLoading.value) return
+  subSubmitLoading.value = true
   subFormRef.value?.validate((valid: boolean) => {
-    if (!valid) return
-    subSubmitLoading.value = true
+    if (!valid) {
+      subSubmitLoading.value = false
+      return
+    }
     const payload: SysReportSub = {
       ...subForm.value,
       pushEmail: subChannels.value.includes('email') ? '1' : '0',

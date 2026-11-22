@@ -190,11 +190,15 @@ const registerRules = computed(() => ({
 }))
 
 function handleRegister(): void {
-  // b179：占闸在 validate 的异步回调里，回调执行前连点会双投（重复注册累加后端限流）；同步闸必须在 validate 之前
+  // b259：占闸挪到 validate 之前（回调里才置位 = 假闸，连点会双投重复注册）
   if (loading.value) return
+  loading.value = true
   registerRefRef.value?.validate((valid: boolean) => {
+    if (!valid) {
+      loading.value = false
+      return
+    }
     if (valid) {
-      loading.value = true
       register(registerForm.value)
         .then(() => {
           // P1 修复：成功路径先复位 loading，再弹窗跳转（避免弹窗/跳转失败时按钮永久 loading）

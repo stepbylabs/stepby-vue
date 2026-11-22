@@ -25,7 +25,13 @@
  *
  * 1. 面：每个 `.vue` 里的 `*.validate((valid` 回调，取其**外层函数体**（`function NAME …`）；
  * 2. 闸名：回调体内 `IDENT.value = true` 的写入（占闸点）派生出闸变量名；
- * 3. 违规 ⇔ 外层函数体在 `validate(` 调用点**之前**没有 `if (IDENT.value) return` 形态的同步闸。
+ * 3. 违规 ⇔ 外层函数体在 `validate(` 调用点**之前**没有 `if (IDENT.value) return` 形态的同步闸，
+ *    **或** `IDENT.value = true` 的占闸不在 validate 之前（b259：两者分家 = 假闸）。
+ *
+ * b259 立的案：b179/b188 只判"有 if 闸"，于是 12 个页面把占闸写在 validate 异步回调内，
+ * `if (loading.value) return` 读到的永远是 false——Element Plus 的 validate 是 async，
+ * 回调在多个 await 之后才跑，点击到回调之间是完整的双投窗口。判据升级为"if 闸 + validate
+ * 前置位"同时成立，置位与判闸结构上不分家。
  *
  * 反脆弱：不硬编码页面清单 / 闸变量名（都由源码派生）；合规形态（占闸本就在 validate 之前、
  * 或已有同步闸）不得判红；`login.vue` 作为正控必须在册且合规。
@@ -90,13 +96,18 @@ export function auditCallbackValidateGates(raw: string, rel: string): SubmitGuar
     const before = script.slice(outer.start, at) // validate 之前的外层函数体
     const body = script.slice(outer.start, outer.end) // 整个函数体
     for (const g of gateNames) {
-      // b188：闸的置位可以在 validate 之前（TreeNodeDialog/CodeTypeDialog 的首行
-      // `submitLoading.value = true`），旧判据只查 after（回调段）⇒ 这类恒绿。改为查整个
-      // 函数体：只要该函数确实占了这个闸就要求同步闸，不关心 =true 在 validate 哪一侧。
+      // b259：旧判据(含 b188 版)只要求"函数体里某处 =true + validate 前有个 if 闸"，
+      // 两者可以分家——12 个页面正是 `if(g.value) return` 在前、真正占闸的 `g.value=true`
+      // 却在 validate 的异步回调里。Element Plus `validate = async cb => validateField(...)`，
+      // 回调在多个 await 后才执行 ⇒ 第一次点击到回调之间 g 一直是 false，第二次点击照样
+      // 穿过 if 闸 ⇒ 双投（重复记录/重复令牌）。正解是**置位与判闸必须在同一同步点之前**：
+      // validate 调用点之前就必须 `g.value = true`，回调内只在 !valid 时复位。
       if (!new RegExp(`\\b${g}\\.value\\s*=\\s*true\\b`).test(body)) continue
-      // 同步闸：`if (g.value) return` —— 只要 validate 之前出现即合规
+      // 同步闸：`if (g.value) return` —— validate 之前出现
       const syncGate = new RegExp(`\\bif\\s*\\(\\s*${g}\\.value\\s*\\)[\\s\\S]{0,24}?\\breturn\\b`).test(before)
-      if (!syncGate) {
+      // b259 新增：置位必须在 validate 之前（同步占闸），不能只在异步回调里
+      const setBefore = new RegExp(`\\b${g}\\.value\\s*=\\s*true\\b`).test(before)
+      if (!syncGate || !setBefore) {
         out.push({ file: rel, fn: outer.name ?? '<anonymous>', gate: g })
       }
     }
@@ -121,17 +132,17 @@ describe('回调式 validate 提交必须有同步防重入闸（b179）', () =>
       }
       </script>
     `
+    // b259：合规形态必须是 if 闸 + validate 前置位（占闸与判闸不分家）
     const good =
       tpl +
       `
       <script setup>
       function submitForm() {
         if (submitLoading.value) return
+        submitLoading.value = true
         formRef.value?.validate((valid: boolean) => {
-          if (valid) {
-            submitLoading.value = true
-            save(form.value)
-          }
+          if (!valid) { submitLoading.value = false; return }
+          save(form.value)
         })
       }
       </script>
@@ -143,12 +154,11 @@ describe('回调式 validate 提交必须有同步防重入闸（b179）', () =>
       <script setup>
       function submitForm() {
         if (submitLoading.value) return
+        submitLoading.value = true
         formRef.value?.validate((valid: boolean) => {
-          if (valid) {
-            submitLoading.value = true
-            revealVisible.value = true
-            save(form.value)
-          }
+          if (!valid) { submitLoading.value = false; return }
+          revealVisible.value = true
+          save(form.value)
         })
       }
       </script>
@@ -200,15 +210,17 @@ describe('回调式 validate 提交必须有同步防重入闸（b179）', () =>
       }
       </script>
     `
-    // async 回调 + 回调前已有同步闸 ⇒ 不得误报（修后形状）
+    // async 回调 + 回调前已有同步闸且已占闸 ⇒ 不得误报（b259 修后形状）
     const goodAsync =
       tpl +
       `
       <script setup>
       function submitForm() {
         if (submitLoading.value) return
+        submitLoading.value = true
         formRef.value?.validate(async (valid: boolean) => {
-          if (valid) { submitLoading.value = true; await save(form.value) }
+          if (!valid) { submitLoading.value = false; return }
+          await save(form.value)
         })
       }
       </script>
@@ -218,6 +230,45 @@ describe('回调式 validate 提交必须有同步防重入闸（b179）', () =>
       'async 回调缺闸必须判红'
     ).toEqual(['submitLoading'])
     expect(auditCallbackValidateGates(goodAsync, '<goodAsync>'), 'async 回调有闸不得误报').toEqual([])
+  })
+
+  it('b259 合成双向：if 闸在前但占闸在回调内 = 假闸必报；置位挪到 validate 前 = 不报', () => {
+    const tpl = '<el-button :loading="submitLoading">提交</el-button>\n'
+    // 12 个页面的真实形状：if 闸在 validate 前，但 =true 在 async 回调里
+    const fake =
+      tpl +
+      `
+      <script setup>
+      function submitForm() {
+        if (submitLoading.value) return
+        formRef.value?.validate((valid: boolean) => {
+          if (valid) {
+            submitLoading.value = true
+            save(form.value)
+          }
+        })
+      }
+      </script>
+    `
+    const fixed =
+      tpl +
+      `
+      <script setup>
+      function submitForm() {
+        if (submitLoading.value) return
+        submitLoading.value = true
+        formRef.value?.validate((valid: boolean) => {
+          if (!valid) { submitLoading.value = false; return }
+          save(form.value)
+        })
+      }
+      </script>
+    `
+    expect(
+      auditCallbackValidateGates(fake, '<fake>').map((f) => f.gate),
+      '占闸在回调内 ⇒ 假闸必报'
+    ).toEqual(['submitLoading'])
+    expect(auditCallbackValidateGates(fixed, '<fixed>'), '置位在 validate 前 ⇒ 不报').toEqual([])
   })
 
   it('真实树：所有回调式 validate 提交都有同步闸', () => {

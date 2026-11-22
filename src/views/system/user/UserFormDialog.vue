@@ -386,11 +386,15 @@ async function cancel(): Promise<void> {
 
 /** 提交按钮 */
 function submitForm() {
-  // b179：占闸在 validate 的异步回调里，回调执行前连点/连按回车会双投；同步闸必须在 validate 之前
+  // b259：占闸挪到 validate 之前（回调里才置位 = 假闸，连点会双投新增用户）
   if (submitLoading.value) return
+  submitLoading.value = true
   userRef.value?.validate((valid: boolean) => {
+    if (!valid) {
+      submitLoading.value = false
+      return
+    }
     if (valid) {
-      submitLoading.value = true
       // 兼职部门：提交前排除与主部门重复项（主部门唯一事实源 = deptId）
       if (form.value.deptIds?.length && form.value.deptId != null) {
         form.value.deptIds = form.value.deptIds.filter((d: number) => d !== form.value.deptId)

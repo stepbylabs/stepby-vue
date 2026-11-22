@@ -526,11 +526,15 @@ const revealVisible = ref(false)
 const revealed = ref<{ clientId: string; clientSecret: string }>({ clientId: '', clientSecret: '' })
 
 function submitForm(): void {
-  // b179：占闸在 validate 的异步回调里，回调执行前连点会双投；同步闸必须在 validate 之前
+  // b259：同步闸 + 占闸都在 validate 之前——Element Plus 的 validate 是 async，
+  // 回调里才置位的话两次点击都会在回调前穿过闸（重复新增客户端）。
   if (submitLoading.value) return
+  submitLoading.value = true
   formRef.value?.validate((valid: boolean) => {
-    if (!valid) return
-    submitLoading.value = true
+    if (!valid) {
+      submitLoading.value = false
+      return
+    }
     if (isEdit.value) {
       updateSsoClient(form.value)
         .then(() => {

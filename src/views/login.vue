@@ -406,16 +406,23 @@ function handleLogin(): void {
   // 回车键在用户名/密码/验证码三处都能触发；成功后跳转前按钮仍可点 ⇒ 必须防重入，
   // 否则一次登录会打出多条 /login（并累加后端失败/限流计数）。
   if (loading.value) return
+  // b259：同步占闸挪到 validate 之前——Element Plus validate 是 async，回调里才置位
+  // 时连续回车/双击会在回调执行前两次穿过闸，打出多条 /login（累积极限计数）。
+  loading.value = true
   loginRefRef.value?.validate((valid: boolean) => {
+    if (!valid) {
+      loading.value = false
+      return
+    }
     if (valid) {
       // 验证码未取到（加载失败 / 尚未成功）时后端必然拒绝：先给可重试的提示，
       // 而不是把一次注定失败的登录请求打出去（还会累加后端失败计数）。
       if (captchaEnabled.value && !loginForm.value.uuid) {
         ElMessage.warning(t('login.captchaLoadFailed'))
         getCode()
+        loading.value = false
         return
       }
-      loading.value = true
       // 勾选了"记住用户名"则在 cookie 中保存用户名（不再保存密码）
       if (loginForm.value.rememberMe) {
         Cookies.set('username', loginForm.value.username, { expires: 30 })

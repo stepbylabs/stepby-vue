@@ -869,16 +869,21 @@ function getMenuAllCheckedKeys(): number[] {
 
 /** 提交按钮 */
 function submitForm() {
-  // b179：占闸在 validate 的异步回调里，回调执行前连点会双投；同步闸必须在 validate 之前
+  // b259：占闸挪到 validate 之前（回调里才置位 = 假闸，连点会双投新增角色）
   if (submitLoading.value) return
+  submitLoading.value = true
   roleRefRef.value?.validate((valid: boolean) => {
+    if (!valid) {
+      submitLoading.value = false
+      return
+    }
     if (valid) {
       // 纵深防御（b133）：即便某个入口在树未就绪时把对话框打开了，也不许把空树写进数据库
       if (!menuTreeLoaded.value) {
         modal.msgError(t('role.tip.treeNotLoaded'))
+        submitLoading.value = false
         return
       }
-      submitLoading.value = true
       if (form.value.roleId != undefined) {
         form.value.menuIds = getMenuAllCheckedKeys()
         updateRole(form.value)
