@@ -223,8 +223,12 @@
     >
       <el-form ref="configRef" :model="form" :rules="rules" label-width="80px">
         <el-form-item :label="t('config.form.configName')" prop="configName">
+          <!-- b284：后端 garde 上限 100，前端此前无 maxlength ⇒ 输入 101 字符提交必 400
+               且错误不点名字段；这里在输入阶段就封顶（与 configValue 的 500 同口径） -->
           <el-input
             v-model.trim="form.configName"
+            :maxlength="100"
+            show-word-limit
             :placeholder="t('config.search.phConfigName')"
             :aria-label="t('config.search.phConfigName')"
           />
@@ -232,6 +236,8 @@
         <el-form-item :label="t('config.form.configKey')" prop="configKey">
           <el-input
             v-model.trim="form.configKey"
+            :maxlength="100"
+            show-word-limit
             :placeholder="t('config.search.phConfigKey')"
             :aria-label="t('config.search.phConfigKey')"
           />
