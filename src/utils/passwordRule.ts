@@ -13,6 +13,16 @@
 import cache from '@/plugins/cache'
 import i18n from '@/i18n'
 import { reportPersistWrite } from '@/utils/persistResult'
+import { FIELD_LIMITS } from '@/utils/fieldLimits'
+
+/**
+ * b275（AJ-1）：密码长度 5..20 的**唯一事实源**是 `FIELD_LIMITS.password`
+ * （由 `fieldLimits.guard.test.ts` L1 钉到后端 garde）。本模块此前把 min 写死为 6，
+ * 与后端 5..20 漂移——5 位合法密码被前端误拦（"前端拦后端放=误导"），且 i18n 文案
+ * 同样写死 6。现四处规则全部从 FIELD_LIMITS 取值，文案改参数化，杜绝再次漂移。
+ */
+const PWD_MIN = FIELD_LIMITS.password.min
+const PWD_MAX = FIELD_LIMITS.password.max
 
 /** 第 1 条：必填。 */
 export interface PwdRequiredRule {
@@ -84,7 +94,12 @@ export function usePasswordRule() {
     const rule = rules[pwdChrType.value] || rules['0']
     return [
       { required: true, message: i18n.global.t('passwordRule.required'), trigger: 'blur' },
-      { min: 6, max: 20, message: i18n.global.t('passwordRule.lengthRange'), trigger: 'blur' },
+      {
+        min: PWD_MIN,
+        max: PWD_MAX,
+        message: i18n.global.t('passwordRule.lengthRange', { min: PWD_MIN, max: PWD_MAX }),
+        trigger: 'blur'
+      },
       { pattern: rule.pattern, message: rule.message, trigger: 'blur' }
     ]
   })
@@ -95,8 +110,8 @@ export function usePasswordRule() {
   const pwdPromptValidator = (value: string): string | true => {
     const rules = getPwdRules()
     const rule = rules['0']
-    if (!value || value.length < 6 || value.length > 20) {
-      return i18n.global.t('passwordRule.lengthRange')
+    if (!value || value.length < PWD_MIN || value.length > PWD_MAX) {
+      return i18n.global.t('passwordRule.lengthRange', { min: PWD_MIN, max: PWD_MAX })
     }
     if (!rule.pattern.test(value)) {
       return rule.message
@@ -109,7 +124,12 @@ export function usePasswordRule() {
     const rule = rules[pwdChrType.value] || rules['0']
     return [
       { required: true, message: i18n.global.t('passwordRule.newRequired'), trigger: 'blur' },
-      { min: 6, max: 20, message: i18n.global.t('passwordRule.newLengthRange'), trigger: 'blur' },
+      {
+        min: PWD_MIN,
+        max: PWD_MAX,
+        message: i18n.global.t('passwordRule.newLengthRange', { min: PWD_MIN, max: PWD_MAX }),
+        trigger: 'blur'
+      },
       { pattern: rule.pattern, message: rule.message, trigger: 'blur' }
     ]
   })
@@ -121,7 +141,12 @@ export function usePasswordRule() {
     const rule = rules['3']
     return [
       { required: true, message: i18n.global.t('passwordRule.pleaseEnter'), trigger: 'blur' },
-      { min: 6, max: 20, message: i18n.global.t('passwordRule.userLengthRange'), trigger: 'blur' },
+      {
+        min: PWD_MIN,
+        max: PWD_MAX,
+        message: i18n.global.t('passwordRule.userLengthRange', { min: PWD_MIN, max: PWD_MAX }),
+        trigger: 'blur'
+      },
       { pattern: rule.pattern, message: rule.message, trigger: 'blur' }
     ]
   })

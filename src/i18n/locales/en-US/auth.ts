@@ -334,11 +334,11 @@ export default {
     lettersAndDigits: 'Password must contain both letters and digits',
     lettersDigitsSpecial: 'Password must contain letters, digits, and special characters (~!＠#$%^&*()-=_+)',
     required: 'Password cannot be empty',
-    lengthRange: 'Password length must be between 6 and 20',
+    lengthRange: 'Password length must be between {min} and {max}',
     newRequired: 'New password cannot be empty',
-    newLengthRange: 'New password length must be between 6 and 20',
+    newLengthRange: 'New password length must be between {min} and {max}',
     pleaseEnter: 'Please enter your password',
-    userLengthRange: 'User password length must be between 6 and 20'
+    userLengthRange: 'User password length must be between {min} and {max}'
   },
   legal: {
     privacy: {

@@ -81,7 +81,15 @@ const AD_HOC_RES: Array<[string, RegExp]> = [
  * 形状锁豁免表。方向：**没有任何"取数竞态"性质的计数器配留下**——
  * 纯本地动画帧序号将来若出现，需要在这里带理由登记，而不是让锁自己放宽。
  */
-const AD_HOC_ALLOW: Array<{ file: string; why: string }> = []
+const AD_HOC_ALLOW: Array<{ file: string; why: string }> = [
+  {
+    // b275 VUE-1：b273 的 454ef30 为修"index key + 中间删除 DOM 态错位"引入的画布边
+    // uiKey 发号器，纯本地渲染 key（组件生命周期内单调），不参与任何请求取数/落地判票，
+    // 与 createLatestGuard 管的"响应乱序覆盖"无关。形状锁按 [Ss]eq 一刀切会误报。
+    file: 'views/flow/designer/index.vue',
+    why: '画布边的本地 uiKey 发号器（b273 DOM 态修复），非请求竞态计数器'
+  }
+]
 
 export interface RuleHit {
   rel: string

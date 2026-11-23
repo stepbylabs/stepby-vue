@@ -327,11 +327,11 @@ export default {
     lettersAndDigits: '密码必须包含字母和数字',
     lettersDigitsSpecial: '密码必须包含字母、数字和特殊字符(~!＠#$%^&*()-=_+)',
     required: '密码不能为空',
-    lengthRange: '密码长度必须介于 6 和 20 之间',
+    lengthRange: '密码长度必须介于 {min} 和 {max} 之间',
     newRequired: '新密码不能为空',
-    newLengthRange: '新密码长度必须介于 6 和 20 之间',
+    newLengthRange: '新密码长度必须介于 {min} 和 {max} 之间',
     pleaseEnter: '请输入密码',
-    userLengthRange: '用户密码长度必须介于 6 和 20 之间'
+    userLengthRange: '用户密码长度必须介于 {min} 和 {max} 之间'
   },
   legal: {
     privacy: {

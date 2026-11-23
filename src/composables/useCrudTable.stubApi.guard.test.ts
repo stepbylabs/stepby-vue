@@ -31,7 +31,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { muteNonCode } from '@/utils/e2eSuiteScanKit'
+import { maskVueForScan, plantInVueScript } from '@/utils/e2eSuiteScanKit'
 
 /** 仓根按本文件位置反推（src/composables 的上两层），与其余守卫同一口径 */
 const VUE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -93,9 +93,11 @@ const NEXT_LINE_STOP_RE = /^\s*(?:[A-Za-z_$][\w$]*\??\s*:|[)}])/
  * 深度为 0 时遇到 `,` 或 `}`/`)` 即收尾，所以 `addDateRange(params, dateRange.value)`
  * 里的逗号不会提前截断，`defaultForm: () => ({})` 也不会被算进上一个槽位。
  */
-function stubHits(text: string): number[] {
+function stubHits(text: string, isVue = false): number[] {
   if (!text.includes('useCrudTable')) return []
-  const masked = muteNonCode(text)
+  // b275 VUE-1：完整 .vue 先剥模板再掩码——模板属性里的反引号插值会让裸 muteNonCode
+  // 从模板脱轨吞掉整个 script（oauth/provider 实证），使真实桩与合成桩同时不可见。
+  const masked = maskVueForScan(text, isVue)
   const slotRe = new RegExp(`(?:${API_SLOTS.join('|')})\\s*:\\s*`, 'g')
   const hits: number[] = []
   for (const m of masked.matchAll(slotRe)) {
@@ -130,7 +132,7 @@ describe('useCrudTable 桩 API 守卫', () => {
   it('① 真实树：调用 useCrudTable 的文件里桩槽位必须为 0 处', () => {
     const report: string[] = []
     for (const f of crudFiles) {
-      for (const line of stubHits(readFileSync(f.abs, 'utf8'))) report.push(`${f.rel}:${line}`)
+      for (const line of stubHits(readFileSync(f.abs, 'utf8'), f.rel.endsWith('.vue'))) report.push(`${f.rel}:${line}`)
     }
     expect(report, `桩 API 回流：\n${report.join('\n')}`).toEqual([])
   })
@@ -217,12 +219,19 @@ describe('useCrudTable 桩 API 守卫', () => {
   })
 
   it('⑤ 差异法活性：每个调用点文件末尾插一条合成违规，命中必须 +1', () => {
-    const synthetic = `\nconst __probe = useCrudTable<Post>({ listApi: listPost, getApi: () => Promise.resolve({}) })\n`
+    const synthetic = `const __probe = useCrudTable<Post>({ listApi: listPost, getApi: () => Promise.resolve({}) })`
     const missed: string[] = []
     for (const f of crudFiles) {
       const text = readFileSync(f.abs, 'utf8')
-      const before = stubHits(text).length
-      const after = stubHits(text + synthetic).length
+      const isVue = f.rel.endsWith('.vue')
+      const before = stubHits(text, isVue).length
+      // b275 VUE-1：合成站点必须插进 <script> 区间——追加到文件末尾（</script> 之后）
+      // 会被 blankOutsideVueScripts 正确剥掉，活性自证恒不成立。
+      const planted = isVue ? plantInVueScript(text, synthetic) : `${text}\n${synthetic}\n`
+      // 纯展示 SFC（无 <script>）没有代码可插桩，活性自证不适用——此时 planted === text，
+      // 直接跳过（其 stubHits 必为 0；强行断言 not.toBe 会把合法空壳误报成扫描器坏）。
+      if (planted === text) continue
+      const after = stubHits(planted, isVue).length
       if (after !== before + 1) missed.push(`${f.rel}: ${before} → ${after}`)
     }
     expect(missed, `插入合成违规后命中数未 +1 的文件：\n${missed.join('\n')}`).toEqual([])

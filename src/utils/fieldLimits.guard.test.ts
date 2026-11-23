@@ -15,6 +15,8 @@
  * - L3 i18n 文案不得再写死长度数字（必须参数化 {min}/{max}）；
  * - L4 认证模块（登录/注册）的 username 规则必须引用 FIELD_LIMITS，不得再写死 max=20
  *   （b228：注册页 rule max=20 / maxlength=30 / 后端 garde 30 三方矛盾，登录页只 required）。
+ * - L6 b275：passwordRule 四条密码规则必须全部从 FIELD_LIMITS.password 取 min/max，
+ *   不得再写死 6/20；auth 两语言的 lengthRange 文案必须参数化 {min}/{max}（AJ-1）。
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -99,5 +101,28 @@ describe('前后端字段长度约束单一事实源（b217 A1）', () => {
     // 同一校验契约的姊妹页 UserFormDialog 也必须仍引用（防止一处被回退而守卫只盯另一处）
     const dialog = readFileSync(resolve(VUE_ROOT, 'src', 'views', 'system', 'user', 'UserFormDialog.vue'), 'utf-8')
     expect(dialog, 'UserFormDialog.vue nickName 规则未引用 FIELD_LIMITS.nickName').toContain('FIELD_LIMITS.nickName')
+  })
+
+  it('L6 b275 AJ-1：passwordRule 四条规则取 FIELD_LIMITS.password，不得写死 6/20', () => {
+    const text = readFileSync(resolve(VUE_ROOT, 'src', 'utils', 'passwordRule.ts'), 'utf-8')
+    expect(text, 'passwordRule.ts 未引入 FIELD_LIMITS 单一事实源').toContain('FIELD_LIMITS')
+    // 四条规则统一从 PWD_MIN/PWD_MAX（源自 FIELD_LIMITS.password）取值——
+    // 用"min: <数字>" / "< 数字 ||" 的写死形态作反例，任何一条回退都能抓到。
+    expect(text, 'passwordRule.ts 仍有写死的 min: 6').not.toMatch(/\bmin:\s*6\b/)
+    expect(text, 'passwordRule.ts 仍有写死的 max: 20').not.toMatch(/\bmax:\s*20\b/)
+    expect(text, 'pwdPromptValidator 仍写死长度 6/20').not.toMatch(/length\s*[<>]=?\s*6|length\s*[<>]=?\s*20/)
+    // 至少存在对 FIELD_LIMITS.password 的引用（期望恰为 min/max 两处取值）
+    expect(text.match(/FIELD_LIMITS\.password\.(min|max)/g)?.length ?? 0).toBeGreaterThanOrEqual(2)
+  })
+
+  it('L6 b275 AJ-1：两语言 auth 文案参数化 {min}/{max}，不含写死 6/20', () => {
+    for (const loc of ['zh-CN', 'en-US']) {
+      const text = readFileSync(resolve(VUE_ROOT, 'src', 'i18n', 'locales', loc, 'auth.ts'), 'utf-8')
+      for (const key of ['lengthRange:', 'newLengthRange:', 'userLengthRange:']) {
+        const line = text.split('\n').find((l) => l.includes(key)) || ''
+        expect(line, `${loc} ${key} 未参数化`).toMatch(/\{min\}.*\{max\}/)
+        expect(line, `${loc} ${key} 仍写死长度数字`).not.toMatch(/\b6\b|\b20\b/)
+      }
+    }
   })
 })

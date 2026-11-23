@@ -22,7 +22,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { muteNonCode } from '@/utils/e2eSuiteScanKit'
+import { maskVueForScan, muteNonCode, plantInVueScript } from '@/utils/e2eSuiteScanKit'
 import { SERVER_MAX_PAGE_SIZE } from '@/utils/paging'
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -90,7 +90,11 @@ export function findUnanchoredTruncations(masked: string): { line: number; snipp
 }
 
 const FILES = collectSourceFiles(SRC)
-const SOURCES = FILES.map((abs) => ({ rel: rel(abs), masked: muteNonCode(readFileSync(abs, 'utf8')) }))
+// b275 VUE-1：完整 .vue 先剥模板再掩码，避免模板反引号插值让掩码器脱轨吞掉 script
+const SOURCES = FILES.map((abs) => ({
+  rel: rel(abs),
+  masked: maskVueForScan(readFileSync(abs, 'utf8'), abs.endsWith('.vue'))
+}))
 
 /** 站点接线表：每个候选源必须经共用实现，并保留失败/截断的可见出口 */
 type Needle = string | { needle: string; atLeast: number }
@@ -219,18 +223,27 @@ describe('候选源分页口径守卫（b134）', () => {
     expect(onceMiss[0]).toContain('至少 2 处，实际 1')
   })
 
-  it('差异法活性：每一份被扫文件末尾插入三条合成违规都必须被抓到', () => {
+  it('差异法活性：每一份被扫文件插入三条合成违规都必须被抓到', () => {
     const synthetic =
-      '\nconst __probe = { pageSize: 500 }\nconst __probe2 = rows.length >= 100\nconst __probe3 = demoTruncated.value = rows.length >= 100\n'
+      'const __probe = { pageSize: 500 }\nconst __probe2 = rows.length >= 100\nconst __probe3 = demoTruncated.value = rows.length >= 100'
     let caught = 0
+    let applicable = 0
     for (const f of SOURCES) {
-      const mutated = muteNonCode(readFileSync(join(VUE_ROOT, f.rel), 'utf8') + synthetic)
+      const text = readFileSync(join(VUE_ROOT, f.rel), 'utf8')
+      // b275 VUE-1：.vue 合成站点必须插进 <script> 区间，否则追加到文件末尾落在
+      // </script> 外被剥掉，活性自证恒不成立（oauth/provider 实证）。
+      const planted = f.rel.endsWith('.vue') ? plantInVueScript(text, synthetic) : `${text}\n${synthetic}\n`
+      // 纯展示 SFC（无 script 块）无可插桩处，活性自证不适用——不计入分母
+      if (planted === text) continue
+      applicable++
+      const mutated = maskVueForScan(planted, f.rel.endsWith('.vue'))
       const ok =
         findOversizedPageSizes(mutated).length >= 1 &&
         findRequestValueThresholds(mutated).length >= 1 &&
         findUnanchoredTruncations(mutated).length >= 1
       if (ok) caught++
     }
-    expect(caught).toBe(SOURCES.length)
+    expect(applicable, '必须有可插桩的文件，否则活性自证是空跑').toBeGreaterThan(0)
+    expect(caught).toBe(applicable)
   })
 })

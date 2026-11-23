@@ -28,6 +28,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { functionBody, maskVueScript, maskVueSource, templateRegion } from './listPageSurface'
+import { blankOutsideVueScripts, plantInVueScript } from '@/utils/e2eSuiteScanKit'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SRC = path.resolve(HERE, '..')
@@ -312,7 +313,12 @@ export function failureIsGatedByCallers(masked: string, fn: string, body: string
 
 /** R1：catch 里清空授权族数据却没有标记未就绪，也没有把失败交给被闸住的调用方 ⇒ 违规 */
 export function auditCatchClears(rel: string, code: string): string[] {
-  const masked = maskComments(code)
+  // b275 VUE-1：完整 .vue 先剥模板再掩码——模板属性里的反引号插值会让 maskComments
+  // 从模板脱轨吞掉整个 script（oauth/provider 实证），使真实违规与合成违规同时不可见。
+  // 必须同时含 `</script>` 才剥：R1 合成用例传的是纯代码片段、rel 也叫 synthetic.vue，
+  // 但没有脚本块，剥模板会把它整段置空。
+  const fullSfc = rel.endsWith('.vue') && code.includes('</script>')
+  const masked = maskComments(fullSfc ? blankOutsideVueScripts(code) : code)
   const out: string[] = []
   for (const { body, index } of extractCatchBodies(masked)) {
     const line = masked.slice(0, index).split('\n').length
@@ -468,7 +474,15 @@ describe('读失败不得被当成空数据写回去（b133）', () => {
       const before = auditCatchClears(f.rel, f.code).length
       // 第三条专门落在 b157 新加进 AUTH_DATA 的名字上：放宽若只写进文档而判据不生效，
       // 这一支不会红——活性必须由"插入即被抓"给，而不是由我说了这句给。
-      const mutated = `${f.code}\nmenuTreemenu().catch(() => { menuOptions.value = [] })\ntry { await x() } catch { deptOptions.value = [] }\ngetFieldHidden(k).catch(() => { fieldHidden.value = [] })\n`
+      const probes =
+        'menuTreemenu().catch(() => { menuOptions.value = [] })\n' +
+        'try { await x() } catch { deptOptions.value = [] }\n' +
+        'getFieldHidden(k).catch(() => { fieldHidden.value = [] })'
+      // b275 VUE-1：.vue 合成站点必须插进 <script> 区间，追加到文件末尾（</script> 后）
+      // 会被掩码器当模板外区吞掉，活性自证恒不成立（oauth/provider 实证）。
+      const mutated = f.rel.endsWith('.vue') ? plantInVueScript(f.code, probes) : `${f.code}\n${probes}\n`
+      // 纯展示 SFC（无 script 块）无可插桩处，活性自证不适用——跳过
+      if (mutated === f.code) continue
       expect(auditCatchClears(f.rel, mutated).length, `${f.rel} 的合成违规没有被抓到`).toBe(before + 3)
     }
   })

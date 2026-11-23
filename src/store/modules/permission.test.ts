@@ -6,19 +6,23 @@ const h = vi.hoisted(() => {
   const ParentView = { name: 'ParentView' }
   const InnerLink = { name: 'InnerLink' }
 
-  const constantRoutes = [
-    { path: '/login', name: 'Login' },
-    { path: '', name: 'Root' }
+  // b275 AG-1：改用与真实 router/index.ts 一致的形状——constantRoutes 顶层无 name，
+  // extraConstantRoutes 的 `Index` 挂在 children 子路由上。旧 mock 把 name 放顶层，
+  // 使 resetRoutes 的"顶层 name 集合"假绿；真实形状下那个实现会误删 Index。
+  const constantRoutes = [{ path: '/login' }, { path: '' }]
+  const extraConstantRoutes = [
+    { path: '/index', children: [{ path: '', name: 'Index' }] },
+    { path: '/user/profile/:activeTab?', children: [{ path: '', name: 'Profile' }] }
   ]
-  const extraConstantRoutes = [{ path: '/index', name: 'Index' }]
   const dynamicRoutes: Record<string, unknown>[] = []
 
   const router = {
     addRoute: vi.fn(),
     removeRoute: vi.fn(),
+    // 真实 router.getRoutes() 是扁平记录：嵌套子路由（Index/Profile）作为独立具名记录出现
     getRoutes: vi.fn(() => [
-      { name: 'Login' },
       { name: 'Index' },
+      { name: 'Profile' },
       { name: 'DynamicOne' },
       { name: 'DynamicTwo' },
       { path: '/no-name' }
@@ -57,7 +61,7 @@ vi.mock('@/i18n', () => ({ default: h.i18n }))
 vi.mock('@/utils/errorHub', () => ({ errorHub: h.errorHub }))
 vi.mock('element-plus', () => ({ default: {}, ElMessage: { warning: vi.fn() } }))
 
-import usePermissionStore, { filterDynamicRoutes, loadView, withKeepAliveName } from './permission'
+import usePermissionStore, { collectRouteNames, filterDynamicRoutes, loadView, withKeepAliveName } from './permission'
 import type { AppRouteRecord } from '@/types'
 
 describe('store/modules/permission', () => {
@@ -151,11 +155,37 @@ describe('store/modules/permission', () => {
       // dynamic names removed, constant names kept
       expect(h.router.removeRoute).toHaveBeenCalledWith('DynamicOne')
       expect(h.router.removeRoute).toHaveBeenCalledWith('DynamicTwo')
-      expect(h.router.removeRoute).not.toHaveBeenCalledWith('Login')
+      // b275 AG-1：Index/Profile 是嵌套子路由的 name（真实形状），必须被保留。
+      // 旧实现只 map 顶层 name ⇒ 集合空 ⇒ 这两条被误删；此断言在旧实现下必红。
       expect(h.router.removeRoute).not.toHaveBeenCalledWith('Index')
+      expect(h.router.removeRoute).not.toHaveBeenCalledWith('Profile')
       expect(store.routes).toEqual([])
       expect(store.sidebarRouters).toEqual([])
       expect(store.topbarRouters).toEqual([])
+    })
+  })
+
+  describe('collectRouteNames（b275 AG-1）', () => {
+    it('递归收集顶层与任意深度子路由的 name（嵌套具名不可漏）', () => {
+      const names = collectRouteNames([
+        { path: '/a' },
+        { path: '/index', children: [{ path: '', name: 'Index' }] },
+        {
+          path: '/deep',
+          name: 'Deep',
+          children: [{ path: 'x', name: 'X', children: [{ path: 'y', name: 'YY' }] }]
+        }
+      ] as never)
+      expect([...names].sort()).toEqual(['Deep', 'Index', 'X', 'YY'])
+    })
+
+    it('忽略空 name / symbol name，且无 name 的路由不产生条目', () => {
+      const names = collectRouteNames([
+        { path: '/a', name: '' },
+        { path: '/b' },
+        { path: '/c', children: [{ path: '', name: '' }] }
+      ] as never)
+      expect(names.size).toBe(0)
     })
   })
 

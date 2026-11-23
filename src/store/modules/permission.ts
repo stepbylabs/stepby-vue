@@ -31,6 +31,26 @@ function hasRoleOr(roles: string[], userRoles: string[]): boolean {
   return roles.some((r) => userRoles.some((ur: string) => ur === SUPER_ADMIN_ROLE || ur === r))
 }
 
+/**
+ * b275 AG-1：递归收集路由树**所有层级**的具名记录（顶层 + children 任意深度）。
+ *
+ * `router.getRoutes()` 返回的是扁平化的**匹配记录**——嵌套子路由会作为独立记录出现，
+ * 其 `name` 是子路由上声明的名字。`extraConstantRoutes` 的 `Index`/`Profile` 正是这种
+ * 子路由具名（router/index.ts:146/159），顶层路由无 name。因此守卫只能对"全树所有
+ * name"取并集，不能只看顶层；否则扁平记录里的具名子路由会被 `resetRoutes` 误删。
+ */
+export function collectRouteNames(routes: AppRouteRecord[]): Set<string> {
+  const names = new Set<string>()
+  const walk = (list: AppRouteRecord[]) => {
+    for (const route of list) {
+      if (typeof route.name === 'string' && route.name.length > 0) names.add(route.name)
+      if (route.children?.length) walk(route.children)
+    }
+  }
+  walk(routes)
+  return names
+}
+
 // 匹配views里面所有的.vue文件
 const modules = import.meta.glob('./../../views/**/*.vue')
 
@@ -105,13 +125,12 @@ const usePermissionStore = defineStore('permission', {
     // 重置路由：移除所有动态添加的路由，只保留常量路由（P0-60）
     // 在登出或权限变更时调用，防止旧权限的路由残留导致权限泄漏
     resetRoutes() {
-      // constantRouteNames 包含 constantRoutes + extraConstantRoutes 的 name，
-      // 确保动态注册的常量路由（/index、/user/profile 等）不会被误清除
-      const constantRouteNames = new Set(
-        [...constantRoutes, ...extraConstantRoutes]
-          .map((r) => (r as { name?: string | symbol }).name)
-          .filter((n): n is string => typeof n === 'string' && n.length > 0)
-      )
+      // b275 AG-1：`Index` / `Profile` 的 name 挂在 extraConstantRoutes 的**子路由**
+      // 上（router/index.ts:146/159），顶层路由本身无 name。此前只 map 顶层 name ⇒
+      // 集合为空 ⇒ getRouters 抖动失败时 resetRoutes 把这两个具名路由删掉且不再重注册，
+      // 首页/个人中心塌成空 Layout（用户不可自修，须整页刷新）。改为递归收集所有层级的
+      // name，保证嵌套子路由的具名记录同样受保护。
+      const constantRouteNames = collectRouteNames([...constantRoutes, ...extraConstantRoutes])
       router.getRoutes().forEach((route) => {
         if (route.name && typeof route.name === 'string' && !constantRouteNames.has(route.name)) {
           router.removeRoute(route.name)

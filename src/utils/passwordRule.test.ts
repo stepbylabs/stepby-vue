@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PwdCharSetRule, PwdFormRules, PwdLengthRule, PwdRequiredRule } from './passwordRule'
+import { FIELD_LIMITS } from '@/utils/fieldLimits'
 
 // Mock @/i18n：passwordRule 内部 t() 直接取 i18n.global.t
 const { t } = vi.hoisted(() => ({
@@ -55,7 +56,12 @@ describe('utils/passwordRule 密码强度规则', () => {
       const rules = mod.usePasswordRule().pwdValidator.value
       expect(rules).toHaveLength(3)
       expect(rules[0]).toMatchObject({ required: true, message: 'T:passwordRule.required', trigger: 'blur' })
-      expect(rules[1]).toMatchObject({ min: 6, max: 20, message: 'T:passwordRule.lengthRange', trigger: 'blur' })
+      expect(rules[1]).toMatchObject({
+        min: FIELD_LIMITS.password.min,
+        max: FIELD_LIMITS.password.max,
+        message: 'T:passwordRule.lengthRange',
+        trigger: 'blur'
+      })
       expect(rules[2].message).toBe('T:passwordRule.illegalChars')
     })
 
@@ -107,11 +113,13 @@ describe('utils/passwordRule 密码强度规则', () => {
   })
 
   describe('pwdPromptValidator（prompt 弹窗校验函数）', () => {
-    it('空值或长度不在 6-20 → 长度提示', () => {
+    it(`空值或长度不在 ${FIELD_LIMITS.password.min}-${FIELD_LIMITS.password.max} → 长度提示`, () => {
       const fn = mod.usePasswordRule().pwdPromptValidator
+      const min = FIELD_LIMITS.password.min
+      const max = FIELD_LIMITS.password.max
       expect(fn('')).toBe('T:passwordRule.lengthRange')
-      expect(fn('12345')).toBe('T:passwordRule.lengthRange')
-      expect(fn('a'.repeat(21))).toBe('T:passwordRule.lengthRange')
+      expect(fn('a'.repeat(min - 1))).toBe('T:passwordRule.lengthRange')
+      expect(fn('a'.repeat(max + 1))).toBe('T:passwordRule.lengthRange')
     })
 
     it('包含非法字符（chrtype=0 规则）→ 非法字符提示', () => {
@@ -123,6 +131,13 @@ describe('utils/passwordRule 密码强度规则', () => {
     it('合法密码 → 返回 true（通过；EP 契约要求 boolean）', () => {
       const fn = mod.usePasswordRule().pwdPromptValidator
       expect(fn('abc123')).toBe(true)
+    })
+
+    it('b275 AJ-1：恰好 min 位的合法密码必须放行（后端 garde 5..20 接受；写死 6 会误拦）', () => {
+      const fn = mod.usePasswordRule().pwdPromptValidator
+      // 用 FIELD_LIMITS 推导而非写死 'abc12'：后端 min 调整为 7 时本用例自动跟随，
+      // 若 passwordRule 仍写死 6 则 min-1/max 边界断言与这里同时红（可证伪）。
+      expect(fn('a'.repeat(FIELD_LIMITS.password.min))).toBe(true)
     })
 
     it('固定使用 rules[0]，不随 pwdChrType 变化', () => {
@@ -138,7 +153,12 @@ describe('utils/passwordRule 密码强度规则', () => {
       mod.setPwdChrType('3')
       const rules = mod.usePasswordRule().infoPwdValidator.value
       expect(rules[0]).toMatchObject({ required: true, message: 'T:passwordRule.newRequired', trigger: 'blur' })
-      expect(rules[1]).toMatchObject({ min: 6, max: 20, message: 'T:passwordRule.newLengthRange', trigger: 'blur' })
+      expect(rules[1]).toMatchObject({
+        min: FIELD_LIMITS.password.min,
+        max: FIELD_LIMITS.password.max,
+        message: 'T:passwordRule.newLengthRange',
+        trigger: 'blur'
+      })
       expect(rules[2].pattern.test('abc123')).toBe(true)
       expect(rules[2].pattern.test('abcdef')).toBe(false)
     })
@@ -149,7 +169,12 @@ describe('utils/passwordRule 密码强度规则', () => {
       mod.setPwdChrType('0')
       const rules = mod.usePasswordRule().registerPwdValidator.value
       expect(rules[0]).toMatchObject({ required: true, message: 'T:passwordRule.pleaseEnter', trigger: 'blur' })
-      expect(rules[1]).toMatchObject({ min: 6, max: 20, message: 'T:passwordRule.userLengthRange', trigger: 'blur' })
+      expect(rules[1]).toMatchObject({
+        min: FIELD_LIMITS.password.min,
+        max: FIELD_LIMITS.password.max,
+        message: 'T:passwordRule.userLengthRange',
+        trigger: 'blur'
+      })
       // P1 修复语义：纯数字/纯字母的弱密码不允许注册
       expect(rules[2].pattern.test('123456')).toBe(false)
       expect(rules[2].pattern.test('abcdef')).toBe(false)

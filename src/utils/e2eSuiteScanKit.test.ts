@@ -39,6 +39,7 @@ import {
   blankOutsideVueScripts,
   collectByExt,
   lineNumberAt,
+  maskVueForScan,
   muteComments,
   muteNonCode,
   namedFunctionRanges,
@@ -164,6 +165,30 @@ describe('e2eSuiteScanKit：SFC 区间采集', () => {
     expect(plantInVueScript(one, 'const z = 9')).toBe(
       '<template><p>a</p></template>\n<script setup lang="ts">\nconst z = 9\nconst b = 1\n</script>\n'
     )
+  })
+
+  it('b275 VUE-1：maskVueForScan 剥掉含反引号插值属性的模板，脚本里的违规不再被吞', () => {
+    // 真树形状还原：模板属性里的 `${}` 反引号会让裸 muteNonCode 从模板一路脱轨，
+    // 把后面 script 里的 getApi 桩整段吞掉（oauth/provider/index.vue 实证）。
+    const sfc =
+      '<template>\n  <el-input :aria-label="`${row.name} ${t(\'x\')}`" />\n</template>\n' +
+      '<script setup lang="ts">\nconst probe = useCrudTable({ getApi: () => Promise.resolve({}) })\n</script>\n'
+    const masked = maskVueForScan(sfc, true)
+    expect(masked, '剥模板后脚本里的桩必须可见').toContain('Promise.resolve')
+    expect(masked.length, '掩码必须等长，行号才可信').toBe(sfc.length)
+    // 真树回归由 stubApi/loadBeforeWrite 两把守卫的活性测试钉住（oauth/provider 那个
+    // 真实文件的反引号模板就是触发体）——这里只证明本工具对 SFC 的正向行为。
+  })
+
+  it('b275 VUE-1：maskVueForScan 对纯代码片段与 .ts 不剥模板（守③合成用例不塌）', () => {
+    const snippet = 'useCrudTable({ getApi: () => Promise.resolve({}) })'
+    expect(maskVueForScan(snippet, false)).toBe(muteNonCode(snippet))
+    expect(maskVueForScan(snippet, false)).toContain('Promise.resolve')
+    // 即便 .ts 文本里有成对 <script>…</script> 文档示例，isVue=false 也不得剥模板
+    // （listPageSurface.ts 实证：靠文本猜 SFC 会把整份 .ts 置空、吞掉合成探针）
+    const tsWithDocExample = '/** 示例：<script>const a = 1</script> */\n' + snippet
+    expect(maskVueForScan(tsWithDocExample, false)).toBe(muteNonCode(tsWithDocExample))
+    expect(maskVueForScan(tsWithDocExample, false)).toContain('Promise.resolve')
   })
 
   it('模板视图：HTML 注释与 JS 注释都不进面，属性值照旧读得到（App.vue 真载体）', () => {

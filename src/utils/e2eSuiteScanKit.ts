@@ -479,6 +479,31 @@ export function blankOutsideVueScripts(src: string): string {
 }
 
 /**
+ * b275 VUE-1：对"可能是完整 `.vue`、也可能是纯代码片段"的输入做统一掩码。
+ *
+ * 为什么要这一层：`muteNonCode` 是 JS 状态机，直接喂完整 `.vue` 时，模板属性里的
+ * JS 反引号（`:aria-label="`${x} ${t('k')}`"`）会被当成外层模板字符串起始，状态机
+ * 从模板一路脱轨、把后面的 `<script>` 整段吞掉——于是"脚本里的真实违规"和"插进
+ * 脚本的合成分规"同时不可见（oauth/provider/index.vue 实证：plain 掩码下
+ * `__probe` 消失，先剥模板后可见）。正确顺序是先 `blankOutsideVueScripts` 只留
+ * 脚本区、再 `muteNonCode`，模板根本不进状态机就不会脱轨。
+ *
+ * 仅当输入含 `<script` 时剥模板：纯代码片段（各守卫的③合成用例）与 `.ts` 文件
+ * 没有模板区，原样交给 `muteNonCode`，否则 `blankOutsideVueScripts` 会把整段置空。
+ * 两个底层函数都保等长 ⇒ 本函数也保等长，行号仍可信。
+ */
+export function maskVueForScan(
+  src: string,
+  isVue: boolean,
+  opts: { keepStrings?: boolean; keepRegex?: boolean } = {}
+): string {
+  // 是否剥模板必须由**调用方按扩展名**给出，不能靠正则在文本里猜：.ts 文件的文档注释里
+  // 也会有成对的 `<script>…</script>` 示例（listPageSurface.ts 实证），靠文本匹配会把
+  // 整份 .ts 误当 SFC、把脚本外内容（含合成探针）剥掉。文件类型调用方是已知的。
+  return muteNonCode(isVue ? blankOutsideVueScripts(src) : src, opts)
+}
+
+/**
  * 函数体区间（**TS 感知**：返回类型注解、泛型形参、默认参数里的对象字面量都会把
  * "声明后第一个花括号"带偏）。
  *
