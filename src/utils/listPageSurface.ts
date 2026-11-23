@@ -40,16 +40,37 @@ export function maskVueSource(raw: string): string {
   return muteNonCode(blankHtmlComments(raw), { keepStrings: true, keepRegex: true })
 }
 
-/** 只看脚本块的代码掩码（字符串与注释都置空）：用于函数体定界，`${}` / 引号里的花括号不得干扰配对 */
+/**
+ * 只看脚本块的代码掩码（字符串与注释都置空）：用于函数体定界，`${}` / 引号里的花括号不得干扰配对。
+ *
+ * b277 AG-1：旧实现用 `search`/`indexOf` 只取**第一个** `<script>` 块，双块 SFC（真实载体
+ * `views/report/components/ChartCard.vue` 就有 `<script setup>` + 常规 `<script>` 两块）的第二块
+ * 整块不在面上——7 个消费守卫（latestRequest / listEmptyLoadError / loadBeforeWrite /
+ * sortWiring / dataRulePayload 等）对那里的取数/写入/标志一无所知。对照 `blankOutsideVueScripts`
+ * 早已用 `/g` 覆盖全块，`busyGateOrder`/`listEmptyLoadError` 甚至专门注释"只截第一块、面不得缩小"
+ * 并各自绕开——共享工具的洞被多个守卫分别补丁。这里收敛为一次性修工具本体：
+ * 与 `blankOutsideVueScripts` 同一块派生正则、同一长度不变式（非块区等长置空，行号仍对得上原文），
+ * 每块体单独 `muteNonCode`（块间空腔不会让一块的未闭合字符串吞掉另一块）。
+ */
 export function maskVueScript(raw: string): string {
-  const start = raw.search(/<script\b[^>]*>/)
-  if (start < 0) return ''
-  const open = raw.indexOf('>', start) + 1
-  const close = raw.indexOf('</script>', open)
-  if (close < 0) return ''
-  const body = raw.slice(open, close)
-  const padded = raw.slice(0, open).replace(/[^\n]/g, ' ') + body + raw.slice(close).replace(/[^\n]/g, ' ')
-  return muteNonCode(padded)
+  const spans: Array<[number, number]> = []
+  const re = /<script\b[^>]*>([\s\S]*?)<\/script>/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(raw))) {
+    const open = m.index + m[0].indexOf('>') + 1
+    const close = m.index + m[0].length - '</script>'.length
+    spans.push([open, close])
+  }
+  if (spans.length === 0) return ''
+  let out = ''
+  let cursor = 0
+  for (const [open, close] of spans) {
+    out += raw.slice(cursor, open).replace(/[^\n]/g, ' ')
+    out += muteNonCode(raw.slice(open, close))
+    cursor = close
+  }
+  out += raw.slice(cursor).replace(/[^\n]/g, ' ')
+  return out
 }
 
 export function declaresGetList(masked: string): boolean {

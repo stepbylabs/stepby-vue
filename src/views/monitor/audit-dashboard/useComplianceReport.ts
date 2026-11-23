@@ -184,6 +184,11 @@ export function useComplianceReport(options: UseComplianceReportOptions) {
 
   /** 导出审计合规报告 PDF */
   async function handleExportPdf() {
+    // b277 AE-A1：同步重入闸——与 useExport::handleExport / confirmReentrancy 同族。
+    // `:loading="exporting"` 只改渲染反馈，处理器是 async 函数，第一次点击 `exporting=true`
+    // 要等下一次渲染才可见；同一 tick 的连点/程序化二次触发会并发跑两份报表 + 两份 PDF。
+    // 必须在任何 await 之前同步早退，复位由 finally 统一负责。
+    if (exporting.value) return
     exporting.value = true
     try {
       const res = await getComplianceReport(days.value)

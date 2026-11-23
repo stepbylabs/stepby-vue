@@ -27,7 +27,11 @@ const CASES: GateCase[] = [
   { rel: 'src/views/system/webHook/index.vue', fn: 'doTest', gate: 'testLoading' },
   { rel: 'src/views/system/webHook/index.vue', fn: 'handleTestSendByEvent', gate: 'testSendLoadingId' },
   { rel: 'src/views/system/message/channel/index.vue', fn: 'runTest', gate: 'testLoading' },
-  { rel: 'src/views/sso/consent.vue', fn: 'submit', gate: 'submitting' }
+  { rel: 'src/views/sso/consent.vue', fn: 'submit', gate: 'submitting' },
+  // b277 AE-A1：导出 PDF 同族漏网——`:loading` 只是渲染反馈，async 处理器同一 tick 的
+  // 连点/程序化二次触发会并发跑两份报表。此前 CASES 硬编码只列 4 个出站处理器，
+  // 这一处不在清单 ⇒ 守卫对它完全失明（硬编码清单采集面盲区，b246 同族）。
+  { rel: 'src/views/monitor/audit-dashboard/useComplianceReport.ts', fn: 'handleExportPdf', gate: 'exporting' }
 ]
 
 /**

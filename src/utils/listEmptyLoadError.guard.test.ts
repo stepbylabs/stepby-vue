@@ -403,9 +403,9 @@ describe('静态守卫：useCrudTable 页面的 #empty 槽必须消费 loadError
   it('⑧ 合成双向：缺失败出口必须被抓；ListEmpty / alert / 别名 / 无取数 / 组合子不得误报', () => {
     const page = (body: string) => `<template><el-table :data="rows">${body}</el-table></template>`
     const emptySlot = `<template #empty><el-empty :description="t('common.empty')" /></template>`
-    // 夹具必须是**单个 `<script setup>` 块**：真实 SFC 只有一个脚本块，而 `maskVueScript`
-    // 只取第一个块——把 import 单列一块会让判据读不到逻辑（前言 ㉓：夹具的形状必须等于
-    // 生产码真实产出的形状，否则判据测的是自己的解析器）
+    // 夹具形状贴合生产码：单 `<script setup>` 块（多数页）。b277 AG-1 起 maskVueScript
+    // 已覆盖全部 script 块（真实载体 ChartCard.vue 就是 setup + 常规两块），下面 ⑨ 的双块
+    // 夹具钉住这一点——旧实现只取第一块，第二块的 getList 整块不可见（判据测自己的解析器）。
     const script = (body: string) =>
       `<script setup>import { listApi } from '@/api/system/demo'\nconst rows = ref([])\n${body}</script>`
 
@@ -549,6 +549,32 @@ async function handleSubmit() {
 const c = useCrudTable<Row>({ listApi })
 async function getList() { const res = await listApi(); c.rows.value = res.rows }</script>`
     expect(handwrittenListViolation(crudPage), '组合子页面不得被本腿重复判红').toBe(false)
+  })
+
+  it('⑧b b277 AG-1 双块 SFC：第二块的取数/失败标志必须进面（旧实现只取第一块会漏判）', () => {
+    const twoBlockPage = `<template><el-table :data="rows"><template #empty><el-empty :description="t('common.empty')" /></template></el-table></template>
+<script setup lang="ts">import { listApi } from '@/api/system/demo'\nconst rows = ref([])</script>
+<script lang="ts">export default { name: 'TwoBlock' }
+async function getList() { const res = await listApi(); rows.value = res.rows }</script>`
+    // 反证：判据确实进面（否则"抓到"是空跑）——第二块的 getList 必须被 maskVueScript 看见
+    expect(declaresGetList(maskVueScript(twoBlockPage)), '第二块的 getList 必须在脚本面内').toBe(true)
+    expect(handwrittenListViolation(twoBlockPage), '双块 SFC 第二块的无失败出口取数页必须被抓').toBe(true)
+
+    // 正控：把失败出口接到模板（失败标志写在第二块）后不得误报
+    const twoBlockWired = twoBlockPage
+      .replace(
+        '<el-table',
+        '<el-alert v-if="loadError" type="error" :title="t(\'common.loadFailed\')" show-icon />\n  <el-table'
+      )
+      .replace(
+        "export default { name: 'TwoBlock' }",
+        "export default { name: 'TwoBlock' }\nconst loadError = ref(false)"
+      )
+      .replace(
+        'async function getList() { const res = await listApi(); rows.value = res.rows }',
+        'async function getList() { try { const res = await listApi(); rows.value = res.rows; loadError.value = false } catch { loadError.value = true } }'
+      )
+    expect(handwrittenListViolation(twoBlockWired), '双块 SFC 第二块的失败标志正常接线不得误报').toBe(false)
   })
 
   it('⑨ 失败标志提取自证：catch 语句块与 .catch( 回调两条形状都要认，且不误收非失败路径', () => {
