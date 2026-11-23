@@ -172,9 +172,9 @@
               :sort-orders="['descending', 'ascending']"
             >
               <template #default="scope">
-                <el-link type="primary" underline="never" @click="handleViewData(scope.row)">
+                <el-button link type="primary" @click="handleViewData(scope.row)">
                   {{ scope.row.userName }}
-                </el-link>
+                </el-button>
               </template>
             </el-table-column>
             <el-table-column

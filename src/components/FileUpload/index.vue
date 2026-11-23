@@ -43,9 +43,9 @@
           <span class="el-icon-document">{{ getFileName(file.name) }}</span>
         </el-link>
         <div class="ele-upload-list__item-content-action">
-          <el-link underline="never" @click="handleDelete(index)" type="danger" v-if="!disabled">
+          <el-button link @click="handleDelete(index)" type="danger" v-if="!disabled">
             &nbsp;{{ t('fileUpload.delete') }}
-          </el-link>
+          </el-button>
         </div>
       </li>
     </transition-group>

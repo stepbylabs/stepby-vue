@@ -94,9 +94,9 @@
       <el-table-column :label="t('job.column.id')" width="100" align="center" prop="jobId" />
       <el-table-column :label="t('job.column.name')" align="center" show-overflow-tooltip min-width="140">
         <template #default="scope">
-          <el-link type="primary" underline="never" @click="handleView(scope.row)">
+          <el-button link type="primary" @click="handleView(scope.row)">
             {{ scope.row.jobName }}
-          </el-link>
+          </el-button>
         </template>
       </el-table-column>
       <el-table-column :label="t('job.column.group')" align="center" prop="jobGroup">

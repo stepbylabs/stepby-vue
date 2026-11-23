@@ -34,15 +34,15 @@
             </el-checkbox>
           </div>
           <span>{{ t('excelImport.tip') }}</span>
-          <el-link
+          <el-button
+            link
             v-if="templateUrl"
             type="primary"
-            underline="never"
             class="text-xs align-baseline"
             @click="handleDownloadTemplate"
           >
             {{ t('excelImport.downloadTemplate') }}
-          </el-link>
+          </el-button>
         </div>
       </template>
     </el-upload>

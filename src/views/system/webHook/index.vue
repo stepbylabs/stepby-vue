@@ -122,9 +122,9 @@
       <el-table-column :label="t('webHook.column.id')" align="center" prop="id" width="80" />
       <el-table-column :label="t('webHook.column.hookName')" align="center" min-width="150" show-overflow-tooltip>
         <template #default="scope">
-          <el-link type="primary" underline="never" @click="handleUpdate(scope.row as SysWebHook)">
+          <el-button link type="primary" @click="handleUpdate(scope.row as SysWebHook)">
             {{ scope.row.hookName }}
-          </el-link>
+          </el-button>
         </template>
       </el-table-column>
       <el-table-column :label="t('webHook.column.eventTypes')" align="center" width="200">

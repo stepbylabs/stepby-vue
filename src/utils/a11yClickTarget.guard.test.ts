@@ -97,7 +97,9 @@ const EP_FOCUSABLE = new Set([
   'el-radio-group',
   'el-switch',
   'el-slider',
-  'el-link',
+  // b280：el-link **不在此列**——Element Plus 的 link.vue 在无 href 时渲染成 `<a>`
+  // 无 href（href: disabled || !href ? void 0 : href），不进 Tab 序列；把它无条件豁免
+  // 会让 6 处 `<el-link @click>` 的键盘不可达长期假绿。带 href 的形态由下方条件判定豁免。
   'el-date-picker',
   'el-time-picker',
   'el-time-select',
@@ -227,8 +229,12 @@ export function scanClickTargets(
     // 不带 `to` 的 router-link 渲染成 `<a>` 无 href，不进序列，照旧按容器处理。
     const isLinkWithoutHref = lower === 'a' && !hasAttr(attrs, ['href', ':href', 'v-bind:href'])
     const hasRouterLinkTarget = lower === 'router-link' && !!hasAttr(attrs, ['to', ':to', 'v-bind:to'])
+    // b280：el-link 带 href 时渲染 `<a href>`（天然可聚焦）；无 href 时渲染 `<a>` 无
+    // href（不可聚焦）。与原生 a 同一口径，不能无条件列入 EP_FOCUSABLE 白名单。
+    const isElLinkWithoutHref = lower === 'el-link' && !hasAttr(attrs, ['href', ':href', 'v-bind:href'])
     const nativeFocusable =
-      NATIVE_FOCUSABLE.has(lower) || (!isLinkWithoutHref && (lower === 'a' || hasRouterLinkTarget))
+      NATIVE_FOCUSABLE.has(lower) ||
+      (!isLinkWithoutHref && !isElLinkWithoutHref && (lower === 'a' || lower === 'el-link' || hasRouterLinkTarget))
     if (nativeFocusable || EP_FOCUSABLE.has(lower)) return
     containerSites++
     const missing: string[] = []
@@ -361,6 +367,13 @@ describe('a11y 静态守卫 · 规则：挂点击语义的标签必须键盘可�
         2
       ],
       ['无 href 的 a（不进 Tab 序列）', '<template>\n  <a @click="go()">x</a>\n</template>\n', 2],
+      // b280：el-link 无 href 时 Element Plus 渲染成 `<a>` 无 href（不可 Tab），
+      // 过去被无条件列入 EP_FOCUSABLE 白名单 ⇒ 6 处真站点假绿。
+      [
+        '无 href 的 el-link 挂 click（渲染成 a 无 href）',
+        '<template>\n  <el-link type="primary" @click="go()">x</el-link>\n</template>\n',
+        2
+      ],
       ['容器上的 @change 同样只有指针通道', '<template>\n  <div @change="go()">x</div>\n</template>\n', 2],
       ['自定义组件按不可聚焦处理', '<template>\n  <FooCard @click="go()">x</FooCard>\n</template>\n', 2],
       ['v-on: 写法等价', '<template>\n  <div v-on:click="go()">x</div>\n</template>\n', 2],
@@ -409,6 +422,8 @@ describe('a11y 静态守卫 · 规则：挂点击语义的标签必须键盘可�
       ['原生 button', '<template>\n  <button @click="go()">x</button>\n</template>\n'],
       ['el-button', '<template>\n  <el-button @click="go()">x</el-button>\n</template>\n'],
       ['带 href 的 a', '<template>\n  <a href="/x" @click="go()">x</a>\n</template>\n'],
+      // b280：带 href 的 el-link 渲染成 `<a href>`（天然可聚焦），不得被条件判据误报
+      ['带 href 的 el-link', '<template>\n  <el-link href="/x" @click="go()">x</el-link>\n</template>\n'],
       ['原生 input 的 change', '<template>\n  <input @change="go()" />\n</template>\n'],
       [
         'el-radio-group 的 change（由组内原生 input 投递）',

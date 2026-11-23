@@ -121,9 +121,9 @@
         />
         <el-table-column :label="t('dict.column.dictType')" align="center" min-width="160" show-overflow-tooltip>
           <template #default="scope">
-            <el-link type="primary" underline="never" @click="handleViewData(scope.row)">
+            <el-button link type="primary" @click="handleViewData(scope.row)">
               {{ scope.row.dictType }}
-            </el-link>
+            </el-button>
           </template>
         </el-table-column>
         <el-table-column :label="t('dict.column.status')" align="center" prop="status" width="90">
