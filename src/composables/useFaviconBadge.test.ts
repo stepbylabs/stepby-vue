@@ -278,4 +278,34 @@ describe('composables/useFaviconBadge', () => {
     await api.updateBadge(9)
     expect(getLink().href).toBe(before)
   })
+
+  it('在途图片加载期间的新计数不被丢失（lost update 回归）', async () => {
+    // 首帧 favicon 图片加载是真异步窗口。stub 一个由测试手动触发 onload 的 Image，
+    // 模拟"第一次 update 还挂在 await loadOriginalFavicon()、第二次 update 已到达"。
+    let triggerLoad: (() => void) | null = null
+    class DeferredImage {
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      crossOrigin = ''
+      private _src = ''
+      set src(v: string) {
+        this._src = v
+        triggerLoad = () => this.onload?.()
+      }
+      get src() {
+        return this._src
+      }
+    }
+    vi.stubGlobal('Image', DeferredImage)
+
+    const { api } = withBadge(useFaviconBadge)
+    const first = api.updateBadge(5) // 挂起在 await loadOriginalFavicon()
+    const second = api.updateBadge(12) // 命中 refreshPromise 去重，但已写入 instanceTracker.count=12
+    expect(triggerLoad).not.toBeNull()
+    triggerLoad!() // 放行图片加载
+    await Promise.all([first, second])
+
+    // 聚合必须在 await 之后重算，画的是在途期间写入的最新值 12，而不是快照的 5
+    expect(ctxStub.fillText).toHaveBeenLastCalledWith('12', 23, 10)
+  })
 })

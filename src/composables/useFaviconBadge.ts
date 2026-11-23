@@ -153,12 +153,18 @@ async function refreshAggregatedBadge(): Promise<void> {
   if (refreshPromise) return refreshPromise
   refreshPromise = (async () => {
     try {
+      // 先取 link 并判断是否需还原（同步、无 await）；maxCount 聚合必须放在
+      // await loadOriginalFavicon() 之后——首次加载 favicon 图片是真异步窗口
+      // （Image.onload），在途期间另一个实例的 updateBadge 会改 instanceCounts，
+      // 若在 await 前快照 maxCount，那次更新被 `if (refreshPromise) return` 短路后
+      // 就永久停留在旧值（lost update）。await 后重算才能纳入在途写入的最新 count。
+      const link = getFaviconLink()
+      const baseData = await loadOriginalFavicon()
+
       let maxCount = 0
       for (const inst of instanceCounts) {
         if (inst.count > maxCount) maxCount = inst.count
       }
-
-      const link = getFaviconLink()
       if (maxCount <= 0) {
         if (originalHref) {
           link.href = originalHref
@@ -166,7 +172,6 @@ async function refreshAggregatedBadge(): Promise<void> {
         return
       }
 
-      const baseData = await loadOriginalFavicon()
       if (!baseData) return
 
       const dataUrl = drawBadge(maxCount, baseData)
