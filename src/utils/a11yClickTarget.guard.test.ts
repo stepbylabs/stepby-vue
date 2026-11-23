@@ -186,10 +186,18 @@ export interface ClickTargetScan {
 
 const hasAttr = (attrs: ReturnType<typeof splitTagAttrs>, names: string[]) => attrs.find((a) => names.includes(a.name))
 
-/** 该标签是否已带 enter/space 激活的键盘处理器 */
+/**
+ * 该标签是否已带 enter/space 激活的键盘处理器。
+ *
+ * b290：只看修饰键名会假绿——`@keydown.enter.prevent`（无处理器体）只阻止默认，
+ * 按 Enter 什么都不做，但旧判据把它当"键盘已可达"。皮肤/触发类角色必须有**真实动作**，
+ * 因此要求处理器体（attr.value）非空。真树 30+ 处键盘处理器中曾仅 ErrorMonitor:13 一处
+ * 无表达式（该处已修），收紧零误伤；`.prevent`/`.stop` 之类修饰符不算处理器体。
+ */
 function hasActivationKeyHandler(attrs: ReturnType<typeof splitTagAttrs>): boolean {
   return attrs.some((a) => {
     if (!KEY_HANDLER_RE.test(a.name)) return false
+    if (!a.value || !a.value.trim()) return false
     return a.name.split('.').some((mod) => mod === 'enter' || mod === 'space')
   })
 }
@@ -212,18 +220,24 @@ export function scanClickTargets(
   const line = (index: number) => lineNumberAt(region.code, index) + region.lineOffset
   forEachStartTag(region.code, (name, attrsText, index) => {
     const attrs = splitTagAttrs(attrsText)
-    if (!attrs.some((a) => isClickSemanticAttr(a.name))) return
+    const lower = name.toLowerCase()
+    // b290：采集面从"显式挂 @click"扩到"role=button/link + tabindex 的容器"。
+    // el-popover 的 #reference 把 click 绑在 reference 元素上，模板里看不到 @click
+    // （ErrorMonitor 的 div[role=button] 就是这种）——旧口径整族逃逸，键盘处理器写成
+    // `@keydown.enter.prevent`（无表达式）也照常绿。这类"声明了可点击角色"的元素
+    // 本就该受同一套键盘约束，与 @click 显式与否无关。
+    // 绑定型 role（`:role="'button'"`）剥掉字符串引号后同样参与判定；
+    // 取不到字面量角色（`:role="r"`）一律按不满足处理——宁可多要求，不放过"看着补了其实没角色"。
+    const roleAttr = hasAttr(attrs, ['role', ':role', 'v-bind:role'])
+    const roleValue = roleAttr ? roleAttr.value.trim().replace(/^['"]+|['"]+$/g, '') : ''
+    const tabindexAttr = hasAttr(attrs, ['tabindex', ':tabindex', 'v-bind:tabindex'])
+    const declaredInteractive = !!roleAttr && ACTIVATION_ROLES.has(roleValue) && !!tabindexAttr
+    if (!attrs.some((a) => isClickSemanticAttr(a.name)) && !declaredInteractive) return
     clickSites++
     if (isSelfOnlyClick(attrs)) {
       backdropSites++
       return
     }
-    const lower = name.toLowerCase()
-    const roleAttr = hasAttr(attrs, ['role', ':role', 'v-bind:role'])
-    // 绑定型 role（`:role="'button'"`）剥掉字符串引号后同样参与判定；
-    // 取不到字面量角色（`:role="r"`）一律按不满足处理——宁可多要求，不放过"看着补了其实没角色"。
-    const roleValue = roleAttr ? roleAttr.value.trim().replace(/^['"]+|['"]+$/g, '') : ''
-    const tabindexAttr = hasAttr(attrs, ['tabindex', ':tabindex', 'v-bind:tabindex'])
     const tabindexMissing = !tabindexAttr || (tabindexAttr.name === 'tabindex' && tabindexAttr.value.trim() === '-1')
     // `router-link` 带 `to` 时渲染成 `<a href>` ⇒ 天然进 Tab 序列（与 `a[href]` 同一判据方向）。
     // 不带 `to` 的 router-link 渲染成 `<a>` 无 href，不进序列，照旧按容器处理。
@@ -354,6 +368,18 @@ describe('a11y 静态守卫 · 规则：挂点击语义的标签必须键盘可�
       [
         '键盘处理器没有 enter/space',
         '<template>\n  <div role="button" tabindex="0" @click="go()" @keydown="onKey">x</div>\n</template>\n',
+        2
+      ],
+      // b290：`@keydown.enter.prevent` 无处理器体——只阻止默认、按 Enter 无动作，
+      // 旧判据只看修饰键名会把它当"键盘已可达"而假绿。
+      [
+        'enter 键盘处理器无表达式（只 prevent 不动作）',
+        '<template>\n  <div role="button" tabindex="0" @click="go()" @keydown.enter.prevent>x</div>\n</template>\n',
+        2
+      ],
+      [
+        'space 键盘处理器无表达式',
+        '<template>\n  <div role="button" tabindex="0" @click="go()" @keydown.space.prevent>x</div>\n</template>\n',
         2
       ],
       [

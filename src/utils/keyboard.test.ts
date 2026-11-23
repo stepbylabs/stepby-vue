@@ -13,6 +13,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import {
   EDITABLE_SELECTOR,
+  activateDecorativeByKeyboard,
   installImeKeyGuard,
   isEditableElement,
   isEditableTarget,
@@ -228,5 +229,55 @@ describe('utils/keyboard（b114）', () => {
     input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     expect(docReached, '用户取消组合后紧接着按 Esc 关对话框，必须照常生效').toBe(1)
+  })
+})
+
+describe('activateDecorativeByKeyboard（b290：popover/dropdown reference 键盘激活）', () => {
+  it('div[role=button] 上 Enter/Space 派发一次 click（走 EP 原生 trigger）', () => {
+    const host = el('<div id="ref" role="button" tabindex="0"></div>')
+    const ref = host.querySelector('#ref')!
+    let clicks = 0
+    ref.addEventListener('click', () => {
+      clicks += 1
+    })
+    // 模拟 Vue 的 @keydown 绑定：处理器内调用共享函数，此时 currentTarget 才指向 ref。
+    ref.addEventListener('keydown', (e) => activateDecorativeByKeyboard(e as KeyboardEvent))
+    const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    ref.dispatchEvent(ev)
+    expect(clicks).toBe(1)
+  })
+
+  it('原生 button/a 不派发（浏览器自带键盘激活，重复会触发两次）', () => {
+    for (const tag of ['button', 'a']) {
+      const host = el(`<${tag} id="native">x</${tag}>`)
+      const node = host.querySelector('#native')!
+      let clicks = 0
+      node.addEventListener('click', () => {
+        clicks += 1
+      })
+      node.addEventListener('keydown', (e) => activateDecorativeByKeyboard(e as KeyboardEvent))
+      node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      expect(clicks, `${tag} 不得重复派发 click`).toBe(0)
+    }
+  })
+
+  it('输入法组合态的 Enter 不派发（候选词上屏，不是激活控件）', () => {
+    const host = el('<div id="ime" role="button" tabindex="0"></div>')
+    const ref = host.querySelector('#ime')!
+    let clicks = 0
+    ref.addEventListener('click', () => {
+      clicks += 1
+    })
+    ref.addEventListener('keydown', (e) => activateDecorativeByKeyboard(e as KeyboardEvent))
+    ref.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true })
+    )
+    expect(clicks, '组合态 Enter 必须让输入法处理').toBe(0)
+  })
+
+  it('无 currentTarget（脱离 DOM 调用）不抛错', () => {
+    expect(() =>
+      activateDecorativeByKeyboard({ isComposing: false, currentTarget: null } as unknown as KeyboardEvent)
+    ).not.toThrow()
   })
 })

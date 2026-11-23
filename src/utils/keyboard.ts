@@ -68,6 +68,26 @@ export function shouldIgnoreGlobalHotkey(target: EventTarget | null, active: Ele
   return isEditableTarget(target) || isEditableElement(active)
 }
 
+/**
+ * 角色为 button/link 的容器元素（div/span）用 Enter/Space 激活（b290）。
+ *
+ * 立的案：el-popover / el-dropdown 的 `trigger="click"` 只把 click 绑在 reference 元素上，
+ * 模板里看不到 @click；若 reference 是 `div[role=button][tabindex=0]`，键盘用户聚焦后按
+ * Enter/Space 不会打开弹层。派发一次 click 让键盘与鼠标走**同一条** EP 触发路径——
+ * 不另用 v-model 控制 visible，避免两个开关互相打架。
+ *
+ * 只对非原生可激活元素派发：原生 button/a/input 自带键盘激活，重复 click 会触发两次；
+ * 输入法组合态的 Enter 属于候选词上屏，不派发（与全局守卫同一口径）。
+ */
+export function activateDecorativeByKeyboard(e: KeyboardEvent): void {
+  if (isImeComposing(e)) return
+  const target = e.currentTarget as HTMLElement | null
+  if (!target) return
+  const tag = target.tagName.toLowerCase()
+  if (tag === 'button' || tag === 'a' || tag === 'input' || tag === 'textarea' || tag === 'select') return
+  target.click()
+}
+
 /** 组合态需要吞掉 keyup 的按键：上屏回车与取消组合的 Esc */
 const IME_GUARD_KEYS = new Set(['Enter', 'Escape'])
 

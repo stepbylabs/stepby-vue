@@ -43,6 +43,8 @@
               role="button"
               tabindex="0"
               :aria-label="safeT('layout.navbar.favorites')"
+              @keydown.enter.prevent="activateDecorativeByKeyboard"
+              @keydown.space.prevent="activateDecorativeByKeyboard"
             >
               <el-icon><StarFilled /></el-icon>
               <Transition name="fade">
@@ -78,6 +80,8 @@
               role="button"
               tabindex="0"
               :aria-label="safeT('layout.navbar.recent')"
+              @keydown.enter.prevent="activateDecorativeByKeyboard"
+              @keydown.space.prevent="activateDecorativeByKeyboard"
             >
               <el-icon><Clock /></el-icon>
             </div>
@@ -156,6 +160,8 @@
           role="button"
           tabindex="0"
           :aria-label="safeT('layout.navbar.avatarAlt', { name: userStore.nickName })"
+          @keydown.enter.prevent="activateDecorativeByKeyboard"
+          @keydown.space.prevent="activateDecorativeByKeyboard"
         >
           <img
             :src="userStore.avatar || defAva"
@@ -213,6 +219,7 @@ import UserPrefsDialog from '@/components/UserPrefsDialog/index.vue'
 import { useMenuFavorites } from '@/composables/useMenuFavorites'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { translateTitle } from '@/composables/useMenuTitle'
+import { activateDecorativeByKeyboard } from '@/utils/keyboard'
 import defAva from '@/assets/images/profile.webp'
 import useAppStore from '@/store/modules/app'
 import useUserStore from '@/store/modules/user'

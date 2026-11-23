@@ -10,7 +10,8 @@
             ? t('error.monitor.ariaWithCount', { count: errorCount > 0 ? errorCount : total })
             : t('error.monitor.ariaNoIssue')
         "
-        @keydown.enter.prevent
+        @keydown.enter.prevent="activateDecorativeByKeyboard"
+        @keydown.space.prevent="activateDecorativeByKeyboard"
       >
         <el-icon><WarningFilled /></el-icon>
         <Transition name="fade">
@@ -85,6 +86,7 @@
 import { ElMessage } from 'element-plus'
 import router from '@/router'
 import { errorHub, type ErrorLevel, type MonitorIssue } from '@/utils/errorHub'
+import { activateDecorativeByKeyboard } from '@/utils/keyboard'
 
 const { t } = useI18n()
 
