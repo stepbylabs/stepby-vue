@@ -63,8 +63,19 @@
           </el-col>
           <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
         </el-row>
-        <el-table v-loading="loading" :data="pagedOnlineList" class="w-full" @selection-change="handleSelectionChange">
-          <el-table-column type="selection" width="55" align="center" />
+        <!-- b279：批量强退的勾选必须跨自动刷新/搜索/强退后的 getList 存活。
+             :data="pagedOnlineList" 每次 getList 换新引用，EP 的 setData 在
+             dataInstanceChanged 分支无条件 clearSelection；row-key 不参与该分支，
+             只有 reserve-selection + row-key 组合才能让 EP 按 key 保留选中（与
+             system/user/authRole.vue 同口径）。行 tokenId 是会话稳定唯一键。 -->
+        <el-table
+          v-loading="loading"
+          :data="pagedOnlineList"
+          :row-key="(row: SysUserOnline) => row.tokenId!"
+          class="w-full"
+          @selection-change="handleSelectionChange"
+        >
+          <el-table-column type="selection" :reserve-selection="true" width="55" align="center" />
           <el-table-column :label="t('common.column.sort')" width="50" type="index" align="center">
             <template #default="scope">
               <span>{{ (pageNum - 1) * pageSize + scope.$index + 1 }}</span>
@@ -261,11 +272,12 @@ const {
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
 
-// 切页数组必须是同一个引用：EP 的 `setData` 在 `dataInstanceChanged` 时无条件 `clearSelection()`
-// （store/index.mjs，row-key 不参与该分支），而内联 `onlineList.slice(...)` 每次重渲染都产出新数组
-// ⇒ 勾选后只要父组件重渲染一次（切搜索面板、loading 翻转、自动刷新触发的取数），选中态会被静默清空、
-// 批量按钮变灰。computed 在三个依赖不变时返回同一引用，watcher 不触发 ⇒ 走 `cleanSelection()`
-// 按行对象引用保留仍在本页的行。
+// 前端切片分页。b279 订正旧注释的一处错误因果：它声称"computed 依赖不变返回同一引用 ⇒
+// 走 cleanSelection() 保留选中"，但 getList() 每次给 useCrudTable.dataList（即 onlineList）
+// 换新数组 ⇒ 本 computed 的三个依赖之一必变 ⇒ 产出新引用 ⇒ EP setData 在
+// dataInstanceChanged 分支无条件 clearSelection()（row-key 不参与该分支），
+// 于是自动刷新/搜索/强退后的勾选会被静默清空。真正的保留手段是表格上的
+// row-key + selection 列的 reserve-selection（见上方 el-table），二者缺一不可。
 const pagedOnlineList = computed(() =>
   onlineList.value.slice((pageNum.value - 1) * pageSize.value, pageNum.value * pageSize.value)
 )

@@ -167,6 +167,11 @@ const useNoticeStore = defineStore('notice', {
     async markRead(noticeId: number): Promise<void> {
       // 已读则跳过
       if (this.readIds.has(noticeId)) return
+      // b279 P1：会话代次判活。乐观更新与失败回滚之间隔着 await，登出/换号（clearAll
+      // 递增 sessionEpoch 并清空状态）若发生在在途窗口内，旧账号请求的失败回滚会把
+      // readIds/unreadCount/topNotices 写回新会话（跨账号数据污染）。与 refreshTopNotices
+      // 同口径：闭包开头记录代次，回滚前对表，代次已变则整体放弃写回（错误仍上抛给调用方）。
+      const epochAtStart = this.sessionEpoch
       // 乐观更新
       const wasInTop = this.topNotices.findIndex((n: SysNotice) => n.noticeId === noticeId)
       const oldItem = wasInTop !== -1 ? { ...this.topNotices[wasInTop] } : null
@@ -178,11 +183,13 @@ const useNoticeStore = defineStore('notice', {
       try {
         await markNoticeRead(noticeId)
       } catch (e) {
-        // 回滚
-        this.readIds.delete(noticeId)
-        this.unreadCount += 1
-        if (wasInTop !== -1 && oldItem) {
-          this.topNotices[wasInTop] = oldItem
+        if (this.sessionEpoch === epochAtStart) {
+          // 回滚（仅当会话未切换）
+          this.readIds.delete(noticeId)
+          this.unreadCount += 1
+          if (wasInTop !== -1 && oldItem) {
+            this.topNotices[wasInTop] = oldItem
+          }
         }
         throw e
       }
@@ -198,6 +205,8 @@ const useNoticeStore = defineStore('notice', {
       if (noticeIds.length === 0) return
       const unreadIds = noticeIds.filter((id) => !this.readIds.has(id))
       if (unreadIds.length === 0) return
+      // b279 P1：与 markRead 同口径的会话代次判活——批量回滚不得污染换号后的新会话。
+      const epochAtStart = this.sessionEpoch
       // 乐观更新
       const oldTopNotices = this.topNotices.map((n: SysNotice) => ({ ...n }))
       unreadIds.forEach((id) => this.readIds.add(id))
@@ -208,10 +217,12 @@ const useNoticeStore = defineStore('notice', {
       try {
         await markNoticeReadAll(unreadIds.join(','))
       } catch (e) {
-        // 回滚
-        this.topNotices = oldTopNotices
-        unreadIds.forEach((id) => this.readIds.delete(id))
-        this.unreadCount += unreadIds.length
+        if (this.sessionEpoch === epochAtStart) {
+          // 回滚（仅当会话未切换）
+          this.topNotices = oldTopNotices
+          unreadIds.forEach((id) => this.readIds.delete(id))
+          this.unreadCount += unreadIds.length
+        }
         throw e
       }
     },

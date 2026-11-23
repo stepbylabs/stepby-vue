@@ -253,6 +253,75 @@ describe('store/modules/notice', () => {
     expect(store.topNotices[0]).toMatchObject({ isRead: false, noticeTitle: 'A' })
   })
 
+  // b279 P1：markRead 失败回滚的会话判活——登出/换号（clearAll）若在在途窗口内发生，
+  // 旧账号请求的失败回滚不得把 readIds/unreadCount/topNotices 写回新会话。
+  it('b279: 换号后旧账号 markRead 的失败回滚不污染新会话', async () => {
+    mocked.listNoticeTop.mockResolvedValue({
+      data: [{ noticeId: 5, isRead: false }]
+    } as SysNoticeTopResult)
+    let rejectInFlight!: (e: Error) => void
+    mocked.markNoticeRead.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectInFlight = reject
+        })
+    )
+    const store = useNoticeStore()
+    await store.refreshTopNotices()
+    const p = store.markRead(5) // 旧账号在途（乐观已标已读）
+    await Promise.resolve()
+
+    store.clearAll() // 换号：代次 +1、状态清零；新账号落地一条已读公告
+    store.topNotices = [{ noticeId: 9, isRead: true } as never]
+    store.readIds = new Set([9])
+    store.unreadCount = 0
+
+    rejectInFlight(new Error('old-account-fail')) // 旧账号请求迟到失败
+    await expect(p).rejects.toThrow('old-account-fail')
+
+    // 新会话状态必须原封不动（旧回滚被判活拦下）
+    expect(store.readIds.has(5)).toBe(false)
+    expect(store.readIds.has(9)).toBe(true)
+    expect(store.unreadCount).toBe(0)
+    expect(store.topNotices).toHaveLength(1)
+    expect(store.topNotices[0].noticeId).toBe(9)
+  })
+
+  it('b279: 换号后旧账号 markBatchRead 的失败回滚不污染新会话', async () => {
+    mocked.listNoticeTop.mockResolvedValue({
+      data: [
+        { noticeId: 1, isRead: false },
+        { noticeId: 2, isRead: false }
+      ]
+    } as SysNoticeTopResult)
+    let rejectInFlight!: (e: Error) => void
+    mocked.markNoticeReadAll.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectInFlight = reject
+        })
+    )
+    const store = useNoticeStore()
+    await store.refreshTopNotices()
+    const p = store.markBatchRead([1, 2])
+    await Promise.resolve()
+
+    store.clearAll()
+    store.topNotices = [{ noticeId: 9, isRead: true } as never]
+    store.readIds = new Set([9])
+    store.unreadCount = 0
+
+    rejectInFlight(new Error('old-batch-fail'))
+    await expect(p).rejects.toThrow('old-batch-fail')
+
+    expect(store.readIds.has(1)).toBe(false)
+    expect(store.readIds.has(2)).toBe(false)
+    expect(store.readIds.has(9)).toBe(true)
+    expect(store.unreadCount).toBe(0)
+    expect(store.topNotices).toHaveLength(1)
+    expect(store.topNotices[0].noticeId).toBe(9)
+  })
+
   it('markAllUnreadRead returns server count and refreshes state', async () => {
     mocked.markAllUnreadNoticeRead.mockResolvedValue({ data: 4 } as AjaxResult<number>)
     mocked.listNoticeTop.mockResolvedValue({ data: [] } as unknown as SysNoticeTopResult)
