@@ -4,8 +4,10 @@
  * 这是 `el-upload` 的 `:http-request` 单一实现：把 EP 内置 XHR 换成请求层。
  * 覆盖的是**契约**而不是组件：
  * - 请求形状：POST + FormData + 文件字段名固定 `file` + `:data` 与 `init.fields` 合并（后者优先）；
- * - 三档结局各自不同：成功 ⇒ onSuccess(res) 且不再 onError；失败 ⇒ onError 且**不 reject**
- *   （EP 会自行 `.then(onSuccess, onError)`，抛出会让同一次失败走两条提示）；
+ * - b281：本工具**不驱动** EP 回调，只返回 outcome（含 response/error）交给消费方；
+ *   消费方 `return outcome.response` / `throw outcome.error`，由 EP 的 `.then` 唯一一次驱动；
+ * - 三档结局各自不同：成功 ⇒ outcome.failed=false 且带真实 response；失败 ⇒ failed=true
+ *   且带 EP 格式 error；401 额外标记 sessionExpired（调用方不再补提示）；
  * - 401 必须被识别成 `sessionExpired`（调用方据此不再补提示，拦截器已经弹了重新登录框）。
  *
  * 对照组的必要性：只断言"失败时 failed=true"会被"永远失败"满足，所以每组都配一条成功路径。
@@ -44,7 +46,7 @@ describe('utils/uploadRequest · uploadViaRequest', () => {
     requestMock.mockReset()
   })
 
-  it('成功：POST + FormData + 文件字段 file，onSuccess 拿到响应体，不调 onError', async () => {
+  it('成功：POST + FormData + 文件字段 file，响应体随 outcome 返回，不自行驱动 EP 回调', async () => {
     requestMock.mockResolvedValue({ code: 200, fileName: '/x.png' })
     const { options, onSuccess, onError } = makeOptions()
 
@@ -55,9 +57,9 @@ describe('utils/uploadRequest · uploadViaRequest', () => {
     expect(config.url).toBe('/common/upload')
     expect(config.method).toBe('post')
     expect(formOf().get('file')).toBeInstanceOf(File)
-    expect(onSuccess).toHaveBeenCalledWith({ code: 200, fileName: '/x.png' })
+    expect(onSuccess).not.toHaveBeenCalled()
     expect(onError).not.toHaveBeenCalled()
-    expect(outcome).toEqual({ failed: false, sessionExpired: false })
+    expect(outcome).toEqual({ failed: false, sessionExpired: false, response: { code: 200, fileName: '/x.png' } })
   })
 
   it('附加字段：options.data 与 init.fields 合并，组件自有字段优先，null/undefined 不入表', async () => {
@@ -83,19 +85,20 @@ describe('utils/uploadRequest · uploadViaRequest', () => {
     expect(requestMock.mock.calls[0][0].params).toEqual({ updateSupport: 1 })
   })
 
-  it('业务失败（HTTP 200 但请求层 reject）：onError 被调用且**不抛**，调用方拿到 failed', async () => {
+  it('业务失败（HTTP 200 但请求层 reject）：error 随 outcome 返回且**不抛**，不自行驱动 onError', async () => {
     requestMock.mockRejectedValue(Object.assign(new Error('数据重复'), { httpStatus: 400 }))
     const { options, onSuccess, onError } = makeOptions()
 
     const outcome = await uploadViaRequest(options, { url: '/x' })
 
     expect(onSuccess).not.toHaveBeenCalled()
-    expect(onError).toHaveBeenCalledTimes(1)
-    const arg = onError.mock.calls[0][0] as { status?: number; method?: string; message?: string }
+    expect(onError).not.toHaveBeenCalled()
+    const arg = outcome.error as { status?: number; method?: string; message?: string }
     expect(arg.status).toBe(400)
     expect(arg.method).toBe('post')
     expect(arg.message).toBe('数据重复')
-    expect(outcome).toEqual({ failed: true, sessionExpired: false })
+    expect(outcome.failed).toBe(true)
+    expect(outcome.sessionExpired).toBe(false)
   })
 
   it('401：识别为 sessionExpired（拦截器已弹重新登录框，调用方不再补提示）', async () => {
@@ -104,7 +107,9 @@ describe('utils/uploadRequest · uploadViaRequest', () => {
 
     const outcome = await uploadViaRequest(options, { url: '/x' })
 
-    expect(outcome).toEqual({ failed: true, sessionExpired: true })
+    expect(outcome.failed).toBe(true)
+    expect(outcome.sessionExpired).toBe(true)
+    expect((outcome.error as { status?: number }).status).toBe(401)
   })
 
   it('网络中断（无 httpStatus）：failed 但不算会话过期，status 记为 0', async () => {
@@ -113,8 +118,10 @@ describe('utils/uploadRequest · uploadViaRequest', () => {
 
     const outcome = await uploadViaRequest(options, { url: '/x' })
 
-    expect(outcome).toEqual({ failed: true, sessionExpired: false })
-    expect((onError.mock.calls[0][0] as { status?: number }).status).toBe(0)
+    expect(outcome.failed).toBe(true)
+    expect(outcome.sessionExpired).toBe(false)
+    expect(onError).not.toHaveBeenCalled()
+    expect((outcome.error as { status?: number }).status).toBe(0)
   })
 })
 

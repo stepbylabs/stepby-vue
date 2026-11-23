@@ -245,9 +245,15 @@ function uploadedSuccessfully(): void {
  * 401 由拦截器统一弹重新登录框，这里不再补提示（同一次失败只一条结局）；其它失败必须可见。
  * 收尾（计数 / 遮罩 / 列表同步）统一交给 EP 随后触发的 `handleUploadError`，避免两处各减一次计数。
  */
-async function handleHttpRequest(options: UploadRequestOptions): Promise<void> {
+async function handleHttpRequest(options: UploadRequestOptions): Promise<UploadFileResult> {
   const outcome = await uploadViaRequest(options, { url: props.action })
-  if (outcome.failed && !outcome.sessionExpired) modal.msgError(t('imageUpload.uploadFailed'))
+  if (outcome.failed) {
+    if (!outcome.sessionExpired) modal.msgError(t('imageUpload.uploadFailed'))
+    // b281：EP 唯一一次 `.then(_, onError)` 负责触发 handleUploadError 收尾。
+    throw outcome.error
+  }
+  // b281：返回真实响应，避免 EP 再驱动一次 onSuccess(undefined) 抛 TypeError。
+  return outcome.response as UploadFileResult
 }
 
 // 上传失败（EP 的 onError 必然触发；提示已由 handleHttpRequest 给出，这里只做收尾与 DEV 留痕）

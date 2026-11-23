@@ -243,14 +243,21 @@ function handleSuccess(response: AjaxResult & { data?: ImportResultData }) {
  * 自定义传输（b138）：EP 内置 XHR 不经请求层 ⇒ 令牌过期不会触发会话失效、失败没有追踪号。
  * 覆盖开关走 query（后端 `updateSupport=1` 语义不变）；401 由拦截器统一弹重新登录框，这里不补提示。
  */
-async function handleHttpRequest(options: UploadRequestOptions): Promise<void> {
+async function handleHttpRequest(options: UploadRequestOptions): Promise<AjaxResult> {
   isUploading.value = true
   const outcome = await uploadViaRequest(options, {
     url: props.action,
     params: { updateSupport: updateSupport.value ? 1 : 0 }
   })
   isUploading.value = false
-  if (outcome.failed && !outcome.sessionExpired) modal.msgError(t('common.failed'))
+  if (outcome.failed) {
+    if (!outcome.sessionExpired) modal.msgError(t('common.failed'))
+    // b281：把真实失败交给 EP 唯一一次 `.then(_, onError)`；handleError 只做收尾，不会双提示。
+    throw outcome.error
+  }
+  // b281：EP 会对本 Promise 再 `.then(onSuccess)` 一次——必须返回真实响应，
+  // 否则 handleSuccess(undefined) 会把部分成功的 errorList 抹空并弹"全部成功（0）"。
+  return outcome.response as AjaxResult
 }
 
 // 上传失败（EP 的 onError 必然触发；提示已由 handleHttpRequest 给出，这里只做收尾）

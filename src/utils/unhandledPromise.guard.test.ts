@@ -41,14 +41,116 @@ const CRUDDTO_LIST_API_ALLOW = new Map<string, number>([
  */
 const SELF_HANDLED_CALLEES = ['triggerReloginDialog']
 
-/** 大括号配对提取函数体，判断登记的 callee 是否真的自带 catch/finally（否则不放行） */
+/**
+ * 把注释与字符串内容替换成空格（保留换行，行号不失真）。
+ * 与 formValidate / asyncApiRejection 守卫同款：注释里写的 ") }" 不得改变花括号 depth，
+ * 否则"定义体内有 catch"的存在性断言会被注释或字符串里的假括号洗绿/洗红。
+ */
+function maskNonCode(src: string): string {
+  const out: string[] = []
+  let i = 0
+  const at = (k: number) => (k < src.length ? src[k] : '')
+  while (i < src.length) {
+    const c = src[i]
+    if (c === '/' && at(i + 1) === '/') {
+      while (i < src.length && src[i] !== '\n') {
+        out.push(' ')
+        i++
+      }
+      continue
+    }
+    if (c === '/' && at(i + 1) === '*') {
+      out.push(' ', ' ')
+      i += 2
+      while (i < src.length && !(src[i] === '*' && at(i + 1) === '/')) {
+        out.push(src[i] === '\n' ? '\n' : ' ')
+        i++
+      }
+      if (i < src.length) {
+        out.push(' ', ' ')
+        i += 2
+      }
+      continue
+    }
+    if (c === "'" || c === '"' || c === '`') {
+      const quote = c
+      out.push(' ')
+      i++
+      while (i < src.length && src[i] !== quote) {
+        if (src[i] === '\\') {
+          out.push(' ')
+          i++
+        }
+        out.push(src[i] === '\n' ? '\n' : ' ')
+        i++
+      }
+      if (i < src.length) {
+        out.push(' ')
+        i++
+      }
+      continue
+    }
+    out.push(c)
+    i++
+  }
+  return out.join('')
+}
+
+/**
+ * 链感知判定：从语句首调用开始逐段走完整条 promise 链（括号配平跳过每段实参），
+ * 只有 **本链** 上紧接的 `.catch(...)`/`.finally(...)` 才算收口。
+ * 参照 asyncApiRejection.guard.test.ts:365-380 的正解；不再用固定行窗——
+ * 下一行无关的 `other().catch(()=>{})` 在旧实现里能把孤儿链洗绿（假绿）。
+ */
+function chainHasTerminal(src: string, start: number): boolean {
+  let i = start
+  const voidM = /^void\s+/.exec(src.slice(i))
+  if (voidM) i += voidM[0].length
+  const callee = /^[A-Za-z_$@][\w$@]*/.exec(src.slice(i))
+  if (!callee) return false
+  i += callee[0].length
+  while (i < src.length) {
+    while (i < src.length && /\s/.test(src[i])) i++
+    if (src[i] === '(') {
+      let depth = 0
+      for (; i < src.length; i++) {
+        if (src[i] === '(') depth++
+        else if (src[i] === ')') {
+          depth--
+          if (depth === 0) {
+            i++
+            break
+          }
+        }
+      }
+      continue
+    }
+    if (src[i] === '.') {
+      const m = /^\.\s*([A-Za-z_$][\w$]*)/.exec(src.slice(i))
+      if (!m) break
+      i += m[0].length
+      if (m[1] === 'catch' || m[1] === 'finally') {
+        let j = i
+        while (j < src.length && /\s/.test(src[j])) j++
+        if (src[j] === '(') return true
+      }
+      continue
+    }
+    // 标识符/关键字（如下一行的 other）⇒ 语句边界，不属于本链
+    break
+  }
+  return false
+}
+
+/** 大括号配对提取函数体，判断登记的 callee 是否真的自带 catch/finally（否则不放行）。
+ *  只在词法掩码后的文本上数括号，注释/字符串里的花括号不得改变 depth。 */
 function functionBodyHasCatch(text: string, name: string): boolean {
-  const lines = text.split('\n')
+  const masked = maskNonCode(text.replace(/\r\n/g, '\n'))
+  const lines = masked.split('\n')
   const defRe = new RegExp(`(?:function\\s+${name}\\s*\\(|(?:const|let|var)\\s+${name}\\s*=)`)
   let start = -1
   for (let i = 0; i < lines.length; i++) {
-    const t = lines[i].trim()
-    if (t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) continue
+    // 掩码后注释已变空格：注释掉的假定义不会命中，无需再逐行 startsWith 排除
     if (defRe.test(lines[i])) {
       start = i
       break
@@ -65,7 +167,7 @@ function functionBodyHasCatch(text: string, name: string): boolean {
     }
     if (depth <= 0 && i > start) break
   }
-  return /\.(catch|finally)\(/.test(body)
+  return /\.(catch|finally)\s*\(/.test(body)
 }
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -77,9 +179,17 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/** 找出"以 promise 链开头的语句"且其后 15 行内没有 catch/finally 的位置 */
+/** 找出"以 promise 链开头的语句"且本链上没有 catch/finally 的位置（链感知，非固定行窗） */
 function findOrphanChains(text: string, selfHandled: Set<string> = new Set()): number[] {
-  const lines = text.split('\n')
+  const masked = maskNonCode(text.replace(/\r\n/g, '\n'))
+  const lines = masked.split('\n')
+  // 掩码保留换行 ⇒ 行首字符偏移与原文件一致，可直接把行号映射回绝对位置
+  const lineStarts: number[] = []
+  let acc = 0
+  for (const line of lines) {
+    lineStarts.push(acc)
+    acc += line.length + 1
+  }
   const hits: number[] = []
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i]
@@ -95,8 +205,8 @@ function findOrphanChains(text: string, selfHandled: Set<string> = new Set()): n
     if (selfCall && selfHandled.has(selfCall[1])) continue
     // 语句需以"调用表达式"起头（标识符或 `void import(...)`），否则可能是链的中间行
     if (!/^(void\s+)?[A-Za-z_$@]/.test(s)) continue
-    const window = lines.slice(i, i + 15).join('\n')
-    if (window.includes('.catch(') || window.includes('.finally(')) continue
+    const leading = raw.length - raw.trimStart().length
+    if (chainHasTerminal(masked, lineStarts[i] + leading)) continue
     hits.push(i + 1)
   }
   return hits
@@ -148,6 +258,18 @@ describe('未捕获 Promise 链静态守卫（b72）', () => {
     expect(findOrphanChains('  return loadThings().then((r) => r)\n')).toEqual([])
     // useCrudTable listApi 形态不算（由 getList 统一 catch）
     expect(findOrphanChains('  listApi: (params) => listDept(params).then((res) => res),\n')).toEqual([])
+  })
+
+  it('链感知双向夹具：下一行无关 catch 不得洗绿，catch 移回本链才放行', () => {
+    // 反例：孤儿链后紧跟一条完全无关的 other().catch —— 旧实现用 15 行固定窗会被洗绿
+    const decoy = 'loadThings().then((r) => {\n  use(r)\n})\nother().catch(() => {})\n'
+    expect(findOrphanChains(decoy)).toEqual([1])
+    // 正例：把 catch 移回本链末尾 ⇒ 同一形态必须转绿
+    const chained = 'loadThings().then((r) => {\n  use(r)\n}).catch(() => {})\n'
+    expect(findOrphanChains(chained)).toEqual([])
+    // 跨函数也不算：另一个函数体内的 catch 不能替本链收口
+    const crossFn = 'loadThings().then((r) => {\n  use(r)\n})\nfunction other() {\n  return p.catch(() => {})\n}\n'
+    expect(findOrphanChains(crossFn)).toEqual([1])
   })
 
   it('安全 callee 豁免可证伪：登记且真有收口才放行，形态变了必须重新报', () => {

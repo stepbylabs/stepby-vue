@@ -103,18 +103,72 @@ export interface BareValidateReport {
 }
 
 /**
- * 判据：出现 `.validate()`（空实参）却没有同语句的 `.catch(`。
- * `.catch(` 允许出现在后两行内（`await ref.validate()\n  .catch(...)` 这类换行链式）。
+ * 链感知判定（参照 asyncApiRejection.guard.test.ts:365-380 的正解）：
+ * 从 `.validate(` 的左括号起做括号配平找到本调用的闭合，再沿**本链**逐段向后走，
+ * 只有紧接本链的 `.catch(...)`/`.finally(...)` 才算已就地消费拒绝。
+ * 旧实现用 `slice(idx, idx+3)` 固定行窗，下一行放无关的 `other().catch(()=>{})` 即可洗绿。
+ */
+function validateChainHasTerminal(src: string, openParen: number): boolean {
+  let i = openParen
+  let depth = 0
+  for (; i < src.length; i++) {
+    if (src[i] === '(') depth++
+    else if (src[i] === ')') {
+      depth--
+      if (depth === 0) {
+        i++
+        break
+      }
+    }
+  }
+  while (i < src.length) {
+    while (i < src.length && /\s/.test(src[i])) i++
+    if (src[i] !== '.') break // 标识符/关键字 ⇒ 语句边界，不属于本链
+    const m = /^\.\s*([A-Za-z_$][\w$]*)/.exec(src.slice(i))
+    if (!m) break
+    i += m[0].length
+    if (m[1] === 'catch' || m[1] === 'finally') {
+      let j = i
+      while (j < src.length && /\s/.test(src[j])) j++
+      if (src[j] === '(') return true
+    }
+    // 链上后续调用（.then(...) 等）：配平跳过其整段实参后继续
+    let j = i
+    while (j < src.length && /\s/.test(src[j])) j++
+    if (src[j] !== '(') continue
+    i = j
+    let d = 0
+    for (; i < src.length; i++) {
+      if (src[i] === '(') d++
+      else if (src[i] === ')') {
+        d--
+        if (d === 0) {
+          i++
+          break
+        }
+      }
+    }
+  }
+  return false
+}
+
+/**
+ * 判据：出现 `.validate()`（空实参）却没有接在**本链**上的 `.catch(`/`.finally(`。
+ * 同链换行（`await ref.validate()\n  .catch(...)`）合法；跨语句/跨函数的 catch 不算。
  */
 export function findBareValidate(src: string): BareValidateReport {
-  const lines = maskNonCode(src).split('\n')
+  const normalized = src.replace(/\r\n/g, '\n')
+  const masked = maskNonCode(normalized)
+  const rawLines = normalized.split('\n')
   const details: string[] = []
-  lines.forEach((line, idx) => {
-    if (!/\.validate\s*\(\s*\)/.test(line)) return
-    const window = lines.slice(idx, idx + 3).join(' ')
-    if (/\.catch\s*\(/.test(window)) return
-    details.push(`${idx + 1}: 零参 validate() 未就地消费拒绝 => ${line.trim()}`)
-  })
+  const re = /\.validate\s*\(\s*\)/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(masked))) {
+    const paren = m.index + m[0].indexOf('(')
+    if (validateChainHasTerminal(masked, paren)) continue
+    const line = masked.slice(0, m.index).split('\n').length
+    details.push(`${line}: 零参 validate() 未就地消费拒绝 => ${(rawLines[line - 1] || '').trim()}`)
+  }
   return { lines: details.map((d) => Number(d.slice(0, d.indexOf(':')))), details }
 }
 
@@ -175,6 +229,20 @@ describe('静态守卫：表单校验不得裸 await（b79 P1）', () => {
     for (const [kind, sample] of clean) {
       expect(findBareValidate(sample).lines, kind).toEqual([])
     }
+  })
+
+  it('控制组 D：下一行无关 catch 不得洗绿裸 validate（链感知双向夹具）', () => {
+    // 反例：裸 validate 后紧跟一条完全无关的 other().catch —— 旧实现 3 行固定窗会洗绿
+    const decoy = 'async function s() {\n  await formRef.value.validate()\n  other().catch(() => {})\n}\n'
+    expect(findBareValidate(decoy).lines.length, '反例必须报').toBeGreaterThan(0)
+    // 正例：把 catch 挂回本链 ⇒ 同一形态转绿（无关 catch 仍在，不能被误归因）
+    const chained =
+      'async function s() {\n  await formRef.value.validate().catch(() => false)\n  other().catch(() => {})\n}\n'
+    expect(findBareValidate(chained).lines, '正例不得报').toEqual([])
+    // 跨函数也不算：别的函数里的 catch 不能替本链收口
+    const crossFn =
+      'async function s() {\n  await formRef.value.validate()\n}\nfunction other() { return p.catch(() => false) }\n'
+    expect(findBareValidate(crossFn).lines.length, '跨函数 catch 不得洗绿').toBeGreaterThan(0)
   })
 
   it('控制组 C：真实缺陷形态确实产生未捕获拒绝（证明守卫拦的是活 hazard 不是理论）', () => {

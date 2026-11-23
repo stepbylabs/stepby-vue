@@ -396,9 +396,15 @@ function reportUploadFailure(err: unknown) {
 }
 
 /** el-upload 自定义传输（b138）：EP 内置 XHR 不经请求层，故改走 utils/uploadRequest 单一实现 */
-async function handleHttpRequest(options: UploadRequestOptions): Promise<void> {
+async function handleHttpRequest(options: UploadRequestOptions): Promise<UploadFileResult> {
   const outcome = await uploadViaRequest(options, { url: '/common/upload' })
-  if (outcome.failed && !outcome.sessionExpired) modal.msgError(t('editor.imageInsertFailed'))
+  if (outcome.failed) {
+    if (!outcome.sessionExpired) modal.msgError(t('editor.imageInsertFailed'))
+    // b281：EP 唯一一次 `.then(_, onError)` 负责触发 handleUploadError 收尾。
+    throw outcome.error
+  }
+  // b281：返回真实响应，避免 EP 再驱动一次 onSuccess(undefined) 抛 TypeError。
+  return outcome.response as UploadFileResult
 }
 
 // 上传成功处理（`el-upload` 的 `on-success` 会传三参，这里只消费响应体）

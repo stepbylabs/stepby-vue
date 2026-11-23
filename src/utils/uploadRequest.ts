@@ -12,9 +12,15 @@
  * ## 口径
  *
  * - 请求走 `utils/request`：令牌、`CONTROL_REQUEST_TIMEOUT`、追踪号、401 会话失效全部统一；
- * - **刻意不 reject**：EP 对返回 Promise 的 `http-request` 会自行 `.then(options.onSuccess, options.onError)`，
- *   抛出会让同一次失败既走 EP 的 onError（触发 `:on-error`）又走调用方提示（两条措辞不同的 toast）；
- * - 返回 `{ failed, sessionExpired }` 而不是布尔：调用方要据此决定"要不要补一条提示"——
+ * - **回调驱动权归 EP**（b281）：EP 对返回 Promise 的 `http-request` 会无条件
+ *   `.then(options.onSuccess, options.onError)`。本工具**绝不**自行驱动这两个回调——
+ *   旧实现在 `await request` 后先调一次 `options.onSuccess(res)`，而消费方的
+ *   `async handleHttpRequest` 返回的 Promise 又被 EP 再 `.then(onSuccess)` 一次 ⇒
+ *   同一次上传 `onSuccess` 被调两次、第二次入参 `undefined`（导入失败弹"全部成功（0）"、
+ *   部分成功的 errorList 被清空、其它三个上传组件抛 TypeError）。本工具只返回 outcome，
+ *   由消费方 `return outcome.response` / `throw outcome.error` 把真实值交给 EP 那一次驱动；
+ * - 返回 `{ failed, sessionExpired, response, error }` 而不是布尔：调用方要据此决定
+ *   "要不要补一条提示、把什么交给 EP"——
  *   401 已由拦截器弹出重新登录框，再补一句"上传失败"只是噪声；其它失败拦截器**不弹 toast**
  *   （只进错误面板），所以组件必须自己给一次可见结局（AGENTS ㊷①：失败不得冒充"什么都没发生"）。
  */
@@ -46,6 +52,10 @@ export interface UploadOutcome {
   failed: boolean
   /** 401：拦截器已给结局，调用方不要再提示 */
   sessionExpired: boolean
+  /** 成功时的真实响应：由消费方 return 给 EP 的 `.then(onSuccess)`，不得为 undefined */
+  response?: unknown
+  /** 失败时 EP onError 的入参：由消费方 throw 给 EP 的 `.then(_, onError)` */
+  error?: UploadFailureArg
 }
 
 export interface UploadOnceInit {
@@ -65,7 +75,9 @@ function appendFields(fd: FormData, fields: Record<string, unknown>): void {
 }
 
 /**
- * 发包并驱动 EP 的 onSuccess / onError。文件字段名固定为 `file`（后端所有上传端点一致）。
+ * 发包并返回结局与真实值。**不得**在本函数内调用 `options.onSuccess/onError`：
+ * EP 会对 `http-request` 返回的 Promise 自行 `.then` 驱动一次，此处再驱动就是双回调。
+ * 文件字段名固定为 `file`（后端所有上传端点一致）。
  *
  * `options.data`（模板上的 `:data`）与 `init.fields` 合并：前者是调用方按行传入的业务字段，
  * 后者是组件自己的（如导入的覆盖开关），冲突时后者优先（组件语义比外部传参更具体）。
@@ -77,10 +89,8 @@ export async function uploadViaRequest(options: UploadRequestOptions, init: Uplo
 
   try {
     const res = await request({ url: init.url, method: 'post', data: formData, params: init.params })
-    options.onSuccess(res)
-    return { failed: false, sessionExpired: false }
+    return { failed: false, sessionExpired: false, response: res }
   } catch (err) {
-    options.onError(toUploadFailure(err))
-    return { failed: true, sessionExpired: isSessionExpiryError(err) }
+    return { failed: true, sessionExpired: isSessionExpiryError(err), error: toUploadFailure(err) }
   }
 }

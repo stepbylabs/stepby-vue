@@ -244,9 +244,15 @@ function handleExceed(): void {
  * 大文件（>8MB）在 before-upload 就分流到分片链（返回 false，不走这里）。
  * 401 由拦截器统一弹重新登录框，这里不再补提示；其它失败必须可见。
  */
-async function handleHttpRequest(options: UploadRequestOptions): Promise<void> {
+async function handleHttpRequest(options: UploadRequestOptions): Promise<UploadFileResult> {
   const outcome = await uploadViaRequest(options, { url: props.action })
-  if (outcome.failed && !outcome.sessionExpired) modal.msgError(t('fileUpload.uploadFailed'))
+  if (outcome.failed) {
+    if (!outcome.sessionExpired) modal.msgError(t('fileUpload.uploadFailed'))
+    // b281：EP 唯一一次 `.then(_, onError)` 负责触发 handleUploadError 收尾。
+    throw outcome.error
+  }
+  // b281：返回真实响应，避免 EP 再驱动一次 onSuccess(undefined) 抛 TypeError。
+  return outcome.response as UploadFileResult
 }
 
 // 上传失败（EP 的 onError 必然触发；提示已由 handleHttpRequest 给出，这里只做收尾与 DEV 留痕）
