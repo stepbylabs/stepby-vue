@@ -802,7 +802,7 @@ export default {
       capacityRequired: '桶容量不能为空',
       capacityRange: '桶容量范围为 1-10000',
       refillRequired: '补充速率不能为空',
-      refillRange: '补充速率范围为 0.1-1000'
+      refillRange: '补充速率范围为 0.02-1000'
     },
     buttons: {
       add: '新增',

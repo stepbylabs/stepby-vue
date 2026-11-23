@@ -267,7 +267,8 @@ const data = reactive({
     ],
     refillPerSecond: [
       { required: true, message: () => t('rateLimit.validate.refillRequired'), trigger: 'blur' },
-      { type: 'number', min: 0.1, max: 1000, message: () => t('rateLimit.validate.refillRange'), trigger: 'blur' }
+      // b282：与后端 garde min=0.02 及初始化种子表（最小档 0.02）同源
+      { type: 'number', min: 0.02, max: 1000, message: () => t('rateLimit.validate.refillRange'), trigger: 'blur' }
     ]
   }
 })

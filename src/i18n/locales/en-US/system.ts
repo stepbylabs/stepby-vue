@@ -831,7 +831,7 @@ export default {
       capacityRequired: 'Capacity is required',
       capacityRange: 'Capacity must be 1-10000',
       refillRequired: 'Refill rate is required',
-      refillRange: 'Refill rate must be 0.1-1000'
+      refillRange: 'Refill rate must be 0.02-1000'
     },
     buttons: {
       add: 'Add',
