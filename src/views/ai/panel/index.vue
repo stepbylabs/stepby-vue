@@ -72,7 +72,7 @@
         <div v-for="t in tables" :key="t.table" class="mb-2">
           <el-tag effect="dark" size="small" class="mr-2">{{ t.table }}</el-tag>
           <span class="text-xs text-text-secondary">
-            {{ t.columns.map((c: any) => c.name).join(', ') }}
+            {{ t.columns.map((c) => c.name).join(', ') }}
           </span>
         </div>
         <el-empty
