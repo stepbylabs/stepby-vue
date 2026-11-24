@@ -105,41 +105,49 @@ export async function initChunk(
   fileName: string,
   totalParts: number,
   totalSize: number,
-  partSize: number
+  partSize: number,
+  signal?: AbortSignal
 ): Promise<ChunkInitVo> {
   const res = await axios.post(
     `${BASE}/common/upload/chunk/init`,
     { fileName, totalParts, totalSize, partSize },
-    { headers: authHeaders(), timeout: CONTROL_REQUEST_TIMEOUT }
+    { headers: authHeaders(), timeout: CONTROL_REQUEST_TIMEOUT, signal }
   )
   return res.data.data as ChunkInitVo
 }
 
 /** 上传单片（multipart：sessionId/partIndex/file） */
-export async function uploadChunkPart(sessionId: string, index: number, blob: Blob): Promise<ChunkProgressVo> {
+export async function uploadChunkPart(
+  sessionId: string,
+  index: number,
+  blob: Blob,
+  signal?: AbortSignal
+): Promise<ChunkProgressVo> {
   const form = new FormData()
   form.append('sessionId', sessionId)
   form.append('partIndex', String(index))
   form.append('file', blob, `part-${index}`)
   const res = await axios.post(`${BASE}/common/upload/chunk/part`, form, {
     headers: { ...authHeaders() }, // Content-Type 留空让浏览器生成带 boundary 的头
-    timeout: CHUNK_PART_TIMEOUT
+    timeout: CHUNK_PART_TIMEOUT,
+    signal
   })
   return res.data.data as ChunkProgressVo
 }
 
 /** 查询会话进度（断点续传：返回已收索引列表） */
-export async function getChunkSession(sessionId: string): Promise<ChunkProgressVo> {
+export async function getChunkSession(sessionId: string, signal?: AbortSignal): Promise<ChunkProgressVo> {
   const res = await axios.get(`${BASE}/common/upload/chunk/session/${sessionId}`, {
     headers: authHeaders(),
-    timeout: CONTROL_REQUEST_TIMEOUT
+    timeout: CONTROL_REQUEST_TIMEOUT,
+    signal
   })
   return res.data.data as ChunkProgressVo
 }
 
 /** 完成合并（服务端：拼接 → 整对象扫描 → 统一校验链 → 落最终存储）
  *  响应为 AjaxResult 包套 {code,msg,data:{url,fileName,...}}（集成测试锁定形状；与单请求扁平结构不同） */
-export async function completeChunk(sessionId: string): Promise<ChunkCompleteResult> {
+export async function completeChunk(sessionId: string, signal?: AbortSignal): Promise<ChunkCompleteResult> {
   // 合并 + 整对象扫描 + 校验链与备份同属"服务端同步长任务"，用同一档上限
   const res = await axios.post(
     `${BASE}/common/upload/chunk/complete`,
@@ -198,6 +206,33 @@ export interface ChunkUploadOptions {
   onProgress?: (percent: number) => void
   /** 单片大小（字节）——默认 CHUNK_PART_SIZE；小文件测试/特殊场景可覆写 */
   partSize?: number
+  /**
+   * 取消信号（b310）。`abort()` 后：在飞的分片请求立即中断、后续不再发新片、
+   * 服务端会话与暂存分片被清理（`abort` 端点），编排器抛 `AbortError`。
+   *
+   * 为什么需要它：分片链是"可以跑几分钟"的长任务，而页面只有一个不可交互的全屏遮罩。
+   * 用户关弹窗 / 切路由 / 按 Esc 之前，请求会继续在后台跑完并把文件**完整落盘**——
+   * 用户以为已经取消，实际服务端多了一份没人引用的整文件（孤儿）。
+   */
+  signal?: AbortSignal
+}
+
+/** 取消错误（与网络失败区分：取消不弹"上传失败"，也不计入失败率） */
+export function uploadAbortError(): DOMException {
+  return new DOMException('upload aborted', 'AbortError')
+}
+
+/**
+ * 是否为"取消"（而非失败）。
+ *
+ * 两种来源都要认：编排器自己抛的 `DOMException(AbortError)`，以及 axios 在信号中断时
+ * 抛出的 `CanceledError`（`code = ERR_CANCELED`，`name = CanceledError`）。只认第一种会让
+ * "点取消"在分片请求恰好中断的那一刻被当成失败弹红条。
+ */
+export function isUploadAborted(e: unknown): boolean {
+  if (!e || typeof e !== 'object') return false
+  const err = e as { name?: string; code?: string }
+  return err.name === 'AbortError' || err.code === 'ERR_CANCELED' || err.name === 'CanceledError'
 }
 
 /**
@@ -214,9 +249,15 @@ export async function uploadFileChunked(file: File, opts: ChunkUploadOptions = {
 
   // b188：init 在 try 之前（此时还没有 sessionId 可 abort），令牌过期会以裸 401 直接冒出——
   // 这里单独识别并弹"重新登录"框，与后续环节的最终 catch 同一口径。
+  const signal = opts.signal
+  /** 批次之间/关键动作之前检查取消：中断后不得再发新请求、也不得调用 complete */
+  const assertActive = (): void => {
+    if (signal?.aborted) throw uploadAbortError()
+  }
+
   let initVo: Awaited<ReturnType<typeof initChunk>>
   try {
-    initVo = await initChunk(file.name, totalParts, totalSize, partSize)
+    initVo = await initChunk(file.name, totalParts, totalSize, partSize, signal)
   } catch (err) {
     if (isSessionExpiredError(err)) void notifyChunkSessionExpired()
     throw err
@@ -230,7 +271,7 @@ export async function uploadFileChunked(file: File, opts: ChunkUploadOptions = {
    *  重复传幂等：服务端按索引覆盖写暂存分片） */
   async function uploadOne(index: number): Promise<void> {
     try {
-      await uploadChunkPart(sessionId, index, parts[index])
+      await uploadChunkPart(sessionId, index, parts[index], signal)
       // b117：只有服务端确认收下的片才计入进度。此前失败片也 +1 ⇒ 进度能到 99%
       // 而文件其实缺片（断点续传轮随后才补），慢网用户看到的是"快好了"然后失败。
       uploadedCount++
@@ -245,8 +286,11 @@ export async function uploadFileChunked(file: File, opts: ChunkUploadOptions = {
   /** 并发受限的批量传片（allSettled：单片失败不打断批次，靠续传轮收敛） */
   async function uploadAll(indexes: number[]): Promise<void> {
     for (let i = 0; i < indexes.length; i += CHUNK_CONCURRENCY) {
+      // 每批之前检查：取消后不再发新片（allSettled 会吞掉单片失败，必须在这里拦）
+      assertActive()
       const batch = indexes.slice(i, i + CHUNK_CONCURRENCY)
       await Promise.allSettled(batch.map((idx) => uploadOne(idx)))
+      assertActive()
     }
   }
 
@@ -256,7 +300,8 @@ export async function uploadFileChunked(file: File, opts: ChunkUploadOptions = {
 
     // 断点续传轮：查服务端已收索引，只补缺失片
     for (let round = 0; round < RESUME_ROUNDS; round++) {
-      const progress = await getChunkSession(sessionId)
+      assertActive()
+      const progress = await getChunkSession(sessionId, signal)
       if (progress.complete) break
       const received = progress.receivedIndexes ?? []
       const missing = calcMissing(totalParts, received)
@@ -265,7 +310,8 @@ export async function uploadFileChunked(file: File, opts: ChunkUploadOptions = {
     }
 
     // 最终裁决：查询服务端权威进度——未收齐不盲调 complete（缺片 complete 必 400）
-    const final = await getChunkSession(sessionId)
+    assertActive()
+    const final = await getChunkSession(sessionId, signal)
     if (!final.complete) {
       throw new Error(`chunk parts incomplete: ${final.received}/${final.totalParts}`)
     }
@@ -275,7 +321,8 @@ export async function uploadFileChunked(file: File, opts: ChunkUploadOptions = {
     for (let attempt = 0; attempt < 3 && !result; attempt++) {
       if (attempt > 0) await new Promise((r) => setTimeout(r, 800))
       try {
-        result = await completeChunk(sessionId)
+        assertActive()
+        result = await completeChunk(sessionId, signal)
       } catch (e) {
         if (attempt === 2 || !isRetryableCompleteError(e)) throw e
       }

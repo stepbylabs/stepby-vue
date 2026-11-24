@@ -382,3 +382,95 @@ describe('G-10 分片上传 · 会话失效 401 一致性', () => {
     expect(src).toContain("await import('@/utils/request')")
   })
 })
+
+// ============================================================================
+// b310：分片上传取消（长任务必须有真实的取消语义）
+// ============================================================================
+
+describe('b310 分片上传 · 取消', () => {
+  // 本 describe 独立清账：上一个 describe 的 beforeEach 只作用于它自己，
+  // `mock.calls` 会跨块累积 ⇒ 不清会把他人的分片请求算进"取消后不得再发"。
+  beforeEach(() => {
+    axiosMock.mockReset()
+  })
+
+  /** 与上方编排器用例同形状的 AjaxResult 包套（本 describe 独立作用域，不复用外部 helper） */
+  function ok(data: unknown) {
+    return Promise.resolve({ data: { code: 200, msg: 'ok', data } })
+  }
+
+  it('isUploadAborted 双向：DOMException(AbortError) 与 axios CanceledError 都算取消，网络失败不算', async () => {
+    const { isUploadAborted } = await import('./upload')
+    expect(isUploadAborted(new DOMException('x', 'AbortError'))).toBe(true)
+    expect(isUploadAborted({ name: 'CanceledError', code: 'ERR_CANCELED' })).toBe(true)
+    expect(isUploadAborted({ code: 'ERR_CANCELED' })).toBe(true)
+    expect(isUploadAborted(new Error('network down'))).toBe(false)
+    expect(isUploadAborted({ response: { status: 500 } })).toBe(false)
+    expect(isUploadAborted(null)).toBe(false)
+  })
+
+  it('信号在 init 后已中止：不发任何分片、调用 abort 清理、抛 AbortError', async () => {
+    const file = new File(['C'.repeat(11)], 'it-cancel.bin', { type: 'application/octet-stream' })
+    const ctrl = new AbortController()
+    let aborted = false
+
+    axiosMock.mockImplementation((method: string, url: string) => {
+      if (method === 'POST' && url.includes('/chunk/init')) {
+        // 真实 axios 会在发请求前就因已中止的信号 reject；这里模拟"init 之后才中止"
+        ctrl.abort()
+        return ok({ sessionId: 'sid-c', chunkSize: 4, ttlSecs: 7200 })
+      }
+      if (method === 'DELETE' && url.includes('/chunk/')) {
+        aborted = true
+        return ok({})
+      }
+      return Promise.reject(new Error(`unexpected ${method} ${url}`))
+    })
+
+    const thrown = await uploadFileChunked(file, { partSize: 4, signal: ctrl.signal }).then(
+      () => null,
+      (e: unknown) => e
+    )
+    expect(thrown, '取消必须抛出而不是静默成功').not.toBeNull()
+    expect(
+      (thrown as { name?: string }).name,
+      `取消必须抛 AbortError（调用方据此区分"用户取消"与"上传失败"），实际: ${String(thrown)}`
+    ).toBe('AbortError')
+
+    const partCalls = axiosMock.mock.calls.filter(([m, u]) => m === 'POST' && String(u).includes('/chunk/part'))
+    expect(partCalls, '取消后不得再发任何分片').toHaveLength(0)
+    expect(aborted, '取消必须清理服务端会话与暂存分片（否则留下孤儿目录）').toBe(true)
+  })
+
+  it('传片途中取消：本批之后立即停止，不再续传、不调 complete', async () => {
+    const file = new File(['D'.repeat(20)], 'it-cancel-mid.bin', { type: 'application/octet-stream' })
+    const ctrl = new AbortController()
+    let completeCalled = false
+    let aborted = false
+
+    axiosMock.mockImplementation((method: string, url: string) => {
+      if (method === 'POST' && url.includes('/chunk/init')) {
+        return ok({ sessionId: 'sid-m', chunkSize: 4, ttlSecs: 7200 })
+      }
+      if (method === 'POST' && url.includes('/chunk/part')) {
+        // 第一片发出后用户按 Esc：后续批次必须停在这里
+        ctrl.abort()
+        return ok({ sessionId: 'sid-m', received: 1, totalParts: 5, complete: false })
+      }
+      if (method === 'POST' && url.includes('/chunk/complete')) {
+        completeCalled = true
+        return ok({ code: 200, msg: 'ok', url: '/uploads/x', fileName: '/uploads/x' })
+      }
+      if (method === 'DELETE' && url.includes('/chunk/')) {
+        aborted = true
+        return ok({})
+      }
+      return Promise.reject(new Error(`unexpected ${method} ${url}`))
+    })
+
+    await expect(uploadFileChunked(file, { partSize: 4, signal: ctrl.signal })).rejects.toBeTruthy()
+
+    expect(completeCalled, '取消后不得合并落盘').toBe(false)
+    expect(aborted, '取消必须清理服务端会话').toBe(true)
+  })
+})

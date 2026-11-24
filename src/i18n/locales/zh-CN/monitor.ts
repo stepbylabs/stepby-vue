@@ -265,7 +265,9 @@ export default {
         selectCacheFirst: '请先在左侧选择缓存名称',
         selectKeyFirst: '请选择缓存键查看内容',
         confirmClearName: '是否确认清空缓存名称 "{name}" 的所有数据？',
-        confirmClearKey: '是否确认清空缓存键 "{key}"？'
+        confirmClearKey: '是否确认清空缓存键 "{key}"？',
+        truncated: '缓存键数量超过扫描上限（{limit} 个），以下列表与计数均不完整：请据此判断前先清理无用前缀',
+        keysTruncated: '该前缀的缓存键数量超过展示上限（{limit} 个），列表与计数均不完整'
       }
     },
     info: {
@@ -298,7 +300,10 @@ export default {
         keyCount: '键数量',
         memory: '内存占用'
       },
-      empty: '暂无前缀统计'
+      empty: '暂无前缀统计',
+      tip: {
+        truncated: '缓存键数量超过扫描上限（{limit} 个），键数量与内存占用均为下限值'
+      }
     },
     hot: {
       title: '热 Key 提示',
@@ -313,7 +318,8 @@ export default {
       tip: {
         selectKeyFirst: '请选择热 Key',
         confirmClearKey: '热 Key 属于业务缓存。是否确认清理 "{key}"？清理后该键数据将被删除。',
-        clearKeySuccess: '清理热 Key [{key}] 成功'
+        clearKeySuccess: '清理热 Key [{key}] 成功',
+        truncated: '缓存键数量超过扫描上限（{limit} 个），热 Key 排名可能遗漏更大的键'
       }
     },
     tip: {

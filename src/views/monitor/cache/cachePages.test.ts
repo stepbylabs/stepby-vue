@@ -146,8 +146,9 @@ describe('CacheKeys：刷新失败不得骗人', () => {
   })
 
   it('成功加载后再失败：保留旧数据 + 顶部错误条；重试成功后错误条消失', async () => {
+    // b310：三端点改为扫描型响应 { scanned, limit, truncated, rows }
     hoisted.listCacheName.mockResolvedValueOnce({
-      data: [{ cacheName: 'A' }, { cacheName: 'B' }]
+      data: { scanned: 2, limit: 5000, truncated: false, rows: [{ cacheName: 'A' }, { cacheName: 'B' }] }
     })
     const w = mountPage(CacheKeys)
     const vm = w.vm as unknown as KeysVm
@@ -166,7 +167,9 @@ describe('CacheKeys：刷新失败不得骗人', () => {
     expect(bar.exists()).toBe(true)
     expect(bar.text()).toContain('common.loadFailed')
 
-    hoisted.listCacheName.mockResolvedValueOnce({ data: [{ cacheName: 'C' }] })
+    hoisted.listCacheName.mockResolvedValueOnce({
+      data: { scanned: 1, limit: 5000, truncated: false, rows: [{ cacheName: 'C' }] }
+    })
     await bar.find('button').trigger('click')
     await flushPromises()
     expect(vm.listError).toBe(false)
@@ -178,7 +181,9 @@ describe('CacheKeys：刷新失败不得骗人', () => {
     const w = mountPage(CacheKeys)
     const vm = w.vm as unknown as KeysVm
 
-    hoisted.listCacheKey.mockResolvedValueOnce({ data: ['a:1', 'a:2'] })
+    hoisted.listCacheKey.mockResolvedValueOnce({
+      data: { scanned: 2, limit: 5000, truncated: false, rows: ['a:1', 'a:2'] }
+    })
     await vm.getCacheKeys({ cacheName: 'A' })
     await flushPromises()
     expect(vm.cacheKeys).toEqual([{ key: 'a:1' }, { key: 'a:2' }])
@@ -203,7 +208,9 @@ describe('CacheKeys：刷新失败不得骗人', () => {
     expect(empties).toHaveLength(2)
     expect(empties[1].attributes('data-error')).toBe('true')
 
-    hoisted.listCacheKey.mockResolvedValueOnce({ data: ['b:1'] })
+    hoisted.listCacheKey.mockResolvedValueOnce({
+      data: { scanned: 1, limit: 5000, truncated: false, rows: ['b:1'] }
+    })
     await vm.getCacheKeys()
     await flushPromises()
     expect(vm.keysError).toBe(false)
@@ -214,7 +221,9 @@ describe('CacheKeys：刷新失败不得骗人', () => {
     const w = mountPage(CacheKeys)
     const vm = w.vm as unknown as KeysVm
 
-    hoisted.listCacheKey.mockResolvedValueOnce({ data: ['a:1'] })
+    hoisted.listCacheKey.mockResolvedValueOnce({
+      data: { scanned: 1, limit: 5000, truncated: false, rows: ['a:1'] }
+    })
     await vm.getCacheKeys({ cacheName: 'A' })
     await flushPromises()
 
@@ -233,7 +242,9 @@ describe('CacheKeys：刷新失败不得骗人', () => {
     const w = mountPage(CacheKeys)
     const vm = w.vm as unknown as KeysVm
 
-    hoisted.listCacheKey.mockResolvedValueOnce({ data: ['k1', 'k2'] })
+    hoisted.listCacheKey.mockResolvedValueOnce({
+      data: { scanned: 2, limit: 5000, truncated: false, rows: ['k1', 'k2'] }
+    })
     await vm.getCacheKeys({ cacheName: 'A' })
     await flushPromises()
 
@@ -265,7 +276,9 @@ describe('CacheKeys：刷新失败不得骗人', () => {
     const w = mountPage(CacheKeys)
     const vm = w.vm as unknown as KeysVm
 
-    hoisted.listCacheKey.mockResolvedValueOnce({ data: ['k1', 'k2'] })
+    hoisted.listCacheKey.mockResolvedValueOnce({
+      data: { scanned: 2, limit: 5000, truncated: false, rows: ['k1', 'k2'] }
+    })
     await vm.getCacheKeys({ cacheName: 'A' })
     await flushPromises()
 
@@ -300,10 +313,10 @@ describe('CacheKeys：刷新失败不得骗人', () => {
 describe('CacheStats：刷新失败保留旧数据并给持续可见的错误条', () => {
   it('成功加载后再失败：两张表都保留旧数据，各出现一条错误条', async () => {
     hoisted.getPrefixStats.mockResolvedValueOnce({
-      data: [{ cacheName: 'p', keyCount: 1, memoryBytes: 10 }]
+      data: { scanned: 1, limit: 5000, truncated: false, rows: [{ cacheName: 'p', keyCount: 1, memoryBytes: 10 }] }
     })
     hoisted.getHotKeys.mockResolvedValueOnce({
-      data: [{ key: 'h', keyType: 'string', memoryBytes: 10 }]
+      data: { scanned: 1, limit: 5000, truncated: false, rows: [{ key: 'h', keyType: 'string', memoryBytes: 10 }] }
     })
     const w = mountPage(CacheStats)
     const vm = w.vm as unknown as StatsVm

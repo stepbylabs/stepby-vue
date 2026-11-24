@@ -266,7 +266,10 @@ export default {
         selectCacheFirst: 'Please select a cache name from the left panel first',
         selectKeyFirst: 'Select a cache key to view its content',
         confirmClearName: 'Are you sure to clear all data for cache name "{name}"?',
-        confirmClearKey: 'Are you sure to clear cache key "{key}"?'
+        confirmClearKey: 'Are you sure to clear cache key "{key}"?',
+        truncated:
+          'Cache keys exceed the scan limit ({limit}); the list and counts below are incomplete. Clear unused prefixes before relying on them.',
+        keysTruncated: 'This prefix has more keys than the display limit ({limit}); the list and counts are incomplete.'
       }
     },
     info: {
@@ -299,7 +302,10 @@ export default {
         keyCount: 'Key Count',
         memory: 'Memory'
       },
-      empty: 'No prefix stats'
+      empty: 'No prefix stats',
+      tip: {
+        truncated: 'Cache keys exceed the scan limit ({limit}); key counts and memory usage below are lower bounds.'
+      }
     },
     hot: {
       title: 'Hot Key Alerts',
@@ -314,7 +320,8 @@ export default {
       tip: {
         selectKeyFirst: 'Please select a hot key',
         confirmClearKey: 'Hot keys belong to business cache. Are you sure to clear "{key}"? The data will be deleted.',
-        clearKeySuccess: 'Hot key [{key}] cleared successfully'
+        clearKeySuccess: 'Hot key [{key}] cleared successfully',
+        truncated: 'Cache keys exceed the scan limit ({limit}); the hot-key ranking may miss larger keys.'
       }
     },
     tip: {

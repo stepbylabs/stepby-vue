@@ -25,6 +25,14 @@
         >
           <el-button link type="primary" @click="loadStats()">{{ t('common.retry') }}</el-button>
         </el-alert>
+        <el-alert
+          v-if="prefixTruncated"
+          class="mb-2 cache-truncated-bar"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="t('cache.prefix.tip.truncated', { limit: prefixLimit })"
+        />
         <el-table v-loading="prefixLoading" :data="prefixStats" :height="statsTableHeight" class="w-full">
           <el-table-column
             :label="t('cache.prefix.column.cacheName')"
@@ -164,6 +172,12 @@ function isLargeMemory(bytes: number): boolean {
 const prefixGuard = createLatestGuard()
 const hotGuard = createLatestGuard()
 
+// b310：扫描截断标记（后端只扫前 N 个键）——一旦为 true，本页所有数字都是下界
+const prefixTruncated = ref(false)
+const prefixLimit = ref(0)
+const hotTruncated = ref(false)
+const hotLimit = ref(0)
+
 /** 前缀分布统计（单一实现：loadStats 与清理后刷新共用同一条链与同一枚守卫） */
 function loadPrefixStats(withLoading: boolean): Promise<void> {
   const ticket = prefixGuard.begin()
@@ -172,7 +186,9 @@ function loadPrefixStats(withLoading: boolean): Promise<void> {
     .then((response) => {
       if (!prefixGuard.isCurrent(ticket)) return
       prefixError.value = false
-      prefixStats.value = response.data!
+      prefixStats.value = response.data!.rows ?? []
+      prefixTruncated.value = response.data!.truncated === true
+      prefixLimit.value = response.data!.limit ?? 0
     })
     .catch(() => {
       if (!prefixGuard.isCurrent(ticket)) return
@@ -192,7 +208,9 @@ function loadHotKeys(withLoading: boolean): Promise<void> {
     .then((response) => {
       if (!hotGuard.isCurrent(ticket)) return
       hotError.value = false
-      hotKeys.value = response.data!
+      hotKeys.value = response.data!.rows ?? []
+      hotTruncated.value = response.data!.truncated === true
+      hotLimit.value = response.data!.limit ?? 0
     })
     .catch(() => {
       if (!hotGuard.isCurrent(ticket)) return

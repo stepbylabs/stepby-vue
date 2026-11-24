@@ -25,6 +25,14 @@
         >
           <el-button link type="primary" @click="getCacheNames()">{{ t('common.retry') }}</el-button>
         </el-alert>
+        <el-alert
+          v-if="namesTruncated"
+          class="mb-2 cache-truncated-bar"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="t('cache.list.tip.truncated', { limit: namesLimit })"
+        />
         <el-table
           v-loading="listLoading"
           :data="cacheNames"
@@ -94,6 +102,14 @@
         >
           <el-button link type="primary" @click="getCacheKeys()">{{ t('common.retry') }}</el-button>
         </el-alert>
+        <el-alert
+          v-if="keysTruncated"
+          class="mb-2 cache-truncated-bar"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="t('cache.list.tip.keysTruncated', { limit: keysLimit })"
+        />
         <el-table
           v-loading="subLoading"
           :data="cacheKeys"
@@ -228,6 +244,13 @@ interface CacheForm {
 }
 
 const cacheNames = shallowRef<SysCache[]>([])
+// b310：后端只扫前 N 个键（默认 5000）。截断时页面必须说明"这不是全部"，
+// 否则"缓存只有 5000 个键"会成为一个看起来合理、实际错误的结论。
+const namesTruncated = ref(false)
+const namesLimit = ref(0)
+// 键列表面板同样是扫描型列表（单前缀最多 5000 键），截断时必须说明
+const keysTruncated = ref(false)
+const keysLimit = ref(0)
 const cacheKeys = shallowRef<CacheKeyRow[]>([])
 // 失败态与"暂无数据"分形（网络故障时不能显示"没有缓存"）
 const listError = ref(false)
@@ -263,7 +286,9 @@ function getCacheNames(): Promise<boolean> {
       // （成功提示由调用方按结局弹；更晚那一发会给出它自己的结局）。
       if (!nameGuard.isCurrent(ticket)) return false
       listError.value = false
-      cacheNames.value = response.data!
+      cacheNames.value = response.data!.rows ?? []
+      namesTruncated.value = response.data!.truncated === true
+      namesLimit.value = response.data!.limit ?? 0
       return true
     })
     .catch(() => {
@@ -317,6 +342,7 @@ function getCacheKeys(row?: SysCache): Promise<boolean> {
   if (targetChanged) {
     cacheKeys.value = []
     keysError.value = false
+    keysTruncated.value = false
   }
   subLoading.value = true
   // 选中即记住目标：失败后「重试」要能重发同一个缓存名（等成功再记会让重试按钮空转）
@@ -327,7 +353,9 @@ function getCacheKeys(row?: SysCache): Promise<boolean> {
       // （"看见 A 的键、清除按钮作用在 B 上"就是这一族）。
       if (!keysGuard.isCurrent(ticket)) return false
       keysError.value = false
-      cacheKeys.value = (response.data ?? []).map((key) => ({ key }))
+      cacheKeys.value = (response.data?.rows ?? []).map((key) => ({ key }))
+      keysTruncated.value = response.data?.truncated === true
+      keysLimit.value = response.data?.limit ?? 0
       return true
     })
     .catch(() => {
