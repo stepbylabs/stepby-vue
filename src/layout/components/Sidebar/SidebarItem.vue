@@ -41,6 +41,7 @@
 import { isExternal } from '@/utils/validate'
 import AppLink from './Link.vue'
 import { getNormalPath } from '@/utils/stepby'
+import { parseMenuQuery } from '@/utils/menuQuery'
 import { useMenuTitle } from '@/composables/useMenuTitle'
 import type { AppRouteRecord } from '@/types'
 
@@ -105,12 +106,14 @@ function resolveLink(
 ): string | { path: string; query: Record<string, unknown> } {
   if (routeQuery) {
     // P1 修复: JSON.parse 在 routeQuery 非法时会抛错导致侧边栏渲染崩溃
-    // 解析失败时回退为不传 query，并记录警告
-    try {
-      const query = JSON.parse(routeQuery) as Record<string, unknown>
+    // b304：判据收敛到 utils/menuQuery 单源——除非法 JSON 外，"合法但非 plain
+    // object"（如 "5" / "null" / "[1,2]"）同样回落为不传 query（三渲染分支同判据）
+    const query = parseMenuQuery(routeQuery)
+    if (query) {
       return { path: resolvePath(routePath), query }
-    } catch (e) {
-      if (import.meta.env.DEV) console.warn('[SidebarItem] routeQuery JSON parse failed, query ignored:', routeQuery, e)
+    }
+    if (import.meta.env.DEV) {
+      console.warn('[SidebarItem] routeQuery JSON parse failed, query ignored:', routeQuery)
     }
   }
   return resolvePath(routePath)

@@ -275,6 +275,25 @@ describe('layout/components/TopNav', () => {
     expect(hoisted.push).toHaveBeenCalledWith({ path: '/system/user' })
   })
 
+  // b304：合法 JSON 但非 plain object 同样回落裸 push（parseMenuQuery 单源判据）。
+  // 旧判据只挡抛错，"5" 会把标量喂给 vue-router 产出 ?0=5 形态垃圾参数。
+  it.each(['5', '"abc"', '[1,2]', 'null'])(
+    'handleSelect：routeMenu.query 非对象 JSON（%s）→ 回落为裸 push',
+    async (bad) => {
+      hoisted.topbarRouters = [
+        mk({
+          path: '/system',
+          children: [{ path: 'user', query: bad, meta: { title: '用户' } }]
+        })
+      ]
+      const vm = factory()
+      await nextTick()
+      const anyVm = vm.vm as unknown as { handleSelect: (k: string, p: string[]) => void }
+      anyVm.handleSelect('/system/user', [])
+      expect(hoisted.push).toHaveBeenCalledWith({ path: '/system/user' })
+    }
+  )
+
   it('handleSelect：有子路由 → activeRoutes + 展开侧栏', async () => {
     hoisted.topbarRouters = [mk({ path: '/system', children: [{ path: 'user', meta: { title: '用户' } }] })]
     const vm = factory()

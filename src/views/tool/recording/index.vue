@@ -630,6 +630,7 @@ import { useCrudTable } from '@/composables/useCrudTable'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { writeReactiveField, writeRefField } from '@/utils/epModel'
+import { slugifyFilename } from '@/utils/slugFilename'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { checkPermi } from '@/utils/permission'
@@ -1168,25 +1169,11 @@ async function submitImport(): Promise<void> {
 
 // ==================== 导出 ====================
 
-/**
- * 文件名安全化——与后端 `sanitize_filename`（op_recording.rs）同语义：保留字母/
- * 数字/中日韩等字母数字字符，其余折叠成单个 `-`，首尾去 `-`。落盘文件名里看得见
- * 录制名（`recording-7-清理测试数据.sh`），不再是只有 id 的 opaque 串。
- */
-function slugifyFilename(raw: string): string {
-  let out = ''
-  let lastDash = false
-  for (const ch of raw) {
-    if (/\p{L}|\p{N}/u.test(ch)) {
-      out += ch
-      lastDash = false
-    } else if (!lastDash && out) {
-      out += '-'
-      lastDash = true
-    }
-  }
-  return out.replace(/^-+|-+$/g, '').slice(0, 60)
-}
+// b304：文件名 slug 收敛到 utils/slugFilename 单源——与后端
+// `op_recording::sanitize_filename` 逐输入同语义（折叠 → trim → 空兜底
+// "recording" → 60 UTF-8 字节按码点整装截断）。此前本地副本按 UTF-16 code unit
+// 截断且空名兜底不同，中文 21 字起两端文件名永久分叉（实际落盘名由前端
+// saveBlob 决定，blob 下载不读 Content-Disposition，两端口径必须一致）。
 
 // 在途下载集合：键 = `${recordingId}:${format}`，同一份脚本的重复点击被拦下
 const exportInFlight = new Set<string>()
@@ -1201,8 +1188,8 @@ async function handleExport(row: OpRecording, format: string): Promise<void> {
   exportInFlight.add(key)
   const fmt = (format === 'http' || format === 'json' ? format : 'curl') as 'curl' | 'http' | 'json'
   const ext = fmt === 'curl' ? 'sh' : fmt
-  const slug = slugifyFilename(row.name || '')
-  const base = slug ? `recording-${row.recordingId}-${slug}` : `recording-${row.recordingId}`
+  // slug 永不为空（空名兜底 "recording"，与后端 sanitize_filename 一致）⇒ 恒带 slug 段
+  const base = `recording-${row.recordingId}-${slugifyFilename(row.name || '')}`
   try {
     // 成功提示只能说"已发起下载"：浏览器是否落盘页面无法观测（utils/saveBlob 模块文档）
     const ok = await exportScript(row.recordingId, fmt, `${base}.${ext}`)

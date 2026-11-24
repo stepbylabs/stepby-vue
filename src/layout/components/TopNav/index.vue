@@ -35,6 +35,7 @@ import useSettingsStore from '@/store/modules/settings'
 import usePermissionStore from '@/store/modules/permission'
 import { useMenuTitle } from '@/composables/useMenuTitle'
 import { safeT } from '@/utils/safeI18n'
+import { parseMenuQuery } from '@/utils/menuQuery'
 import type { AppRouteRecord } from '@/types'
 
 // 顶部栏初始数
@@ -140,11 +141,13 @@ function handleSelect(key: string, _keyPath: string[]): void {
     // 没有子路由路径内部打开
     const routeMenu = childrenMenus.value.find((item: AppRouteRecord) => item.path === key)
     if (routeMenu && routeMenu.query) {
-      try {
-        const query = JSON.parse(routeMenu.query)
-        router.push({ path: key, query: query })
-      } catch (e) {
-        if (import.meta.env.DEV) console.warn('[TopNav] routeMenu.query parse failed:', routeMenu.query, e)
+      // b304：判据收敛到 utils/menuQuery 单源——非法 JSON 与"合法但非 plain object"
+      // （如 "5" / "[1,2]"）同一出口：回落为不传 query（三渲染分支同判据）
+      const query = parseMenuQuery(routeMenu.query)
+      if (query) {
+        router.push({ path: key, query })
+      } else {
+        if (import.meta.env.DEV) console.warn('[TopNav] routeMenu.query parse failed:', routeMenu.query)
         router.push({ path: key })
       }
     } else {

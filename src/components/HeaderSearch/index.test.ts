@@ -152,6 +152,7 @@ function api(vm: ReturnType<typeof factory>) {
     activeStyle: (i: number) => Record<string, string>
     navigateResult: (d: 'up' | 'down') => void
     selectActiveResult: () => void
+    change: (val: { path: string; query?: string }) => void
     searchPool: GeneratedItem[]
     options: GeneratedItem[]
     activeIndex: number
@@ -542,7 +543,10 @@ describe('components/HeaderSearch', () => {
     setSearch(vm, 'ab')
     api(vm).querySearch('ab')
     vi.advanceTimersByTime(260)
-    await Promise.resolve()
+    // b304：单轮 Promise.resolve() 在并行高负载下可能赶不上定时器回调链排空微任务
+    // （b304 实证：5 文件组跑偶发 pending=2 的假红，单跑/改动版多轮复跑 0 复现）——
+    // 换 flushPromises 确定性排空，判据（pending 计数）不变
+    await flushPromises()
     expect(pending.length).toBe(1)
 
     // 删空 → 重输 "ab" → 触发第 2 个在途请求；旧票据在两次 querySearch 中已失效
@@ -552,7 +556,7 @@ describe('components/HeaderSearch', () => {
     setSearch(vm, 'ab')
     api(vm).querySearch('ab')
     vi.advanceTimersByTime(260)
-    await Promise.resolve()
+    await flushPromises()
     expect(pending.length).toBe(2)
 
     // 旧请求（第 1 个）先返回：票据已失效，不得落地
@@ -615,6 +619,15 @@ describe('components/HeaderSearch', () => {
     expect(open).not.toHaveBeenCalled()
     expect(hoisted.push).toHaveBeenCalled()
     open.mockRestore()
+  })
+
+  // b304：菜单 query 判据收敛到 utils/menuQuery 单源后，change 的 query 分支
+  // 对"合法 JSON 但非 plain object"同样回落裸 push（不再把标量/数组喂给 vue-router）。
+  it.each(['5', '[1,2]', 'null'])('change：query 非对象 JSON（%s）→ 裸 push 不带 query', (bad) => {
+    hoisted.push.mockClear()
+    api(factory()).change({ path: '/system/user', query: bad })
+    // 裸 push 分支传的是字符串 path（与组件实现 router.push(p) 一致）
+    expect(hoisted.push).toHaveBeenCalledWith('/system/user')
   })
 })
 

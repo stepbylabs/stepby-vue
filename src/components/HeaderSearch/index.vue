@@ -125,6 +125,7 @@ import { getNormalPath } from '@/utils/stepby'
 // HTML 转义统一走 @/utils 的规范实现（避免多处私有 escapeHtml 各自漂移导致注入回归）
 import { escapeHtml } from '@/utils'
 import { isExternal, isHttp } from '@/utils/validate'
+import { parseMenuQuery } from '@/utils/menuQuery'
 import useSettingsStore from '@/store/modules/settings'
 import usePermissionStore from '@/store/modules/permission'
 import { getLanguage } from '@/i18n'
@@ -300,10 +301,13 @@ function change(val: SearchItem): void {
     window.location.assign(p)
   } else {
     if (query) {
-      try {
-        router.push({ path: p, query: JSON.parse(query) })
-      } catch (e) {
-        if (import.meta.env.DEV) console.warn('[HeaderSearch] query JSON parse failed:', query, e)
+      // b304：判据收敛到 utils/menuQuery 单源——非法 JSON 与"合法但非 plain object"
+      // （如 "5" / "[1,2]"）同一出口：回落为不传 query（三渲染分支同判据）
+      const parsedQuery = parseMenuQuery(query)
+      if (parsedQuery) {
+        router.push({ path: p, query: parsedQuery })
+      } else {
+        if (import.meta.env.DEV) console.warn('[HeaderSearch] query JSON parse failed:', query)
         router.push(p)
       }
     } else {
