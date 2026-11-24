@@ -400,7 +400,7 @@ describe('b310 分片上传 · 取消', () => {
   }
 
   it('isUploadAborted 双向：DOMException(AbortError) 与 axios CanceledError 都算取消，网络失败不算', async () => {
-    const { isUploadAborted } = await import('./upload')
+    const { isUploadAborted } = await import('@/utils/uploadAbort')
     expect(isUploadAborted(new DOMException('x', 'AbortError'))).toBe(true)
     expect(isUploadAborted({ name: 'CanceledError', code: 'ERR_CANCELED' })).toBe(true)
     expect(isUploadAborted({ code: 'ERR_CANCELED' })).toBe(true)

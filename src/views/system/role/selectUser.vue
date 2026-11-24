@@ -47,7 +47,9 @@
         @selection-change="handleSelectionChange"
         height="260px"
       >
-        <el-table-column type="selection" width="55"></el-table-column>
+        <!-- b309：跨页保留勾选。此前翻页/搜索后选中集被清空，而「确定」只提交当前页的勾选 ⇒
+           用户在第 1 页勾了 3 人、翻页再勾 1 人，实际只授权 1 人且提示"成功"（静默少授权）。 -->
+        <el-table-column type="selection" width="55" :reserve-selection="true"></el-table-column>
         <el-table-column :label="t('user.column.username')" prop="userName" show-overflow-tooltip />
         <el-table-column :label="t('user.column.nickName')" prop="nickName" show-overflow-tooltip />
         <el-table-column :label="t('user.form.email')" prop="email" show-overflow-tooltip />
@@ -101,6 +103,8 @@ const props = defineProps({
 
 const queryRefRef = useTemplateRef('queryRef')
 const refTableRef = useTemplateRef('refTable')
+/** 与 refTableRef 同一个实例；b135/b309 的语义名（打开时清空选中集） */
+const userTableRef = refTableRef
 const { t } = useI18n()
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
@@ -131,7 +135,11 @@ function show() {
   // 在写进查询参数这一层归一，避免把 `'12'` 塞进类型标注为 number 的字段（本轮 vue-tsc 报出）。
   queryParams.roleId = props.roleId === undefined || props.roleId === '' ? undefined : Number(props.roleId)
   // b135：选中集必须随每次打开归零——否则上一次没提交的勾选会被带到另一个角色的
-  // "确定"里（页面上一个勾都没有，却给新角色授了上一次选的人）
+  // "确定"里（页面上一个勾都没有，却给新角色授了上一次选的人）。
+  // b309：开了 reserve-selection 之后**表格内部状态**也会跨页/跨次保留，
+  // 只清 userIds 不够（表格仍把上次的行当选中，刷新后会再发一次 selection-change 把它们塞回来），
+  // 必须同时 clearSelection —— 那才是"选中集"的真实来源。
+  userTableRef.value?.clearSelection()
   userIds.value = []
   getList()
   visible.value = true

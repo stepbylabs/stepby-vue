@@ -24,6 +24,7 @@
  */
 import axios from 'axios'
 import { getToken } from '@/utils/auth'
+import { isUploadAborted, uploadAbortError } from '@/utils/uploadAbort'
 import { CHUNK_PART_TIMEOUT, CONTROL_REQUEST_TIMEOUT, LONG_TASK_TIMEOUT } from '@/utils/timeouts'
 
 /** 分流阈值：> 8MB 走分片（单请求 body limit 10MB 含 multipart 边界开销，留 2MB 余量） */
@@ -217,23 +218,9 @@ export interface ChunkUploadOptions {
   signal?: AbortSignal
 }
 
-/** 取消错误（与网络失败区分：取消不弹"上传失败"，也不计入失败率） */
-export function uploadAbortError(): DOMException {
-  return new DOMException('upload aborted', 'AbortError')
-}
-
-/**
- * 是否为"取消"（而非失败）。
- *
- * 两种来源都要认：编排器自己抛的 `DOMException(AbortError)`，以及 axios 在信号中断时
- * 抛出的 `CanceledError`（`code = ERR_CANCELED`，`name = CanceledError`）。只认第一种会让
- * "点取消"在分片请求恰好中断的那一刻被当成失败弹红条。
- */
-export function isUploadAborted(e: unknown): boolean {
-  if (!e || typeof e !== 'object') return false
-  const err = e as { name?: string; code?: string }
-  return err.name === 'AbortError' || err.code === 'ERR_CANCELED' || err.name === 'CanceledError'
-}
+// 取消语义的两个助手在 `utils/uploadAbort`（纯判定，不构成 api 面）；
+// 这里 re-export 保持调用方 import 路径稳定，同时让 `api/` 只留真实请求函数。
+export { isUploadAborted, uploadAbortError } from '@/utils/uploadAbort'
 
 /**
  * 分片上传编排器（真实实现，无占位）：

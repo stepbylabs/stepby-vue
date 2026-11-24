@@ -56,6 +56,7 @@
     </el-row>
 
     <el-table
+      ref="userTableRef"
       v-loading="loading"
       :data="userList"
       :row-key="(row: SysUser) => String(row.userId)"
@@ -64,7 +65,11 @@
       <template #empty>
         <list-empty :load-error="loadError" @retry="getList" />
       </template>
-      <el-table-column type="selection" width="55" align="center" />
+      <!-- b309：跨页保留勾选。此前翻页/搜索后 Element Plus 会清空选中集，
+           而「批量取消授权」只提交当前页的选中项 ⇒ 用户在第 1 页勾了 3 人、翻到第 2 页
+           再勾 1 人，实际只撤销 1 人，界面照常弹"取消授权成功"（静默少做事）。
+           row-key 已在，跨页保留只需 reserve-selection。 -->
+      <el-table-column type="selection" width="55" align="center" :reserve-selection="true" />
       <el-table-column :label="t('user.column.username')" prop="userName" show-overflow-tooltip />
       <el-table-column :label="t('user.column.nickName')" prop="nickName" show-overflow-tooltip />
       <el-table-column :label="t('user.form.email')" prop="email" show-overflow-tooltip />
@@ -120,6 +125,8 @@ import { toPositiveInt } from '@/utils/validate'
 const route = useRoute()
 const queryRefRef = useTemplateRef('queryRef')
 const selectRefRef = useTemplateRef('selectRef')
+/** 表格实例：批量取消成功后必须清空「保留的勾选」，否则已撤销的行仍留在选中集里 */
+const userTableRef = useTemplateRef('userTableRef')
 const { t } = useI18n()
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
@@ -223,6 +230,8 @@ function cancelAuthUser(row: SysUser) {
     async () => {
       // roleId 由页尾守卫保证（深链非法 ⇒ 列表为空 ⇒ 按钮不可达），与 row.userId! 同款收窄
       await authUserCancel({ userId: row.userId!, roleId: queryParams.roleId! })
+      // 保留选择下，被撤销的行会一直留在选中集（翻页也清不掉）⇒ 成功即清
+      userTableRef.value?.clearSelection()
       getList()
       modal.msgSuccess(t('role.authUser.cancelAuthSuccess'))
     }
@@ -239,6 +248,7 @@ function cancelAuthUserAll() {
     () => modal.confirm(t('role.authUser.confirmBatchCancel')),
     async () => {
       await authUserCancelAll({ roleId: roleId, userIds: uIds })
+      userTableRef.value?.clearSelection()
       getList()
       modal.msgSuccess(t('role.authUser.cancelAuthSuccess'))
     }

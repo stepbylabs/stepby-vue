@@ -346,7 +346,6 @@ async function ask() {
   if (!q || loading.value) return
   loading.value = true
   errorMsg.value = ''
-  loadHistory()
   result.value = null
   try {
     const resp = (await aiChat({ question: q })) as unknown as AiChatResp
@@ -369,6 +368,10 @@ async function ask() {
     errorMsg.value = msg.slice(0, 200) || t('aiPanel.askFailed')
   } finally {
     loading.value = false
+    // b309：历史必须在**请求结束之后**刷新。此前是在 aiChat 之前调 loadHistory，
+    // 读到的是"这次提问写入历史"之前的快照 ⇒ 刚问完的一条永远不在列表里，
+    // 用户以为没记录、再问一遍（失败记录同样会入库，所以成功/失败都刷）。
+    loadHistory()
   }
 }
 
