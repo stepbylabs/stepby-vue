@@ -19,29 +19,42 @@
     <el-table :data="store.commands" size="small" v-loading="store.loading" row-key="commandId" border>
       <el-table-column prop="name" :label="t('recordingCommand.name')" min-width="130" show-overflow-tooltip />
       <el-table-column :label="t('recordingCommand.binding')" min-width="150" show-overflow-tooltip>
-        <template #default="{ row }">
-          <span>{{ row.recordingName || t('recordingCommand.emptyBinding') }}</span>
+        <template #default="scope">
+          <span>{{ scope?.row?.recordingName || t('recordingCommand.emptyBinding') }}</span>
         </template>
       </el-table-column>
       <el-table-column :label="t('recordingCommand.placement')" width="110">
-        <template #default="{ row }">
-          <el-tag size="small" effect="plain">{{ placementLabel(row.placement) }}</el-tag>
+        <template #default="scope">
+          <el-tag size="small" effect="plain">{{ placementLabel(scope?.row?.placement) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column prop="scope" :label="t('recordingCommand.scope')" min-width="120" show-overflow-tooltip />
       <el-table-column :label="t('recordingCommand.enabled')" width="70" align="center">
-        <template #default="{ row }">
-          <el-tag :type="row.enabled ? 'success' : 'info'" size="small" effect="dark">
-            {{ row.enabled ? '✓' : '✗' }}
+        <template #default="scope">
+          <el-tag :type="scope?.row?.enabled ? 'success' : 'info'" size="small" effect="dark">
+            {{ scope?.row?.enabled ? '✓' : '✗' }}
           </el-tag>
         </template>
       </el-table-column>
       <el-table-column :label="t('common.column.operation')" width="130" align="center">
-        <template #default="{ row }">
-          <el-button link type="primary" size="small" @click="openForm(row as RecordingCommand)">
+        <template #default="scope">
+          <el-button
+            link
+            type="primary"
+            size="small"
+            :disabled="!scope?.row"
+            @click="scope?.row && openForm(scope.row as RecordingCommand)"
+          >
             {{ t('common.edit') }}
           </el-button>
-          <el-button link type="danger" size="small" @click="onDelete(row as RecordingCommand)">
+          <el-button
+            link
+            type="danger"
+            size="small"
+            :disabled="!scope?.row"
+            :loading="runningIds.includes(scope?.row?.commandId ?? -1)"
+            @click="scope?.row && onDelete(scope.row as RecordingCommand)"
+          >
             {{ t('common.delete') }}
           </el-button>
         </template>
@@ -60,9 +73,10 @@
     width="min(94%, 560px)"
     append-to-body
     destroy-on-close
+    :before-close="beforeClose"
   >
-    <el-form :model="form" label-width="110px" v-loading="submitting">
-      <el-form-item :label="t('recordingCommand.name')" required>
+    <el-form ref="formRef" :model="form" :rules="formRules" label-width="110px" v-loading="submitting">
+      <el-form-item :label="t('recordingCommand.name')" prop="name" required>
         <el-input v-model="form.name" maxlength="60" show-word-limit />
       </el-form-item>
       <el-form-item :label="t('recordingCommand.icon')">
@@ -76,7 +90,7 @@
           <el-option v-for="ic in ICON_CHOICES" :key="ic" :label="ic" :value="ic" />
         </el-select>
       </el-form-item>
-      <el-form-item :label="t('recordingCommand.binding')" required>
+      <el-form-item :label="t('recordingCommand.binding')" prop="recordingId" required>
         <el-select
           v-model="form.recordingId"
           filterable
@@ -142,7 +156,7 @@
     </el-form>
 
     <template #footer>
-      <el-button @click="formOpen = false">{{ t('common.cancel') }}</el-button>
+      <el-button @click="cancel">{{ t('common.cancel') }}</el-button>
       <el-button type="primary" :loading="submitting" @click="onSubmit">{{ t('common.save') }}</el-button>
     </template>
   </el-dialog>
@@ -154,6 +168,10 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import useRecordingCommandStore from '@/store/modules/recordingCommand'
+import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { SERVER_MAX_PAGE_SIZE } from '@/utils/paging'
+import type { FormInstance, FormRules } from 'element-plus'
 import {
   addRecordingCommand,
   delRecordingCommand,
@@ -201,6 +219,21 @@ const form = reactive<FormState>({
   varsText: ''
 })
 
+// b322：对话框关闭语义走 useDialogDirtyGuard 单一实现——X / 遮罩 / Esc 三条通道
+// 都经 beforeClose 确认，未保存的表单不再被静默丢弃（dialogCloseSemantics 守卫）。
+const { beforeClose, cancel, snapshot, markSaved } = useDialogDirtyGuard(formOpen, form)
+
+// b322：真必填校验（required 必须配 prop + rules——假必填星号守卫）。
+// 提交前的 toast 校验保留作为兜底，两者不冲突。
+const formRules: FormRules = {
+  name: [{ required: true, message: () => t('recordingCommand.name'), trigger: 'blur' }],
+  recordingId: [{ required: true, message: () => t('recordingCommand.binding'), trigger: 'change' }]
+}
+const formRef = ref<FormInstance | null>(null)
+
+// b322：删除动作走行守卫——同步占闸防连点双确认双删除（confirmActionGate 守卫）。
+const { runningIds, guarded } = useRowActionGuard()
+
 /** 可选图标（Element Plus 图标组件名，与右键菜单/工作台的 ICON_MAP 对齐） */
 const ICON_CHOICES = [
   'VideoPlay',
@@ -226,7 +259,7 @@ function placementLabel(p: CommandPlacement): string {
 async function onOpen(): Promise<void> {
   await store.load(true)
   try {
-    const res = await listRecording({ pageNum: 1, pageSize: 200, status: 'ready' })
+    const res = await listRecording({ pageNum: 1, pageSize: SERVER_MAX_PAGE_SIZE, status: 'ready' })
     recordings.value = res?.rows ?? []
   } catch {
     recordings.value = []
@@ -247,6 +280,8 @@ function openForm(row?: RecordingCommand): void {
   form.timeoutSecs = parsed.timeoutSecs ?? 10
   form.varsText = parsed.vars ? JSON.stringify(parsed.vars, null, 2) : ''
   formOpen.value = true
+  // 脏守卫基准 = 打开瞬间的表单（异步载入数据后必须再调一次的同款契约）
+  snapshot()
 }
 
 /**
@@ -278,34 +313,41 @@ function buildOptionsJson(): string | null {
 }
 
 async function onSubmit(): Promise<void> {
-  // 缺名与缺绑定分开提示（深审 #2）：合并提示只显示"名称"会让人以为绑定可选
-  if (!form.name.trim()) {
-    ElMessage.warning(t('recordingCommand.name'))
-    return
-  }
-  if (form.recordingId == null) {
-    ElMessage.warning(t('recordingCommand.binding'))
-    return
-  }
-  const optionsJson = buildOptionsJson()
-  if (optionsJson === null) return // 变量非法，已提示，阻止提交
+  // b322：同步占闸必须是函数体第一件事（busyGateOrder 守卫）——validate 是 await，
+  // 占闸晚于它则连点会各提交一次
+  if (submitting.value) return
   submitting.value = true
-  const payload = {
-    name: form.name.trim(),
-    icon: form.icon,
-    recordingId: form.recordingId,
-    placement: form.placement,
-    scope: form.scope.trim() || '*',
-    enabled: form.enabled,
-    sort: editing.value?.sort ?? 0,
-    optionsJson
-  }
   try {
+    // 表单 rules 校验（真必填星号的承重面）；缺名与缺绑定分开提示（b320 深审 #2）
+    const valid = await formRef.value?.validate().catch(() => false)
+    if (!valid) return
+    // rules 兜底 + TS 收窄（正常路径到不了这里：inline 错误已由 rules 呈现）
+    if (!form.name.trim()) {
+      ElMessage.warning(t('recordingCommand.name'))
+      return
+    }
+    if (form.recordingId == null) {
+      ElMessage.warning(t('recordingCommand.binding'))
+      return
+    }
+    const optionsJson = buildOptionsJson()
+    if (optionsJson === null) return // 变量非法，已提示，阻止提交
+    const payload = {
+      name: form.name.trim(),
+      icon: form.icon,
+      recordingId: form.recordingId,
+      placement: form.placement,
+      scope: form.scope.trim() || '*',
+      enabled: form.enabled,
+      sort: editing.value?.sort ?? 0,
+      optionsJson
+    }
     const res = editing.value
       ? await updateRecordingCommand(editing.value.commandId, payload)
       : await addRecordingCommand(payload)
     if (res?.data) store.upsertLocal(res.data)
     ElMessage.success(t('recordingCommand.saved'))
+    markSaved()
     formOpen.value = false
   } catch {
     // 拦截器已提示
@@ -315,20 +357,20 @@ async function onSubmit(): Promise<void> {
 }
 
 async function onDelete(row: RecordingCommand): Promise<void> {
-  try {
-    await ElMessageBox.confirm(t('recordingCommand.deleteConfirm', { name: row.name }), t('common.tip'), {
-      type: 'warning'
-    })
-  } catch {
-    return
-  }
-  try {
-    await delRecordingCommand(row.commandId)
-    store.removeLocal(row.commandId)
-    ElMessage.success(t('recordingCommand.deleted'))
-  } catch {
-    // 拦截器已提示
-  }
+  // b322：同步占闸 + 确认框 + 动作三段经 useRowActionGuard（连点不会弹两个确认框、
+  // 不会各删一遍；confirmed 拒绝/取消自动释放）
+  await guarded(
+    row.commandId,
+    () =>
+      ElMessageBox.confirm(t('recordingCommand.deleteConfirm', { name: row.name }), t('common.tip'), {
+        type: 'warning'
+      }),
+    async () => {
+      await delRecordingCommand(row.commandId)
+      store.removeLocal(row.commandId)
+      ElMessage.success(t('recordingCommand.deleted'))
+    }
+  )
 }
 </script>
 

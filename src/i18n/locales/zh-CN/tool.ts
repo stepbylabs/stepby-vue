@@ -1016,7 +1016,7 @@ export default {
     maxSteps: '最多步数',
     timeoutSecs: '单步超时（秒）',
     vars: '变量（JSON）',
-    varsInvalid: '变量不是合法的 JSON 对象，请检查后重试（例如 {"deptId":"12"}）',
+    varsInvalid: '变量不是合法的 JSON 对象（应为键值对，如 deptId 对应 12），请检查后重试',
     saved: '快捷任务已保存',
     deleted: '快捷任务已删除',
     started: '已启动「{name}」，共 {total} 步',

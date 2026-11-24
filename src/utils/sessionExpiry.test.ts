@@ -94,11 +94,16 @@ describe('utils/sessionExpiry（WS 会话到期结局）', () => {
     expect(hoisted.warning).toHaveBeenCalledTimes(2)
   })
 
-  it('复位点必须真的接线：登录后的路由守卫与布局层（写了没接线=没写）', () => {
-    const layout = readFileSync(resolve(VUE_ROOT, 'src/layout/index.vue'), 'utf8')
-    expect(layout).toContain("from '@/utils/sessionExpiry'")
-    expect(layout).toContain("wsService.on('sessionExpired', handleSessionExpired)")
-    expect(layout).toContain("wsService.off('sessionExpired', handleSessionExpired)")
+  it('复位点必须真的接线：登录后的路由守卫与全局会话事件模块（写了没接线=没写）', () => {
+    // b322：处理器自 layout 迁至 utils/wsSessionEvents（全局注册一次——/lock 路由
+    // 不渲染 layout，挂组件上的监听会让会话到期帧在锁屏页失联）。
+    const sessionEvents = readFileSync(resolve(VUE_ROOT, 'src/utils/wsSessionEvents.ts'), 'utf8')
+    expect(sessionEvents).toContain("from '@/utils/sessionExpiry'")
+    expect(sessionEvents).toContain("wsService.on('sessionExpired'")
+    expect(sessionEvents).toContain('registerWsSessionEvents')
+    // main.ts 必须真实装配（只写模块不接线 = 没写）
+    const main = readFileSync(resolve(VUE_ROOT, 'src/main.ts'), 'utf8')
+    expect(main).toContain('registerWsSessionEvents()')
     // 登录是 SPA 跳转：复位点若缺失，第二次到期会被闸静默吞掉（本批修复的缺陷形状）
     const permission = readFileSync(resolve(VUE_ROOT, 'src/permission.ts'), 'utf8')
     expect(permission).toContain("import { resetSessionExpiry } from '@/utils/sessionExpiry'")

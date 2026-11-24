@@ -134,10 +134,13 @@ describe('② 凭据类 401 不得被标成"会话过期"', () => {
     })
   })
 
-  it('/lock 上无 token 的 401 = 令牌失效引导重登：同样不得带 httpStatus（组件层自行提示）', async () => {
+  it('/lock 上的 401 = 会话失效（b322 语义）：必须带 httpStatus 交给守卫按会话失效链收场', async () => {
     await atPath('/lock', async () => {
       const e = (await rejectWith401('http')) as AxiosError & { httpStatus?: number }
-      expect(e.httpStatus).toBeUndefined()
+      // unlockscreen 需 Operator（登录态）⇒ 401 恒 = 会话失效；"密码错误"走 HTTP 400
+      // 业务码分支不进这里。旧实现以本地 getToken() 判"token 过期 vs 密码错误"——
+      // 强退后本地 token 残留，用户拿正确密码永远解不开锁；现统一走守卫链。
+      expect(e.httpStatus).toBe(401)
     })
   })
 })

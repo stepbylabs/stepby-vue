@@ -54,19 +54,24 @@ interface Exemption {
 
 const EXEMPTIONS: Exemption[] = [
   {
-    file: 'src/layout/index.vue',
+    file: 'src/utils/wsSessionEvents.ts',
     event: 'forceLogout',
-    why: '布局是缓存页的宿主、自身不在 <KeepAlive> 子树里 ⇒ 结构上不会 deactivated；强制下线必须当场生效，包一层"回来才补"等于把它关掉'
+    why: 'b321 全局单例模块（自 layout 迁入，main.ts 注册一次）：不在任何 <KeepAlive> 子树里 ⇒ 结构上不会 deactivated；强制下线必须当场生效，包一层"回来才补"等于把它关掉'
   },
   {
-    file: 'src/layout/index.vue',
+    file: 'src/utils/wsSessionEvents.ts',
     event: 'sessionExpired',
-    why: '布局本体不在 <KeepAlive> 子树内 ⇒ 永不 deactivated；会话到期的收场（提示 + 清会话 + 回登录页）迟到一次就是"停在看似登录、实际已失效"的页面，属不得推迟的动作'
+    why: 'b321 全局单例模块：永不 deactivated；会话到期的收场（提示 + 清会话 + 回登录页）迟到一次就是"停在看似登录、实际已失效"的页面，属不得推迟的动作'
   },
   {
     file: 'src/components/TaskProgress/index.vue',
     event: 'taskProgress',
     why: '该浮层由 layout/index.vue 直接渲染（模板里与 <app-main /> 同级、不在路由缓存分支内）⇒ 常驻不失活，而进度条正是"人不在这一页也要继续更新"的全局面板'
+  },
+  {
+    file: 'src/components/TaskProgress/index.vue',
+    event: 'open',
+    why: '同 taskProgress 条目（同组件、同结构位置）：open 只做重连后与任务中心对账一次，迟到一轮由后续帧/显式取数兜底，不存在"缓存页无观众重取"的形状'
   },
   {
     file: 'src/store/modules/notification.ts',

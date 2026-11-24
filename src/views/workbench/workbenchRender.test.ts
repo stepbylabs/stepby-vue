@@ -27,6 +27,21 @@ vi.mock('@/store/modules/user', () => ({
   default: () => ({ id: 1, name: 'admin', nickName: 'Admin', avatar: '', deptName: '', roles: ['admin'] })
 }))
 
+vi.mock('@/store/modules/recordingCommand', () => ({
+  // b319 起两页挂载 RecordingCommandManager/工作台任务卡 → setup 期即取本 store；
+  // 本夹具不装 pinia，模块级 mock 拦在 pinia 之前（与其余 store mock 同款风格）。
+  default: () => ({
+    commands: [],
+    loaded: true,
+    loading: false,
+    workbenchCommands: () => [],
+    commandsForRoute: () => [],
+    load: () => Promise.resolve(),
+    execute: () => Promise.resolve(null),
+    clearLocal: () => {}
+  })
+}))
+
 vi.mock('@/store/modules/lock', () => ({ default: () => ({ lockScreen: vi.fn() }) }))
 
 vi.mock('@/composables/useMenuFavorites', () => ({
@@ -74,7 +89,11 @@ const stubs: Record<string, Component> = {
   'el-divider': { template: '<span />' },
   'el-avatar': { props: ['src', 'alt'], template: '<img :src="src" :alt="alt" />' },
   Transition: { template: '<div><slot /></div>' },
-  transition: { template: '<div><slot /></div>' }
+  transition: { template: '<div><slot /></div>' },
+  // b319 起 workbench 挂载 RecordingCommandManager（对话框内含 info 提示条 el-alert）；
+  // 本用例钉的是工作台自身的状态完整性，manager 是独立组件（有自己的守卫覆盖面），
+  // stub 掉避免其对话框内容把"正常取数无告警条"的断言搅浑。
+  RecordingCommandManager: { template: '<span />' }
 }
 for (const name of [
   'Calendar',

@@ -36,6 +36,21 @@ const hoisted = vi.hoisted(() => ({
   listRuns: vi.fn()
 }))
 
+vi.mock('@/store/modules/recordingCommand', () => ({
+  // b319 起两页挂载 RecordingCommandManager/工作台任务卡 → setup 期即取本 store；
+  // 本夹具不装 pinia，模块级 mock 拦在 pinia 之前（与其余 store mock 同款风格）。
+  default: () => ({
+    commands: [],
+    loaded: true,
+    loading: false,
+    workbenchCommands: () => [],
+    commandsForRoute: () => [],
+    load: () => Promise.resolve(),
+    execute: () => Promise.resolve(null),
+    clearLocal: () => {}
+  })
+}))
+
 vi.mock('@/api/tool/recording', () => ({
   listRecording: (...a: unknown[]) => hoisted.listRecording(...a),
   getRecording: (...a: unknown[]) => hoisted.getRecording(...a),

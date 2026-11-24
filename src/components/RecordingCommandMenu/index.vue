@@ -44,6 +44,8 @@ import type { Component } from 'vue'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import useRecordingCommandStore from '@/store/modules/recordingCommand'
 import { useCommandRun } from '@/composables/useCommandRun'
+import { useWindowResize } from '@/composables/useWindowResize'
+import { isImeComposing } from '@/utils/keyboard'
 import type { RecordingCommand } from '@/api/tool/recordingCommand'
 
 // 项目移除了 ElementPlus 全量注册：<component :is> 必须是组件对象，不能是字符串名。
@@ -100,7 +102,11 @@ function onTouchStart(e: TouchEvent): void {
       if (hasCommandsAt(path)) openAt(x, y, target)
     }
     if (store.loaded) show()
-    else void store.load().then(show)
+    else
+      void store
+        .load()
+        .then(show)
+        .catch(() => {}) // 拦截器已提示；孤儿链守卫要求终端认领
   }, LONG_PRESS_MS)
 }
 
@@ -159,10 +165,13 @@ function onContextMenu(e: MouseEvent): void {
   } else {
     // 首次竞态：先拦截原生菜单 + 预加载，加载完成后回填再决定是否显示
     e.preventDefault()
-    void store.load().then(() => {
-      if (!hasCommandsAt(path)) return
-      openAt(x, y, target)
-    })
+    void store
+      .load()
+      .then(() => {
+        if (!hasCommandsAt(path)) return
+        openAt(x, y, target)
+      })
+      .catch(() => {}) // 拦截器已提示；孤儿链守卫要求终端认领
   }
 }
 
@@ -222,6 +231,8 @@ function onDocumentClick(e: MouseEvent): void {
 
 function onKeydown(e: KeyboardEvent): void {
   if (!visible.value) return
+  // b114 同款判据：输入法组合态的 Esc = 取消候选，不得顺带关菜单
+  if (isImeComposing(e)) return
   if (e.key === 'Escape') {
     e.preventDefault()
     closeMenu()
@@ -297,8 +308,10 @@ onMounted(() => {
   document.addEventListener('click', onDocumentClick)
   document.addEventListener('keydown', onKeydown)
   window.addEventListener('scroll', closeMenu, true)
-  window.addEventListener('resize', closeMenu)
 })
+// b322：resize 走 useWindowResize 单一通道（注册/解绑生命周期归通道；
+// 对非缓存的全局组件完全透明）——不再手写 add/removeEventListener。
+useWindowResize(closeMenu)
 onBeforeUnmount(() => {
   invalidateRun()
   cancelLongPress()

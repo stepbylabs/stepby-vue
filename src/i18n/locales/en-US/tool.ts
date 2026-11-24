@@ -992,7 +992,8 @@ export default {
     maxSteps: 'Max steps',
     timeoutSecs: 'Step timeout (s)',
     vars: 'Variables (JSON)',
-    varsInvalid: 'Variables are not a valid JSON object; check the format (e.g. {"deptId":"12"})',
+    varsInvalid:
+      'Variables must be a JSON object of key-value pairs (e.g. deptId mapped to 12); please check and retry',
     saved: 'Quick task saved',
     deleted: 'Quick task deleted',
     started: 'Started "{name}" ({total} steps)',
