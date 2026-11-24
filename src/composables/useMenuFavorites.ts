@@ -28,7 +28,9 @@ function getStorageKey(): string {
 /** 读取当前用户的收藏菜单列表 */
 function loadFavorites(): FavoriteMenu[] {
   const key = getStorageKey()
-  return (cache.local.getJSON(key) as FavoriteMenu[] | null) || []
+  // b303：getJSONArray 校验数组形状——旧值若被写成对象（语法合法），裸 `as` 断言会把
+  // truthy 对象穿透到 .filter() 崩溃；形状不符按"没存过"返回 []
+  return cache.local.getJSONArray(key) as FavoriteMenu[]
 }
 
 /** 保存收藏菜单列表（返回是否真的落进存储） */

@@ -52,7 +52,8 @@ function saveVisitedViews(views: View[]) {
 }
 
 function loadVisitedViews(): View[] {
-  return (cache.local.getJSON(TAGS_VIEW_PERSIST_KEY) || []) as View[]
+  // b303：getJSONArray 校验数组形状（对象形状不再穿透到 .filter()/.some() 崩溃）
+  return cache.local.getJSONArray(TAGS_VIEW_PERSIST_KEY) as View[]
 }
 
 function clearVisitedViews() {

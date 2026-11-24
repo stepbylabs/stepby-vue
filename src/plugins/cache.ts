@@ -11,7 +11,7 @@
  * 1. 保留既有调用点的契约（`set/get/setJSON/getJSON/remove`，`key`/`value` 为 null 时短路）；
  * 2. 把真正的存储访问**单点**交给 `webStorage`，全仓不再有第二处裸 `localStorage.`。
  */
-import { getItem, getJSON, removeItem, setItem, setJSON, type StorageKind } from '@/utils/webStorage'
+import { getJSONArray, getItem, getJSON, removeItem, setItem, setJSON, type StorageKind } from '@/utils/webStorage'
 
 interface CacheInterface {
   /** 写入结果：`false` = 存储不可用 / 配额满，**没有落进去**（b126：调用方据此决定是否提示成功） */
@@ -19,6 +19,8 @@ interface CacheInterface {
   get(key: string): string | null
   setJSON(key: string, jsonValue: unknown): boolean
   getJSON(key: string): unknown
+  /** 读数组形状缓存（b303）：语法脏数据→null 清行；形状不符（对象非数组）→[] 不清理 */
+  getJSONArray(key: string): unknown[]
   remove(key: string): void
 }
 
@@ -49,6 +51,12 @@ function makeCache(kind: StorageKind): CacheInterface {
       }
       // 脏数据（JSON.parse 抛）由 webStorage 统一返回 null 并清掉那一行
       return getJSON(key, kind)
+    },
+    getJSONArray(key: string): unknown[] {
+      if (key == null) {
+        return []
+      }
+      return getJSONArray(key, kind)
     },
     remove(key: string) {
       if (key == null) {

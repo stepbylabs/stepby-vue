@@ -14,6 +14,17 @@ const { store, localMock, holder } = vi.hoisted(() => {
         return null
       }
     }),
+    // b303：与生产 getJSONArray 同语义——数组原样、非数组（含 null）返回 []
+    getJSONArray: vi.fn((key: string): unknown[] => {
+      const raw = store.get(key)
+      if (raw == null) return []
+      try {
+        const parsed = JSON.parse(raw)
+        return Array.isArray(parsed) ? (parsed as unknown[]) : []
+      } catch {
+        return []
+      }
+    }),
     setJSON: vi.fn((key: string, value: unknown) => {
       store.set(key, JSON.stringify(value))
       return true

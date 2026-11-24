@@ -133,6 +133,29 @@ describe('cache.local - 本地缓存', () => {
     expect(cache.local.getJSON('nope')).toBeNull()
   })
 
+  it('b303 getJSONArray：数组往返原样返回', () => {
+    const rows = [{ id: 1 }, { id: 2 }]
+    cache.local.setJSON('arr-ok', rows)
+    expect(cache.local.getJSONArray('arr-ok')).toEqual(rows)
+  })
+
+  it('b303 getJSONArray：形状错（对象非数组）返回 [] 且不清理原值', () => {
+    cache.local.setJSON('arr-bad', { a: 1 })
+    expect(cache.local.getJSONArray('arr-bad')).toEqual([])
+    // 与语法脏数据不同：形状错误可能是新版本写入的新结构，盲删丢数据
+    expect(cache.local.getJSON('arr-bad')).toEqual({ a: 1 })
+  })
+
+  it('b303 getJSONArray：JSON 语法脏数据返回 []（通道自己清行）', () => {
+    localStorage.setItem('arr-dirty', '{not-json')
+    expect(cache.local.getJSONArray('arr-dirty')).toEqual([])
+  })
+
+  it('b303 getJSONArray：不存在的 key 与 null key 均返回 []', () => {
+    expect(cache.local.getJSONArray('nope')).toEqual([])
+    expect(cache.local.getJSONArray(null as unknown as string)).toEqual([])
+  })
+
   it('localStorage 缺失时 set 静默跳过、get 返回 null', () => {
     vi.stubGlobal('localStorage', undefined)
     try {

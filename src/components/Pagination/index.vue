@@ -15,6 +15,7 @@
 </template>
 
 <script setup lang="ts">
+import { nextTick } from 'vue'
 import { scrollTo } from '@/utils/scroll-to'
 import { useWindowSize } from '@vueuse/core'
 import type { PropType } from 'vue'
@@ -89,21 +90,46 @@ const actualPagerCount = computed(() => {
   return width.value < 992 ? 5 : 7
 })
 
+// b303（坐实 b231 挂账"Pagination pageSize 双请求"）：el-pagination 在改 pageSize 且
+// 当前页超界时会连发 size-change + current-change（内部把页钳回后补发），两个 handler
+// 各自 emit ⇒ 双请求；且 size-change 里读 props.page（父渲染尚未 flush）是旧页码 ⇒
+// 首个请求参数错位。统一走"同渲染周期合并"出口：本周期内多次调用只 emit 最后一次
+// （参数取最后一次 = el-pagination 钳页后的正确值）；跨事件循环的独立点击各自 flush，
+// 不受影响。若某版本 el-pagination 不补发 current-change，emit 的是钳页前的页码，
+// 由 useCrudTable 既有的末页收敛（b132/b173）兜底——单一事实源仍在数据层。
+let pendingEmit: { page: number; limit: number } | null = null
+let flushScheduled = false
+function requestSoon(page: number, limit: number) {
+  pendingEmit = { page, limit }
+  if (flushScheduled) return
+  flushScheduled = true
+  nextTick(() => {
+    flushScheduled = false
+    const payload = pendingEmit
+    pendingEmit = null
+    if (!payload) return
+    emit('pagination', payload)
+    if (props.autoScroll) {
+      scrollTo(0, 800)
+    }
+  })
+}
+
 function handleSizeChange(val: number) {
-  if (currentPage.value * val > props.total) {
+  // 超界钳回第 1 页：页码用**局部值**而非回读 props——此刻父渲染尚未 flush，
+  // props.page 仍是旧页码，emit 旧值会造成参数错位请求（b303 坐实的形态之一）
+  let targetPage = currentPage.value
+  if (targetPage * val > props.total) {
+    targetPage = 1
     currentPage.value = 1
   }
-  emit('pagination', { page: currentPage.value, limit: val })
-  if (props.autoScroll) {
-    scrollTo(0, 800)
-  }
+  requestSoon(targetPage, val)
 }
 
 function handleCurrentChange(val: number) {
-  emit('pagination', { page: val, limit: pageSize.value })
-  if (props.autoScroll) {
-    scrollTo(0, 800)
-  }
+  // 同周期连发（size-change 刚发生）时沿用 pendingEmit.limit（新值，props.limit 尚未 flush）；
+  // 正常翻页 pendingEmit 为 null，读 props
+  requestSoon(val, pendingEmit?.limit ?? pageSize.value)
 }
 </script>
 

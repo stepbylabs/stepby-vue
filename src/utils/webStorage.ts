@@ -151,6 +151,19 @@ export function setJSON(key: string, value: unknown, kind: StorageKind = 'local'
 }
 
 /**
+ * JSON 读并**校验数组形状**（b303）：`getJSON` 只挡 JSON 语法脏数据，挡不住
+ * "语法合法但形状错"（如把对象写进本该是数组的键）——调用方 `as T[]` 断言后拿到的
+ * truthy 对象会让 `.filter()/.map()` 直接抛 TypeError。菜单收藏 / 最近视图 / 标签页
+ * 三处同族漏网，收敛到这一个单一事实源；形状不符按"没存过"处理返回 `[]`（不清理
+ * 原值，与 getJSON 的语法脏数据清理不同：形状错误可能是调用方版本升级写入的新结构，
+ * 盲删会丢数据）。
+ */
+export function getJSONArray<T = unknown>(key: string, kind: StorageKind = 'local'): T[] {
+  const parsed = getJSON(key, kind)
+  return Array.isArray(parsed) ? (parsed as T[]) : []
+}
+
+/**
  * 每种类型只 warn 一次：存储坏了以后每个动作都调一次 = 控制台刷满噪声，
  * 反而把真正有用的那条日志淹掉（AGENTS C.9"机器遥测不得刷成流水"同族）。
  *

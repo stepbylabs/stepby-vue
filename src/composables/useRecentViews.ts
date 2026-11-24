@@ -30,7 +30,8 @@ function getStorageKey(): string {
 
 function loadRecentViews(): RecentView[] {
   const key = getStorageKey()
-  return (cache.local.getJSON(key) as RecentView[] | null) || []
+  // b303：getJSONArray 校验数组形状（同 useMenuFavorites，防对象形状穿透 .filter() 崩溃）
+  return cache.local.getJSONArray(key) as RecentView[]
 }
 
 function saveRecentViews(list: RecentView[]): boolean {

@@ -36,6 +36,16 @@ describe('csvEscape', () => {
     expect(csvEscape('+1,000')).toBe('"\'+1,000"')
   })
 
+  it('b303 双端口径对齐：超范围指数与后端 is_plain_number 同判（加前缀）', () => {
+    // JS Number('-1e999') = -Infinity ⇒ Number.isFinite 为 false ⇒ 不得豁免；
+    // 与后端 `f64::parse(..).is_ok_and(f64::is_finite)` 逐输入一致（b302 台账 G1）。
+    expect(csvEscape('-1e999')).toBe("'-1e999")
+    expect(csvEscape('+1e999')).toBe("'+1e999")
+    // 范围内指数仍豁免（不误伤合法数值列）
+    expect(csvEscape('-1e308')).toBe('-1e308')
+    expect(csvEscape('1e-300')).toBe('1e-300')
+  })
+
   it('逗号 / 引号 / 换行按 RFC 4180 加引号（含 \\r）', () => {
     expect(csvEscape('a,b')).toBe('"a,b"')
     expect(csvEscape('he"llo')).toBe('"he""llo"')

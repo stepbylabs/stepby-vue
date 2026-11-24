@@ -90,8 +90,8 @@
         :page-sizes="[10, 20, 50]"
         layout="total, sizes, prev, pager, next"
         class="mt-3 justify-end"
-        @current-change="load"
-        @size-change="load"
+        @current-change="requestLoad"
+        @size-change="requestLoad"
       />
 
       <!-- 版本对比（同 code：历史版本 vs 最新版本） -->
@@ -384,7 +384,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -549,6 +549,20 @@ const diffEmpty = computed(() => {
     0
   )
 })
+
+// b303（同 Pagination 组件修复）：el-pagination 改 pageSize 且当前页超界时会连发
+// size-change + current-change，两个事件都绑 load ⇒ 同参数双请求。同渲染周期合并：
+// 本周期内多次触发只 load 一次（此时 v-model 的 pageNum/pageSize 已同步为最终值）；
+// 跨事件循环的独立操作各自触发，不受影响。
+let loadScheduled = false
+function requestLoad(): void {
+  if (loadScheduled) return
+  loadScheduled = true
+  nextTick(() => {
+    loadScheduled = false
+    void load()
+  })
+}
 
 async function load(): Promise<void> {
   const ticket = listGuard.begin()

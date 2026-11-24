@@ -15,6 +15,10 @@ const hoisted = vi.hoisted(() => {
         return true
       }),
       getJSON: vi.fn(() => cacheBacking.value),
+      // b303：与生产 getJSONArray 同语义——数组原样、非数组（含 null）返回 []
+      getJSONArray: vi.fn((): unknown[] =>
+        Array.isArray(cacheBacking.value) ? (cacheBacking.value as unknown[]) : []
+      ),
       remove: vi.fn(() => {
         cacheBacking.value = null
       }),
