@@ -82,6 +82,18 @@ export function resolveSortChange(
 export interface SortQueryTarget {
   orderByColumn?: string | null
   isAsc?: string | null
+  /**
+   * b317 F2：排序变更后页码必须回到第 1 页（行业惯例）。
+   *
+   * 此前只有 `useCrudTable` 一处写了 `queryParams.value.pageNum = 1`，12 个手写列表页
+   * 各自 `applySortChange(...); getList()` 却漏了——在第 5 页点排序照旧请求第 5 页，
+   * 新排序下该页常常是空集，用户看到"排序后列表空了"却不知要手动翻回第一页。
+   * 收敛到本函数（所有排序入口的唯一实现），新增列表页自动获得此语义，结构上不再能漏。
+   *
+   * 可选 + `in` 判定：`resolveSortChange` 的纯方向测试用的是只有两个排序键的轻量对象，
+   * 它们没有分页语义；只有真正携带 `pageNum` 的查询对象才重置，且不凭类型假设事实。
+   */
+  pageNum?: number
 }
 
 /**
@@ -108,9 +120,15 @@ export function applySortChange(
   if (!effect) {
     target.orderByColumn = undefined
     target.isAsc = undefined
+    // b317 F2：取消排序回默认排序，停留旧页码同样会空集——一并归第 1 页。
+    if ('pageNum' in target) target.pageNum = 1
     return null
   }
   target.orderByColumn = effect.prop
   target.isAsc = style === 'short' ? (effect.order === 'ascending' ? 'asc' : 'desc') : effect.order
+  // b317 F2：分页查询对象排序后归第 1 页。用 `in` 而非赋值保护纯方向用例；
+  // 即使"取消排序"（effect=null 的分支在上面提前 return）也归位——取消后回默认排序，
+  // 停留旧页码同样会空集，故清空分支也要重置。
+  if ('pageNum' in target) target.pageNum = 1
   return effect
 }

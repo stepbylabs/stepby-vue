@@ -86,6 +86,23 @@ describe('sortDirection：表头点击的方向裁定', () => {
     expect(short, '取消排序必须两个参数都清空').toEqual({ orderByColumn: undefined, isAsc: undefined })
   })
 
+  it('⑨ b317 F2：携带 pageNum 的查询对象排序后归第 1 页（含取消排序分支）', () => {
+    const query = { orderByColumn: 'loginTime', isAsc: 'ascending', pageNum: 5 }
+    applySortChange(query, { prop: 'loginTime', order: 'ascending' })
+    expect(query.pageNum, '同列翻转必须重置页码').toBe(1)
+
+    const query2 = { orderByColumn: 'loginTime', isAsc: 'ascending' as string | null, pageNum: 8 }
+    applySortChange(query2, { prop: 'loginTime', order: null })
+    expect(query2.pageNum, '取消排序回默认排序也必须重置页码').toBe(1)
+  })
+
+  it('⑩ b317 F2：不带 pageNum 的纯方向对象不得被塞入该字段（保护 ⑦⑧ 断言形状）', () => {
+    const pure = { orderByColumn: undefined as string | undefined, isAsc: undefined as string | undefined }
+    applySortChange(pure, { prop: 'x', order: 'ascending' })
+    expect(pure).toEqual({ orderByColumn: 'x', isAsc: 'ascending' })
+    expect('pageNum' in pure).toBe(false)
+  })
+
   it('⑧ 页面还没有排序参数时不得翻转（规则 3 的前提是"这一列已经下发过同一方向"）', () => {
     // 首点：current 全空 ⇒ 照 EP 给的方向走。若这里也翻转，用户第一次点"访问时间"会拿到降序，
     // 而后端默认排序恰恰是降序 —— 那会把"点了没反应"换成另一种点不动。

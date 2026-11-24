@@ -583,9 +583,9 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
    */
   function handleSortChange({ prop, order }: { prop?: string | null; order?: string | null }): void {
     if (!supportsSort) return
-    // 方向裁定见 utils/sortDirection：同列同向即取反（表格重挂载会洗掉 EP 自身状态）
+    // 方向裁定 + 页码归位（b317 F2）统一在 applySortChange：同列同向即取反、
+    // 排序后 pageNum=1。此处不再单独重置，避免两处口径分裂（12 个手写页曾因此漏归位）。
     applySortChange(queryParams.value as unknown as SortQueryTarget, { prop, order }, 'short')
-    queryParams.value.pageNum = 1
     getList()
   }
 
