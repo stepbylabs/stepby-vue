@@ -282,6 +282,53 @@
           </Transition>
         </el-card>
 
+        <!-- 我的任务：配置后可在此/右键一键执行已录制的流程 -->
+        <el-card class="section-card mb-4" shadow="never">
+          <template #header>
+            <div class="section-header flex justify-between items-center font-semibold">
+              <span>
+                <el-icon><VideoPlay /></el-icon>
+                {{ t('recordingCommand.title') }}
+              </span>
+              <el-button text size="small" icon="Setting" @click="commandManagerOpen = true">
+                {{ t('recordingCommand.manage') }}
+              </el-button>
+            </div>
+          </template>
+          <!-- 声明为快捷任务区：右键此处也可调用 workbench 命令 -->
+          <div data-recording-command-zone>
+            <div v-if="commandStore.workbenchCommands().length === 0" class="empty-tip py-4">
+              <el-empty :description="t('recordingCommand.noCommands')" :image-size="70">
+                <el-button link type="primary" @click="commandManagerOpen = true">
+                  {{ t('recordingCommand.add') }}
+                </el-button>
+              </el-empty>
+            </div>
+            <div v-else class="task-grid grid grid-cols-3 gap-2">
+              <div
+                v-for="cmd in commandStore.workbenchCommands()"
+                :key="cmd.commandId"
+                class="task-item flex flex-col items-center gap-1.5 py-3 px-2 rounded-md cursor-pointer text-center transition-all duration-200 hover:-translate-y-1 hover:shadow-md"
+                role="button"
+                tabindex="0"
+                :aria-label="cmd.name"
+                @click="runCommand(cmd)"
+                @keydown.enter.prevent="runCommand(cmd)"
+                @keydown.space.prevent="runCommand(cmd)"
+              >
+                <el-icon class="task-icon text-2xl text-primary">
+                  <component :is="commandIcon(cmd)" />
+                </el-icon>
+                <span
+                  class="task-label text-xs text-text-regular overflow-hidden text-ellipsis whitespace-nowrap max-w-full"
+                >
+                  {{ cmd.name }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </el-card>
+
         <!-- 快捷入口 -->
         <el-card class="section-card mb-4" shadow="never">
           <template #header>
@@ -310,6 +357,9 @@
         </el-card>
       </el-col>
     </el-row>
+
+    <!-- 快捷任务管理（与录制页共用同一组件/同一 store） -->
+    <RecordingCommandManager v-model="commandManagerOpen" />
   </div>
 </template>
 
@@ -333,10 +383,16 @@ import {
   Document,
   Setting,
   Lock,
-  Edit
+  Edit,
+  VideoPlay
 } from '@element-plus/icons-vue'
+import type { Component } from 'vue'
+import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import useUserStore from '@/store/modules/user'
 import useLockStore from '@/store/modules/lock'
+import useRecordingCommandStore from '@/store/modules/recordingCommand'
+import RecordingCommandManager from '@/components/RecordingCommandManager/index.vue'
+import type { RecordingCommand } from '@/api/tool/recordingCommand'
 import { useMenuFavorites } from '@/composables/useMenuFavorites'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { useWidgetLoad } from '@/composables/useWidgetLoad'
@@ -354,6 +410,22 @@ const route = useRoute()
 const userStore = useUserStore()
 const fav = useMenuFavorites()
 const recent = useRecentViews()
+const commandStore = useRecordingCommandStore()
+const commandManagerOpen = ref(false)
+
+/** 工作台图标映射：<component :is> 需组件对象（项目无 ElementPlus 全量注册） */
+const TASK_ICONS = ElementPlusIconsVue as unknown as Record<string, Component>
+function commandIcon(cmd: RecordingCommand): Component {
+  return (cmd.icon && TASK_ICONS[cmd.icon]) || ElementPlusIconsVue.VideoPlay
+}
+
+/** 执行快捷任务：后台 WS taskProgress 自动驱动全局进度浮层 */
+async function runCommand(cmd: RecordingCommand): Promise<void> {
+  const started = await commandStore.execute(cmd.commandId)
+  if (started) {
+    ElMessage.success(t('recordingCommand.started', { name: cmd.name, total: started.total }))
+  }
+}
 
 /** 翻译最近访问/收藏夹标题（优先 i18nKey，回退 title 原文，响应语言切换） */
 function translateItemTitle(item: { title: string; i18nKey?: string }): string {
@@ -537,7 +609,7 @@ onMounted(async () => {
   loading.value = true
   updateCurrentDate()
   dateTimer = setInterval(updateCurrentDate, 60 * 1000)
-  await Promise.allSettled([loadUnreadNotices(), loadActiveSessions(), loadWeekLogins()])
+  await Promise.allSettled([loadUnreadNotices(), loadActiveSessions(), loadWeekLogins(), commandStore.load()])
   loading.value = false
 })
 
@@ -652,6 +724,20 @@ onUnmounted(() => {
     &:hover {
       background: var(--el-fill-color-light, #f5f7fa);
       transform: translateY(-1px);
+    }
+  }
+
+  .task-item {
+    background: var(--el-fill-color-blank, #fff);
+    border: 1px solid var(--el-border-color-lighter, #ebeef5);
+
+    &:hover {
+      background: var(--el-color-primary-light-9, #ecf5ff);
+      border-color: var(--el-color-primary-light-5, #79bbff);
+    }
+
+    .task-label {
+      max-width: 100%;
     }
   }
 }

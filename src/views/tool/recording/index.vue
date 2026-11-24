@@ -55,116 +55,128 @@
           {{ t('recording.importScript') }}
         </el-button>
       </el-col>
+      <el-col :span="1.5">
+        <!-- 快捷任务：把录制固化成可跨界面调用的命令（个人数据，无需 RBAC 按钮权限） -->
+        <el-button type="success" plain icon="MagicStick" @click="commandManagerOpen = true">
+          {{ t('recordingCommand.manage') }}
+        </el-button>
+      </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList" />
     </el-row>
 
-    <el-table v-loading="loading" :data="dataList" @selection-change="handleSelectionChange">
-      <el-table-column type="selection" width="50" align="center" />
-      <el-table-column :label="t('recording.name')" prop="name" :show-overflow-tooltip="true" min-width="180" />
-      <el-table-column :label="t('recording.stepCount')" prop="stepCount" width="90" align="center">
-        <template #default="scope">
-          <el-tag type="info" size="small">{{ scope.row.stepCount }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column :label="t('recording.source')" width="100" align="center">
-        <template #default="scope">{{ sourceLabel(scope.row.source) }}</template>
-      </el-table-column>
-      <el-table-column :label="t('recording.status')" width="100" align="center">
-        <template #default="scope">
-          <el-tag :type="statusTagType(scope.row.status)" size="small">{{ statusLabel(scope.row.status) }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column :label="t('recording.lastRun')" width="150" align="center">
-        <template #default="scope">
-          <!-- b171：结论旁挂出最近回放时间（接口本来就有 lastRunTime，此前没接线）——
+    <!-- 表格区域声明为「快捷任务右键区」：在行/空白右键可弹出已配置命令（按本页路由 scope 过滤） -->
+    <div data-recording-command-zone>
+      <el-table v-loading="loading" :data="dataList" @selection-change="handleSelectionChange">
+        <el-table-column type="selection" width="50" align="center" />
+        <el-table-column :label="t('recording.name')" prop="name" :show-overflow-tooltip="true" min-width="180" />
+        <el-table-column :label="t('recording.stepCount')" prop="stepCount" width="90" align="center">
+          <template #default="scope">
+            <el-tag type="info" size="small">{{ scope.row.stepCount }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('recording.source')" width="100" align="center">
+          <template #default="scope">{{ sourceLabel(scope.row.source) }}</template>
+        </el-table-column>
+        <el-table-column :label="t('recording.status')" width="100" align="center">
+          <template #default="scope">
+            <el-tag :type="statusTagType(scope.row.status)" size="small">{{ statusLabel(scope.row.status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('recording.lastRun')" width="150" align="center">
+          <template #default="scope">
+            <!-- b171：结论旁挂出最近回放时间（接口本来就有 lastRunTime，此前没接线）——
                "上次是什么时候跑的"不点开抽屉也答得上来 -->
-          <el-tooltip
-            v-if="scope.row.lastRunStatus"
-            :disabled="!scope.row.lastRunTime"
-            :content="scope.row.lastRunTime || ''"
-            placement="top"
-          >
-            <el-tag :type="runTagType(scope.row.lastRunStatus)" size="small">
-              {{ runLabel(scope.row.lastRunStatus) }}
-            </el-tag>
-          </el-tooltip>
-          <span v-else class="text-gray-400">{{ t('recording.neverRun') }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column :label="t('recording.owner')" prop="ownerName" width="120" :show-overflow-tooltip="true" />
-      <el-table-column :label="t('recording.createTime')" prop="createTime" width="160" align="center" />
-      <el-table-column :label="t('common.column.operation')" width="220" align="center" fixed="right">
-        <template #default="scope">
-          <el-tooltip :content="t('recording.detail')" placement="top">
-            <el-button
-              link
-              type="primary"
-              icon="View"
-              :aria-label="t('recording.detail')"
-              @click="openDetail(scope.row as OpRecording)"
-              v-hasPermi="['tool:recording:query']"
-            />
-          </el-tooltip>
-          <el-tooltip :content="t('recording.replay')" placement="top">
-            <el-button
-              link
-              type="success"
-              icon="VideoPlay"
-              :aria-label="t('recording.replay')"
-              @click="openReplay(scope.row as OpRecording)"
-              v-hasPermi="['tool:recording:replay']"
-            />
-          </el-tooltip>
-          <el-dropdown
-            class="ml-1"
-            @command="(cmd: string) => handleExport(scope.row as OpRecording, cmd)"
-            v-hasPermi="['tool:recording:export']"
-          >
-            <el-button link type="primary" icon="Download" :aria-label="t('recording.export')" />
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="curl">{{ t('recording.exportCurl') }}</el-dropdown-item>
-                <el-dropdown-item command="http">{{ t('recording.exportHttp') }}</el-dropdown-item>
-                <el-dropdown-item command="json">{{ t('recording.exportJson') }}</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-          <el-tooltip :content="t('recording.edit')" placement="top">
-            <el-button
-              link
-              type="primary"
-              icon="Edit"
+            <el-tooltip
+              v-if="scope.row.lastRunStatus"
+              :disabled="!scope.row.lastRunTime"
+              :content="scope.row.lastRunTime || ''"
+              placement="top"
+            >
+              <el-tag :type="runTagType(scope.row.lastRunStatus)" size="small">
+                {{ runLabel(scope.row.lastRunStatus) }}
+              </el-tag>
+            </el-tooltip>
+            <span v-else class="text-gray-400">{{ t('recording.neverRun') }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('recording.owner')" prop="ownerName" width="120" :show-overflow-tooltip="true" />
+        <el-table-column :label="t('recording.createTime')" prop="createTime" width="160" align="center" />
+        <el-table-column :label="t('common.column.operation')" width="220" align="center" fixed="right">
+          <template #default="scope">
+            <el-tooltip :content="t('recording.detail')" placement="top">
+              <el-button
+                link
+                type="primary"
+                icon="View"
+                :aria-label="t('recording.detail')"
+                @click="openDetail(scope.row as OpRecording)"
+                v-hasPermi="['tool:recording:query']"
+              />
+            </el-tooltip>
+            <el-tooltip :content="t('recording.replay')" placement="top">
+              <el-button
+                link
+                type="success"
+                icon="VideoPlay"
+                :aria-label="t('recording.replay')"
+                @click="openReplay(scope.row as OpRecording)"
+                v-hasPermi="['tool:recording:replay']"
+              />
+            </el-tooltip>
+            <el-dropdown
               class="ml-1"
-              :aria-label="t('recording.edit')"
-              @click="handleUpdate(scope.row as OpRecording)"
-              v-hasPermi="['tool:recording:edit']"
-            />
-          </el-tooltip>
-          <el-tooltip :content="t('common.delete')" placement="top">
-            <el-button
-              link
-              type="danger"
-              icon="Delete"
-              class="ml-1"
-              :aria-label="t('common.delete')"
-              @click="handleDelete(scope.row as OpRecording)"
-              v-hasPermi="['tool:recording:remove']"
-            />
-          </el-tooltip>
+              @command="(cmd: string) => handleExport(scope.row as OpRecording, cmd)"
+              v-hasPermi="['tool:recording:export']"
+            >
+              <el-button link type="primary" icon="Download" :aria-label="t('recording.export')" />
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="curl">{{ t('recording.exportCurl') }}</el-dropdown-item>
+                  <el-dropdown-item command="http">{{ t('recording.exportHttp') }}</el-dropdown-item>
+                  <el-dropdown-item command="json">{{ t('recording.exportJson') }}</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+            <el-tooltip :content="t('recording.edit')" placement="top">
+              <el-button
+                link
+                type="primary"
+                icon="Edit"
+                class="ml-1"
+                :aria-label="t('recording.edit')"
+                @click="handleUpdate(scope.row as OpRecording)"
+                v-hasPermi="['tool:recording:edit']"
+              />
+            </el-tooltip>
+            <el-tooltip :content="t('common.delete')" placement="top">
+              <el-button
+                link
+                type="danger"
+                icon="Delete"
+                class="ml-1"
+                :aria-label="t('common.delete')"
+                @click="handleDelete(scope.row as OpRecording)"
+                v-hasPermi="['tool:recording:remove']"
+              />
+            </el-tooltip>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <list-empty :load-error="loadError" @retry="retryLoad" />
         </template>
-      </el-table-column>
-      <template #empty>
-        <list-empty :load-error="loadError" @retry="retryLoad" />
-      </template>
-    </el-table>
+      </el-table>
 
-    <pagination
-      v-show="total > 0"
-      :total="total"
-      v-model:page="queryParams.pageNum"
-      v-model:limit="queryParams.pageSize"
-      @pagination="getList"
-    />
+      <pagination
+        v-show="total > 0"
+        :total="total"
+        v-model:page="queryParams.pageNum"
+        v-model:limit="queryParams.pageSize"
+        @pagination="getList"
+      />
+    </div>
+
+    <!-- 快捷任务管理（复用组件） -->
+    <RecordingCommandManager v-model="commandManagerOpen" />
 
     <!-- 新建 / 编辑录制 -->
     <el-dialog
@@ -661,8 +673,11 @@ import type {
   OpReplayRunDetail,
   OpStepPreview
 } from '@/api/tool/recording'
+import RecordingCommandManager from '@/components/RecordingCommandManager/index.vue'
 
 const { t } = useI18n()
+/** 快捷任务管理对话框开关（个人数据，无按钮权限门控） */
+const commandManagerOpen = ref(false)
 const queryRef = ref()
 const recordingRef = ref()
 

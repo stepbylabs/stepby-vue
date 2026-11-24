@@ -15,6 +15,7 @@ import useDictStore from '@/store/modules/dict'
 import useTagsViewStore from '@/store/modules/tagsView'
 import useNotificationStore from '@/store/modules/notification'
 import useNoticeStore from '@/store/modules/notice'
+import useRecordingCommandStore from '@/store/modules/recordingCommand'
 import defAva from '@/assets/images/profile.webp'
 import i18n from '@/i18n'
 import { setPwdChrType } from '@/utils/passwordRule'
@@ -293,6 +294,8 @@ const useUserStore = defineStore('user', {
       notifStore.clearAll()
       // P0 修复: 清理通知公告共享状态（顶部列表 + 未读数 + 已读 ID）
       useNoticeStore().clearAll()
+      // 录制快捷命令是个人数据：清空并推进 epoch，防止在途请求把上个账号的命令写回
+      useRecordingCommandStore().clearLocal()
       // 清理动态路由，防止权限泄漏（P0-60）
       usePermissionStore().resetRoutes()
       this.token = ''

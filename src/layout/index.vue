@@ -42,6 +42,8 @@
     <TaskProgress />
     <!-- 「边操作边录制」全局徽标（b171）：采集开关打开时每页可见，只停录按钮可点 -->
     <OpRecordingIndicator />
+    <!-- 全局右键快捷任务菜单：仅在声明 data-recording-command-zone 的区域激活 -->
+    <RecordingCommandMenu />
   </div>
 </template>
 
@@ -54,6 +56,7 @@ import AnnouncementBanner from '@/components/AnnouncementBanner/index.vue'
 import EnvBanner from '@/components/EnvBanner/index.vue'
 import TaskProgress from '@/components/TaskProgress/index.vue'
 import OpRecordingIndicator from '@/components/OpRecordingIndicator/index.vue'
+import RecordingCommandMenu from '@/components/RecordingCommandMenu/index.vue'
 import useAppStore from '@/store/modules/app'
 import useSettingsStore from '@/store/modules/settings'
 import useUserStore from '@/store/modules/user'

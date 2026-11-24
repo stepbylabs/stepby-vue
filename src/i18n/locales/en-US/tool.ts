@@ -969,6 +969,38 @@ export default {
     captureStoppedForbidden: 'Capture permission changed; capture stopped automatically',
     replayPollAbandoned: 'Could not fetch the replay result; check replay history later'
   },
+  recordingCommand: {
+    title: 'Quick Tasks',
+    contextMenuLabel: 'Run Quick Task',
+    noCommands: 'No quick tasks available',
+    manage: 'Manage Quick Tasks',
+    add: 'Add Quick Task',
+    edit: 'Edit Quick Task',
+    name: 'Task name',
+    icon: 'Icon',
+    binding: 'Bound recording',
+    placement: 'Placement',
+    placementContext: 'Context menu',
+    placementWorkbench: 'Workbench',
+    placementBoth: 'Both',
+    scope: 'Context scope',
+    scopeTip: '* for all pages, or route prefixes separated by commas (e.g. /system,/tool/recording)',
+    enabled: 'Enabled',
+    sort: 'Sort',
+    options: 'Replay options',
+    stopOnError: 'Stop on error',
+    maxSteps: 'Max steps',
+    timeoutSecs: 'Step timeout (s)',
+    vars: 'Variables (JSON)',
+    saved: 'Quick task saved',
+    deleted: 'Quick task deleted',
+    started: 'Started "{name}" ({total} steps)',
+    startFailed: 'Failed to start',
+    deleteConfirm: 'Delete quick task "{name}"?',
+    emptyBinding: '(recording was deleted)',
+    manageTip:
+      'Configure quick tasks callable from anywhere: bind a recording and set replay options, then run it from the context menu or workbench with one click.'
+  },
   pdf: {
     defaultFilename: 'Exported File',
     printPreview: 'Print Preview'
