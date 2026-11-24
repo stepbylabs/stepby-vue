@@ -47,7 +47,11 @@ const TableStub = defineComponent({
   name: 'ElTableStub',
   props: { data: { type: Array, default: () => [] } },
   emits: ['selection-change', 'row-click'],
-  setup(_p, { slots }) {
+  setup(_p, { slots, expose }) {
+    // b311：组件现在在 show() 里调 clearSelection（EP 内部选中集的真实来源），
+    // 替身必须暴露同名方法，否则一开窗就 TypeError。记录次数供开窗归零用例断言。
+    const clearSelection = vi.fn()
+    expose({ clearSelection })
     return () => h('div', { class: 'table-stub' }, [slots.default?.(), slots.empty?.()])
   }
 })
@@ -151,6 +155,34 @@ describe('gen/importTable：选择集与提交结局必须同源', () => {
     expect(h_.importTable).toHaveBeenCalledTimes(1)
     release({ code: 200, msg: 'ok' })
     await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('b311 跨页选择集即载荷：翻页后 Element Plus 重发的全量选中集必须整体提交', async () => {
+    h_.importTable.mockResolvedValue({ code: 200, msg: 'ok' })
+    // 首页 10 条、第二页 10 条：用户两页各勾若干。EP 开 reserve-selection 后翻页会
+    // 重发"跨页累积的全量 selection"，handleSelectionChange 只认这个全集 ⇒ 两张表名都在载荷里。
+    h_.listDbTable.mockResolvedValueOnce({
+      rows: [{ tableName: 'sys_user' }, { tableName: 'sys_dept' }],
+      total: 4
+    })
+    const wrapper = mountDialog()
+    ;(wrapper.vm as unknown as { show: () => void }).show()
+    await flushPromises()
+
+    // 第一页选中 sys_user
+    wrapper.findComponent(TableStub).vm.$emit('selection-change', [{ tableName: 'sys_user' }])
+    // 翻到第二页后 EP 重发累积全集（含第一页 sys_user + 第二页 sys_role）
+    wrapper
+      .findComponent(TableStub)
+      .vm.$emit('selection-change', [{ tableName: 'sys_user' }, { tableName: 'sys_role' }])
+
+    await confirmButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(h_.importTable).toHaveBeenCalledTimes(1)
+    // 两页勾选都要进载荷；若只提交最后一页 ⇒ 用户以为选了 2 张实际只导 1 张（b311 立案）
+    expect(h_.importTable.mock.calls[0][0]).toMatchObject({ tables: 'sys_user,sys_role' })
     wrapper.unmount()
   })
 

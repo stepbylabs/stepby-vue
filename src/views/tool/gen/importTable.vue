@@ -46,7 +46,9 @@
         @selection-change="handleSelectionChange"
         height="260px"
       >
-        <el-table-column type="selection" width="55"></el-table-column>
+        <!-- b311：本页是"选中集即载荷"的选择器（跨页勾选的表名都要导入），必须开跨页保留。
+             row-key 已在上方（tableName），二者缺一不可；与 selectUser/authUser 同族。 -->
+        <el-table-column type="selection" width="55" :reserve-selection="true"></el-table-column>
         <el-table-column
           prop="tableName"
           :label="t('gen.importTable.tableName')"
@@ -124,6 +126,10 @@ function show(): void {
   // emit `selection-change`（table/src/store/watcher.mjs），不会补发一次 `[]`——残留的
   // 表名会让"屏幕上一个都没勾、点确定却把上次的表再导一遍"成立（b136 实测）
   tables.value = []
+  // b311：开了 reserve-selection 后表格内部选中态也跨页/跨次保留，只清 tables 不够——
+  // 表格仍把上次的行当选中，下次刷新会再发一次 selection-change 把它们塞回来（b309 同类）。
+  // 必须同时 clearSelection：它才是 EP 内部"选中集"的真实来源。
+  tableRef.value?.clearSelection()
   getList()
   visible.value = true
 }
