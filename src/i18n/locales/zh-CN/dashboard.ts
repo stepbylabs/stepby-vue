@@ -125,6 +125,7 @@ export default {
     shortcutAbout: '关于系统',
     shortcutLock: '锁屏',
     noRole: '未分配角色',
+    roleSeparator: '、',
     noDept: '未分配部门',
     clearRecentConfirm: '确认清空所有最近访问记录？',
     clearFavConfirm: '确认清空所有收藏菜单？'

@@ -10,16 +10,18 @@
       class="rec-cmd-menu"
       role="menu"
       :aria-label="t('recordingCommand.contextMenuLabel')"
+      @keydown="onMenuKeydown"
+      @focusout="onMenuFocusout"
     >
       <li class="rec-cmd-title" role="presentation">{{ t('recordingCommand.contextMenuLabel') }}</li>
       <li v-if="commands.length === 0" class="rec-cmd-empty" role="presentation">
         {{ t('recordingCommand.noCommands') }}
       </li>
       <li
-        v-for="cmd in commands"
+        v-for="(cmd, idx) in commands"
         :key="cmd.commandId"
         role="menuitem"
-        tabindex="0"
+        :tabindex="idx === activeIndex ? 0 : -1"
         :aria-label="cmd.name"
         @click="onRun(cmd)"
         @keydown.enter.prevent="onRun(cmd)"
@@ -41,6 +43,7 @@ import { ElMessage } from 'element-plus'
 import type { Component } from 'vue'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import useRecordingCommandStore from '@/store/modules/recordingCommand'
+import { useCommandRun } from '@/composables/useCommandRun'
 import type { RecordingCommand } from '@/api/tool/recordingCommand'
 
 // 项目移除了 ElementPlus 全量注册：<component :is> 必须是组件对象，不能是字符串名。
@@ -54,8 +57,64 @@ const visible = ref(false)
 const left = ref(0)
 const top = ref(0)
 const menuRef = useTemplateRef<HTMLElement>('menuRef')
+/** 当前高亮项（roving tabindex：仅活动项进 Tab 序列，方向键切换） */
+const activeIndex = ref(0)
 /** 打开菜单前的焦点元素，关闭时归还 */
 let triggerEl: HTMLElement | null = null
+/** 触屏长按兜底：contextmenu 事件在触摸设备上派发不可靠，长按 450ms 触发同一菜单 */
+let longPressTimer: ReturnType<typeof setTimeout> | null = null
+const LONG_PRESS_MS = 450
+/** 手指移动超过该距离视为滚动，取消长按（避免滚动页面时误弹菜单） */
+const LONG_PRESS_MOVE_TOLERANCE = 10
+let touchStart: { x: number; y: number } | null = null
+
+function cancelLongPress(): void {
+  if (longPressTimer !== null) {
+    clearTimeout(longPressTimer)
+    longPressTimer = null
+  }
+  touchStart = null
+}
+
+/**
+ * 触屏长按：把 touch 起点合成为一次右键判据。
+ * contextmenu 在触屏上因浏览器/元素而异（Android Chrome 长按多数派发，iOS Safari 对普通
+ * 元素常不派发），placement=context 的命令在触屏上会完全不可达 ⇒ 这里显式兜底。
+ */
+function onTouchStart(e: TouchEvent): void {
+  const touch = e.touches.item(0)
+  if (!touch) return
+  const target = e.target
+  if (!(target instanceof Element)) return
+  if (!target.closest('[data-recording-command-zone]')) return
+  if (target.closest('input, textarea, [contenteditable="true"]')) return
+  cancelLongPress()
+  touchStart = { x: touch.clientX, y: touch.clientY }
+  longPressTimer = setTimeout(() => {
+    longPressTimer = null
+    const path = String(route.path || '')
+    const x = touch.clientX
+    const y = touch.clientY
+    // 与右键同一判据；长按触发时可能仍在加载，走同一异步回填分支
+    const show = () => {
+      if (hasCommandsAt(path)) openAt(x, y, target)
+    }
+    if (store.loaded) show()
+    else void store.load().then(show)
+  }, LONG_PRESS_MS)
+}
+
+function onTouchMove(e: TouchEvent): void {
+  if (!touchStart) return
+  const touch = e.touches.item(0)
+  if (!touch) return
+  if (
+    Math.abs(touch.clientX - touchStart.x) > LONG_PRESS_MOVE_TOLERANCE ||
+    Math.abs(touch.clientY - touchStart.y) > LONG_PRESS_MOVE_TOLERANCE
+  ) {
+    cancelLongPress() // 在滚动，不是长按
+  }
+}
 
 /** 当前路由下可见的命令（store 数据 + scope 过滤，单一事实源） */
 const commands = computed(() => store.commandsForRoute(String(route.path || '')))
@@ -76,6 +135,11 @@ function positionAt(clientX: number, clientY: number): void {
   })
 }
 
+/** 长按/右键命中判断后是否真有命令可显示（含未加载时的异步预取） */
+function hasCommandsAt(path: string): boolean {
+  return store.commandsForRoute(path).length > 0
+}
+
 function onContextMenu(e: MouseEvent): void {
   const target = e.target
   if (!(target instanceof Element)) return
@@ -84,25 +148,59 @@ function onContextMenu(e: MouseEvent): void {
   // 输入框/可编辑区仍用原生右键，避免打断复制粘贴
   if (target.closest('input, textarea, [contenteditable="true"]')) return
 
-  void store.load()
-  const list = store.commandsForRoute(String(route.path || ''))
-  if (list.length === 0) return // 无可调用命令：完全不拦截原生右键
-
-  e.preventDefault()
-  triggerEl = target instanceof HTMLElement ? target : null
-  left.value = e.clientX
-  top.value = e.clientY
-  visible.value = true
-  positionAt(e.clientX, e.clientY)
+  const path = String(route.path || '')
+  const x = e.clientX
+  const y = e.clientY
+  if (store.loaded) {
+    // 已加载：同步判空，有命令才拦截原生菜单（无命令时不打扰用户）
+    if (!hasCommandsAt(path)) return
+    e.preventDefault()
+    openAt(x, y, target)
+  } else {
+    // 首次竞态：先拦截原生菜单 + 预加载，加载完成后回填再决定是否显示
+    e.preventDefault()
+    void store.load().then(() => {
+      if (!hasCommandsAt(path)) return
+      openAt(x, y, target)
+    })
+  }
 }
 
-/** 命令执行：调 store.execute，后台 WS taskProgress 会自动驱动全局进度浮层 */
+/** 统一开启菜单（定位 + 焦点 + 活动项归零）；原生菜单在 onContextMenu 已阻止 */
+function openAt(clientX: number, clientY: number, target: Element): void {
+  triggerEl = target instanceof HTMLElement ? target : null
+  activeIndex.value = 0
+  left.value = clientX
+  top.value = clientY
+  visible.value = true
+  positionAt(clientX, clientY)
+}
+
+/** 命令执行：启动 + 有界轮询取终态（WS 断线时仍有反馈），与工作台共用 useCommandRun */
+const { runAndWatch, invalidate: invalidateRun } = useCommandRun()
+
 async function onRun(cmd: RecordingCommand): Promise<void> {
   closeMenu()
-  const started = await store.execute(cmd.commandId)
-  if (started) {
+  // 即时提示"已启动"；终态结论由轮询兜底（WS 浮层正常时两者不冲突）；
+  // duplicate = 同一命令已在执行中（跨组件在途互斥），提示"执行中"而非"启动失败"
+  const outcome = await runAndWatch(cmd, (started) =>
     ElMessage.success(t('recordingCommand.started', { name: cmd.name, total: started.total }))
+  )
+  if (!outcome.started) {
+    if (outcome.duplicate) ElMessage.info(t('recordingCommand.running'))
+    else ElMessage.error(t('recordingCommand.startFailed'))
+    return
   }
+  const key =
+    outcome.outcome === 'success'
+      ? 'doneSuccess'
+      : outcome.outcome === 'failed'
+        ? 'doneFailed'
+        : outcome.outcome === 'timeout'
+          ? 'doneTimeout'
+          : 'doneError'
+  if (outcome.outcome === 'success') ElMessage.success(t('recordingCommand.' + key, { name: cmd.name }))
+  else ElMessage.warning(t('recordingCommand.' + key, { name: cmd.name }))
 }
 
 function closeMenu(): void {
@@ -130,26 +228,85 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
+/** roving tabindex 焦点跟随活动项 */
+function focusActive(): void {
+  void nextTick(() => {
+    const items = menuRef.value?.querySelectorAll<HTMLElement>('[role="menuitem"]')
+    items?.item(activeIndex.value)?.focus()
+  })
+}
+
+/**
+ * role=menu 的方向键导航（WAI-ARIA 惯例）：↑↓ 移动、Home/End 跳首尾、Esc 关闭。
+ * 此前只处理 Escape，每个 menuitem 都 tabindex=0 ⇒ Tab 逐个穿过且可 Tab 出菜单不关闭，
+ * 与 CommandPalette 的 combobox 键盘范式不一致；改为 roving tabindex + 方向键。
+ */
+function onMenuKeydown(e: KeyboardEvent): void {
+  if (!visible.value) return
+  const count = commands.value.length
+  if (count === 0) return
+  switch (e.key) {
+    case 'ArrowDown':
+      e.preventDefault()
+      activeIndex.value = (activeIndex.value + 1) % count
+      focusActive()
+      break
+    case 'ArrowUp':
+      e.preventDefault()
+      activeIndex.value = (activeIndex.value - 1 + count) % count
+      focusActive()
+      break
+    case 'Home':
+      e.preventDefault()
+      activeIndex.value = 0
+      focusActive()
+      break
+    case 'End':
+      e.preventDefault()
+      activeIndex.value = count - 1
+      focusActive()
+      break
+  }
+}
+
+/** roving tabindex 下 Tab/Shift+Tab 离开菜单 ⇒ 菜单失去焦点链，关闭并归还焦点（WAI-ARIA menu 惯例） */
+function onMenuFocusout(e: FocusEvent): void {
+  if (!visible.value) return
+  const next = e.relatedTarget
+  if (menuRef.value && next instanceof Node && menuRef.value.contains(next)) return
+  closeMenu()
+}
+
 /** 打开后把焦点放进第一个 menuitem（与 TagsView/ContextMenu、CommandPalette 同一范式） */
 watch(
   () => visible.value,
   (vis) => {
     if (!vis) return
-    void nextTick(() => {
-      menuRef.value?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
-    })
+    focusActive()
   }
 )
 
 onMounted(() => {
+  // 全局常驻组件：挂载即预加载命令，让首次右键走同步分支（竞态窗口最小化）
+  void store.load()
   document.addEventListener('contextmenu', onContextMenu)
+  document.addEventListener('touchstart', onTouchStart, { passive: true })
+  document.addEventListener('touchmove', onTouchMove, { passive: true })
+  document.addEventListener('touchend', cancelLongPress, { passive: true })
+  document.addEventListener('touchcancel', cancelLongPress, { passive: true })
   document.addEventListener('click', onDocumentClick)
   document.addEventListener('keydown', onKeydown)
   window.addEventListener('scroll', closeMenu, true)
   window.addEventListener('resize', closeMenu)
 })
 onBeforeUnmount(() => {
+  invalidateRun()
+  cancelLongPress()
   document.removeEventListener('contextmenu', onContextMenu)
+  document.removeEventListener('touchstart', onTouchStart)
+  document.removeEventListener('touchmove', onTouchMove)
+  document.removeEventListener('touchend', cancelLongPress)
+  document.removeEventListener('touchcancel', cancelLongPress)
   document.removeEventListener('click', onDocumentClick)
   document.removeEventListener('keydown', onKeydown)
   window.removeEventListener('scroll', closeMenu, true)
@@ -172,6 +329,9 @@ onBeforeUnmount(() => {
   border: 1px solid var(--el-border-color-light, #e4e7ed);
   min-width: 180px;
   max-width: 280px;
+  /* 命令数量不受控（用户可配任意多条）：视口高度兜底，防菜单戳出屏幕底部 */
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
 
   li {
     margin: 0;

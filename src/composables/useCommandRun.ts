@@ -1,0 +1,132 @@
+/**
+ * 快捷命令执行 + 进度兜底（b320）
+ *
+ * 背景：execute 只返回 runId/taskId，进度展示依赖 WS `taskProgress` 驱动的全局
+ * `<TaskProgress/>` 浮层。WS 断线/未连接时，用户点了命令只看到"已启动 N 步"，
+ * 之后再无反馈——任务死活未知。录制页有 `pollRun` 有界轮询兜底，命令链却没有。
+ *
+ * 本 composable 把「执行 + 有界轮询取终态」收敛为单一实现，供右键菜单与工作台共用，
+ * 避免两个消费方各写一份轮询（同类横向检索：同一渲染分支不能有副本）。
+ * WS 正常时轮询只是补充结论提示，与浮层不冲突；WS 断线时它是唯一的反馈通道。
+ */
+import { reactive } from 'vue'
+import { createLatestGuard } from '@/composables/latestRequest'
+import { getRun } from '@/api/tool/recording'
+import type { RecordingCommand } from '@/api/tool/recordingCommand'
+import useRecordingCommandStore from '@/store/modules/recordingCommand'
+
+const POLL_INTERVAL_MS = 2000
+// b320 深审 #4：后端回放逐步预算 600s（含重试）+ 记录页 pollRun 同量级兜底。
+// 轮询窗口必须 ≥ 后端预算，否则任务还在跑、轮询先放弃 ⇒ 终态提示误报"仍在运行"，
+// 且在途互斥提前解除，用户重复点击会撞 409（活动运行唯一索引）。
+// 350 × 2s = 700s > 600s 预算 + 轮询间隔/网络余量。
+const MAX_POLLS = 350
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** axios 错误里的 HTTP 状态（拦截器保留 response，见 request.ts） */
+function httpStatusOf(err: unknown): number | undefined {
+  return (err as { response?: { status?: number } } | null | undefined)?.response?.status
+}
+
+/**
+ * 在途执行的命令集合（模块级：右键菜单与工作台各自 useCommandRun() 得到独立
+ * 实例，实例级 Set 挡不住"菜单点了、又去工作台点同一个"的跨组件重复执行）。
+ * execute 触发真实回放写操作（sys_task + sys_op_recording_run 各一行），
+ * 重复点击 = 重复副作用；资源闸只限并发总量，不提供按命令的幂等。
+ * reactive：供调用方渲染在途态（工作台任务卡转圈/禁点）。
+ */
+const runningCommandIds = reactive(new Set<number>())
+
+/** 终态结论（供调用方决定是否弹提示、文案由调用方按 i18n 决定） */
+export type RunOutcome = 'success' | 'failed' | 'timeout' | 'error'
+
+export interface CommandRunResult {
+  started: boolean
+  /** true = 同一命令已有在途执行，本次点击被忽略（调用方按 i18n 提示"执行中"） */
+  duplicate?: boolean
+  outcome?: RunOutcome
+}
+
+export function useCommandRun() {
+  const store = useRecordingCommandStore()
+  const guard = createLatestGuard()
+
+  /**
+   * 执行一条命令并轮询到终态。
+   * @param cmd 命令（含 recordingId，轮询 getRun 需要两级归属）
+   * @param onStarted 可选：启动成功即时回调（用于"已启动 N 步"即时提示，不等轮询）
+   * @param onProgress 可选：每次轮询拿到状态时回调（调用方可据此更新自己的状态展示）
+   */
+  async function runAndWatch(
+    cmd: RecordingCommand,
+    onStarted?: (started: { runId: number; taskId: number; total: number }) => void,
+    onProgress?: (status: string, detail: { succeeded: number; failed: number }) => void
+  ): Promise<CommandRunResult> {
+    // 在途互斥：同一命令在上一次执行（含轮询）结束前不接受重复发起。
+    // duplicate 与 started=false 分开：调用方需区分"启动失败"与"已在执行中"。
+    if (runningCommandIds.has(cmd.commandId)) {
+      return { started: false, duplicate: true }
+    }
+    runningCommandIds.add(cmd.commandId)
+    try {
+      return await runAndWatchInner(cmd, onStarted, onProgress)
+    } finally {
+      runningCommandIds.delete(cmd.commandId)
+    }
+  }
+
+  async function runAndWatchInner(
+    cmd: RecordingCommand,
+    onStarted?: (started: { runId: number; taskId: number; total: number }) => void,
+    onProgress?: (status: string, detail: { succeeded: number; failed: number }) => void
+  ): Promise<CommandRunResult> {
+    const ticket = guard.begin()
+    const started = await store.execute(cmd.commandId)
+    if (!guard.isCurrent(ticket)) return { started: false }
+    if (!started) return { started: false }
+    onStarted?.(started)
+
+    // 有界轮询取终态：status 非 running 即收敛。单次失败容忍（连续 3 次才放弃），
+    // 与录制页 pollRun 同款容错，避免一次网络抖动就把"仍在跑"误报成失败。
+    let consecutiveErrors = 0
+    for (let i = 0; i < MAX_POLLS; i += 1) {
+      if (!guard.isCurrent(ticket)) return { started: true, outcome: 'error' }
+      await sleep(POLL_INTERVAL_MS)
+      if (!guard.isCurrent(ticket)) return { started: true, outcome: 'error' }
+      try {
+        const res = await getRun(cmd.recordingId, started.runId)
+        consecutiveErrors = 0
+        const data = res?.data
+        if (!data) continue
+        onProgress?.(data.status, { succeeded: data.succeeded, failed: data.failed })
+        if (data.status !== 'running') {
+          // 显式映射，不走宽 else：后端新增状态串时宁可报"进度暂不可查"也不误报成败
+          const outcome: RunOutcome =
+            data.status === 'success' ? 'success' : data.status === 'failed' ? 'failed' : 'error'
+          return { started: true, outcome }
+        }
+      } catch (err) {
+        // b320 深审 #6：轮询端点（runs/{runId}）按 tool:recording:query 鉴权——
+        // 仅有 replay 权限的用户每次轮询都 403，3 次重试注定全败（不是网络抖动）。
+        // 快速退出，避免连发 3 个注定失败的请求；进度仍可经 WS 浮层查看。
+        if (httpStatusOf(err) === 403) return { started: true, outcome: 'error' }
+        consecutiveErrors += 1
+        if (consecutiveErrors >= 3) return { started: true, outcome: 'error' }
+      }
+    }
+    return { started: true, outcome: 'timeout' }
+  }
+
+  /** 切换上下文/组件卸载时作废旧请求，避免迟到结论写回 */
+  function invalidate(): void {
+    guard.invalidate()
+  }
+
+  /** 命令是否在途（跨组件共享视图；工作台任务卡据此禁点 + 转圈） */
+  function isRunning(commandId: number): boolean {
+    return runningCommandIds.has(commandId)
+  }
+
+  return { runAndWatch, invalidate, isRunning }
+}

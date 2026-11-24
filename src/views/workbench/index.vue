@@ -308,16 +308,22 @@
               <div
                 v-for="cmd in commandStore.workbenchCommands()"
                 :key="cmd.commandId"
-                class="task-item flex flex-col items-center gap-1.5 py-3 px-2 rounded-md cursor-pointer text-center transition-all duration-200 hover:-translate-y-1 hover:shadow-md"
+                class="task-item flex flex-col items-center gap-1.5 py-3 px-2 rounded-md text-center transition-all duration-200"
+                :class="
+                  isRunning(cmd.commandId)
+                    ? 'opacity-60 cursor-not-allowed'
+                    : 'cursor-pointer hover:-translate-y-1 hover:shadow-md'
+                "
                 role="button"
                 tabindex="0"
                 :aria-label="cmd.name"
+                :aria-busy="isRunning(cmd.commandId) || undefined"
                 @click="runCommand(cmd)"
                 @keydown.enter.prevent="runCommand(cmd)"
                 @keydown.space.prevent="runCommand(cmd)"
               >
-                <el-icon class="task-icon text-2xl text-primary">
-                  <component :is="commandIcon(cmd)" />
+                <el-icon class="task-icon text-2xl text-primary" :class="{ 'is-loading': isRunning(cmd.commandId) }">
+                  <component :is="isRunning(cmd.commandId) ? ElementPlusIconsVue.Loading : commandIcon(cmd)" />
                 </el-icon>
                 <span
                   class="task-label text-xs text-text-regular overflow-hidden text-ellipsis whitespace-nowrap max-w-full"
@@ -391,6 +397,7 @@ import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import useUserStore from '@/store/modules/user'
 import useLockStore from '@/store/modules/lock'
 import useRecordingCommandStore from '@/store/modules/recordingCommand'
+import { useCommandRun } from '@/composables/useCommandRun'
 import RecordingCommandManager from '@/components/RecordingCommandManager/index.vue'
 import type { RecordingCommand } from '@/api/tool/recordingCommand'
 import { useMenuFavorites } from '@/composables/useMenuFavorites'
@@ -419,12 +426,28 @@ function commandIcon(cmd: RecordingCommand): Component {
   return (cmd.icon && TASK_ICONS[cmd.icon]) || ElementPlusIconsVue.VideoPlay
 }
 
-/** 执行快捷任务：后台 WS taskProgress 自动驱动全局进度浮层 */
+/** 执行快捷任务：与右键菜单共用 useCommandRun（即时提示 + 轮询终态兜底 + 在途互斥） */
+const { runAndWatch, invalidate: invalidateRun, isRunning } = useCommandRun()
 async function runCommand(cmd: RecordingCommand): Promise<void> {
-  const started = await commandStore.execute(cmd.commandId)
-  if (started) {
+  const outcome = await runAndWatch(cmd, (started) =>
     ElMessage.success(t('recordingCommand.started', { name: cmd.name, total: started.total }))
+  )
+  if (!outcome.started) {
+    // duplicate = 同一命令已在执行中（跨组件互斥），与启动失败分开提示
+    if (outcome.duplicate) ElMessage.info(t('recordingCommand.running'))
+    else ElMessage.error(t('recordingCommand.startFailed'))
+    return
   }
+  const key =
+    outcome.outcome === 'success'
+      ? 'doneSuccess'
+      : outcome.outcome === 'failed'
+        ? 'doneFailed'
+        : outcome.outcome === 'timeout'
+          ? 'doneTimeout'
+          : 'doneError'
+  if (outcome.outcome === 'success') ElMessage.success(t('recordingCommand.' + key, { name: cmd.name }))
+  else ElMessage.warning(t('recordingCommand.' + key, { name: cmd.name }))
 }
 
 /** 翻译最近访问/收藏夹标题（优先 i18nKey，回退 title 原文，响应语言切换） */
@@ -508,11 +531,11 @@ const greeting = computed(() => {
   return t('workbench.greetingEvening')
 })
 
-// 角色文本
+// 角色文本（分隔符走 i18n：中文顿号、英文逗号，避免硬编码中文标点漏进英文界面）
 const roleText = computed(() => {
   const roles = userStore.roles || []
   if (roles.length === 0) return t('workbench.noRole')
-  return roles.join('、')
+  return roles.join(t('workbench.roleSeparator'))
 })
 
 // 头像可访问名称（a11y：el-avatar 的 img 无 alt 会被 axe image-alt 判失败）
@@ -614,6 +637,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  invalidateRun()
   if (dateTimer) {
     clearInterval(dateTimer)
     dateTimer = null

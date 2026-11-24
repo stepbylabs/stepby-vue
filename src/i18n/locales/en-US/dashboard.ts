@@ -125,6 +125,7 @@ export default {
     shortcutAbout: 'About',
     shortcutLock: 'Lock',
     noRole: 'No role assigned',
+    roleSeparator: ', ',
     noDept: 'No department assigned',
     clearRecentConfirm: 'Clear all recent views?',
     clearFavConfirm: 'Clear all favorite menus?'

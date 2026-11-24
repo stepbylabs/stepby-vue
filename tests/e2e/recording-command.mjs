@@ -68,6 +68,14 @@ async function main() {
   record('建录制作为命令绑定目标', rec.code === 200 && recId > 0, `recordingId=${recId}`)
   if (!(recId > 0)) return
 
+  // 给录制加一步（否则 execute 会因"无步骤"拒绝，测不到真启动）
+  const step = await api(`/tool/recording/${recId}/steps`, {
+    method: 'POST',
+    token,
+    body: { method: 'GET', path: '/system/notice/list' }
+  })
+  record('为录制加一步（供 execute 真回放）', step.code === 200)
+
   // 2) 建命令
   const created = await api('/tool/recording-command', {
     method: 'POST',
@@ -109,6 +117,14 @@ async function main() {
     token,
     body: { name: 'E2E一键任务-改', recordingId: recId, placement: 'both', scope: '*', enabled: true }
   })
+
+  // 6b) execute 真启动回放：返回 runId/taskId（链路闭环，非只测前置守卫）
+  const execOk = await api(`/tool/recording-command/${cmdId}/execute`, { method: 'POST', token, body: {} })
+  record(
+    'execute 真启动回放返回 runId/taskId',
+    execOk.code === 200 && (execOk.body?.data?.runId ?? 0) > 0 && (execOk.body?.data?.taskId ?? 0) > 0,
+    `runId=${execOk.body?.data?.runId} taskId=${execOk.body?.data?.taskId}`
+  )
 
   // 7) 非法录制拒绝
   const bad = await api('/tool/recording-command', {

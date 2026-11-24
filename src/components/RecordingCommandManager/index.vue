@@ -65,6 +65,17 @@
       <el-form-item :label="t('recordingCommand.name')" required>
         <el-input v-model="form.name" maxlength="60" show-word-limit />
       </el-form-item>
+      <el-form-item :label="t('recordingCommand.icon')">
+        <el-select
+          v-model="form.icon"
+          clearable
+          filterable
+          :placeholder="t('recordingCommand.icon')"
+          style="width: 100%"
+        >
+          <el-option v-for="ic in ICON_CHOICES" :key="ic" :label="ic" :value="ic" />
+        </el-select>
+      </el-form-item>
       <el-form-item :label="t('recordingCommand.binding')" required>
         <el-select
           v-model="form.recordingId"
@@ -72,6 +83,14 @@
           :placeholder="t('recordingCommand.binding')"
           style="width: 100%"
         >
+          <!-- 编辑一条绑定录制已被删的命令：补一个禁用的空态选项，避免下拉里只剩裸 ID 无法辨认 -->
+          <el-option
+            v-if="editing && !recordings.some((rec) => rec.recordingId === form.recordingId)"
+            :key="'dead-binding'"
+            :label="t('recordingCommand.emptyBinding')"
+            :value="form.recordingId ?? 0"
+            disabled
+          />
           <el-option v-for="rec in recordings" :key="rec.recordingId" :label="rec.name" :value="rec.recordingId" />
         </el-select>
       </el-form-item>
@@ -159,6 +178,7 @@ const editing = ref<RecordingCommand | null>(null)
 
 interface FormState {
   name: string
+  icon: string
   recordingId: number | null
   placement: CommandPlacement
   scope: string
@@ -170,6 +190,7 @@ interface FormState {
 }
 const form = reactive<FormState>({
   name: '',
+  icon: '',
   recordingId: null,
   placement: 'both',
   scope: '*',
@@ -179,6 +200,22 @@ const form = reactive<FormState>({
   timeoutSecs: 10,
   varsText: ''
 })
+
+/** 可选图标（Element Plus 图标组件名，与右键菜单/工作台的 ICON_MAP 对齐） */
+const ICON_CHOICES = [
+  'VideoPlay',
+  'Play',
+  'CaretRight',
+  'Finished',
+  'Refresh',
+  'Setting',
+  'Document',
+  'Grid',
+  'Bell',
+  'StarFilled',
+  'Tools',
+  'MagicStick'
+]
 
 function placementLabel(p: CommandPlacement): string {
   if (p === 'context') return t('recordingCommand.placementContext')
@@ -200,6 +237,7 @@ function openForm(row?: RecordingCommand): void {
   editing.value = row ?? null
   const parsed = row ? parseCommandOptions(row.optionsJson) : {}
   form.name = row?.name ?? ''
+  form.icon = row?.icon ?? ''
   form.recordingId = row?.recordingId ?? recordings.value[0]?.recordingId ?? null
   form.placement = row?.placement ?? 'both'
   form.scope = row?.scope ?? '*'
@@ -211,13 +249,24 @@ function openForm(row?: RecordingCommand): void {
   formOpen.value = true
 }
 
-function buildOptionsJson(): string {
+/**
+ * 构造 optionsJson；变量框填了却不是合法 JSON 时返回 null（阻止提交）。
+ * 此前 catch 里静默吞成 {}：用户填错（如缺引号）后提示"已保存"，重开变量框为空，
+ * 回放因缺变量失败且用户完全不知情——与录制页 parseVars 的错误提示口径对齐。
+ */
+function buildOptionsJson(): string | null {
   let vars: Record<string, string> = {}
   if (form.varsText.trim()) {
     try {
-      vars = JSON.parse(form.varsText) as Record<string, string>
+      const parsed = JSON.parse(form.varsText) as unknown
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        ElMessage.error(t('recordingCommand.varsInvalid'))
+        return null
+      }
+      vars = Object.fromEntries(Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [k, String(v)]))
     } catch {
-      vars = {}
+      ElMessage.error(t('recordingCommand.varsInvalid'))
+      return null
     }
   }
   return JSON.stringify({
@@ -229,19 +278,27 @@ function buildOptionsJson(): string {
 }
 
 async function onSubmit(): Promise<void> {
-  if (!form.name.trim() || form.recordingId == null) {
+  // 缺名与缺绑定分开提示（深审 #2）：合并提示只显示"名称"会让人以为绑定可选
+  if (!form.name.trim()) {
     ElMessage.warning(t('recordingCommand.name'))
     return
   }
+  if (form.recordingId == null) {
+    ElMessage.warning(t('recordingCommand.binding'))
+    return
+  }
+  const optionsJson = buildOptionsJson()
+  if (optionsJson === null) return // 变量非法，已提示，阻止提交
   submitting.value = true
   const payload = {
     name: form.name.trim(),
+    icon: form.icon,
     recordingId: form.recordingId,
     placement: form.placement,
     scope: form.scope.trim() || '*',
     enabled: form.enabled,
     sort: editing.value?.sort ?? 0,
-    optionsJson: buildOptionsJson()
+    optionsJson
   }
   try {
     const res = editing.value
