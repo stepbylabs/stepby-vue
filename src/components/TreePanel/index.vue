@@ -531,7 +531,14 @@ const startResize = (e: MouseEvent | TouchEvent): void => {
   } else {
     document.addEventListener('touchmove', handleResizeMove, { passive: false })
     document.addEventListener('touchend', stopResize)
+    // b318 AT-1：触摸被系统中断（来电/系统手势/多指越界）时 UA 派发 touchcancel
+    // 而**不**补 touchend。缺这一支会让 isResizing 卡 true、user-select:none 全局残留、
+    // touchmove 监听悬挂（之后在页面任意滑动都在改侧栏宽度）。
+    document.addEventListener('touchcancel', stopResize)
   }
+  // 同一"起止配对"判据的另一入口：拖拽中切走窗口（alt-tab / 手机切 App）时
+  // mouseup/touchend 落在别的窗口，本页收不到 ⇒ 同样脏态。失焦即收尾。
+  window.addEventListener('blur', stopResize)
   disableUserSelect()
 }
 
@@ -566,6 +573,9 @@ const stopResize = (): void => {
   document.removeEventListener('mouseup', stopResize)
   document.removeEventListener('touchmove', handleResizeMove)
   document.removeEventListener('touchend', stopResize)
+  // b318 AT-1：与 startResize 新挂的两支成对移除，避免监听器残留累积。
+  document.removeEventListener('touchcancel', stopResize)
+  window.removeEventListener('blur', stopResize)
   enableUserSelect()
   saveWidthToStorage()
 }
