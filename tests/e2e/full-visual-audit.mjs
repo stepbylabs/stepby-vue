@@ -1,11 +1,17 @@
 // 全页面视觉巡查：登录 → 遍历可达路由 → 逐页截图 + 控制台错误收集
 import { createRequire } from 'module'
 import { mkdirSync, writeFileSync } from 'fs'
-import { TEST_USER, TEST_PASS, UI_URL } from './test-config.mjs'
+import { TEST_USER, TEST_PASS, UI_URL, BASE_URL } from './test-config.mjs'
+
+// b322 e2e 健康度：模块作用域 fetch 包装——裸 fetch 无超时，后端卡死时脚本无限挂起。
+// 10s API 超时；需要更长超时的调用点显式传 opts.signal 覆盖。
+const _rawFetch = globalThis.fetch
+const fetch = (url, opts = {}) => _rawFetch(url, { ...opts, signal: opts.signal ?? AbortSignal.timeout(10_000) })
+
 const require = createRequire(import.meta.url)
 const { chromium } = require('playwright')
 
-const SHOT_DIR = 'D:/Projects/stepby/.ux-responsive-screens/full-audit'
+const SHOT_DIR = new URL('./screenshots/full-audit', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 mkdirSync(SHOT_DIR, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -49,21 +55,25 @@ await page.evaluate(() => {
 await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {})
 await sleep(2000)
 
-// token/路由：node 侧直连后端 8080（绕开 preview 代理的不确定性）
-const loginRes = await fetch('http://127.0.0.1:8080/login', {
+// token/路由：node 侧直连后端（BASE_URL 单源，绕开 preview 代理的不确定性）
+const loginRes = await fetch(BASE_URL + '/login', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ username: TEST_USER, password: TEST_PASS })
 })
+  .then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }))
+  .catch((e) => ({ status: 0, body: null, err: String(e) }))
+const token = loginRes?.body?.token || ''
+if (!token) {
+  console.error(
+    `登录失败：status=${loginRes?.status} msg=${loginRes?.body?.msg ?? ''} err=${loginRes?.err ?? ''} —— 确认后端已启动（BASE_URL=${BASE_URL}）与 STEPBY_TEST_USER/PASS`
+  )
+  process.exit(1)
+}
+console.log('login token: ok')
+const routersRes = await fetch(BASE_URL + '/getRouters', { headers: { Authorization: 'Bearer ' + token } })
   .then((r) => r.json())
   .catch(() => null)
-const token = loginRes?.token || ''
-console.log('login token:', token ? 'ok' : 'FAIL')
-const routersRes = token
-  ? await fetch('http://127.0.0.1:8080/getRouters', { headers: { Authorization: 'Bearer ' + token } })
-      .then((r) => r.json())
-      .catch(() => null)
-  : null
 const routes = []
 {
   const walk = (nodes, prefix) => {

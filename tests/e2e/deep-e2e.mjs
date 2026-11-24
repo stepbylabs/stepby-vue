@@ -52,6 +52,11 @@ const KNOWN_FLAGS = [
   '--update-skip-baseline'
 ]
 const KNOWN_VALUE_FLAGS = ['--feature=', '--range=', '--except=', '--update-skip-baseline-from=']
+
+// b322 e2e 健康度：模块作用域 fetch 包装——裸 fetch 无超时，后端卡死时脚本无限挂起。
+// 10s API 超时（管理面 JSON 调用，无上传路径）；需要更长超时的调用点显式传 opts.signal 覆盖。
+const _rawFetch = globalThis.fetch
+const fetch = (url, opts = {}) => _rawFetch(url, { ...opts, signal: opts.signal ?? AbortSignal.timeout(10_000) })
 const NOT_IMPLEMENTED = ['--domain=']
 
 /** 纯函数：返回拒绝理由，或 null 表示旗标集合可识别（自检与入口共用同一份判据） */

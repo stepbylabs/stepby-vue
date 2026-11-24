@@ -5,7 +5,15 @@
 // 密码自适应：admin 密码历史上有 admin123（种子）与 Temp!2026a（升级后强口令）
 // 两种态，逐个尝试；终态统一为 Temp!2026a（R19-1.3 弱口令 admin123 已不可作为新密码）。
 // 用法：node ensure-b4-clean.mjs   （幂等，可重复执行）
-const BASE = process.env.BACKEND_URL || 'http://127.0.0.1:8080/prod-api'
+// b322：BACKEND_URL 显式带 /prod-api（nginx 反代形态的后端 API 前缀）；缺省跟随单源 BASE_URL 拼前缀
+import { BASE_URL } from './test-config.mjs'
+const BASE = process.env.BACKEND_URL || BASE_URL + '/prod-api'
+
+// b322 e2e 健康度：模块作用域 fetch 包装——裸 fetch 无超时，后端卡死时脚本无限挂起。
+// 10s API 超时；需要更长超时的调用点显式传 opts.signal 覆盖。
+const _rawFetch = globalThis.fetch
+const fetch = (url, opts = {}) => _rawFetch(url, { ...opts, signal: opts.signal ?? AbortSignal.timeout(10_000) })
+
 const STRONG = 'Temp!2026a'
 const LEGACY = 'admin123'
 const log = (...a) => process.stdout.write(a.join(' ') + '\n')

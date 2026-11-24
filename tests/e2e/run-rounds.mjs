@@ -18,11 +18,18 @@ console.log = (...args) => appendFileSync(RUNNER_LOG, args.join(' ') + '\n', 'ut
 const summary = []
 const STALL_MS = 15 * 60 * 1000
 
+// b322：凭据透传而非硬注入——子进程的 test-config.mjs 自带 fail-fast（缺 env 拒跑），
+// runner 提前一步用同一判据给出可读错误，而不是让 10 轮各自崩在 import 期。
+if (!process.env.STEPBY_TEST_USER || !process.env.STEPBY_TEST_PASS) {
+  console.error('缺少 STEPBY_TEST_USER / STEPBY_TEST_PASS（凭据纪律与套件其余脚本一致，无默认值）')
+  process.exit(1)
+}
+
 for (let round = 1; round <= 10; round++) {
   const logPath = `${DIR}/r2026_R${round}.log`
   const child = spawn(NODE, ['main.mjs'], {
     cwd: DIR,
-    env: { ...process.env, NODE_OPTIONS: '', STEPBY_TEST_USER: 'admin', STEPBY_TEST_PASS: 'admin123' }
+    env: { ...process.env, NODE_OPTIONS: '' }
   })
   let out = ''
   const sink = (d) => {

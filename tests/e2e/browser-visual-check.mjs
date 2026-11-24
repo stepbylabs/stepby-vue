@@ -2,10 +2,17 @@
 // 用法：node tests/browser-visual-check.mjs
 import { chromium } from 'playwright'
 import { mkdirSync } from 'fs'
-import { TEST_USER, TEST_PASS } from './test-config.mjs'
+import { TEST_USER, TEST_PASS, UI_URL } from './test-config.mjs'
 
-const BASE = process.env.TEST_BASE || 'http://localhost:4173'
-const SHOT_DIR = 'D:/桌面/stepby/screenshots/browser-test'
+// b322 e2e 健康度：模块作用域 fetch 包装——裸 fetch 无超时，后端卡死时脚本无限挂起。
+// 10s API 超时；需要更长超时的调用点显式传 opts.signal 覆盖。
+const _rawFetch = globalThis.fetch
+const fetch = (url, opts = {}) => _rawFetch(url, { ...opts, signal: opts.signal ?? AbortSignal.timeout(10_000) })
+
+// b322：UI 入口走单源 UI_URL（STEPBY_UI_URL env，默认 :5173），不再认私有 env 名 TEST_BASE
+const BASE = process.env.STEPBY_UI_URL || UI_URL
+// b322：截图目录随仓库走（旧机器绝对路径残留会在别的机器上 mkdir 到别处）
+const SHOT_DIR = new URL('./screenshots/browser-test', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 mkdirSync(SHOT_DIR, { recursive: true })
 
 const consoleErrors = [] // { page, text }

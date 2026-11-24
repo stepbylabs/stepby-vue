@@ -23,6 +23,11 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import process from 'node:process'
 
+// b322 e2e 健康度：模块作用域 fetch 包装——裸 fetch 无超时，后端卡死时脚本无限挂起。
+// 10s API 超时；需要更长超时的调用点显式传 opts.signal 覆盖。
+const _rawFetch = globalThis.fetch
+const fetch = (url, opts = {}) => _rawFetch(url, { ...opts, signal: opts.signal ?? AbortSignal.timeout(10_000) })
+
 // 预算文件在 stepby-vue 仓根（本文件在 tests/e2e 下两层）——按脚本位置反推，
 // 不得用 process.cwd()：从 tests/e2e 启动时 cwd 写法会报"缺少 perf-budget.json"，
 // 而这条报错看着像"配置没建"，实际是判据读错了树（AGENTS《测试门禁全景》②）。
@@ -34,7 +39,7 @@ const args = process.argv.slice(2)
 // 留 4173 当默认会让这条常驻门禁**永远 UNRUN**（预览服平时不起），载体就成了装饰。
 const BASE = args.includes('--base')
   ? args[args.indexOf('--base') + 1]
-  : process.env.TEST_BASE || 'http://localhost:8080'
+  : process.env.STEPBY_UI_URL || 'http://localhost:8080'
 const BUDGET_PATH = join(HERE, '..', '..', 'perf-budget.json')
 
 /**

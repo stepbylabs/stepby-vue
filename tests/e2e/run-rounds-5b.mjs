@@ -15,6 +15,12 @@ console.log = (...args) => appendFileSync(RUNNER_LOG, args.join(' ') + '\n', 'ut
 const summary = []
 const STALL_MS = 15 * 60 * 1000
 
+// b322：凭据透传而非硬注入（子进程 test-config 自带 fail-fast；runner 预检给可读错误）
+if (!process.env.STEPBY_TEST_USER || !process.env.STEPBY_TEST_PASS) {
+  console.error('缺少 STEPBY_TEST_USER / STEPBY_TEST_PASS（凭据纪律与套件其余脚本一致，无默认值）')
+  process.exit(1)
+}
+
 for (let round = 4; round <= 10; round++) {
   const logPath = `${DIR}/r5b_R${round}.log`
   const child = spawn(NODE, ['main.mjs', '--headless'], {
@@ -22,8 +28,8 @@ for (let round = 4; round <= 10; round++) {
     env: {
       ...process.env,
       NODE_OPTIONS: '',
-      STEPBY_TEST_USER: 'admin',
-      STEPBY_TEST_PASS: 'admin123',
+      STEPBY_TEST_USER: process.env.STEPBY_TEST_USER,
+      STEPBY_TEST_PASS: process.env.STEPBY_TEST_PASS,
       STEPBY_BASE_URL: 'http://localhost:8080',
       FRONTEND_URL: 'http://localhost:8080',
       PLAYWRIGHT_BROWSERS_PATH: 'D:/Projects/.pw-browsers'
@@ -79,8 +85,8 @@ for (let round = 4; round <= 10; round++) {
       env: {
         ...process.env,
         NODE_OPTIONS: '',
-        STEPBY_TEST_USER: 'admin',
-        STEPBY_TEST_PASS: 'admin123',
+        STEPBY_TEST_USER: process.env.STEPBY_TEST_USER,
+        STEPBY_TEST_PASS: process.env.STEPBY_TEST_PASS,
         STEPBY_BASE_URL: 'http://localhost:8080',
         FRONTEND_URL: 'http://localhost:8080',
         PLAYWRIGHT_BROWSERS_PATH: 'D:/Projects/.pw-browsers'

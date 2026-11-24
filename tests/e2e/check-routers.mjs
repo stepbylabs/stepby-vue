@@ -6,6 +6,11 @@
  */
 import { TEST_USER, TEST_PASS, BASE_URL } from './test-config.mjs'
 
+// b322 e2e 健康度：模块作用域 fetch 包装——裸 fetch 无超时，后端卡死时脚本无限挂起。
+// 10s API 超时；需要更长超时的调用点显式传 opts.signal 覆盖。
+const _rawFetch = globalThis.fetch
+const fetch = (url, opts = {}) => _rawFetch(url, { ...opts, signal: opts.signal ?? AbortSignal.timeout(10_000) })
+
 const BACKEND = process.env.BACKEND_URL || BASE_URL
 
 async function main() {

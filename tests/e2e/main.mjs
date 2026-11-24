@@ -184,7 +184,7 @@ const CONFIG = {
   secondaryUsername: process.env.STEPBY_TEST_USER_SECONDARY || 'stepby',
   // 普通角色测试账号：stepby（种子用户，密码同 admin123）——项目改名后 stepby 已废，
   // 与后端 integration_tests（flow.rs 等以 "stepby" 登录）保持同源
-  secondaryPassword: process.env.STEPBY_TEST_PASS_SECONDARY || 'admin123',
+  secondaryPassword: process.env.STEPBY_TEST_PASS_SECONDARY || TEST_PASS,
   // ⚠️ 必须锚定脚本位置，不能用 `path.resolve('screenshots')`（cwd 相对）：
   //    从 `stepby-vue/` 跑写进 `stepby-vue/screenshots/`，从 `tests/e2e/` 跑写进 `tests/e2e/screenshots/`，
   //    而所有消费方（click-failure-audit / endpoint-coverage / request-storm）按脚本位置只读后者
@@ -13111,7 +13111,7 @@ async function testFeature51(page) {
     const lg = await fetch(`${B}/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'admin123', code: freshCaptcha, uuid: freshUuid })
+      body: JSON.stringify({ username: 'admin', password: TEST_PASS, code: freshCaptcha, uuid: freshUuid })
     }).then((r) => r.json())
     const freshToken = lg?.token || lg?.data?.token
     if (freshToken) freshAuth = { Authorization: `Bearer ${freshToken}` }
@@ -19252,7 +19252,7 @@ function reportBackendLogSummary() {
 async function ensureB4Clean() {
   try {
     const cap = await fetch(`${CONFIG.backendUrl}/captchaImage`).then((r) => r.json())
-    const body = { username: 'admin', password: 'admin123', code: '', uuid: cap.uuid || '' }
+    const body = { username: 'admin', password: TEST_PASS, code: '', uuid: cap.uuid || '' }
     const login = await fetch(`${CONFIG.backendUrl}/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -19266,12 +19266,12 @@ async function ensureB4Clean() {
       const s1 = await fetch(`${CONFIG.backendUrl}/system/user/profile/updatePwd`, {
         method: 'PUT',
         headers: h,
-        body: JSON.stringify({ oldPassword: 'admin123', newPassword: 'Temp!2026a' })
+        body: JSON.stringify({ oldPassword: TEST_PASS, newPassword: 'Temp!2026a' })
       }).then((r) => r.json())
       const s2 = await fetch(`${CONFIG.backendUrl}/system/user/profile/updatePwd`, {
         method: 'PUT',
         headers: h,
-        body: JSON.stringify({ oldPassword: 'Temp!2026a', newPassword: 'admin123' })
+        body: JSON.stringify({ oldPassword: 'Temp!2026a', newPassword: TEST_PASS })
       }).then((r) => r.json())
       console.log('[B4 前置] 改密复位：', s1.code, s2.code)
     }
@@ -24567,7 +24567,7 @@ async function ensureOperLogTrim() {
     const login = await fetch(`${CONFIG.backendUrl}/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'admin123', code: '', uuid: cap.uuid || '' })
+      body: JSON.stringify({ username: 'admin', password: TEST_PASS, code: '', uuid: cap.uuid || '' })
     }).then((r) => r.json())
     if (!login.token) return console.log('[oper_log 截断] 登录失败：', login.msg)
     const h = { Authorization: `Bearer ${login.token}` }
@@ -26772,7 +26772,7 @@ async function testFeature95(page) {
   const sbLogin = await fetch(`${CONFIG.backendUrl}/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'stepby', password: 'admin123' })
+    body: JSON.stringify({ username: 'stepby', password: secondaryPassword })
   }).then((r) => r.json())
   const sbToken = sbLogin?.data?.token || sbLogin?.token || ''
   if (!sbToken) {
@@ -26884,7 +26884,7 @@ async function testFeature96(page) {
   const sbLogin = await fetch(`${CONFIG.backendUrl}/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'stepby', password: 'admin123' })
+    body: JSON.stringify({ username: 'stepby', password: secondaryPassword })
   }).then((r) => r.json())
   const sbToken = sbLogin?.data?.token || sbLogin?.token || ''
   if (!sbToken) {
