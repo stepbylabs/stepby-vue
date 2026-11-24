@@ -10,11 +10,13 @@ import type { FlowGraph, FlowGraphNode, FlowGraphEdge, FlowNodeType } from '@/ap
 
 const NODE_ID_MAX = 32
 const MAX_NODES = 64
-const MAX_EDGES = 128
-const NODE_TYPES: FlowNodeType[] = ['start', 'approve', 'end']
-const ACTIONS_WHITELIST = ['delegate', 'countersign_add', 'countersign_del']
-const CONDITION_OPS = ['=', '!=', '>', '>=', '<', '<=']
-const MULTI_MODES = ['single', 'countersign', 'or_sign', 'weighted']
+// b304：以下五组判据加 export——它们是与后端 `common/flow_graph.rs` 逐项对齐的
+// 双端判据（跨仓守卫 flowGraph.guard.test.ts 逐条钉住集合/数字相等），不是模块私有细节
+export const MAX_EDGES = 128
+export const NODE_TYPES: FlowNodeType[] = ['start', 'approve', 'end']
+export const ACTIONS_WHITELIST = ['delegate', 'countersign_add', 'countersign_del']
+export const CONDITION_OPS = ['=', '!=', '>', '>=', '<', '<=']
+export const MULTI_MODES = ['single', 'countersign', 'or_sign', 'weighted']
 
 /**
  * 校验失败消息（i18n key + 插值参数）
