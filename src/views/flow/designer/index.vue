@@ -30,7 +30,7 @@
         </el-table-column>
         <el-table-column :label="t('flowDef.colLatest')" width="90">
           <template #default="{ row }">
-            <el-tag v-if="row.isLatest" type="success">{{ t('flowDef.latestTag') }}</el-tag>
+            <el-tag v-if="row.isLatest === '1'" type="success">{{ t('flowDef.latestTag') }}</el-tag>
             <el-tag v-else type="info">{{ t('flowDef.historyTag') }}</el-tag>
           </template>
         </el-table-column>
@@ -48,7 +48,7 @@
               {{ t('common.edit') }}
             </el-button>
             <el-button
-              v-if="row.isLatest"
+              v-if="row.isLatest === '1'"
               v-hasPermi="['flow:definition:publish']"
               link
               type="success"
@@ -62,7 +62,7 @@
               {{ t('flowDef.diffVsLatest') }}
             </el-button>
             <el-button
-              v-if="row.isLatest && row.status === '1'"
+              v-if="row.isLatest === '1' && row.status === '1'"
               link
               type="warning"
               icon="Position"
@@ -909,7 +909,7 @@ async function handleRemove(row: FlowDefinition): Promise<void> {
 async function openDiff(row: FlowDefinition): Promise<void> {
   diffCode.value = row.flowCode
   const sameCode = rows.value.filter((r: FlowDefinition) => r.flowCode === row.flowCode)
-  const latest = sameCode.find((r: FlowDefinition) => r.isLatest)
+  const latest = sameCode.find((r: FlowDefinition) => r.isLatest === '1')
   if (!latest || latest.flowId === row.flowId) {
     ElMessage.info(t('flowDef.diffNoOlderVersion'))
     return

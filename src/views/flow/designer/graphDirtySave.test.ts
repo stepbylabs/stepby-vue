@@ -163,7 +163,9 @@ function def(flowId: number, graphJson: string, isLatest: boolean): FlowDefiniti
     remark: '',
     graphJson,
     version: isLatest ? 2 : 1,
-    isLatest,
+    // b313 AK-01：后端 is_latest 是 String '1'/'0'（集成测试 assert as_str()=="0"），
+    // 夹具必须产出真实形状——旧夹具写 boolean 固化了错误类型，让"最新版"判定恒真漏网。
+    isLatest: isLatest ? '1' : '0',
     status: 'draft'
   } as FlowDefinition
 }

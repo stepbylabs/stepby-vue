@@ -258,7 +258,10 @@ export interface FlowDefinition {
   flowName: string
   graphJson: string
   version: number
-  isLatest: boolean
+  // 后端 flow_definition.is_latest 是 String（'1'=每 code 最新已发布版 / '0'=历史草稿），
+  // 集成测试断言 as_str() == "0"。生成类型 types/api/generated/FlowDefinition.ts 同口径。
+  // 曾误声明为 boolean ⇒ `v-if="row.isLatest"` 对 "0" 为真，历史草稿被标成"最新版"。
+  isLatest: string
   status: string
   remark?: string
   createTime?: string
