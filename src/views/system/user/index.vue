@@ -779,8 +779,14 @@ function getList() {
       total.value = res.total
     })
     // 失败不再静默吞成空列表：置 loadError，空态显示「加载失败 + 重试」（与 useCrudTable 同口径）
+    // b314 AN-1：必须同时清空列表与 total——ListEmpty 挂在 el-table 的 #empty 槽里，
+    // 旧 rows 残留时槽不渲染，loadError=true 却看不见，用户盯着陈旧数据以为是最新的。
     .catch(() => {
-      if (listGuard.isCurrent(ticket)) loadError.value = true
+      if (listGuard.isCurrent(ticket)) {
+        loadError.value = true
+        userList.value = []
+        total.value = 0
+      }
     })
     .finally(() => {
       if (listGuard.isCurrent(ticket)) loading.value = false

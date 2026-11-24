@@ -276,7 +276,10 @@ function getList() {
       if (import.meta.env.DEV) console.error(e)
       modal.msgError(t('common.requestFailed'))
       // 失败不再静默吞成"暂无数据"：置位后空态显示「加载失败 + 重试」
+      // b314 AN-1：同时清空列表与 total，否则旧 rows 让 #empty 槽不渲染、失败提示不可见
       loadError.value = true
+      jobLogList.value = []
+      total.value = 0
     })
     .finally(() => {
       if (listGuard.isCurrent(ticket)) loading.value = false

@@ -137,7 +137,10 @@ async function load(p?: number) {
     // 错误提示由响应拦截器统一弹出；页面侧负责把"加载失败"与"暂无数据"分开（ListEmpty）。
     // 判票：更晚一次查询正在等它自己的结果时，旧失败不得把新页判成"加载失败"。
     if (!loadGuard.isCurrent(ticket)) return
+    // b314 AN-1：清空行集与 total，让 ListEmpty 的失败态真正渲染（#empty 槽只在无行时出现）
     loadError.value = true
+    rows.value = []
+    total.value = 0
     if (import.meta.env.DEV) console.error('[aiHistory] load failed:', e)
   } finally {
     if (loadGuard.isCurrent(ticket)) loading.value = false
