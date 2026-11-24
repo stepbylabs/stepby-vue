@@ -107,6 +107,39 @@ export function collectKeydownSites(files: Array<{ file: string; code: string }>
   return sites
 }
 
+/**
+ * b294：文本输入控件上的 `@keydown.enter` 提交点。
+ *
+ * 全局 installImeKeyGuard 刻意不吞 keydown 的 Enter（要留给输入法选字/表单默认提交），
+ * 只在 keyup 捕获阶段吞组合态；本守卫 collectKeydownSites 又只看 addEventListener，
+ * 于是 `<input @keydown.enter="submit">` 这种模板写法两头都不管——中文用户按回车选候选词
+ * 会把未上屏的拼音当成密码/关键词提交（lock.vue 曾中招）。
+ * 文本输入控件必须用 `@keyup.enter`（落入全局守卫）或处理器自己判 isImeComposing。
+ * 只扫 `<input>`/`<textarea>` 标签：role=button 的 div、菜单项等非文本控件无组合态，不算。
+ */
+export function collectImeSensitiveKeydownSites(
+  files: Array<{ file: string; raw: string }>
+): Array<{ file: string; line: number; tag: string; handler: string }> {
+  const out: Array<{ file: string; line: number; tag: string; handler: string }> = []
+  const tagRe = /<(input|textarea)\b[^>]*>/gi
+  for (const { file, raw } of files) {
+    let m: RegExpExecArray | null
+    while ((m = tagRe.exec(raw)) !== null) {
+      const tag = m[0]
+      const hit = /@keydown(?:\.enter)?\s*=\s*"([^"]+)"/.exec(tag)
+      if (hit && /enter/i.test(hit[0])) {
+        out.push({
+          file,
+          line: raw.slice(0, m.index).split('\n').length,
+          tag: m[1].toLowerCase(),
+          handler: hit[1]
+        })
+      }
+    }
+  }
+  return out
+}
+
 function readSources(): Array<{ file: string; code: string; raw: string }> {
   const files = [...collectByExt(SRC_DIR, '', '.ts'), ...collectByExt(SRC_DIR, '', '.vue')]
   return files
@@ -131,6 +164,23 @@ describe('键盘层接线守卫（b114）', () => {
     const main = sources.find((s) => s.file === 'main.ts')
     expect(main, 'main.ts 必须存在').toBeTruthy()
     expect(main!.code).toContain('installImeKeyGuard()')
+  })
+
+  it('b294：文本输入的 Enter 提交不得用 keydown（IME 选字回车被当提交）', () => {
+    const sites = collectImeSensitiveKeydownSites(sources.map(({ file, raw }) => ({ file, raw })))
+    const bad = sites.map((s) => `${s.file}:${s.line} <${s.tag}> @keydown.enter="${s.handler}"`)
+    expect(
+      bad,
+      `文本输入用 keydown.enter 提交会被输入法选字回车误触（应改 keyup.enter 或处理器判 isImeComposing）：${bad.join('，')}`
+    ).toEqual([])
+    // 合成正控：该判据确有牙齿
+    const synth = collectImeSensitiveKeydownSites([
+      { file: 'a.vue', raw: '<input @keydown.enter="submit" />' },
+      { file: 'b.vue', raw: '<textarea @keydown.enter="send" />' },
+      { file: 'c.vue', raw: '<input @keyup.enter="ok" />' },
+      { file: 'd.vue', raw: '<div role="button" @keydown.enter="go" />' }
+    ])
+    expect(synth.map((s) => s.file)).toEqual(['a.vue', 'b.vue'])
   })
 
   it('全局快捷键只经 bindRef 一个出口（macOS meta 变体不得绕过守卫）', () => {

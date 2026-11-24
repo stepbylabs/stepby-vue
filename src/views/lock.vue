@@ -48,7 +48,7 @@
           :placeholder="t('lock.passwordPlaceholder')"
           class="flex-1 bg-transparent border-none outline-none text-white text-[15px] py-2.5"
           :aria-label="t('lock.passwordPlaceholder')"
-          @keydown.enter="handleUnlock"
+          @keyup.enter="handleUnlock"
           autocomplete="current-password"
         />
         <button

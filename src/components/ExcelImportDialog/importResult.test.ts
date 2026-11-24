@@ -133,6 +133,17 @@ describe('ExcelImportDialog 导入结局接线（b201）', () => {
     expect(src).not.toContain('accept=".xlsx, .xls"')
   })
 
+  it('b294：错误表表头配色随主题切换（不得硬编码浅色 hex）', () => {
+    // 暗色模式下 #f5f7fa 浅底压浅字 ⇒ 表头不可读；内联样式优先级高于主题 CSS 变量，
+    // 必须直接用 CSS 变量让 Element Plus 暗色主题接管背景与文字色。
+    const here = path.dirname(fileURLToPath(import.meta.url))
+    const src = fs.readFileSync(path.join(here, 'index.vue'), 'utf8')
+    expect(src).not.toContain('header-cell-style="{ background: \'#f5f7fa\' }"')
+    const headerStyle = /:header-cell-style="([^"]+)"/.exec(src)?.[1] ?? ''
+    expect(headerStyle).toContain('var(--el-fill-color-light)')
+    expect(headerStyle).toContain('var(--el-table-header-text-color)')
+  })
+
   it('全部成功时 emit(success) 恰好一次（防重复刷新回归）', async () => {
     const w = factory()
     ;(w.vm as unknown as { handleSuccess: (r: unknown) => void }).handleSuccess({

@@ -71,7 +71,7 @@
         max-height="260"
         border
         class="mt-3"
-        :header-cell-style="{ background: '#f5f7fa' }"
+        :header-cell-style="{ background: 'var(--el-fill-color-light)', color: 'var(--el-table-header-text-color)' }"
       >
         <el-table-column :label="t('excelImport.column.rowNum')" prop="rowNum" align="center" width="100" />
         <el-table-column :label="t('excelImport.column.error')" prop="error" min-width="240" show-overflow-tooltip />
