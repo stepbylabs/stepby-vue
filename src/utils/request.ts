@@ -504,17 +504,13 @@ service.interceptors.response.use(
         // 否则 lock.vue 的 err.message 会取到 "Request failed with status code 401"
         return Promise.reject(attachTraceId(new Error(loginMsg), traceId))
       }
-      // 锁屏页 401：区分"密码错误"和"token 过期"
-      // token 过期时解锁接口返回 401 但 backendMsg 不是"密码错误"，需引导用户重新登录
+      // 锁屏页 401：unlockscreen 需 Operator（登录态），401 恒 = 会话失效——
+      // "密码错误"走 HTTP 400 业务码分支，不会进这里。b321：不再以 getToken() 判定
+      // "token 过期 vs 密码错误"——强退后本地 token 仍残留（forceLogout 帧丢失时），
+      // 旧判定让用户拿正确密码永远解不开锁（死循环）。统一按会话失效收场。
       if (path === '/lock') {
-        if (!getToken()) {
-          // token 已失效，解锁接口无法鉴权，引导重新登录
-          ElMessage({ message: t('common.loginExpired') + traceSuffix, type: 'warning', duration: 5 * 1000 })
-          return Promise.reject(attachTraceId(new Error(t('common.loginExpired')), traceId))
-        }
-        const pwdMsg = backendMsg || t('common.passwordError')
-        ElMessage({ message: pwdMsg + traceSuffix, type: 'error', duration: 5 * 1000 })
-        return Promise.reject(attachTraceId(new Error(pwdMsg), traceId))
+        ElMessage({ message: t('common.loginExpired') + traceSuffix, type: 'warning', duration: 5 * 1000 })
+        return Promise.reject(attachTraceId(sessionExpiredError(t('common.loginExpired')), traceId))
       }
       // 其他页面的 401 是 token 过期，弹出"重新登录"对话框
       // U19 优化：首个 401 触发对话框，后续并发 401 进入队列等待统一处理

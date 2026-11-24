@@ -3,7 +3,8 @@
     <transition name="palette-fade">
       <div
         v-if="visible"
-        class="command-palette-mask fixed inset-0 bg-black/40 z-[3000] flex items-start justify-center pt-[12vh]"
+        class="command-palette-mask fixed inset-0 bg-black/40 flex items-start justify-center pt-[12vh]"
+        :style="{ zIndex: maskZ }"
         @click.self="close"
       >
         <div
@@ -119,6 +120,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import type { Component } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { useZIndex } from 'element-plus'
 import {
   Search,
   Moon,
@@ -189,10 +191,17 @@ const paletteRef = ref<HTMLElement | null>(null)
 // 记录触发元素，关闭后返回焦点
 const triggerEl = ref<HTMLElement | null>(null)
 
+// b321：遮罩 z-index 取 EP 弹层池的下一个值（打开时取号）——固定 z-[3000] 会压住
+// EP 的重登录对话框（MessageBox z-index 从池里取，通常 < 3000），会话过期弹窗被
+// 遮罩挡在下面既看不见也点不到。动态取号让"最上层"由打开顺序决定。
+const { nextZIndex } = useZIndex()
+const maskZ = ref(3000)
+
 watch(
   () => props.visible,
   (v: boolean) => {
     if (v) {
+      maskZ.value = nextZIndex()
       // 记录当前焦点元素（触发按钮或其他），用于关闭后恢复焦点
       const active = document.activeElement as HTMLElement | null
       triggerEl.value = active && active !== document.body ? active : null
@@ -454,6 +463,10 @@ function handleKeydown(e: KeyboardEvent) {
     const cmd = filteredCommands.value[activeIndex.value]
     if (cmd) executeCommand(cmd)
   } else if (e.key === 'Escape') {
+    // b321：Esc 只关最上层——palette 的 keydown 在 input 上冒泡到 document，
+    // EP 的 useEscapeKeydown（MessageBox/Dialog 等）也挂在 document；不拦截的话
+    // 一次 Esc 会同时关掉 palette 和它压着的对话框（未保存输入直接丢失）。
+    e.stopPropagation()
     close()
   }
 }

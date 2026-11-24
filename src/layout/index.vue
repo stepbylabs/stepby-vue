@@ -60,7 +60,6 @@ import RecordingCommandMenu from '@/components/RecordingCommandMenu/index.vue'
 import useAppStore from '@/store/modules/app'
 import useSettingsStore from '@/store/modules/settings'
 import useUserStore from '@/store/modules/user'
-import { goLogin } from '@/utils/navigation'
 import useNotificationStore from '@/store/modules/notification'
 import { useGlobalHotkeys } from '@/composables/useGlobalHotkeys'
 import { useRecentViews } from '@/composables/useRecentViews'
@@ -69,11 +68,8 @@ import { useFaviconBadge } from '@/composables/useFaviconBadge'
 import { useSessionTimeout } from '@/composables/useSessionTimeout'
 import { MOBILE_BREAKPOINT } from '@/composables/useMobileFilter'
 import { safeT } from '@/utils/safeI18n'
-import { wsService, type WsMessage } from '@/utils/websocket'
-import { handleSessionExpired } from '@/utils/sessionExpiry'
 import Tour from '@/components/Tour/index.vue'
 import type { TourStep } from '@/components/Tour/index.vue'
-import { errorHub } from '@/utils/errorHub'
 import cache from '@/plugins/cache'
 
 const settingsStore = useSettingsStore()
@@ -208,16 +204,11 @@ onMounted(() => {
       tourVisible.value = true
     }, 1000)
   }
-  // 监听强制下线 WS 事件（管理员通过在线用户页面强退）
-  wsService.on('forceLogout', handleForceLogout)
-  // b101：服务端判定会话到期（WS 已收到 sessionExpired 并停止重连）⇒ 与强退同一结局：
-  // 提示 + 清会话 + 回登录页，避免页面停在"看似登录、实际已失效"的状态
-  wsService.on('sessionExpired', handleSessionExpired)
+  // b321：forceLogout / sessionExpired 事件处理器已迁至 utils/wsSessionEvents（全局
+  // 注册一次）——锁屏路由不渲染 layout，挂在组件上的监听会让强退帧在锁屏页失联。
 })
 
 onBeforeUnmount(() => {
-  wsService.off('forceLogout', handleForceLogout)
-  wsService.off('sessionExpired', handleSessionExpired)
   // P3-2：清理待执行的 setTimeout，避免对已卸载组件写入或重复跳转
   if (tourTimer.value) {
     clearTimeout(tourTimer.value)
@@ -228,27 +219,6 @@ onBeforeUnmount(() => {
     logoutTimer.value = null
   }
 })
-
-/** 处理强制下线：弹出提示并退出登录 */
-async function handleForceLogout(_msg: WsMessage) {
-  try {
-    errorHub.report('error', 'other', safeT('layout.forceLogoutMessage'))
-  } catch {
-    // ignore
-  }
-  const userStore = useUserStore()
-  // M9: logOut 失败时仍需跳转登录页，用 try-finally 确保跳转不被阻断
-  try {
-    await userStore.logOut()
-  } catch (e) {
-    if (import.meta.env.DEV) console.error('[handleForceLogout] logOut failed', e)
-  } finally {
-    // 跳转到登录页
-    logoutTimer.value = setTimeout(() => {
-      goLogin()
-    }, 500)
-  }
-}
 
 const classObj = computed(() => ({
   hideSidebar: !sidebar.value.opened,

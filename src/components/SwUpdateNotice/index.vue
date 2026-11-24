@@ -5,7 +5,8 @@
   <transition name="el-fade-in">
     <div
       v-if="visible"
-      class="fixed left-4 z-[2500] w-[min(360px,calc(100vw-32px))] rounded-lg border border-[var(--el-border-color-light)] bg-[var(--el-bg-color-overlay)] p-3 shadow-lg bottom-[calc(56px_+_var(--safe-bottom,0px)_+_12px)] sm:bottom-6"
+      class="fixed left-4 w-[min(360px,calc(100vw-32px))] rounded-lg border border-[var(--el-border-color-light)] bg-[var(--el-bg-color-overlay)] p-3 shadow-lg bottom-[calc(56px_+_var(--safe-bottom,0px)_+_12px)] sm:bottom-6"
+      :style="{ zIndex: noticeZ }"
     >
       <p
         class="sw-update-title text-sm font-medium text-[var(--el-text-color-primary)]"
@@ -25,8 +26,14 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useZIndex } from 'element-plus'
 import { applySwUpdate, checkSwUpdate, swUpdateReady, swUpdateSeq, SW_UPDATE_CHECK_INTERVAL_MS } from '@/utils/swUpdate'
 import { useVisiblePolling } from '@/composables/useVisiblePolling'
+
+// b321：z-index 走 EP 弹层池——固定 z-[2500] 曾压住重登录对话框（MessageBox 从同池取号），
+// 会话过期弹窗被通知条挡住既看不见也点不到。动态取号让层叠顺序由打开顺序决定。
+const { nextZIndex } = useZIndex()
+const noticeZ = nextZIndex()
 
 const { t } = useI18n()
 

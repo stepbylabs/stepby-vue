@@ -62,6 +62,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { Loading, Finished, ArrowUp, ArrowDown, Close } from '@element-plus/icons-vue'
 import { wsService, type WsMessage } from '@/utils/websocket'
+import { listTask } from '@/api/system/task'
 import useUserStore from '@/store/modules/user'
 
 const { t } = useI18n()
@@ -80,6 +81,11 @@ interface TaskInfo {
 const tasks = ref<TaskInfo[]>([])
 const collapsed = ref(false)
 const dismissedIds = ref<Set<number>>(new Set())
+
+/** 终态自动清理定时器（b321）：task_id → timer，unmount 时统一清理 */
+const autoDismissTimers = new Map<number, ReturnType<typeof setTimeout>>()
+/** 终态任务在浮层驻留多久后自动收走（用户可提前手动关闭/一键清理） */
+const AUTO_DISMISS_MS = 30_000
 
 const visibleTasks = computed(() => tasks.value.filter((t: TaskInfo) => !dismissedIds.value.has(t.taskId)))
 
@@ -133,7 +139,13 @@ function progressStatus(s: string): '' | 'success' | 'exception' | 'warning' {
 function handleTaskProgress(msg: WsMessage) {
   const data = msg.data as unknown as TaskInfo
   if (!data || !data.taskId) return
+  mergeTask(data)
+}
+
+/** 合并一条任务状态（WS 帧与服务端快照共用同一入口），并维护终态自动清理 */
+function mergeTask(data: TaskInfo) {
   const idx = tasks.value.findIndex((t: TaskInfo) => t.taskId === data.taskId)
+  const wasTerminal = idx >= 0 && tasks.value[idx].status !== 'pending' && tasks.value[idx].status !== 'running'
   if (idx >= 0) {
     tasks.value[idx] = { ...tasks.value[idx], ...data }
   } else {
@@ -145,13 +157,64 @@ function handleTaskProgress(msg: WsMessage) {
     const removed = tasks.value.slice(20)
     for (const t of removed) {
       dismissedIds.value.delete(t.taskId)
+      clearAutoDismiss(t.taskId)
     }
     tasks.value = tasks.value.slice(0, 20)
+  }
+  // b321：进入终态时安排自动收走（WS 正常时浮层 tag + 任务消息并存已足够；
+  // 断线期间靠轮询兜底的结论也一样经此合并）。此前终态条目永久驻留，
+  // 只能逐条手动 ×，长会话里浮层被历史终态填满。
+  const isTerminal = data.status !== 'pending' && data.status !== 'running'
+  if (isTerminal && !wasTerminal && !dismissedIds.value.has(data.taskId)) {
+    scheduleAutoDismiss(data.taskId)
+  }
+}
+
+function scheduleAutoDismiss(taskId: number): void {
+  clearAutoDismiss(taskId)
+  autoDismissTimers.set(
+    taskId,
+    setTimeout(() => {
+      autoDismissTimers.delete(taskId)
+      dismissedIds.value.add(taskId)
+    }, AUTO_DISMISS_MS)
+  )
+}
+
+function clearAutoDismiss(taskId: number): void {
+  const timer = autoDismissTimers.get(taskId)
+  if (timer !== undefined) {
+    clearTimeout(timer)
+    autoDismissTimers.delete(taskId)
+  }
+}
+
+/**
+ * b321：与服务端对账（WS 断线期间的权威来源）。
+ *
+ * 立案：进度帧全部经 WS 定向推送，断线窗口内的帧**不可重放**（ws_queue 的口径：
+ * 帧是提示、权威在库里）——重连后"运行中"条目停在断线那一刻的进度，任务实际早已
+ * 终态却永远挂着 Loading 图标；页面刷新更是全量丢失。对账在挂载时 + 每次 WS 重连
+ * 成功时各跑一次：拉 pending/running 两态快照 merge 进本地列表（终态由任务页/消息
+ * 提示承接，不进浮层）。
+ */
+async function reconcileWithServer(): Promise<void> {
+  if (!useUserStore().token) return
+  for (const status of ['running', 'pending']) {
+    try {
+      const res = await listTask({ pageNum: 1, pageSize: 20, status })
+      for (const row of res?.rows ?? []) {
+        mergeTask(row as unknown as TaskInfo)
+      }
+    } catch {
+      // 对账失败保持静默：WS 正常时帧流仍是主通道；任务页是权威视图
+    }
   }
 }
 
 function dismiss(taskId: number) {
   dismissedIds.value.add(taskId)
+  clearAutoDismiss(taskId)
   // P2 修复: 限制 dismissedIds Set 大小，避免长期运行后无界增长
   // 当 Set 超过 100 时，清理已不在 tasks 列表中的无效 ID
   if (dismissedIds.value.size > 100) {
@@ -173,6 +236,9 @@ function clearCompleted() {
       dismissedIds.value.delete(id)
     }
   }
+  for (const [id] of autoDismissTimers) {
+    if (!activeIds.has(id)) clearAutoDismiss(id)
+  }
 }
 
 function toggleCollapse() {
@@ -183,11 +249,20 @@ onMounted(() => {
   // 仅登录用户监听
   if (useUserStore().token) {
     wsService.on('taskProgress', handleTaskProgress)
+    // b321：挂载即对账一次（页面刷新 = WS 帧历史全丢），WS 每次重连成功再对账
+    void reconcileWithServer()
+    wsService.on('open', () => {
+      void reconcileWithServer()
+    })
   }
 })
 
 onBeforeUnmount(() => {
   wsService.off('taskProgress', handleTaskProgress)
+  for (const timer of autoDismissTimers.values()) {
+    clearTimeout(timer)
+  }
+  autoDismissTimers.clear()
 })
 </script>
 

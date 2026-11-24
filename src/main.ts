@@ -35,6 +35,7 @@ import SvgIcon from '@/components/SvgIcon/index.vue'
 import elementIcons from '@/components/SvgIcon/svgicon'
 
 import './permission' // permission control
+import { registerWsSessionEvents } from '@/utils/wsSessionEvents'
 
 // 动效库：@vueuse/motion 提供 v-motion 指令（声明式入场动画）
 import { MotionPlugin } from '@vueuse/motion'
@@ -96,6 +97,10 @@ app.use(store)
 app.use(plugins)
 app.use(elementIcons)
 app.use(i18n)
+// b321：WS 会话生命周期事件（forceLogout/sessionExpired）全局注册一次——
+// 处理器原挂 layout，锁屏路由不渲染 layout 导致强退帧在锁屏页失联。
+// 依赖 pinia（处理器内 useUserStore），故排在 app.use(store) 之后。
+registerWsSessionEvents()
 // 动效库：@vueuse/motion 提供 v-motion 指令（声明式入场动画）
 app.use(MotionPlugin)
 app.component('svg-icon', SvgIcon)
