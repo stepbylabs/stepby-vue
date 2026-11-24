@@ -409,6 +409,13 @@ async function handleHttpRequest(options: UploadRequestOptions): Promise<UploadF
 
 // 上传成功处理（`el-upload` 的 `on-success` 会传三参，这里只消费响应体）
 function handleUploadSuccess(res: UploadFileResult, _file?: unknown) {
+  // b315 F2（b274 W-5 同族漏网）：fileName 是 200 分支的必要字段。缺字段时拼出的
+  // `base_api/undefined` 会插进正文成为坏图，用户保存后才看到。按 b274 单一契约断言，
+  // 失败走可见报错且不插图（Editor 无 FileUpload 的 listToString 兜底，此处必须自己守）。
+  if (!res || typeof res.fileName !== 'string' || !res.fileName) {
+    modal.msgError(t('editor.imageInsertFailed'))
+    return
+  }
   // 复用已存储的 quillInstance，避免重复调用 getQuill()
   const quill = quillInstance
   if (!quill) return
@@ -444,12 +451,15 @@ function handlePasteCapture(e: ClipboardEvent) {
 }
 
 async function insertImage(file: File) {
-  // C-2 修复：粘贴路径也需经过 magic bytes 校验和大小校验
+  // b315 F1：粘贴路径此前两处校验失败直接 return，用户 Ctrl+V 一张图编辑器毫无反应。
+  // 工具栏 before-upload 的同款失败是 modal.msgError 可见提示——两入口必须同口径。
   const isValid = await verifyImageMagicBytes(file, ['jpeg', 'png', 'gif'])
   if (!isValid) {
+    modal.msgError(t('editor.imageFormatError'))
     return
   }
   if (file.size / 1024 / 1024 > fileSize) {
+    modal.msgError(t('editor.fileSizeExceeded', { size: fileSize }))
     return
   }
   const formData = new FormData()
