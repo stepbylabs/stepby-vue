@@ -27,6 +27,7 @@ import {
   maybeInjectCaptureHeader,
   maybeAutoDisarmCapture,
   resetCaptureForTest,
+  resetCaptureForLogout,
   captureStopReasonKey
 } from './opRecordingCapture'
 import { getItem, setItem } from './webStorage'
@@ -226,5 +227,22 @@ describe('状态生存期', () => {
     vi.resetModules()
     const mod = await import('./opRecordingCapture')
     expect(mod.isCaptureArmed()).toBe(false)
+  })
+
+  // b305：登出重置与 disarm 的语义差异——不留落点（登出不是"停录动作"，
+  // 详情抽屉不该为它弹"已停止"提示），键同样删净（下个账号登录不恢复旧账号状态）
+  it('resetCaptureForLogout：清空且不写 lastDisarm 落点，键删除不再恢复', async () => {
+    armCapture(9, '登出测', 5)
+    resetCaptureForLogout()
+    expect(captureState().recordingId).toBeNull()
+    expect(captureState().recordingName).toBe('')
+    expect(captureState().baseStepCount).toBe(0)
+    expect(captureState().armedAt).toBe(0)
+    expect(captureState().lastDisarm).toBeNull()
+    expect(getItem('opRecordingCapture', 'session')).toBeNull()
+    // 模拟下个账号刷新登录：sessionStorage 无键 ⇒ 不恢复旧账号"在录"状态
+    vi.resetModules()
+    const mod2 = await import('./opRecordingCapture')
+    expect(mod2.isCaptureArmed()).toBe(false)
   })
 })

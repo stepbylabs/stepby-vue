@@ -8,6 +8,8 @@ const {
   cacheSessionSet,
   setPwdChrType,
   clearAllApiCache,
+  clearSearchPersistence,
+  resetCaptureForLogout,
   elConfirm,
   routerPush,
   i18nT,
@@ -30,6 +32,8 @@ const {
     cacheSessionSet: vi.fn(),
     setPwdChrType: vi.fn(),
     clearAllApiCache: vi.fn(),
+    clearSearchPersistence: vi.fn(),
+    resetCaptureForLogout: vi.fn(),
     elConfirm: vi.fn(() => Promise.resolve()),
     routerPush: vi.fn(),
     i18nT: vi.fn((k: string) => k),
@@ -43,6 +47,9 @@ vi.mock('@/utils/auth', () => auth)
 vi.mock('@/utils/crossTab', () => crossTab)
 vi.mock('@/utils/passwordRule', () => ({ setPwdChrType }))
 vi.mock('@/utils/apiCache', () => ({ clearAllApiCache }))
+// b305：登出清理链的两个新成员（键族/会话态清理）与 clearAllApiCache 同一 mock 纪律
+vi.mock('@/composables/useSearchPersistence', () => ({ clearAllSearchPersistence: clearSearchPersistence }))
+vi.mock('@/utils/opRecordingCapture', () => ({ resetCaptureForLogout }))
 vi.mock('@/plugins/cache', () => ({ default: { session: { set: cacheSessionSet } } }))
 vi.mock('element-plus', () => ({ ElMessageBox: { confirm: elConfirm } }))
 vi.mock('@/router', () => ({ default: { push: routerPush } }))
@@ -355,6 +362,10 @@ describe('store/modules/user', () => {
     expect(collaborators.permissionStore.resetRoutes).toHaveBeenCalled()
     expect(collaborators.dictStore.cleanDict).toHaveBeenCalled()
     expect(clearAllApiCache).toHaveBeenCalled()
+    // b305：登出清理链的两个新成员——搜索条件键族（键不含 uid，跨账号泄漏）与
+    // 会话绑定录制态（残留则下个账号看到旧账号"在录"徽标）
+    expect(clearSearchPersistence).toHaveBeenCalled()
+    expect(resetCaptureForLogout).toHaveBeenCalled()
     expect(collaborators.tagsViewStore.delAllViews).toHaveBeenCalled()
     expect(auth.removeToken).toHaveBeenCalled()
     expect(store.token).toBe('')

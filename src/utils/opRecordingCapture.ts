@@ -160,6 +160,23 @@ export function disarmCapture(reason: CaptureStopReason = 'manual'): void {
   persist()
 }
 
+/**
+ * 登出重置（b305）：录制状态是**会话绑定**的（recordingId 归属发起录制的账号）——
+ * 登出链不清的话，sessionStorage 残留"在录"状态，下个账号登录看到上个账号的
+ * 录制徽标/步数（对那条录制的一切后续请求都是 403/404，界面只错不炸）。
+ *
+ * 与 `disarmCapture` 的差异：不写 `lastDisarm` 落点（登出不是一次"停录动作"，
+ * 详情抽屉不该为它弹"已停止"提示），直接清干净；仍走 `persist()` 删键（幂等）。
+ * 供 `useUserStore().clearLocalSession` 调用（清单唯一入口，b122 纪律）。
+ */
+export function resetCaptureForLogout(): void {
+  state.recordingId = null
+  state.recordingName = ''
+  state.baseStepCount = 0
+  state.armedAt = 0
+  persist()
+}
+
 /** 停录原因 → 提示文案键（界面与拦截器共用同一份，两处话不说两套） */
 export function captureStopReasonKey(reason: CaptureStopReason): string {
   switch (reason) {

@@ -5,6 +5,8 @@ import { getToken, setToken, removeToken } from '@/utils/auth'
 import { isHttp, isEmpty } from '@/utils/validate'
 import { clearAllApiCache } from '@/utils/apiCache'
 import { purgeSessionSwCaches } from '@/utils/swCache'
+import { clearAllSearchPersistence } from '@/composables/useSearchPersistence'
+import { resetCaptureForLogout } from '@/utils/opRecordingCapture'
 import { announceIdentityIfChanged, announceSessionEnded } from '@/utils/crossTab'
 import { registerReloginHandler } from '@/utils/reloginHandler'
 import useLockStore from '@/store/modules/lock'
@@ -317,6 +319,12 @@ const useUserStore = defineStore('user', {
       // 清理全局共享数据 API 缓存（部门树 / 菜单树 / 配置参数等）
       // 防止切换账号后看到上一个账号权限范围内的数据
       clearAllApiCache()
+      // b305：搜索条件持久化键不含 uid（search-persist:{pageKey}）——不清则下个账号
+      // 打开同页自动恢复上一个账号的筛选条件（跨账号操作上下文泄漏）
+      clearAllSearchPersistence()
+      // b305：录制开关是会话绑定态（recordingId 归属发起账号）——残留会让下个账号
+      // 看到上个账号的"在录"徽标（后续请求 403/404，界面错乱）
+      resetCaptureForLogout()
       // b115：SW 的 Cache Storage 是这条纪律的第二个断面——它跨刷新、跨会话存活，
       // 旧规则连 `no-store` 的 API 响应与受鉴权的上传预览图都存了（见 utils/swCache.ts）
       void purgeSessionSwCaches()

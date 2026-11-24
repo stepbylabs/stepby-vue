@@ -26,6 +26,19 @@ import { commitIfPersisted } from '@/utils/persistResult'
 const STORAGE_PREFIX = 'search-persist:'
 const DEFAULT_EXPIRE_HOURS = 24
 
+/**
+ * 登出清理：按前缀清掉**全部页面的**搜索条件（b305）。
+ *
+ * 键名 `search-persist:{pageKey}` 不含 uid——跨账号共享同一存储空间，登出链若不清，
+ * 下一个登录账号打开同页会**自动恢复上一个账号的筛选条件**（"搜过的那个员工名"
+ * 属于上个账号的操作上下文，不该出现在新账号的搜索框里）。放在模块层而不是
+ * clearLocalSession 里写死键名：pageKey 由调用方动态传入，模块外无法枚举。
+ * 供 `useUserStore().clearLocalSession` 调用（清单唯一入口，b122 纪律）。
+ */
+export function clearAllSearchPersistence(): number {
+  return cache.local.removeByPrefix(STORAGE_PREFIX)
+}
+
 interface SavedQueryData {
   data: Record<string, unknown>
   timestamp: number

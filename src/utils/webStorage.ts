@@ -129,6 +129,39 @@ export function removeItem(key: string, kind: StorageKind = 'local'): void {
   }
 }
 
+/**
+ * 按前缀批量删（b305）：登出清理链需要清掉「按页面 path 动态生成的键族」
+ * （如 `search-persist:user-list`——键名由调用方传入的 pageKey 拼接，模块外无法枚举），
+ * 逐键 removeItem 做不到，必须前缀匹配。
+ *
+ * 实现：先对 `s.length`/`s.key(i)` 取**快照**再逐个删——遍历中删除会让索引位移，
+ * 快照是这一族操作的标准姿势。前缀不匹配的键一个都不碰（本函数不是 clear()）。
+ * 返回实际删除条数（调用方可记日志/断言）；存储不可用返回 0（与 removeItem 同口径）。
+ */
+export function removeByPrefix(prefix: string, kind: StorageKind = 'local'): number {
+  const s = storage(kind)
+  if (!s) {
+    warnOnce(kind, 'unavailable')
+    return 0
+  }
+  const matched: string[] = []
+  try {
+    for (let i = 0; i < s.length; i += 1) {
+      const k = s.key(i)
+      if (k !== null && k.startsWith(prefix)) {
+        matched.push(k)
+      }
+    }
+    for (const k of matched) {
+      s.removeItem(k)
+    }
+    return matched.length
+  } catch (e) {
+    warnOnce(kind, 'failed', e)
+    return matched.length
+  }
+}
+
 /** JSON 读：脏数据（解析失败）返回 `null` 并清掉那一行，避免每次访问都抛 */
 export function getJSON<T = unknown>(key: string, kind: StorageKind = 'local'): T | null {
   const raw = getItem(key, kind)

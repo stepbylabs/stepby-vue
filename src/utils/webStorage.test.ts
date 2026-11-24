@@ -15,6 +15,7 @@ import {
   __resetStorageWarnDedupeForTest,
   getItem,
   getJSON,
+  removeByPrefix,
   removeItem,
   setItem,
   setJSON,
@@ -73,6 +74,34 @@ describe('webStorage · 正常态', () => {
     removeItem('k')
     expect(getItem('k')).toBeNull()
     expect(() => removeItem('never-existed')).not.toThrow()
+  })
+
+  // b305：登出清理链按前缀清键族（search-persist:{pageKey} 动态键名无法逐键枚举）
+  it('removeByPrefix 只删匹配前缀的键，其余原样保留', () => {
+    setItem('search-persist:user-list', 'a')
+    setItem('search-persist:role-list', 'b')
+    setItem('menu-favorites-1', 'c')
+    setItem('layout-setting', 'd')
+    const removed = removeByPrefix('search-persist:')
+    expect(removed).toBe(2)
+    expect(getItem('search-persist:user-list')).toBeNull()
+    expect(getItem('search-persist:role-list')).toBeNull()
+    // 非匹配前缀的键不得被顺手清掉
+    expect(getItem('menu-favorites-1')).toBe('c')
+    expect(getItem('layout-setting')).toBe('d')
+  })
+
+  it('removeByPrefix 在两套键空间各管各的（session 前缀不影响 local）', () => {
+    setItem('tmp:x', '1', 'session')
+    setItem('tmp:x', '2', 'local')
+    expect(removeByPrefix('tmp:', 'session')).toBe(1)
+    expect(getItem('tmp:x', 'session')).toBeNull()
+    expect(getItem('tmp:x', 'local')).toBe('2')
+  })
+
+  it('removeByPrefix 对不存在的键族返回 0（幂等不抛）', () => {
+    expect(() => removeByPrefix('never-exists:')).not.toThrow()
+    expect(removeByPrefix('never-exists:')).toBe(0)
   })
 
   it('JSON 往返', () => {
