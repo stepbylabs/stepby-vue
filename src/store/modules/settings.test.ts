@@ -59,6 +59,10 @@ const { applyDynamicTitle, handleThemeStyle, cacheMock, matchMediaMock } = vi.ho
           // 与生产实现同形：写入成功返回 true（b141 起 updateUserPrefs 消费该结果）
           return true
         }),
+        // b326 resetUserPrefs 要真删存档（不只是复位内存），与生产 cache.local.remove 同形
+        remove: vi.fn((k: string) => {
+          delete stored[k]
+        }),
         get: vi.fn((k: string) => (k in stored ? stored[k] : null))
       }
     },
@@ -120,6 +124,7 @@ describe('store/modules/settings', () => {
     handleThemeStyle.mockClear()
     cacheMock.local.set.mockClear()
     cacheMock.local.setJSON.mockClear()
+    cacheMock.local.remove.mockClear()
     // 用例里可能把结局改成 false（写不进那一支），每条用例都要拿回"能写进去"的默认桩
     cacheMock.local.setJSON.mockImplementation((key: string, value: unknown) => {
       cacheMock.local._store[key] = JSON.stringify(value)
@@ -164,6 +169,27 @@ describe('store/modules/settings', () => {
     expect(store.userPrefs.defaultPageSize).toBe(50)
     expect(store.userPrefs.timezone).toBe(DEFAULT_USER_PREFS.timezone)
     expect((store.userPrefs as Record<string, unknown>).hackerInjected).toBeUndefined()
+  })
+
+  // b326：登出/切号必须把 user-prefs 复位到出厂默认并清存档——该键不含 uid，
+  // 而 userPrefs 是模块级 const（切号不重载），不清则账号 B 沿用账号 A 的偏好。
+  it('resetUserPrefs restores defaults, drops persisted prefs and the fsd-set marker', async () => {
+    localStorage.setItem(
+      'user-prefs',
+      JSON.stringify({ defaultPageSize: 50, tableDensity: 'compact', watermarkEnabled: true })
+    )
+    localStorage.setItem('stepby_fsd_user_set', '1')
+    const store = await loadSettingsStore()
+    expect(store.userPrefs.defaultPageSize).toBe(50)
+    expect(store.userPrefs.tableDensity).toBe('compact')
+
+    store.resetUserPrefs()
+
+    expect(store.userPrefs.defaultPageSize).toBe(DEFAULT_USER_PREFS.defaultPageSize)
+    expect(store.userPrefs.tableDensity).toBe(DEFAULT_USER_PREFS.tableDensity)
+    expect(store.userPrefs.watermarkEnabled).toBe(DEFAULT_USER_PREFS.watermarkEnabled)
+    expect(cacheMock.local.remove).toHaveBeenCalledWith('user-prefs')
+    expect(localStorage.getItem('stepby_fsd_user_set')).toBeNull()
   })
 
   it('survives corrupt layout-setting JSON by falling back to defaults', async () => {

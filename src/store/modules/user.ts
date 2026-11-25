@@ -10,6 +10,7 @@ import { resetCaptureForLogout } from '@/utils/opRecordingCapture'
 import { announceIdentityIfChanged, announceSessionEnded } from '@/utils/crossTab'
 import { registerReloginHandler } from '@/utils/reloginHandler'
 import useLockStore from '@/store/modules/lock'
+import useSettingsStore from '@/store/modules/settings'
 import usePermissionStore from '@/store/modules/permission'
 import useDictStore from '@/store/modules/dict'
 import useTagsViewStore from '@/store/modules/tagsView'
@@ -325,6 +326,9 @@ const useUserStore = defineStore('user', {
       // b305：搜索条件持久化键不含 uid（search-persist:{pageKey}）——不清则下个账号
       // 打开同页自动恢复上一个账号的筛选条件（跨账号操作上下文泄漏）
       clearAllSearchPersistence()
+      // b326：user-prefs 同样是不含 uid 的全局单键，且 settings store 的 userPrefs 是
+      // 模块级 const（切号不重载）——不清则账号 B 沿用 A 的列显隐/水印/密度/时区/快捷键
+      useSettingsStore().resetUserPrefs()
       // b305：录制开关是会话绑定态（recordingId 归属发起账号）——残留会让下个账号
       // 看到上个账号的"在录"徽标（后续请求 403/404，界面错乱）
       resetCaptureForLogout()

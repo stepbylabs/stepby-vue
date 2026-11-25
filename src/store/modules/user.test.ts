@@ -22,6 +22,7 @@ const {
   const dictStore = { cleanDict: vi.fn() }
   const tagsViewStore = { delAllViews: vi.fn() }
   const noticeStore = { clearAll: vi.fn() }
+  const settingsStore = { resetUserPrefs: vi.fn() }
   return {
     api: {
       login: vi.fn(),
@@ -38,7 +39,7 @@ const {
     routerPush: vi.fn(),
     i18nT: vi.fn((k: string) => k),
     crossTab: { announceIdentityIfChanged: vi.fn(), announceSessionEnded: vi.fn() },
-    collaborators: { lockStore, notifStore, permissionStore, dictStore, tagsViewStore, noticeStore }
+    collaborators: { lockStore, notifStore, permissionStore, dictStore, tagsViewStore, noticeStore, settingsStore }
   }
 })
 
@@ -67,6 +68,11 @@ vi.mock('@/store/modules/notification', () => ({
 vi.mock('@/store/modules/permission', () => ({
   default: () => collaborators.permissionStore,
   usePermissionStore: () => collaborators.permissionStore
+}))
+// b326：登出清理链新增 settings store 的偏好复位（user-prefs 全局单键跨账号串配置）
+vi.mock('@/store/modules/settings', () => ({
+  default: () => collaborators.settingsStore,
+  useSettingsStore: () => collaborators.settingsStore
 }))
 vi.mock('@/store/modules/dict', () => ({
   default: () => collaborators.dictStore,
@@ -109,6 +115,7 @@ describe('store/modules/user', () => {
     collaborators.dictStore.cleanDict.mockClear()
     collaborators.tagsViewStore.delAllViews.mockClear()
     collaborators.noticeStore.clearAll.mockClear()
+    collaborators.settingsStore.resetUserPrefs.mockClear()
     crossTab.announceIdentityIfChanged.mockClear()
     crossTab.announceSessionEnded.mockClear()
     vi.stubEnv('VITE_APP_BASE_API', '/dev-api')
@@ -365,6 +372,8 @@ describe('store/modules/user', () => {
     // b305：登出清理链的两个新成员——搜索条件键族（键不含 uid，跨账号泄漏）与
     // 会话绑定录制态（残留则下个账号看到旧账号"在录"徽标）
     expect(clearSearchPersistence).toHaveBeenCalled()
+    // b326：user-prefs 全局单键不含 uid，切号不复位则账号 B 沿用 A 的列显隐/水印/密度
+    expect(collaborators.settingsStore.resetUserPrefs).toHaveBeenCalled()
     expect(resetCaptureForLogout).toHaveBeenCalled()
     expect(collaborators.tagsViewStore.delAllViews).toHaveBeenCalled()
     expect(auth.removeToken).toHaveBeenCalled()

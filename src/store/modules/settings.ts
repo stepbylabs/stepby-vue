@@ -3,7 +3,7 @@ import { useDark, useToggle } from '@vueuse/core'
 import { applyDynamicTitle } from '@/utils/dynamicTitle'
 import { handleThemeStyle, normalizeThemeColor } from '@/utils/theme'
 import cache from '@/plugins/cache'
-import { getItem, getJSON, setItem } from '@/utils/webStorage'
+import { getItem, getJSON, removeItem, setItem } from '@/utils/webStorage'
 import { LAYOUT_SETTING_KEY, persistLayoutSettings, type LayoutSettings } from '@/utils/layoutSnapshot'
 import { reportPersistUnavailable, reportPersistWrite } from '@/utils/persistResult'
 import { DEFAULT_USER_PREFS, sanitizeUserPrefs, USER_PREFS_KEY, type UserPrefs } from '@/utils/userPrefs'
@@ -292,6 +292,26 @@ const useSettingsStore = defineStore('settings', {
         }
       }
       return outcome === 'ok'
+    },
+    /**
+     * b326：登出/切号时把用户偏好复位到出厂默认并清除存档。
+     *
+     * `USER_PREFS_KEY` 是不含 uid 的全局单键，而 `userPrefs` 是模块级 const（首次 import
+     * 时读一次 localStorage，之后整个 SPA 生命周期不再重载）。不清则账号 B 会沿用账号 A
+     * 的列显隐 / 水印 / 密度 / 时区 / 快捷键（b305 search-persist 同族的漏网），而且它是
+     * 会话绑定态——按 b305 已确立的「会话边界清除」口径处置，不做按 uid 分键的大改造。
+     *
+     * 同时清 `stepby_fsd_user_set` 标记（否则迁移逻辑以为用户显式设置过 followSystemDark）
+     * 并摘掉系统暗色监听（残留 watcher 会拿旧 state 回写）。
+     */
+    resetUserPrefs(): void {
+      this.userPrefs = { ...DEFAULT_USER_PREFS }
+      cache.local.remove(USER_PREFS_KEY)
+      removeItem('stepby_fsd_user_set')
+      if (systemDarkUnwatch) {
+        systemDarkUnwatch()
+        systemDarkUnwatch = null
+      }
     },
     // 初始化系统暗色模式监听（在 App.vue 或 layout onMounted 调用）
     initSystemDarkWatcher() {
