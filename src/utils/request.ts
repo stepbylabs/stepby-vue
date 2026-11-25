@@ -322,7 +322,11 @@ service.interceptors.request.use(
       config.params = {}
       config.url = url
     }
-    if (!isRepeatSubmit && (config.method === 'post' || config.method === 'put')) {
+    // b334：FormData/Blob 上传不走重复提交闸。判据按 `(url, JSON.stringify(data), 1s)` 去重，
+    // 而 JSON.stringify(FormData) 恒为 '{}' ⇒ 同 URL 1s 内的两个**不同文件**互判重复提交，
+    // 第二个请求在出网前就被 reject（文件页 multiple 并发上传只成功第一个）。上传天然非幂等，
+    // 不能按 URL 去重；分片链走裸 axios 早已豁免（b138），此处覆盖所有走 request 的 FormData。
+    if (!isRepeatSubmit && !isUploadPayload(config.data) && (config.method === 'post' || config.method === 'put')) {
       const requestObj = {
         url: config.url,
         data: typeof config.data === 'object' ? JSON.stringify(config.data) : config.data,

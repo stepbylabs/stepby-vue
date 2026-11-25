@@ -100,6 +100,14 @@ const PLAN_ONLY = process.argv.slice(2).includes('--plan')
 const { TEST_USER, TEST_PASS, BASE_URL } = PLAN_ONLY
   ? { TEST_USER: '', TEST_PASS: '', BASE_URL: process.env.STEPBY_BASE_URL || 'http://localhost:8080' }
   : await import('./test-config.mjs')
+
+// b334：全脚本 551 处裸 fetch 零超时——后端卡死/半开连接时整条 e2e 无限挂起（CI 只能靠
+// 外层 job timeout 兜底，届时连失败断面都来不及落盘）。与 deep-e2e.mjs 同款的模块作用域
+// 遮蔽包装：一处覆盖全部调用点，显式 `signal` 的调用保持原样（opts.signal ?? 默认 10s）。
+// 不静态 import test-config 的 HTTP_TIMEOUT_MS：本脚本 --plan 走免凭据分支，静态导入会在
+// import 期触发凭据 fail-fast（见上方 PLAN_ONLY 注释），故就地取同一默认档 10_000ms。
+const _rawFetch = globalThis.fetch
+const fetch = (url, opts = {}) => _rawFetch(url, { ...opts, signal: opts.signal ?? AbortSignal.timeout(10_000) })
 import {
   createCaptureHub,
   summarizeBackendLogErrors,

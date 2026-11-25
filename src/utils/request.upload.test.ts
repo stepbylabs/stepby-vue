@@ -97,6 +97,67 @@ describe('上传载荷的 Content-Type 契约', () => {
   })
 })
 
+describe('b334：FormData 上传不被重复提交闸误杀（多文件并发）', () => {
+  it('同 URL 1s 内两个不同文件两次 POST 都真正出网（修复前第 2 个在拦截器被 reject）', async () => {
+    clearRepeatSubmit()
+    let sent = 0
+    const capturedNames: string[] = []
+    const prev = service.defaults.adapter
+    service.defaults.adapter = (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+      sent += 1
+      const fd = config.data as FormData
+      capturedNames.push((fd.get('file') as File | null)?.name ?? '')
+      return Promise.resolve({
+        data: { code: 200, msg: 'ok', data: { url: '/uploads/x' } },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+        request: {}
+      })
+    }
+    try {
+      const a = new FormData()
+      a.append('file', new Blob(['file-a'], { type: 'text/plain' }), 'a.txt')
+      const b = new FormData()
+      b.append('file', new Blob(['file-b'], { type: 'text/plain' }), 'b.txt')
+      // EP 的 use-handlers 同帧 forEach 并发上传：两次几乎同时进入拦截器
+      await Promise.all([service.post('/system/file/upload', a), service.post('/system/file/upload', b)])
+      expect(sent, '两次不同文件的上传都必须出网（重复提交闸只对同一份表单生效）').toBe(2)
+      expect(capturedNames.sort()).toEqual(['a.txt', 'b.txt'])
+    } finally {
+      service.defaults.adapter = prev
+      clearRepeatSubmit()
+    }
+  })
+
+  it('正控：同 URL 1s 内两份相同 JSON 表单仍被重复提交闸拦住（豁免不泛化）', async () => {
+    clearRepeatSubmit()
+    let sent = 0
+    const prev = service.defaults.adapter
+    service.defaults.adapter = (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+      sent += 1
+      return Promise.resolve({
+        data: { code: 200, msg: 'ok' },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+        request: {}
+      })
+    }
+    try {
+      const body = { name: 'same' }
+      await service.post('/system/post', body)
+      await expect(service.post('/system/post', body)).rejects.toThrow()
+      expect(sent, '相同 JSON 表单的第二次仍应被重复提交闸拦住').toBe(1)
+    } finally {
+      service.defaults.adapter = prev
+      clearRepeatSubmit()
+    }
+  })
+})
+
 describe('全仓上传头写法守卫（同族散点收干净）', () => {
   const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 

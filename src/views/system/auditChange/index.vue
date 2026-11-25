@@ -303,6 +303,9 @@ useMobileFilter(showSearch)
 
 /** 导出按钮操作（CSV 下载，携带当前过滤条件） */
 function handleExport(): void {
+  // b334：同步重入闸（b261/b272 同族）。`:loading` 只改样式，DOM disabled 要等 nextTick；
+  // 同一帧双击两次都会进到这里，各自发一次导出请求。占闸必须在首行、任何 await 之前。
+  if (exportLoading.value) return
   exportLoading.value = true
   exportAuditChange(
     addDateRange(

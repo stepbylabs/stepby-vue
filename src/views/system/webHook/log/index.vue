@@ -79,7 +79,14 @@
         </el-button>
       </el-col>
       <el-col :span="1.5">
-        <el-button type="warning" plain icon="Download" @click="handleExport" v-hasPermi="['system:webHook:log:query']">
+        <el-button
+          type="warning"
+          plain
+          icon="Download"
+          :loading="exportLoading"
+          @click="handleExport"
+          v-hasPermi="['system:webHook:log:query']"
+        >
           {{ t('webHook.log.btn.export') }}
         </el-button>
       </el-col>
@@ -424,10 +431,17 @@ function handleRetry() {
 }
 
 /** 导出按钮操作 */
+// b334：同步重入闸（b261/b272 同族；本页此前连 :loading 都没有，连点并发多份导出）。
+// API 已透传 download 的 Promise<boolean>（b146 口径），此处用 finally 在请求真正结束时复位。
+const exportLoading = ref(false)
 function handleExport() {
+  if (exportLoading.value) return
+  exportLoading.value = true
   exportWebHookLog(
     addDateRange({ ...queryParams.value } as Record<string, unknown>, dateRange.value) as WebHookLogQueryParams
-  )
+  ).finally(() => {
+    exportLoading.value = false
+  })
 }
 
 getList()

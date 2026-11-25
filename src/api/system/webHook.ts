@@ -141,6 +141,8 @@ export function retryWebHookLog(ids: number | string | Array<number | string>): 
 }
 
 // 导出推送记录
-export function exportWebHookLog(query: WebHookLogQueryParams): void {
-  download('/monitor/webHook/log/export', { ...query }, `web_hook_log_${new Date().getTime()}.xlsx`)
+export function exportWebHookLog(query: WebHookLogQueryParams): Promise<boolean> {
+  // b334：透传 download 的 Promise<boolean>（b146 返回值口径），让调用页能精确持有导出闸；
+  // 此前返回 void 使页面只能靠 nextTick 猜释放时机。
+  return download('/monitor/webHook/log/export', { ...query }, `web_hook_log_${new Date().getTime()}.xlsx`)
 }

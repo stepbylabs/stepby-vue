@@ -568,6 +568,9 @@ function handleTabChange(tab: TabPaneName) {
 const exporting = ref(false)
 
 function handleExport() {
+  // b334：同步重入闸（b261/b272 同族）。`:loading` 只改样式，DOM disabled 要等 nextTick；
+  // 同一帧双击两次都会进到这里，各自发一次导出请求。占闸必须在首行、任何 await 之前。
+  if (exporting.value) return
   // 护栏①：无数据时提示并中止
   if (allTotal.value === 0) {
     ElMessage.warning(t('flow.exportNoData'))
@@ -579,7 +582,7 @@ function handleExport() {
   // errorHub 弹出"后端具体理由 + 追踪号"，页面再补一条就是同一次失败两种措辞。
   // （`download()` 自 b146 起返回 `Promise<boolean>`，需要"成功才说话/成功才关窗"的
   // 调用点按 `ok` 分流——本处只需复位 loading，故仍用 finally。）
-  // 护栏②：exporting 期间按钮 loading，防重复提交
+  // 护栏②：exporting 期间按钮 loading（视觉反馈）；真正的防重复提交是首行的同步闸
   download('/system/flow/export', { status: allQuery.value.status }, `flow_doc_${Date.now()}.xlsx`).finally(() => {
     exporting.value = false
   })
