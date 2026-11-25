@@ -565,6 +565,117 @@ const results = []
  */
 let captureHub = null
 
+// ==================== E-1：admin 会话基线（切号污染防线） ====================
+// 背景：F13/F14/F17/F18/F35 会把浏览器会话切到 stepby 普通用户态做权限验证。
+// 任一处漏恢复，后续 feature 的 admin 权限断言就在普通用户态跑 ⇒ 假绿或误判。
+// 口径：初始 admin 登录后捕获会话快照（cookies + localStorage）；每个 feature 的
+// finally 无条件重放该快照——清 cookie → 回填 admin cookie → 回填 localStorage，
+// 不重新登录、不 goto /login（重登既慢又把根因藏起来）。
+let ADMIN_STORAGE_STATE = null
+
+/** 捕获当前浏览器上下文的会话快照，作为 admin 基线。 */
+async function captureAdminStorageState(page) {
+  const cookies = await page
+    .context()
+    .cookies()
+    .catch(() => [])
+  const localStorage = await page
+    .evaluate(() => {
+      const kv = {}
+      try {
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i)
+          kv[k] = window.localStorage.getItem(k)
+        }
+      } catch {}
+      return kv
+    })
+    .catch(() => ({}))
+  return { cookies, localStorage }
+}
+
+/**
+ * 身份判定（纯函数，供每 feature 入口的"读到谁"检测断言使用，可被针对性小测试证伪）。
+ * @returns {{ok: boolean, detail: string}}
+ */
+function judgeAdminSession(actualUser, expectedUser) {
+  const ok = !!actualUser && actualUser === expectedUser
+  return { ok, detail: `会话身份=${actualUser || 'unknown'}（期望 ${expectedUser}）` }
+}
+
+/** 从 getInfo 读取当前浏览器会话身份；读不到返回空串（守卫判红）。
+ *  与本仓 fetchWithAuth 同源取 token：cookie 优先，其次 localStorage，走 Bearer 头。 */
+async function readSessionUserName(page) {
+  return await page
+    .evaluate(async () => {
+      const match = document.cookie.match(/Admin-Token=([^;]+)/)
+      const token = match ? match[1] : localStorage.getItem('Admin-Token') || ''
+      const r = await fetch('/prod-api/getInfo', {
+        headers: { Authorization: `Bearer ${token}` }
+      })
+      const body = await r.json().catch(() => null)
+      return body?.user?.userName || ''
+    })
+    .catch(() => '')
+}
+
+/** 重放 admin 会话快照——不重登、不 goto /login。 */
+async function restoreAdminStorageState(page, state) {
+  if (!state) return false
+  await page.context().clearCookies()
+  if (Array.isArray(state.cookies) && state.cookies.length > 0) {
+    await page.context().addCookies(state.cookies)
+  }
+  await page
+    .evaluate((kv) => {
+      try {
+        window.localStorage.clear()
+        for (const [k, v] of Object.entries(kv || {})) window.localStorage.setItem(k, v)
+      } catch {}
+    }, state.localStorage)
+    .catch(() => {})
+  return true
+}
+
+// ==================== E-2：API 成功双判（F17 对齐 F32） ====================
+/**
+ * 纯函数：HTTP 非 403 **且**业务 code===200 **且**业务数据非空才算成功。
+ * 只判 "success"/"成功" 字串或 HTTP OK 标志会被
+ * `{"code":500,"msg":"操作成功但内部失败"}`（HTTP 200）骗过 ⇒ 假绿。
+ */
+function judgeApiSuccess(httpStatus, bizCode, bizData) {
+  return httpStatus !== 403 && bizCode === 200 && !!bizData
+}
+
+// ==================== E-3：三态计数（SKIP 不冒充 PASS/FAIL） ====================
+/**
+ * 纯函数：把记录按 PASS / FAIL / SKIP 三态分开计数，三者之和恒等于 total。
+ * recordSkip 的条目即使 passed=true（有 API 兜底），也必须只进 skip 列。
+ */
+function countVerdicts(rows) {
+  const list = rows || []
+  return {
+    pass: list.filter((r) => r.passed && !r.skipped).length,
+    // apiOk=false 的 SKIP 是兜底断言真失败，按 FAIL 计；apiOk=true/null 的 SKIP 只进 skip 列
+    fail: list.filter((r) => !r.passed).length,
+    skip: list.filter((r) => r.passed && r.skipped).length,
+    total: list.length
+  }
+}
+
+// SKIP 基线：已知跳过登记（键 feature|name → 理由）。新增未登记 skip 由汇总门禁判红。
+// 参照仓内 e2e-assertion-baseline.json 的"既有清单 + 只允许收敛"模式。
+const SKIP_BASELINE_PATH = path.resolve(__dirname, '../../../scripts/e2e-skip-baseline.json')
+const SKIP_BASELINE = (() => {
+  try {
+    const data = JSON.parse(fs.readFileSync(SKIP_BASELINE_PATH, 'utf8'))
+    return new Set((data.entries || []).map((e) => `${e.feature}|${e.name}`))
+  } catch (err) {
+    log(`  ⚠️ SKIP 基线读取失败（${SKIP_BASELINE_PATH}）: ${err.message.slice(0, 80)} —— 所有 SKIP 按未登记处理`)
+    return new Set()
+  }
+})()
+
 function record(feature, name, passed, detail = '') {
   const entry = { feature, name, passed, detail }
   // 失败时同步附带页面证据（Toast / 失败请求 / 慢请求 / console）；
@@ -621,8 +732,22 @@ function recordSkip(feature, name, reason, apiOk = null) {
       captureHub?.noteFailure({ feature, name, passed, detail })
     } catch {}
   }
-  results.push({ feature, name, passed, detail, skipped: true })
-  log(`${passed ? '⏭ SKIP' : '❌ FAIL'} [功能${feature}] ${name} - ${detail}`)
+  // E-3：passed 仅表示"有 API 兜底"，不再让 SKIP 冒充 PASS。
+  // 三态由 countVerdicts 统一拆分：skipped 条目只进 skip 列（apiOk=false 除外，按 FAIL）。
+  const unregisteredSkip = !SKIP_BASELINE.has(`${feature}|${name}`)
+  results.push({
+    feature,
+    name,
+    passed,
+    detail,
+    skipped: true,
+    verdict: 'SKIP',
+    skipReason: String(reason || ''),
+    unregisteredSkip
+  })
+  log(
+    `${passed ? '⏭ SKIP' : '❌ FAIL'} [功能${feature}] ${name} - ${detail}${unregisteredSkip ? '  ⚠️ 未登记 SKIP（基线无此条目）' : ''}`
+  )
 }
 
 /**
@@ -3269,15 +3394,19 @@ async function testFeature17(page) {
       const statsResp = await fetch(`${CONFIG.backendUrl}/monitor/operlog/stats?days=7`, {
         headers: { Authorization: `Bearer ${stepbyToken}` }
       })
-        .then((r) => ({ status: r.status, ok: r.ok }))
+        .then(async (r) => ({ status: r.status, data: await r.json().catch(() => null) }))
         .catch(() => null)
 
       if (statsResp) {
+        // E-2：对齐 F32 的 JSON 双判——解析响应体，code===200 且业务字段非空才算通过。
+        // 原判据只看 `status !== 403`（等价于只看 HTTP success/OK 标志），
+        // 后端返回 HTTP 200 + {"code":500,"msg":"操作成功但内部失败"} 时会假绿。
+        const apiOk = judgeApiSuccess(statsResp.status, statsResp.data?.code, statsResp.data?.data)
         record(
           17,
           '审计大屏 API 权限',
-          statsResp.status !== 403,
-          `HTTP ${statsResp.status} ${statsResp.ok ? 'OK' : ''}`
+          apiOk,
+          `HTTP ${statsResp.status}, code=${statsResp.data?.code}, data=${!!statsResp.data?.data}`
         )
       } else {
         record(17, '审计大屏 API 权限', false, '无法获取响应')
@@ -23884,25 +24013,29 @@ async function main() {
     for (const f of shardFiles) {
       try {
         const data = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))
-        console.log(
-          `  ${f}: ${data.results.length} 项（通过 ${data.results.filter((x) => x.passed).length}，失败 ${data.results.filter((x) => !x.passed).length}，SKIP ${data.results.filter((x) => x.skipped).length}）`
-        )
+        const shardV = countVerdicts(data.results)
+        console.log(`  ${f}: ${shardV.total} 项（通过 ${shardV.pass}，失败 ${shardV.fail}，SKIP ${shardV.skip}）`)
         merged.push(...data.results)
       } catch (err) {
         console.error(`  ${f} 解析失败: ${err.message.slice(0, 80)}`)
         process.exit(1)
       }
     }
-    const passed = merged.filter((r) => r.passed).length
-    const failed = merged.filter((r) => !r.passed).length
-    const skipped = merged.filter((r) => r.skipped).length
+    const v = countVerdicts(merged)
+    const unregistered = merged.filter((r) => r.unregisteredSkip).length
     console.log('==========================================')
-    console.log(`合并汇总: ${merged.length}  通过: ${passed}  失败: ${failed}  其中 SKIP: ${skipped}`)
+    console.log(`合并汇总: ${v.total}  通过: ${v.pass}  失败: ${v.fail}  SKIP: ${v.skip}（SKIP 独立成列，不计入通过）`)
     console.log('==========================================')
     for (const r of merged.filter((x) => !x.passed)) {
       console.log(`  ❌ [功能${r.feature}] ${r.name}${r.detail ? ' - ' + r.detail : ''}`)
     }
-    process.exit(failed > 0 ? 1 : 0)
+    for (const r of merged.filter((x) => x.skipped && x.passed)) {
+      console.log(
+        `  ⏭ [功能${r.feature}] ${r.name} — 理由: ${r.skipReason || r.detail}${r.unregisteredSkip ? '  ⚠️ 未登记 SKIP' : ''}`
+      )
+    }
+    if (unregistered > 0) console.log(`  ⚠️ 未登记 SKIP ${unregistered} 条（基线 ${SKIP_BASELINE_PATH}）`)
+    process.exit(v.fail > 0 || unregistered > 0 ? 1 : 0)
   }
 
   // B4 强改密态前置清理（详见函数注释）——必须在浏览器登录前完成
@@ -24003,6 +24136,13 @@ async function main() {
       await browser.close()
       process.exit(1)
     }
+
+    // E-1：此刻为套件 admin 登录态，捕获会话快照作为基线；
+    // 凡切号型 feature 在 finally 里遗留的普通用户态，都由它无条件覆盖回去。
+    ADMIN_STORAGE_STATE = await captureAdminStorageState(page)
+    log(
+      `  admin 会话基线已捕获（cookies=${ADMIN_STORAGE_STATE.cookies.length}，localStorage keys=${Object.keys(ADMIN_STORAGE_STATE.localStorage).length}）`
+    )
 
     // 执行功能测试
     const features = [
@@ -24256,10 +24396,20 @@ async function main() {
       }
       const t0 = Date.now()
       try {
+        // E-1 检测断言：每个 feature 入口先证明"读到的是 admin 会话"。
+        // 前序 feature 若切号到普通用户态且未在 finally 恢复，这里当场判红，
+        // 而不是让后续权限断言在普通用户态假绿/误判（F35→F36-F42 即此形态）。
+        const sessionUser = await readSessionUserName(page)
+        const sessionVerdict = judgeAdminSession(sessionUser, CONFIG.username)
+        record(f.id, '会话身份基线（admin）', sessionVerdict.ok, sessionVerdict.detail)
         await f.fn(page)
       } catch (err) {
         record(f.id, '测试执行', false, `异常: ${err.message}`)
       } finally {
+        // E-1：无条件重放 admin 会话快照。F13/F14/F17/F18/F35 等切号后遗留的
+        // 普通用户态不得泄漏给后续 feature；清 cookie + 回填 cookie/localStorage，
+        // 不是 goto /login 重登（重登既慢又掩盖根因）。异常路径同样执行。
+        await restoreAdminStorageState(page, ADMIN_STORAGE_STATE)
         // 补写本功能失败条目的异步证据（截图 / URL / 页面文本 / 登录态）
         await flushFailureEvidence(page, f.id)
         featureDurations.push({ id: f.id, ms: Date.now() - t0 })
@@ -24280,11 +24430,16 @@ async function main() {
     log('==========================================')
     log('测试结果汇总')
     log('==========================================')
-    const passed = results.filter((r) => r.passed).length
-    const failed = results.filter((r) => !r.passed).length
-    // 测试债轮：SKIP 条目（skipped:true，含 API 兜底）单列统计，不再混入 PASS 视觉
-    const skipped = results.filter((r) => r.skipped).length
-    log(`总计: ${results.length}  通过: ${passed}  失败: ${failed}${skipped > 0 ? `  其中 SKIP: ${skipped}` : ''}`)
+    // E-3：三态计数——SKIP 独立成列，绝不并入 PASS。
+    const verdicts = countVerdicts(results)
+    // 兼容既有消费者（JSON 报告字段 / 退出码）：passed 与 failed 取自三态拆分，
+    // skipped 单列，不再让 recordSkip 的 passed=true 混进 passed。
+    const passed = verdicts.pass
+    const failed = verdicts.fail
+    const skipped = verdicts.skip
+    log(
+      `总计: ${verdicts.total}  通过: ${verdicts.pass}  失败: ${verdicts.fail}  SKIP: ${verdicts.skip}（SKIP 不计入通过）`
+    )
 
     // 批六十四质量工程：--shard 模式落盘分片结果（--merge 合并）
     if (CONFIG.shard) {
@@ -24307,6 +24462,22 @@ async function main() {
     for (const r of results) {
       const tag = r.skipped ? '⏭ SKIP' : r.passed ? '✅' : '❌'
       log(`  ${tag} [功能${r.feature}] ${r.name}${r.detail ? ' - ' + r.detail : ''}`)
+    }
+
+    // E-3：SKIP 条目单列展示理由，让覆盖缺口可见；未登记条目额外标红并计入退出码。
+    const skipRows = results.filter((r) => r.skipped)
+    if (skipRows.length > 0) {
+      log('------------------------------------------')
+      log(`SKIP 明细（共 ${skipRows.length} 条，均不计入通过）:`)
+      for (const r of skipRows) {
+        log(
+          `  ⏭ [功能${r.feature}] ${r.name} — 理由: ${r.skipReason || r.detail}${r.unregisteredSkip ? '  ⚠️ 未登记 SKIP（基线无此条目）' : ''}`
+        )
+      }
+    }
+    const unregisteredSkipCount = results.filter((r) => r.unregisteredSkip).length
+    if (unregisteredSkipCount > 0) {
+      log(`  ⚠️ 未登记 SKIP ${unregisteredSkipCount} 条（基线 ${SKIP_BASELINE_PATH}）—— 按门禁失败处理`)
     }
 
     if (consoleErrors.length > 0) {
@@ -24480,7 +24651,8 @@ async function main() {
 
     await browser.close()
     await cleanupE2eResidue()
-    process.exit(failed === 0 && hubPageErrors.length === 0 ? 0 : 1)
+    // 未登记的 SKIP 视同覆盖缺口门禁失败：新出现的跳过必须先在基线登记理由。
+    process.exit(failed === 0 && unregisteredSkipCount === 0 && hubPageErrors.length === 0 ? 0 : 1)
   } catch (err) {
     log(`💥 测试脚本异常: ${err.message}`)
     console.error(err)

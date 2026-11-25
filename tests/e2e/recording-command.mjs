@@ -56,7 +56,9 @@ async function main() {
     record('登录取 token', false, JSON.stringify(await api('/login')))
     return
   }
-  record('登录取 token', true)
+  // 断言取真实 token 而非字面 true：前置 !token 已 return，这里 !!token 必为真，
+  // 但判据来自数据（token 存在），不是无条件常量——避免恒真断言门禁假阳/掩盖真缺陷。
+  record('登录取 token', !!token)
 
   // 1) 建录制
   const rec = await api('/tool/recording', {
