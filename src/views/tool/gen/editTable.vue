@@ -1,5 +1,15 @@
 <template>
-  <el-card>
+  <!-- b324：加载失败态阻断（b105 口径——失败后页面呈现"可编辑的空表单"是假象，
+       用户在空表单上编辑并提交会把垃圾数据写库）。失败分支可访问（重试 + 返回）。 -->
+  <el-card v-if="loadFailed">
+    <el-result icon="error" :title="t('common.failed')">
+      <template #extra>
+        <el-button type="primary" @click="loadDetail()">{{ t('common.retry') }}</el-button>
+        <el-button @click="close()">{{ t('common.back') }}</el-button>
+      </template>
+    </el-result>
+  </el-card>
+  <el-card v-else>
     <el-tabs v-model="activeName">
       <el-tab-pane :label="t('gen.editTable.tabBasic')" name="basic">
         <Transition mode="out-in" name="fade-slide">
@@ -168,6 +178,7 @@ import type { SysDictType } from '@/types/api/system/dict'
 import BasicInfoForm from './basicInfoForm.vue'
 import GenInfoForm from './genInfoForm.vue'
 import Sortable from 'sortablejs'
+import { useUnsavedChangesGuard } from '@/composables/useUnsavedChangesGuard'
 
 const route = useRoute()
 const basicInfoRef = useTemplateRef('basicInfo')
@@ -176,6 +187,8 @@ const dragTableRef = useTemplateRef('dragTable')
 
 const activeName = ref<TabPaneName>('columnInfo')
 const submitLoading = ref(false)
+// b324（b105 口径）：详情加载失败不再停留在"可编辑的空表单"——失败分支整卡替换
+const loadFailed = ref(false)
 // H3: 使用 window.innerHeight（视口高度）而非 document.documentElement.scrollHeight（文档总高度），
 // 后者在内容超出视口时会随内容增长，导致表格高度异常膨胀
 const calcTableHeight = (): string => window.innerHeight - 245 + 'px'
@@ -218,15 +231,19 @@ async function submitForm(): Promise<void> {
           .then((res) => {
             if (res.code === 200) {
               modal.msgSuccess(res.msg)
+              // 保存成功：先复位脏判定再离开——路由守卫不再拦截 close()
+              dirtySnapshot.value = JSON.stringify({ info: info.value, columns: columns.value })
               close()
             } else {
-              modal.msgError(res.msg)
+              // 业务码失败（HTTP 200）由 request 层 errorHub toast（b324 去重：不重复弹）
+              if (import.meta.env.DEV) console.error('Save rejected:', res.msg)
             }
           })
           // M3: 明确提示用户保存失败，避免静默吞错
+          // b324 去重：网络/服务端错误由 errorHub 统一 toast（聚合窗口 + traceId），
+          // 页面再弹 t('common.failed') 是双重报错（b125 口径）——只留 DEV 日志
           .catch((e) => {
             if (import.meta.env.DEV) console.error('Failed to save table config:', e)
-            modal.msgError(t('common.failed'))
           })
       } else {
         modal.msgError(t('common.formValidationFailed'))
@@ -264,24 +281,21 @@ function close(): void {
   tab.closeOpenPage(obj)
 }
 
+// ---------- b324：未保存内容守卫（useUnsavedChangesGuard，与 flow/report 设计器同款） ----------
+// 立案：本页整页可编辑（列注释/rustType/开关列/拖动排序/两个子表单），此前三条离开路径
+// （侧栏菜单 / 页签关闭 / 刷新）全无提示，一次误点丢掉全部改动。口径与 b113 一致：
+// 只有脏了才拦（快照比对，不做启发式）；保存成功后 close() 走守卫时 isDirty 已复位。
+const dirtySnapshot = ref('')
+const isEditDirty = () =>
+  dirtySnapshot.value !== '' && JSON.stringify({ info: info.value, columns: columns.value }) !== dirtySnapshot.value
+useUnsavedChangesGuard(isEditDirty, () => t('common.unsavedConfirm'))
+
 // M5: 改用 onMounted 确保在组件挂载生命周期内执行，而非 setup 同步阶段
 onMounted(() => {
   // 深链参数必须过闸门：裸 Number() 会把 100 位数字串折成 1.11e+99 并照常出网（b73 轮 16 取证）
   const tableId = toPositiveInt(route.params?.tableId)
   if (tableId !== 0) {
-    // 获取表详细信息
-    getGenTable(tableId)
-      .then((res) => {
-        const data = res.data as GenTableInfoResult
-        columns.value = data.rows
-        info.value = data.info as unknown as Record<string, unknown>
-        tables.value = data.tables
-      })
-      // M3: 加载表信息失败需提示用户，否则页面空白无反馈
-      .catch((e) => {
-        if (import.meta.env.DEV) console.error('Failed to load table detail:', e)
-        modal.msgError(t('common.failed'))
-      })
+    loadDetail()
     /** 查询字典下拉列表 */
     getDictOptionselect()
       .then((response) => {
@@ -293,6 +307,26 @@ onMounted(() => {
       })
   }
 })
+
+/** 加载表详情（onMounted 首次 + 失败态的重试按钮共用；b324） */
+function loadDetail(): void {
+  const tableId = toPositiveInt(route.params?.tableId)
+  loadFailed.value = false
+  getGenTable(tableId)
+    .then((res) => {
+      const data = res.data as GenTableInfoResult
+      columns.value = data.rows
+      info.value = data.info as unknown as Record<string, unknown>
+      tables.value = data.tables
+      // b324：未保存守卫的脏判定基线——加载成功后存快照，离开时与当前值比对
+      dirtySnapshot.value = JSON.stringify({ info: info.value, columns: columns.value })
+    })
+    .catch((e) => {
+      // b324（b105 口径）：失败必须可见且阻断——切到失败态（可重试），不再停留空表单
+      if (import.meta.env.DEV) console.error('Failed to load table detail:', e)
+      loadFailed.value = true
+    })
+}
 
 // 拖动排序
 let sortableInstance: InstanceType<typeof Sortable> | null = null

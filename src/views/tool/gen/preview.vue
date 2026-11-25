@@ -69,6 +69,7 @@ import 'prismjs/components/prism-python'
 import 'prismjs/themes/prism-tomorrow.css'
 import { previewTable } from '@/api/tool/gen'
 import modal from '@/plugins/modal'
+import { createLatestGuard } from '@/composables/latestRequest'
 // HTML 转义统一走 @/utils 的规范实现（此处原为只转义 & < > 的私有副本，多份实现会漂移）
 import { escapeHtml } from '@/utils'
 
@@ -77,6 +78,10 @@ const visible = ref(false)
 const loading = ref(false)
 const dataMap = ref<Record<string, string>>({})
 const activeFile = ref<string>('')
+// b324：后发先回守卫（b119 单一实现）——用户可对 A 表预览未返回时又点 B 表预览，
+// 两个响应都写 dataMap：先到的 B 数据会被后到的 A 覆盖（弹窗开着、内容却是另一张表）。
+// 三段落地（数据 / 失败 / loading）都以 isCurrent 票据裁决。
+const previewGuard = createLatestGuard()
 
 interface GenPreviewFile {
   path: string
@@ -202,15 +207,20 @@ function openPreview(tableId: number): void {
   loading.value = true
   activeFile.value = ''
   dataMap.value = {}
+  const ticket = previewGuard.begin()
   previewTable(tableId)
     .then((response) => {
+      if (!previewGuard.isCurrent(ticket)) return
       dataMap.value = (response.data ?? {}) as Record<string, string>
     })
     .catch((error) => {
+      // 失败可见性由 request 层 errorHub 承担（toast + 聚合），此处只留 DEV 日志；
+      // b324 去重：页面再弹一条 t('gen.preview.loadFailed') 与 errorHub 是双重报错
       if (import.meta.env.DEV) console.error('Failed to load preview code:', error)
-      modal.msgError(t('gen.preview.loadFailed'))
     })
     .finally(() => {
+      // 旧请求不得关掉新请求的 loading（b119 三条义务之 finally 落地处）
+      if (!previewGuard.isCurrent(ticket)) return
       loading.value = false
     })
 }

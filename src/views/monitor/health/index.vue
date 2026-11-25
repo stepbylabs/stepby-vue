@@ -356,6 +356,7 @@ import { getDbPool, getMetricsSummary, type DbPoolInfo } from '@/api/monitor/ser
 import { useMotionPresets } from '@/composables/useMotion'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useUptimeClock } from '@/composables/useUptimeClock'
+import { createLatestGuard } from '@/composables/latestRequest'
 import type { AjaxResult } from '@/types/api/common'
 import { writeBoolean } from '@/utils/epModel'
 
@@ -425,6 +426,10 @@ interface ServerRawData {
 const loading = ref(false)
 /** 主链路或 best-effort 支路失败：页面必须说出来，不能让旧值/空值冒充当前状态。 */
 const loadError = ref(false)
+// b324：手动刷新与 autoRefresh 轮询并发——两个 loadHealth 都写同一批状态（healthData/
+// serverData/loadError/lastUpdate/uptime 基准），慢的一方后到会把新结果盖回旧快照
+// （轮询的陈旧响应覆盖刚点出来的手动刷新）。b119 单一实现判票裁决。
+const healthGuard = createLatestGuard()
 const healthData = ref<HealthStatus>({} as HealthStatus)
 const serverData = ref<ServerInfo>({})
 const sysData = ref<SysInfo>({})
@@ -578,6 +583,7 @@ async function loadDbPool(): Promise<boolean> {
 async function loadHealth(): Promise<void> {
   loading.value = true
   loadError.value = false
+  const ticket = healthGuard.begin()
   // /metrics 与连接池状态并发拉取（best-effort；失败不再静默——
   // 首次加载失败时页面曾一直停在"加载中"，刷新后失败则保留旧值而不说明，
   // 两种形态都让运维把"没读到"读成"当前状态"）
@@ -588,6 +594,8 @@ async function loadHealth(): Promise<void> {
       request({ url: '/health', method: 'get' }),
       request({ url: '/monitor/server', method: 'get' })
     ])) as unknown as [AjaxResult<HealthStatus>, AjaxResult<ServerRawData>]
+    // 陈旧轮询响应不得覆盖新的手动刷新（第一个 await 之后的同步落地段之前判一次）
+    if (!healthGuard.isCurrent(ticket)) return
     healthData.value = (healthRes.data ?? (healthRes as unknown as HealthStatus)) as HealthStatus
     if (serverRes.data) {
       const cpu = serverRes.data.cpu || {}
@@ -632,6 +640,8 @@ async function loadHealth(): Promise<void> {
     // 等待 /metrics 与连接池解析完成；任一路失败都要在页面上说明，
     // 不能让"指标区空白/连接池 0"冒充真实采集结果
     const [metricsOk, dbPoolOk] = await Promise.all([metricsPromise, dbPoolPromise])
+    // 第二个 await 断点之后同样判票：在飞期间又发起的新一轮已把票据作废
+    if (!healthGuard.isCurrent(ticket)) return
     if (!metricsOk || !dbPoolOk) loadError.value = true
     // 用 /metrics 的 `stepby_uptime_seconds` 重新校准：存下「秒数 + 采样时刻」，之后按墙钟推进。
     // 旧写法这里刻意"不重置 uptimeSeconds"，因为本地是按 tick 计数的、重置就会把运行时长
@@ -648,10 +658,13 @@ async function loadHealth(): Promise<void> {
       calibrateUptime(metricsData.value.uptimeSeconds)
     }
   } catch (err) {
+    // 陈旧请求的失败不得点亮新请求的错误标记（b119 落地处判票）
+    if (!healthGuard.isCurrent(ticket)) return
     loadError.value = true
     if (import.meta.env.DEV) console.error('[HealthDashboard] Failed to load:', err)
   } finally {
-    loading.value = false
+    // 旧请求不得关掉新请求的 loading（b119 三条义务之 finally 落地处）
+    if (healthGuard.isCurrent(ticket)) loading.value = false
   }
 }
 

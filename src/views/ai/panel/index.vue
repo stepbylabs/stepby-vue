@@ -51,7 +51,7 @@
           type="primary"
           icon="Promotion"
           :loading="loading"
-          :disabled="!question.trim()"
+          :disabled="!question.trim() || replaying"
           v-hasPermi="['ai:chat']"
           @click="ask"
         >
@@ -172,7 +172,12 @@
         </el-table-column>
         <el-table-column :label="t('common.column.operation')" width="140" align="center">
           <template #default="scope">
-            <el-button link type="primary" :disabled="!scope.row.success" @click="replay(scope.row as HistoryItem)">
+            <el-button
+              link
+              type="primary"
+              :disabled="!scope.row.success || loading"
+              @click="replay(scope.row as HistoryItem)"
+            >
               {{ t('aiPanel.history.replay') }}
             </el-button>
             <el-button link type="danger" @click="removeHistory(scope.row.id)">
@@ -284,8 +289,10 @@ async function removeHistory(id: number) {
 
 // AI-02 决策 2：重放本人历史（历史 SQL 重新走服务端守卫 + 受控执行）
 const replaying = ref(false)
+// b324 跨写者互斥闸：ask / replay 任一在飞即为 busy（见 ask() 与 replay() 开头的判据）
+const aiBusy = computed(() => loading.value || replaying.value)
 async function replay(row: HistoryItem) {
-  if (replaying.value) return
+  if (aiBusy.value) return
   replaying.value = true
   try {
     const resp = (await request({
@@ -343,7 +350,10 @@ watch(showTables, (v: boolean) => {
 
 async function ask() {
   const q = question.value.trim()
-  if (!q || loading.value) return
+  // b324 跨写者互斥：ask 与 replay 写同一个结果区（result/errorMsg），且都会刷新历史
+  // ——ask 进行中不得 replay（旧结果被 replay 覆盖）、replay 进行中不得 ask（同族反向）。
+  // 此前两个闸各自独立（loading/replaying），互不禁用 ⇒ 双写竞态。
+  if (!q || aiBusy.value) return
   loading.value = true
   errorMsg.value = ''
   result.value = null
