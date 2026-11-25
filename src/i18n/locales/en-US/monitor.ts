@@ -813,7 +813,8 @@ export default {
       bySource: 'By Source',
       daily: 'Daily Error Trend',
       total: 'Total',
-      days: 'Last {days} days'
+      days: 'Last {days} days',
+      staleAt: '(load failed, showing data from {time})'
     },
     tip: {
       confirmDelete: 'Confirm to delete the selected frontend error records?',

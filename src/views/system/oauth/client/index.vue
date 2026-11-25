@@ -336,12 +336,16 @@
     </el-dialog>
 
     <!-- 一次性明文密钥展示对话框 -->
+    <!-- b337：密钥只存哈希、仅此一次可见；Esc 与 × 默认开启，误触即永久丢失唯一副本
+         （只能重新轮换，配置了旧密钥的 RP 立即鉴权失败）。三通道全封。 -->
     <el-dialog
       v-model="revealVisible"
       :title="t('sso.secret.title')"
       width="min(94%, 600px)"
       append-to-body
       :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      :show-close="false"
     >
       <el-alert :title="t('sso.secret.warning')" type="warning" :closable="false" show-icon class="mb15" />
       <el-descriptions :column="1" border>

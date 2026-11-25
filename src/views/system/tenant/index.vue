@@ -777,7 +777,8 @@ async function saveForm() {
       // 一次性展示租户管理员初始密码（服务端只存哈希，关闭后无法再次获取）
       const created = res.data
       if (created?.adminUserName && created?.adminInitPassword) {
-        proxy?.$modal.alertSuccess(t('tenant.adminInitTip', [created.adminUserName, created.adminInitPassword]))
+        // b337：初始密码只在这里出现一次，不得用可被 × / Esc 关掉的普通成功提示
+        proxy?.$modal.alertSecret(t('tenant.adminInitTip', [created.adminUserName, created.adminInitPassword]))
       } else {
         proxy?.$modal.msgSuccess(t('common.success'))
       }

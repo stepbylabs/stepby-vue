@@ -245,20 +245,28 @@ function toggleCollapse() {
   collapsed.value = !collapsed.value
 }
 
+// b337：回调必须具名。`wsService` 是模块级单例，登出只断连接、不清监听器；
+// 原来这里传的是匿名闭包，`onBeforeUnmount` 里拿不到同一引用 ⇒ `off` 摘不掉。
+// 于是每「登出→登录」一次就多留一个孤儿监听（布局重建 → TaskProgress 重新挂载），
+// 第 N 次登录后每次 WS 重连会跑 N 遍对账（每遍 2 个 GET /system/task），
+// 旧闭包还把结果写进已卸载组件的 ref（对象无法回收）。
+function onWsOpen(): void {
+  void reconcileWithServer()
+}
+
 onMounted(() => {
   // 仅登录用户监听
   if (useUserStore().token) {
     wsService.on('taskProgress', handleTaskProgress)
     // b321：挂载即对账一次（页面刷新 = WS 帧历史全丢），WS 每次重连成功再对账
     void reconcileWithServer()
-    wsService.on('open', () => {
-      void reconcileWithServer()
-    })
+    wsService.on('open', onWsOpen)
   }
 })
 
 onBeforeUnmount(() => {
   wsService.off('taskProgress', handleTaskProgress)
+  wsService.off('open', onWsOpen)
   for (const timer of autoDismissTimers.values()) {
     clearTimeout(timer)
   }

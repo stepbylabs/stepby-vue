@@ -102,11 +102,19 @@ describe('components/TaskProgress', () => {
     hoisted.token = 'tk'
   })
 
-  it('登录态挂载 → 订阅 taskProgress；卸载 → 取消订阅', () => {
+  it('登录态挂载 → 订阅 taskProgress + open；卸载 → 两条都按同一引用取消订阅', () => {
     const w = factory()
     expect(hoisted.on).toHaveBeenCalledWith('taskProgress', expect.any(Function))
+    expect(hoisted.on).toHaveBeenCalledWith('open', expect.any(Function))
+    // 取挂载时注册的那一份引用，卸载时必须用它取消（b337：匿名闭包永远摘不掉，
+    // 每「登出→登录」一次多留一个孤儿监听，重连时对账请求成倍叠加）
+    const openHandler = hoisted.on.mock.calls.find((c) => c[0] === 'open')?.[1]
+    expect(openHandler, 'open 监听未注册').toBeTypeOf('function')
     w.unmount()
     expect(hoisted.off).toHaveBeenCalledWith('taskProgress', expect.any(Function))
+    expect(hoisted.off).toHaveBeenCalledWith('open', openHandler)
+    // 反向：若组件改回匿名闭包，上式取到的引用与实际注册的不同名，取消会落空
+    expect(hoisted.off.mock.calls.filter((c) => c[0] === 'open')).toHaveLength(1)
   })
 
   it('未登录（无 token）→ 不订阅', () => {

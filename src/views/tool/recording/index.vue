@@ -634,7 +634,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, toRefs, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, toRefs, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -1433,6 +1433,21 @@ onMounted(async () => {
   } catch {
     // 拦截器已提示「录制不存在」；深链指向已删除的录制是正常业务事实
   }
+})
+
+/**
+ * b337：页面卸载即作废回放票据。
+ *
+ * `pollRun` 只靠 `replayGuard.isCurrent(ticket)` 退出，而原先没有任何卸载钩子作废票据：
+ * 启动一次长回放后关页签（KeepAlive 缓存被回收 ⇒ 真卸载），循环仍每 1.5s 调 `getRun`
+ * 最多 60 次（≈90s），终态还会 `ElMessage` + `reloadDetail()` + `getList()` ——
+ * 用户已经离开，后台仍在出站，并对已卸载的组件写 ref。
+ *
+ * 只作废票据不 clearTimeout：`await new Promise(setTimeout)` 的句柄拿不到，代价是
+ * 最多多等 1.5s 才退出循环（下一轮开头就查票），换来的是**任何** await 点都能即时收手。
+ */
+onBeforeUnmount(() => {
+  replayGuard.invalidate()
 })
 
 /** 清掉深链参数（保留其余 query；replace 不留历史记录） */

@@ -194,12 +194,17 @@
     </el-dialog>
 
     <!-- 一次性明文令牌展示对话框（含开通 AK/SK 时的 AK/SK 明文，均仅展示一次） -->
+    <!-- b337：只封遮罩不够——EL 默认 showClose/closeOnPressEscape 均为 true，误按 Esc
+         或点右上角 × 会把**唯一一份明文**关掉且无任何入口再打开（只能重新创建/轮换，
+         旧的已失效）。这里三个通道全封，出口只剩页脚「完成」。 -->
     <el-dialog
       v-model="revealVisible"
       :title="t('pat.token.title')"
       width="560px"
       append-to-body
       :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      :show-close="false"
     >
       <el-alert :title="t('pat.token.warning')" type="warning" :closable="false" show-icon class="mb15" />
       <div class="token-reveal">

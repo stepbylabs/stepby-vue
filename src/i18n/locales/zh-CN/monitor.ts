@@ -806,7 +806,8 @@ export default {
       bySource: '来源分布',
       daily: '每日异常趋势',
       total: '总计',
-      days: '近{days}天'
+      days: '近{days}天',
+      staleAt: '（取数失败，显示 {time} 的数据）'
     },
     tip: {
       confirmDelete: '确认删除选中的前端异常记录？',

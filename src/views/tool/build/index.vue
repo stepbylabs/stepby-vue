@@ -213,6 +213,7 @@ import CodeTypeDialog from './CodeTypeDialog.vue'
 // 而 el-form/el-row 的 label-width / gutter 本来就接受数字（内部 addUnit 会补 px）。
 // 所以这里传归一后的数字，既去掉假拼接，也让类型层看得见「未设置」这一档。
 import { asNumber } from './activeValue'
+import { useUnsavedChangesGuard } from '@/composables/useUnsavedChangesGuard'
 import type { BuildFormConf, BuildFormData, BuildNodeData, GenerateConf } from './types'
 
 /** 代码生成配置（CodeTypeDialog confirm 载荷） */
@@ -279,6 +280,22 @@ function empty(): void {
       }
     })
 }
+
+// ---------- b337：未保存离开守卫（与 flow/report 设计器、gen/editTable 同款） ----------
+// 立案：画布 `drawingList` 只存在内存（无 localStorage、无后端草稿），而侧栏跳转 / 关页签 /
+// 刷新三条路径全无提示。同仓另外三个设计器都接了 `useUnsavedChangesGuard`，唯独这个
+// 使用频率同样高的构建器没有——连"清空画布"都做了二次确认，说明这些内容值得保护。
+// 快照口径：画布节点 + 表单配置（两者共同决定生成结果）。进入页面时取一次基线，
+// 之后每次离开按 JSON 比对；不做自动保存（会与"清空/新建"语义冲突，且跨会话残留旧画布）。
+const dirtySnapshot = ref<string>('')
+const buildSnapshot = (): string => JSON.stringify({ drawing: drawingList.value, conf: formConf.value })
+const isBuildDirty = (): boolean => dirtySnapshot.value !== '' && buildSnapshot() !== dirtySnapshot.value
+useUnsavedChangesGuard(isBuildDirty, () => t('common.unsavedConfirm'))
+
+// 基线必须在挂载后取：`initDrawingDefaultValue()` 与 formConf 的共享默认对象都在 setup 期已就位
+onMounted(() => {
+  dirtySnapshot.value = buildSnapshot()
+})
 
 function onEnd(obj: SortableEvent): void {
   // from !== to ⇒ 这次投放换了容器（从左侧面板拖进画布），而不是画布内部换位

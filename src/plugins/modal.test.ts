@@ -118,6 +118,20 @@ describe('plugins/modal', () => {
     expect(h.t).toHaveBeenCalledWith('common.tip')
   })
 
+  it('alertSecret：一次性凭据提示必须封死 × / Esc / 遮罩（b337）', () => {
+    // 初始密码、明文密钥这类内容只出现一次，普通 alert / alertSuccess 的默认关闭通道
+    // （右上角 × + Esc）会把唯一副本关掉且无处可查 —— 这三项是本方法的全部理由
+    modal.alertSecret('初始密码：Abc123')
+
+    expect(h.messageBox.alert).toHaveBeenCalledTimes(1)
+    expect(h.messageBox.alert).toHaveBeenCalledWith('初始密码：Abc123', 'T:common.tip', {
+      type: 'warning',
+      showClose: false,
+      closeOnPressEscape: false,
+      closeOnClickModal: false
+    })
+  })
+
   it('notify / notifySuccess 走 ElNotification 对应级别方法', () => {
     modal.notify({ title: 't', message: 'm' })
     modal.notifySuccess('搞定')

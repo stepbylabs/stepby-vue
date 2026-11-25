@@ -32,7 +32,14 @@
               <div v-if="statsLoading" class="stats-loading">
                 <el-skeleton :rows="4" animated />
               </div>
-              <div v-else-if="stats && stats.bySource.length" class="source-list">
+              <!-- b337：失败态必须与"真的没有数据"可区分。原来 catch 把 stats 置 null，
+                   模板落到 el-empty「暂无数据」——接口 500/超时与"这 7 天确实没有前端错误"
+                   逐像素相同，值班同学会据此判断"线上没问题"。 -->
+              <div v-else-if="statsError && !statsLoaded" class="stats-error" role="alert">
+                <el-empty :image-size="60" :description="t('common.loadFailed')" />
+                <el-button type="primary" link @click="loadStats">{{ t('common.retry') }}</el-button>
+              </div>
+              <div v-else-if="stats.bySource.length" class="source-list">
                 <div v-for="s in stats.bySource" :key="s.source" class="source-row">
                   <span class="source-name">{{ sourceLabel(s.source) }}</span>
                   <el-progress
@@ -50,6 +57,10 @@
               <div class="stats-sub">
                 {{ t('frontendError.stats.daily') }}
                 <span class="stats-days">{{ t('frontendError.stats.days', { days: statsDays }) }}</span>
+                <!-- 已成功过再失败：旧数据保留在图上，但必须说明它是几点几分的那一份 -->
+                <span v-if="statsError && statsLoaded" class="stats-stale">
+                  {{ t('frontendError.stats.staleAt', { time: statsTime }) }}
+                </span>
               </div>
               <div ref="dailyRef" class="daily-chart"></div>
             </el-col>
@@ -316,6 +327,7 @@ import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useChart } from '@/composables/useChart'
+import { useWidgetLoad } from '@/composables/useWidgetLoad'
 import useSettingsStore from '@/store/modules/settings'
 import type { SysFrontendError, FrontendErrorQueryParams, FrontendErrorStats } from '@/types/api/monitor/frontendError'
 import type { EChartsOption } from '@/utils/echarts'
@@ -481,9 +493,39 @@ function handleClean() {
 
 // ==================== 概览统计 ====================
 const statsExpanded = ref(true)
-const statsLoading = ref(false)
-const stats = ref<FrontendErrorStats | null>(null)
 const statsDays = 7
+
+/**
+ * b337：统计取数改走 `useWidgetLoad`（与工作台/看板同一实现）。
+ *
+ * 原来的 catch 把 `stats` 置 null，模板落到「暂无数据」——接口 500/超时/403 与
+ * "这 7 天确实没有前端错误"渲染结果逐像素相同；值班同学据此判断"线上没问题"，
+ * 而这恰恰是最需要看到的时刻。组合子给出的三态（从未成功 / 失败但保留旧值 /
+ * 成功）正是这里缺的那一层，`lastSuccessAt` 让"陈旧"能说出是几点的数据。
+ */
+const {
+  data: stats,
+  loading: statsLoading,
+  loaded: statsLoaded,
+  loadError: statsError,
+  lastSuccessAt: statsLastSuccessAt,
+  load: loadStats
+} = useWidgetLoad<FrontendErrorStats>(
+  async () => {
+    const res = await getFrontendErrorStats(statsDays)
+    return (res.data || { bySource: [], daily: [] }) as FrontendErrorStats
+  },
+  { bySource: [], daily: [] }
+)
+
+/** 最近一次成功取数的墙钟时刻（本地时区，只取时分秒——同一天内的"新鲜度"判读足够） */
+const statsTime = computed<string>(() => {
+  const at = statsLastSuccessAt.value
+  if (!at) return ''
+  const d = new Date(at)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+})
 
 const sourceTotal = computed<number>(() => {
   const arr: FrontendErrorStats['bySource'] = stats.value?.bySource || []
@@ -494,41 +536,34 @@ function sourcePercent(count: number): number {
   return Math.round((count / sourceTotal.value) * 100)
 }
 
-async function loadStats(): Promise<void> {
-  statsLoading.value = true
-  try {
-    const res = await getFrontendErrorStats(statsDays)
-    stats.value = (res.data || { bySource: [], daily: [] }) as FrontendErrorStats
-    await renderDailyChart()
-  } catch {
-    stats.value = null
-  } finally {
-    statsLoading.value = false
-  }
-}
-
 async function renderDailyChart(): Promise<void> {
   const el = dailyRef.value
   if (!el) return
-  const chart = await getChart(el)
-  if (!chart) return
-  const daily: FrontendErrorStats['daily'] = stats.value?.daily || []
-  const option: EChartsOption = {
-    tooltip: { trigger: 'axis' },
-    grid: { left: 36, right: 16, top: 20, bottom: 30 },
-    xAxis: { type: 'category', data: daily.map((d) => d.date.slice(5)) },
-    yAxis: { type: 'value', minInterval: 1 },
-    series: [
-      {
-        name: t('frontendError.level.error'),
-        type: 'line',
-        smooth: true,
-        areaStyle: { opacity: 0.15 },
-        data: daily.map((d) => d.count)
-      }
-    ]
+  // b337：绘图失败只影响图，不得反向把已取到的统计一起判成失败（原实现 setOption
+  // 抛错会冒到 loadStats 的 catch，把刚拿到的 bySource 一并清成 null）
+  try {
+    const chart = await getChart(el)
+    if (!chart) return
+    const daily: FrontendErrorStats['daily'] = stats.value?.daily || []
+    const option: EChartsOption = {
+      tooltip: { trigger: 'axis' },
+      grid: { left: 36, right: 16, top: 20, bottom: 30 },
+      xAxis: { type: 'category', data: daily.map((d) => d.date.slice(5)) },
+      yAxis: { type: 'value', minInterval: 1 },
+      series: [
+        {
+          name: t('frontendError.level.error'),
+          type: 'line',
+          smooth: true,
+          areaStyle: { opacity: 0.15 },
+          data: daily.map((d) => d.count)
+        }
+      ]
+    }
+    chart.setOption(withDark(chart, option), true)
+  } catch (e) {
+    if (import.meta.env.DEV) console.warn('[frontendError] 趋势图渲染失败（统计卡片不受影响）:', e)
   }
-  chart.setOption(withDark(chart, option), true)
 }
 
 function refreshAll() {
@@ -536,13 +571,17 @@ function refreshAll() {
   loadStats()
 }
 
+// stats 变化后重画（首次取数 / 失败后重试成功都走这一条）。flush: 'post' 保证
+// dailyRef 已挂载——setup 期发起的取数可能在 mounted 之前就 resolve。
+watch(stats, () => void renderDailyChart(), { flush: 'post' })
+
 getList()
 loadStats()
 // b211：renderDailyChart 的 series.name 内 t() 是渲染期快照，切语言须复用 stats 重画（不重新请求）。
 // b219：withDark 的暗色配置在 setOption 那一刻求值成快照，切主题同样须复用 stats 重画——
 // 与 server/index.vue / views/index.vue 同口径的 [isDark, locale] 单一重绘通道。
 watch([() => settingsStore.isDark, locale], () => {
-  if (stats.value) void renderDailyChart()
+  if (statsLoaded.value) void renderDailyChart()
 })
 // 自动刷新：跟随页面刷新回调，同时刷新统计
 useAutoRefresh(() => refreshAll())
@@ -580,6 +619,18 @@ useAutoRefresh(() => refreshAll())
   font-weight: 400;
   margin-left: 6px;
   color: var(--el-text-color-placeholder);
+}
+/* b337：失败态与"陈旧数据"提示——两者都必须可见，否则错误会被读成"没有数据" */
+.stats-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.stats-stale {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--el-color-warning);
 }
 .source-list {
   display: flex;

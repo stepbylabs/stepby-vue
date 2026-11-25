@@ -66,6 +66,23 @@ export default {
   alertWarning(content: string) {
     ElMessageBox.alert(content, tipTitle(), { type: 'warning' })
   },
+  /**
+   * 一次性凭据提示（初始密码、恢复码、明文密钥等**只出现这一次**的内容）。
+   *
+   * 与 `alertSuccess` 的区别只在关闭通道：`ElMessageBox` 默认 `showClose: true` /
+   * `closeOnPressEscape: true`（见 element-plus 的 message-box 源码），× 与 Esc 都能把盒子
+   * 关掉，而这行字**没有任何地方再存**
+   * ——用户点快了就永久丢失（租户管理员初始密码只能走"重置密码"补救）。
+   * 三个通道全封，出口只剩确认按钮；`type: 'warning'` 让它在视觉上区别于普通成功提示。
+   */
+  alertSecret(content: string) {
+    ElMessageBox.alert(content, tipTitle(), {
+      type: 'warning',
+      showClose: false,
+      closeOnPressEscape: false,
+      closeOnClickModal: false
+    })
+  },
   // 通知提示
   notify(content: NotificationContent) {
     ElNotification.info(content)
