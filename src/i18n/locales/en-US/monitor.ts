@@ -814,6 +814,7 @@ export default {
       daily: 'Daily Error Trend',
       total: 'Total',
       days: 'Last {days} days',
+      range: '({range})',
       staleAt: '(load failed, showing data from {time})'
     },
     tip: {

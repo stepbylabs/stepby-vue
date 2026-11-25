@@ -807,6 +807,7 @@ export default {
       daily: '每日异常趋势',
       total: '总计',
       days: '近{days}天',
+      range: '（{range}）',
       staleAt: '（取数失败，显示 {time} 的数据）'
     },
     tip: {

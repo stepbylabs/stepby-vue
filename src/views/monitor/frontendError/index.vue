@@ -56,7 +56,13 @@
             <el-col :xs="24" :sm="14">
               <div class="stats-sub">
                 {{ t('frontendError.stats.daily') }}
-                <span class="stats-days">{{ t('frontendError.stats.days', { days: statsDays }) }}</span>
+                <span class="stats-days">
+                  {{
+                    statsWindow.label
+                      ? t('frontendError.stats.range', { range: statsWindow.label })
+                      : t('frontendError.stats.days', { days: statsDays })
+                  }}
+                </span>
                 <!-- 已成功过再失败：旧数据保留在图上，但必须说明它是几点几分的那一份 -->
                 <span v-if="statsError && statsLoaded" class="stats-stale">
                   {{ t('frontendError.stats.staleAt', { time: statsTime }) }}
@@ -328,6 +334,7 @@ import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useChart } from '@/composables/useChart'
 import { useWidgetLoad } from '@/composables/useWidgetLoad'
+import { statsWindowOf, type StatsWindow } from './statsWindow'
 import useSettingsStore from '@/store/modules/settings'
 import type { SysFrontendError, FrontendErrorQueryParams, FrontendErrorStats } from '@/types/api/monitor/frontendError'
 import type { EChartsOption } from '@/utils/echarts'
@@ -454,7 +461,6 @@ function resetQuery() {
   // 污染为搜索值，resetFields 只会“重置回搜索值”——必须显式恢复页面定义的干净默认快照
   resetQueryDefaults(queryParams)
   handleQuery()
-  loadStats()
   tableRef.value?.clearSort()
 }
 
@@ -493,7 +499,13 @@ function handleClean() {
 
 // ==================== 概览统计 ====================
 const statsExpanded = ref(true)
-const statsDays = 7
+
+/**
+ * b338：统计窗口 = 列表的日期筛选（原先是常量 7 天，筛 30 天也只统计 7 天）。
+ * 计算收在 `statsWindow.ts` 纯函数里（含非法输入回落），本组件只负责把它接到取数上。
+ */
+const statsWindow = computed<StatsWindow>(() => statsWindowOf(dateRange.value))
+const statsDays = computed<number>(() => statsWindow.value.days)
 
 /**
  * b337：统计取数改走 `useWidgetLoad`（与工作台/看板同一实现）。
@@ -512,7 +524,12 @@ const {
   load: loadStats
 } = useWidgetLoad<FrontendErrorStats>(
   async () => {
-    const res = await getFrontendErrorStats(statsDays)
+    const window = statsWindow.value
+    const res = await getFrontendErrorStats(
+      window.beginTime && window.endTime
+        ? { days: window.days, beginTime: window.beginTime, endTime: window.endTime }
+        : { days: window.days }
+    )
     return (res.data || { bySource: [], daily: [] }) as FrontendErrorStats
   },
   { bySource: [], daily: [] }
@@ -574,6 +591,10 @@ function refreshAll() {
 // stats 变化后重画（首次取数 / 失败后重试成功都走这一条）。flush: 'post' 保证
 // dailyRef 已挂载——setup 期发起的取数可能在 mounted 之前就 resolve。
 watch(stats, () => void renderDailyChart(), { flush: 'post' })
+
+// b338：日期筛选变化时统计必须重取（`@change` 已让列表同步刷新，这里补统计侧）。
+// 与自动刷新共用同一实现——不新增第二套取数路径。
+watch(dateRange, () => void loadStats())
 
 getList()
 loadStats()
