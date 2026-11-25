@@ -197,7 +197,7 @@ import type { ComponentInternalInstance } from 'vue'
 import type { ScimGroupAdminRow, ScimGroupAdminDetail, SysRole, SysDept } from '@/types'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
-import { writeReactiveField } from '@/utils/epModel'
+import { applyMappingType } from './mappingType'
 import { confirmAction } from '@/utils/confirm'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { createLatestGuard } from '@/composables/latestRequest'
@@ -233,12 +233,13 @@ const editForm = reactive<{ mappingType: 'role' | 'dept'; bindingTargetIds: numb
   mappingType: 'role',
   bindingTargetIds: []
 })
-// EP radio-group 写回是宽联合：映射类型只有两档，越界值丢弃
-const setMappingType = writeReactiveField(
-  editForm,
-  'mappingType',
-  (v): v is 'role' | 'dept' => v === 'role' || v === 'dept'
-)
+// b331：映射类型切换必须连带清空绑定目标 ID——role/dept 两个分支共用同一个
+// `bindingTargetIds`，ID 5 在角色域是角色、在部门域是部门；切类型后残留会把组绑到
+// 同号的另一个实体，并经 grant_member_targets 落成全组成员的错误授权。
+// 纯函数实现见 ./mappingType（可单测），本处只把 EP radio 的宽联合写回接进去。
+const setMappingType = (value: unknown): void => {
+  applyMappingType(editForm, value)
+}
 const roleOptions = ref<SysRole[]>([])
 const roleOptionsTotal = ref(0)
 const roleOptionsTruncated = ref(false)

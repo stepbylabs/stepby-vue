@@ -404,8 +404,10 @@ async function handleMarkRead(row: SysNotice) {
       noticeList.value[idx] = { ...noticeList.value[idx], isRead: true }
     }
     modal.msgSuccess(t('common.success'))
-  } catch {
-    modal.msgError(t('common.failed'))
+  } catch (e) {
+    // b331：markRead 走 request 层，失败已由 errorHub 统一弹窗（带后端理由/traceId）；
+    // 此处再弹一条笼统「操作失败」= 同一次失败两条提示（b325 双 toast 纪律）。
+    if (import.meta.env.DEV) console.error('[noticeCenter] markRead 失败', e)
   }
 }
 
@@ -431,9 +433,8 @@ async function handleBatchRead() {
     clearSelectionAfterRead()
     modal.msgSuccess(t('common.success'))
   } catch (e) {
-    if (e !== 'cancel') {
-      modal.msgError(t('common.failed'))
-    }
+    // b331：取消是正常分支；API 失败已由 request 层 errorHub 提示，此处不再重复弹窗
+    if (e !== 'cancel' && import.meta.env.DEV) console.error('[noticeCenter] batchRead 失败', e)
   } finally {
     batchReadLoading.value = false
   }
@@ -455,9 +456,8 @@ async function handleMarkAllRead() {
       count > 0 ? t('noticeCenter.markAllReadSuccessCount', { count }) : t('noticeCenter.markAllReadSuccess')
     )
   } catch (e) {
-    if (e !== 'cancel') {
-      modal.msgError(t('common.failed'))
-    }
+    // b331：同上——确认取消正常返回；API 失败由 request 层统一提示
+    if (e !== 'cancel' && import.meta.env.DEV) console.error('[noticeCenter] markAllRead 失败', e)
   } finally {
     markAllLoading.value = false
   }
@@ -482,8 +482,9 @@ async function handleViewDetail(row: SysNotice) {
     if (!isRead(row)) {
       await handleMarkRead(row)
     }
-  } catch {
-    modal.msgError(t('common.failed'))
+  } catch (e) {
+    // b331：getNotice / handleMarkRead 均走 request 层，失败已统一提示，不再重复弹窗
+    if (import.meta.env.DEV) console.error('[noticeCenter] viewDetail 失败', e)
   }
 }
 
