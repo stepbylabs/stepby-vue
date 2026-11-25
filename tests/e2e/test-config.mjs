@@ -18,19 +18,35 @@
  *   })
  */
 
+/**
+ * 读取必填环境变量；缺位时以 **UNRUN(2)** 退出，而不是抛异常。
+ *
+ * 为什么不是 throw（b328）：`run-gates.py` 的三态约定是 `0=PASS / 1=FAIL / 2=UNRUN`，
+ * 而模块加载期抛异常会被 node 以 exit 1 结束 ⇒ **环境缺位被记成"判据失败"**。
+ * 后果不是"多一行红字"：全量门禁里固定有 6 把 e2e 判据因为没有测试账号而 FAIL，
+ * 真回归混在这 6 条噪声里没人看得见（b327 台账把这 6 条人工归因为"环境类"，
+ * 但门禁自己必须诚实，不能靠每轮人工解释）。
+ *
+ * 判据输入坏 ≠ 判据失败：缺凭据时"本轮不作数"，整体退出码仍非零（UNRUN 也非零），
+ * 所以这不会把"没跑"伪装成干净。
+ */
+function requireEnv(name, what) {
+  const value = process.env[name]
+  if (!value) {
+    console.error(
+      `[e2e] UNRUN：缺少环境变量 ${name}（${what}）——该判据需要真实后端与测试账号。` +
+        '按三态约定退出 2（本轮不作数），不计入 FAIL。'
+    )
+    process.exit(2)
+  }
+  return value
+}
+
 /** 测试用户名（必须通过环境变量设置） */
-export const TEST_USER =
-  process.env.STEPBY_TEST_USER ||
-  (() => {
-    throw new Error('必须设置环境变量 STEPBY_TEST_USER（测试用户名）')
-  })()
+export const TEST_USER = requireEnv('STEPBY_TEST_USER', '测试用户名')
 
 /** 测试密码（必须通过环境变量设置） */
-export const TEST_PASS =
-  process.env.STEPBY_TEST_PASS ||
-  (() => {
-    throw new Error('必须设置环境变量 STEPBY_TEST_PASS（测试密码）')
-  })()
+export const TEST_PASS = requireEnv('STEPBY_TEST_PASS', '测试密码')
 
 /** 后端 API 基础 URL */
 export const BASE_URL = process.env.STEPBY_BASE_URL || 'http://localhost:8080'

@@ -167,6 +167,7 @@ import { reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
+import { COMMAND_ICON_CHOICES } from '@/components/RecordingCommand/commandIcons'
 import useRecordingCommandStore from '@/store/modules/recordingCommand'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
@@ -234,21 +235,11 @@ const formRef = ref<FormInstance | null>(null)
 // b322：删除动作走行守卫——同步占闸防连点双确认双删除（confirmActionGate 守卫）。
 const { runningIds, guarded } = useRowActionGuard()
 
-/** 可选图标（Element Plus 图标组件名，与右键菜单/工作台的 ICON_MAP 对齐） */
-const ICON_CHOICES = [
-  'VideoPlay',
-  'Play',
-  'CaretRight',
-  'Finished',
-  'Refresh',
-  'Setting',
-  'Document',
-  'Grid',
-  'Bell',
-  'StarFilled',
-  'Tools',
-  'MagicStick'
-]
+/**
+ * 可选图标：单一事实源在 `commandIcons`（与右键菜单/工作台共用）。
+ * b328 前这里是第三份手写清单，注释只能"声称"对齐——加一个图标漏改一处就静默漂移。
+ */
+const ICON_CHOICES = COMMAND_ICON_CHOICES
 
 function placementLabel(p: CommandPlacement): string {
   if (p === 'context') return t('recordingCommand.placementContext')

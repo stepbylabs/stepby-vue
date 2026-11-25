@@ -323,7 +323,7 @@
                 @keydown.space.prevent="runCommand(cmd)"
               >
                 <el-icon class="task-icon text-2xl text-primary" :class="{ 'is-loading': isRunning(cmd.commandId) }">
-                  <component :is="isRunning(cmd.commandId) ? ElementPlusIconsVue.Loading : commandIcon(cmd)" />
+                  <component :is="isRunning(cmd.commandId) ? Loading : commandIcon(cmd)" />
                 </el-icon>
                 <span
                   class="task-label text-xs text-text-regular overflow-hidden text-ellipsis whitespace-nowrap max-w-full"
@@ -393,7 +393,9 @@ import {
   VideoPlay
 } from '@element-plus/icons-vue'
 import type { Component } from 'vue'
-import * as ElementPlusIconsVue from '@element-plus/icons-vue'
+// b328：图标记号是有限集合，走具名白名单（同 RecordingCommandMenu，单一事实源）。
+import { Loading } from '@element-plus/icons-vue'
+import { resolveCommandIcon } from '@/components/RecordingCommand/commandIcons'
 import useUserStore from '@/store/modules/user'
 import useLockStore from '@/store/modules/lock'
 import useRecordingCommandStore from '@/store/modules/recordingCommand'
@@ -420,10 +422,9 @@ const recent = useRecentViews()
 const commandStore = useRecordingCommandStore()
 const commandManagerOpen = ref(false)
 
-/** 工作台图标映射：<component :is> 需组件对象（项目无 ElementPlus 全量注册） */
-const TASK_ICONS = ElementPlusIconsVue as unknown as Record<string, Component>
+/** 工作台图标：<component :is> 需组件对象（项目无 ElementPlus 全量注册），名字域由共享白名单决定 */
 function commandIcon(cmd: RecordingCommand): Component {
-  return (cmd.icon && TASK_ICONS[cmd.icon]) || ElementPlusIconsVue.VideoPlay
+  return resolveCommandIcon(cmd.icon)
 }
 
 /** 执行快捷任务：与右键菜单共用 useCommandRun（即时提示 + 轮询终态兜底 + 在途互斥） */

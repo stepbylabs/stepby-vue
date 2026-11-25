@@ -1,4 +1,8 @@
-import { SHA256 } from 'crypto-js'
+// b328：**子路径导入**。`crypto-js` 的根入口 `index.js` 会把 md5/sha1/sha3/sha512/
+// aes/tripledes/rc4/rabbit/blowfish/pbkdf2 全部 require 进来，且无法 tree-shake——
+// 首屏 chunk 因此多背 ~25KB(gzip)，而本模块只用 SHA256（锁屏签名防篡改）。
+// 子路径 `crypto-js/sha256` 只带 core + x64-core + sha256 三个文件。
+import SHA256 from 'crypto-js/sha256'
 import { getToken } from '@/utils/auth'
 import { getItem, removeItem, setItem, storageAvailable } from '@/utils/webStorage'
 

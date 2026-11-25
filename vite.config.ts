@@ -107,7 +107,13 @@ export default defineConfig(({ mode, command }) => {
         // 设置路径
         '~': path.resolve(import.meta.dirname, './'),
         // 设置别名
-        '@': path.resolve(import.meta.dirname, './src')
+        '@': path.resolve(import.meta.dirname, './src'),
+        // b328：vuedraggable 的 `module` 入口是 **UMD 构建**（dist/vuedraggable.umd.js），
+        // 它 `import Vue from 'vue'` 解析到 vue/dist/vue.cjs.prod.js（**含模板编译器的完整版**），
+        // 于是产物里多出一份 Vue 运行时 + compiler-dom（实测该 chunk 59.2KB gzip，
+        // 其中 40KB 是重复的 Vue 与内联的 sortablejs）。库内自带 ESM 源（`src/` 按具名
+        // 导入 `h/defineComponent/nextTick`），别名指过去即可复用首屏那份 Vue。
+        vuedraggable: path.resolve(import.meta.dirname, './node_modules/vuedraggable/src/vuedraggable.js')
       },
       // https://cn.vitejs.dev/config/#resolve-extensions
       extensions: ['.mjs', '.js', '.ts', '.jsx', '.tsx', '.json', '.vue']

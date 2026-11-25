@@ -15,7 +15,10 @@
 import { ref, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { errorHub } from '@/utils/errorHub'
-import { exportElementToPdf } from '@/utils/pdf'
+// b328：**动态导入**。`@/utils/pdf` 静态引入 html2pdf.js（内含 html2canvas），
+// 整包 258KB(gzip)/915KB(raw) 会随本路由的静态依赖一起下载——而绝大多数人只看图表、
+// 不点"导出 PDF"。仓库已有同款范式（operlog 页的 `await import('@/utils/pdf')`）。
+type PdfExporter = typeof import('@/utils/pdf')
 import { getComplianceReport } from '@/api/monitor/operlog'
 import { escapeHtml } from '@/utils'
 import { parseTime } from '@/utils/stepby'
@@ -202,6 +205,7 @@ export function useComplianceReport(options: UseComplianceReportOptions) {
       try {
         // 用本地日期命名（toISOString 取 UTC，东八区凌晨导出会得到昨天的日期）。
         const filename = `${t('auditDashboard.report.title')}_${parseTime(new Date(), '{y}-{m}-{d}')}`
+        const { exportElementToPdf } = (await import('@/utils/pdf')) as PdfExporter
         await exportElementToPdf(reportEl, filename, {
           orientation: 'portrait',
           format: 'a4'

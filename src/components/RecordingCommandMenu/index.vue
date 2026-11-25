@@ -41,15 +41,15 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { Component } from 'vue'
-import * as ElementPlusIconsVue from '@element-plus/icons-vue'
+// b328：图标名域是有限的（编辑器只从 COMMAND_ICON_CHOICES 选），用具名白名单解析。
+// 用命名空间会把 293 个图标拉进与首屏共享的 chunk；用 `?catalog` 全量实例则会把
+// 41.5KB 全集挂在 layout 的静态依赖上（每个已登录页都下）。两者都不对。
+import { resolveCommandIcon } from '@/components/RecordingCommand/commandIcons'
 import useRecordingCommandStore from '@/store/modules/recordingCommand'
 import { useCommandRun } from '@/composables/useCommandRun'
 import { useWindowResize } from '@/composables/useWindowResize'
 import { isImeComposing } from '@/utils/keyboard'
 import type { RecordingCommand } from '@/api/tool/recordingCommand'
-
-// 项目移除了 ElementPlus 全量注册：<component :is> 必须是组件对象，不能是字符串名。
-const ICON_MAP = ElementPlusIconsVue as unknown as Record<string, Component>
 
 const { t } = useI18n()
 const route = useRoute()
@@ -125,9 +125,9 @@ function onTouchMove(e: TouchEvent): void {
 /** 当前路由下可见的命令（store 数据 + scope 过滤，单一事实源） */
 const commands = computed(() => store.commandsForRoute(String(route.path || '')))
 
-/** 图标：配置名不在图标表里时回退到播放图标，避免 undefined 组件渲染告警 */
+/** 图标：配置名不在白名单里时回退到播放图标，避免 undefined 组件渲染告警 */
 function iconFor(cmd: RecordingCommand): Component {
-  return (cmd.icon && ICON_MAP[cmd.icon]) || ElementPlusIconsVue.VideoPlay
+  return resolveCommandIcon(cmd.icon)
 }
 
 /** 菜单定位：贴着右键点，但不越出视口右下边界 */

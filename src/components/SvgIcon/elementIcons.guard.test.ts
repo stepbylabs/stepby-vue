@@ -25,8 +25,13 @@
  * - 局部已 import 的标签同样要求登记（**超集**）：只多花几 KB，绝不出现空白图标；
  * - 采集面下限与 must-hit（`Folder` / `Document` / `Refresh` / `Grid`）保证判据真的跑起来了。
  *
- * 全集只有一处合法：表单设计器的 `IconsDialog.vue` 自己 `import *` 并以**组件对象**
- * 渲染（随设计器 chunk 懒加载）。它同样由本守卫钉住——一旦退回按名字渲染就必须重新登记。
+ * **全量**消费者只有表单设计器 `IconsDialog`（`?catalog` 独立实例，用户要浏览全部 293 个）。
+ * 其余"按名字解析"的场景不该拉全集——它们走 `commandIcons.ts` 的**具名白名单**
+ * （b328：录制菜单挂 layout，全集实例会让每个已登录页多下 41.5KB）。
+ * 普通入口（不带 `?catalog`）的命名空间导入一律禁止：那会把 293 个图标并入与首屏
+ * 具名导入共享的 chunk（b121 实测 42.4KB → 13.3KB；b327 因漏管两处消费者回归，
+ * b328 修回并由下方「扫全仓」的用例钉住）。
+ * 设计器自己以**组件对象**渲染，同样由本守卫钉住——一旦退回按名字渲染就必须重新登记。
  */
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -194,13 +199,48 @@ describe('Element Plus 图标注册表与使用面对账', () => {
     expect(main).toMatch(/app\.use\(elementIcons\)/)
   })
 
-  it('表单设计器是唯一全集消费者，且必须以组件对象渲染', () => {
+  it('表单设计器必须以组件对象渲染全集，且走 `?catalog` 实例', () => {
     const dialog = readFileSync(resolve(SRC, 'views/tool/build/IconsDialog.vue'), 'utf8')
     // 必须是 `?catalog` 实例：普通入口会把整包拉进与首屏共享的 chunk（b121 实测 42.4KB → 13.3KB）
     expect(dialog).toMatch(/import \* as ElementPlusIconsVue from '@element-plus\/icons-vue\?catalog'/)
     expect(dialog).toMatch(/iconComponents\[icon\]/)
     const widget = readFileSync(resolve(SRC, 'views/dashboard/WidgetCard.vue'), 'utf8')
     expect(widget).not.toMatch(/@element-plus\/icons-vue/)
+  })
+
+  /**
+   * b328：**任何**全量命名空间导入都不得走普通入口。
+   *
+   * 立的案：b121 只盯住了设计器与 `svgicon.ts`，于是 `RecordingCommandMenu` 与
+   * `workbench` 各自 `import * as ... from '@element-plus/icons-vue'` 长期无人管——
+   * 图标包是单个 ESM 模块，命名空间导入会把 293 个图标并入**与首屏具名导入共享的实例**
+   * ⇒ 首屏图标块从 13.3KB 涨回 42.4KB，perf-budget 的 `iconCatalogInInitial` 判红
+   * （b327 移交的回归）。判据必须按入口形态扫全仓，而不是只在两个已知文件上钉字符串：
+   * 按文件钉字符串，第三个消费者出现时依旧静默。
+   *
+   * 测试文件排除：它们 `import * as` 真实导出用于生成名字集合，不参与打包。
+   */
+  it('全量图标命名空间导入必须走 `?catalog` 实例（扫全仓，不只两个已知文件）', () => {
+    const files = [...collectByExt(SRC, '', '.vue'), ...collectByExt(SRC, '', '.ts')].filter(
+      (rel) => !/\.test\.ts$/.test(rel) && !rel.startsWith('types/')
+    )
+    expect(files.length).toBeGreaterThan(200) // 采集面自证：扫不到文件≠没有违规
+
+    const offenders: string[] = []
+    let catalogUsers = 0
+    for (const rel of files) {
+      const text = readFileSync(resolve(SRC, rel), 'utf8')
+      // 普通入口的全量命名空间导入：`import * as X from '@element-plus/icons-vue'`
+      if (/^\s*import\s+\*\s+as\s+\w+\s+from\s+'@element-plus\/icons-vue'$/m.test(text)) {
+        offenders.push(rel)
+      }
+      if (/from\s+'@element-plus\/icons-vue\?catalog'/.test(text)) catalogUsers += 1
+    }
+    expect(offenders).toEqual([])
+    // 正控：目录实例必须真有人用（否则本判据会因为"没人 import"而恒绿）。
+    // b328 起只有设计器用全集实例——命令图标改走具名白名单后，这个下界降到 1；
+    // 若它变成 0，说明设计器也不再浏览全部图标（那是功能变化，必须有人确认后改这里）。
+    expect(catalogUsers).toBeGreaterThanOrEqual(1)
   })
 
   it('扫描器合成双向：标签 / 属性 / 脚本 / 注释 / 拼错', () => {
