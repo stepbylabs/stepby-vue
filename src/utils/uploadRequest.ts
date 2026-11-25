@@ -20,9 +20,10 @@
  *   部分成功的 errorList 被清空、其它三个上传组件抛 TypeError）。本工具只返回 outcome，
  *   由消费方 `return outcome.response` / `throw outcome.error` 把真实值交给 EP 那一次驱动；
  * - 返回 `{ failed, sessionExpired, response, error }` 而不是布尔：调用方要据此决定
- *   "要不要补一条提示、把什么交给 EP"——
- *   401 已由拦截器弹出重新登录框，再补一句"上传失败"只是噪声；其它失败拦截器**不弹 toast**
- *   （只进错误面板），所以组件必须自己给一次可见结局（AGENTS ㊷①：失败不得冒充"什么都没发生"）。
+ *   "要不要补一条提示、把什么交给 EP"。b335 订正：**所有失败都已有可见结局**——
+ *   401 由拦截器弹重新登录框，其它失败由 errorHub 弹 ElMessage（b331 起 request 层统一 toast），
+ *   所以消费方**不得**再补 `msgError('common.failed')`（那是同一次失败两条提示）；
+ *   组件只需把真实 error 交给 EP 的 onError 做状态收尾（AGENTS ㊷①：失败不得冒充"什么都没发生"）。
  */
 import type { UploadRequestOptions } from 'element-plus'
 import request from '@/utils/request'

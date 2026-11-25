@@ -1150,10 +1150,10 @@ onMounted(() => {
       // 界面看着有值、实际不是配置的口令（批八十六实测取证的既有缺陷）
       initPassword.value = response.data || undefined
     })
-    // M4: initPassword 获取失败影响新增用户（密码为空），需明确提示用户
+    // M4: initPassword 获取失败影响新增用户（密码为空）——失败提示由 request 层 errorHub
+    // 统一弹出（b335），此处只留 DEV 日志；再补一条 msgError 就是同一次失败两条 toast。
     .catch((e) => {
       if (import.meta.env.DEV) console.error('Failed to get initial password config:', e)
-      modal.msgError(t('common.failed'))
     })
 })
 </script>

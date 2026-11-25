@@ -253,7 +253,7 @@ describe('导出按钮同步重入闸（b261/b272/b334 承诺面）', () => {
             : site.guard === 'composable'
               ? body!.replace(/\brawHandleExport\s*\(/, 'noGuardRaw(')
               : body!.replace(/\bconfirmAction\s*\(/, 'noGuardConfirm(')
-      expect(brokenBody).not.toBe(body, `${site.file}: 变异未生效`)
+      expect(brokenBody, `${site.file}: 变异未生效`).not.toBe(body)
       const brokenSrc = src.replace(body!, brokenBody)
       expect(audit(brokenSrc, site).length, `${site.file}::${site.fn} 摘闸后应精确报红`).toBeGreaterThan(0)
     }

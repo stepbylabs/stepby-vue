@@ -251,8 +251,9 @@ async function handleHttpRequest(options: UploadRequestOptions): Promise<AjaxRes
   })
   isUploading.value = false
   if (outcome.failed) {
-    if (!outcome.sessionExpired) modal.msgError(t('common.failed'))
-    // b281：把真实失败交给 EP 唯一一次 `.then(_, onError)`；handleError 只做收尾，不会双提示。
+    // b335：outcome 唯一失败源是 request，而 request 的失败分支已由 errorHub 弹 ElMessage
+    // （401 由会话失效框负责）——此处再 msgError('common.failed') 就是同一失败两条 toast。
+    // 把真实失败交给 EP 唯一一次 `.then(_, onError)`；handleError 只做收尾。
     throw outcome.error
   }
   // b281：EP 会对本 Promise 再 `.then(onSuccess)` 一次——必须返回真实响应，
