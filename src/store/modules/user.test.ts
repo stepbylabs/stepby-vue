@@ -23,7 +23,7 @@ const {
   const dictStore = { cleanDict: vi.fn() }
   const tagsViewStore = { delAllViews: vi.fn() }
   const noticeStore = { clearAll: vi.fn() }
-  const settingsStore = { resetUserPrefs: vi.fn() }
+  const settingsStore = { resetUserPrefs: vi.fn(), resetLayoutSettings: vi.fn() }
   return {
     api: {
       login: vi.fn(),
@@ -119,6 +119,7 @@ describe('store/modules/user', () => {
     collaborators.tagsViewStore.delAllViews.mockClear()
     collaborators.noticeStore.clearAll.mockClear()
     collaborators.settingsStore.resetUserPrefs.mockClear()
+    collaborators.settingsStore.resetLayoutSettings.mockClear()
     crossTab.announceIdentityIfChanged.mockClear()
     crossTab.announceSessionEnded.mockClear()
     vi.stubEnv('VITE_APP_BASE_API', '/dev-api')
@@ -377,6 +378,8 @@ describe('store/modules/user', () => {
     expect(clearSearchPersistence).toHaveBeenCalled()
     // b326：user-prefs 全局单键不含 uid，切号不复位则账号 B 沿用 A 的列显隐/水印/密度
     expect(collaborators.settingsStore.resetUserPrefs).toHaveBeenCalled()
+    // b333：layout-setting 是 user-prefs 的孪生全局单键，同样必须在会话边界复位
+    expect(collaborators.settingsStore.resetLayoutSettings).toHaveBeenCalled()
     // b332：dashboard-layout 也是无 uid 全局单键，不清则下个账号看到上个账号的卡片布局
     expect(clearDashboardLayout).toHaveBeenCalled()
     expect(resetCaptureForLogout).toHaveBeenCalled()

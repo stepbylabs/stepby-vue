@@ -313,6 +313,32 @@ const useSettingsStore = defineStore('settings', {
         systemDarkUnwatch = null
       }
     },
+    /**
+     * b333（b326 同族孪生漏网）：登出/切号时把布局设置复位到出厂默认并清除存档。
+     *
+     * `LAYOUT_SETTING_KEY` 与 `USER_PREFS_KEY` 在 b305 台账里被**并列**判为
+     * "设计上的跨账号 UI 偏好"，b326 已推翻 user-prefs 那一半（模块级 const 断面
+     * 不清则同 SPA 切号沿用旧值），本 action 把同一个判决补到 layout-setting：
+     * `storageSetting` 同为模块级 const（首次 import 读一次、SPA 生命周期不重载），
+     * state() 的 11 项（theme/navType/tagsView/fixedHeader/footerVisible…）全从它初始化。
+     * 只删存档无效——必须同时把内存 state 复位，故这里两断面都做。
+     */
+    resetLayoutSettings(): void {
+      // theme 出厂值由 normalizeThemeColor(undefined) 给出（与 state() 无存档时同口径）
+      this.theme = normalizeThemeColor(undefined)
+      this.sideTheme = DEFAULT_SIDE_THEME
+      this.showSettings = showSettings
+      this.navType = navType
+      this.tagsView = tagsView
+      this.tagsViewPersist = tagsViewPersist
+      this.tagsIcon = tagsIcon
+      this.tagsViewStyle = tagsViewStyle
+      this.fixedHeader = fixedHeader
+      this.sidebarLogo = sidebarLogo
+      this.dynamicTitle = dynamicTitle
+      this.footerVisible = footerVisible
+      cache.local.remove(LAYOUT_SETTING_KEY)
+    },
     // 初始化系统暗色模式监听（在 App.vue 或 layout onMounted 调用）
     initSystemDarkWatcher() {
       if (this.userPrefs.followSystemDark) {

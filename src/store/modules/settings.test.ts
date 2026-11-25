@@ -192,6 +192,49 @@ describe('store/modules/settings', () => {
     expect(localStorage.getItem('stepby_fsd_user_set')).toBeNull()
   })
 
+  // b333：layout-setting 是 user-prefs 的孪生全局单键——b305 把两者并列判为
+  // "设计内跨账号偏好"，b326 已推翻 user-prefs 那一半；这里钉住 layout-setting
+  // 同样必须在会话边界做内存复位 + 删存档（只删存档无效：storageSetting 模块级
+  // const 仍握旧断面，下次 state() 又从它初始化）。
+  it('resetLayoutSettings restores layout defaults and drops the persisted layout', async () => {
+    localStorage.setItem(
+      'layout-setting',
+      JSON.stringify({
+        theme: '#123456',
+        sideTheme: 'theme-dark',
+        navType: 2,
+        tagsView: false,
+        tagsViewPersist: true,
+        tagsIcon: true,
+        tagsViewStyle: 'line',
+        fixedHeader: false,
+        sidebarLogo: false,
+        dynamicTitle: true,
+        footerVisible: true
+      })
+    )
+    const store = await loadSettingsStore()
+    expect(store.theme).toBe('#123456')
+    expect(store.navType).toBe(2)
+    expect(store.tagsView).toBe(false)
+    expect(store.fixedHeader).toBe(false)
+
+    store.resetLayoutSettings()
+
+    expect(store.theme).toBe('#409EFF')
+    expect(store.sideTheme).toBe(DEFAULT_SETTINGS.sideTheme)
+    expect(store.navType).toBe(DEFAULT_SETTINGS.navType)
+    expect(store.tagsView).toBe(DEFAULT_SETTINGS.tagsView)
+    expect(store.tagsViewPersist).toBe(DEFAULT_SETTINGS.tagsViewPersist)
+    expect(store.tagsIcon).toBe(DEFAULT_SETTINGS.tagsIcon)
+    expect(store.tagsViewStyle).toBe(DEFAULT_SETTINGS.tagsViewStyle)
+    expect(store.fixedHeader).toBe(DEFAULT_SETTINGS.fixedHeader)
+    expect(store.sidebarLogo).toBe(DEFAULT_SETTINGS.sidebarLogo)
+    expect(store.dynamicTitle).toBe(DEFAULT_SETTINGS.dynamicTitle)
+    expect(store.footerVisible).toBe(DEFAULT_SETTINGS.footerVisible)
+    expect(cacheMock.local.remove).toHaveBeenCalledWith('layout-setting')
+  })
+
   it('survives corrupt layout-setting JSON by falling back to defaults', async () => {
     localStorage.setItem('layout-setting', '{ this is not json')
     const store = await loadSettingsStore()

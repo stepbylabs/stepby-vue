@@ -330,6 +330,10 @@ const useUserStore = defineStore('user', {
       // b326：user-prefs 同样是不含 uid 的全局单键，且 settings store 的 userPrefs 是
       // 模块级 const（切号不重载）——不清则账号 B 沿用 A 的列显隐/水印/密度/时区/快捷键
       useSettingsStore().resetUserPrefs()
+      // b333：layout-setting 与 user-prefs 在 b305 被并列判为"设计内跨账号偏好"，
+      // b326 推翻了 user-prefs 那一半（模块级 const 内存断面），这里补齐 layout-setting
+      // 的孪生副本——否则账号 B 继承 A 的主题/导航/标签页/固定头部等 11 项布局设置
+      useSettingsStore().resetLayoutSettings()
       // b332：仪表盘布局也是不含 uid 的全局单键（dashboard-layout）——不清则下个
       // 账号进入仪表盘读到上个账号的卡片顺序/显隐（b305/b326 同族漏网）
       clearDashboardLayout()
