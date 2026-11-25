@@ -13,7 +13,7 @@ import { nextTick } from 'vue'
 import { errorHub } from '@/utils/errorHub'
 import { __resetPersistPromptForTest } from '@/utils/persistResult'
 import { defaultLayout, type LayoutItem } from './dashboardLayout'
-import { useDashboardLayout } from './useDashboardLayout'
+import { clearDashboardLayout, useDashboardLayout } from './useDashboardLayout'
 
 const REAL_LOCAL = window.localStorage
 
@@ -62,6 +62,19 @@ describe('views/dashboard/useDashboardLayout · 落库结局', () => {
     // `TS7006: Parameter 'i' implicitly has an 'any' type`（而 `defaultLayout().map((i) => …)`
     // 同文件不报），写法取本模块生产码 `find((i: LayoutItem) => …)` 的同一纪律。
     expect(layout.value.map((i: LayoutItem) => i.visible)).toEqual(defaultLayout().map((i) => i.visible))
+  })
+
+  it('会话边界清除：clearDashboardLayout 删掉全局单键，新实例读回默认布局（b332）', async () => {
+    const first = useDashboardLayout()
+    first.toggleVisible('stats')
+    await nextTick()
+    expect(localStorage.getItem('dashboard-layout')).not.toBeNull()
+
+    clearDashboardLayout()
+    expect(localStorage.getItem('dashboard-layout')).toBeNull()
+
+    const second = useDashboardLayout()
+    expect(second.layout.value.map((i: LayoutItem) => i.visible)).toEqual(defaultLayout().map((i) => i.visible))
   })
 
   it('写失败：reset() 必须返回 false（页面据此收回"重置成功"那句），并给出可见解释', () => {

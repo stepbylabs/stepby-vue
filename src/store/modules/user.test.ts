@@ -9,6 +9,7 @@ const {
   setPwdChrType,
   clearAllApiCache,
   clearSearchPersistence,
+  clearDashboardLayout,
   resetCaptureForLogout,
   elConfirm,
   routerPush,
@@ -34,6 +35,7 @@ const {
     setPwdChrType: vi.fn(),
     clearAllApiCache: vi.fn(),
     clearSearchPersistence: vi.fn(),
+    clearDashboardLayout: vi.fn(),
     resetCaptureForLogout: vi.fn(),
     elConfirm: vi.fn(() => Promise.resolve()),
     routerPush: vi.fn(),
@@ -51,6 +53,7 @@ vi.mock('@/utils/apiCache', () => ({ clearAllApiCache }))
 // b305：登出清理链的两个新成员（键族/会话态清理）与 clearAllApiCache 同一 mock 纪律
 vi.mock('@/composables/useSearchPersistence', () => ({ clearAllSearchPersistence: clearSearchPersistence }))
 vi.mock('@/utils/opRecordingCapture', () => ({ resetCaptureForLogout }))
+vi.mock('@/views/dashboard/useDashboardLayout', () => ({ clearDashboardLayout }))
 vi.mock('@/plugins/cache', () => ({ default: { session: { set: cacheSessionSet } } }))
 vi.mock('element-plus', () => ({ ElMessageBox: { confirm: elConfirm } }))
 vi.mock('@/router', () => ({ default: { push: routerPush } }))
@@ -374,6 +377,8 @@ describe('store/modules/user', () => {
     expect(clearSearchPersistence).toHaveBeenCalled()
     // b326：user-prefs 全局单键不含 uid，切号不复位则账号 B 沿用 A 的列显隐/水印/密度
     expect(collaborators.settingsStore.resetUserPrefs).toHaveBeenCalled()
+    // b332：dashboard-layout 也是无 uid 全局单键，不清则下个账号看到上个账号的卡片布局
+    expect(clearDashboardLayout).toHaveBeenCalled()
     expect(resetCaptureForLogout).toHaveBeenCalled()
     expect(collaborators.tagsViewStore.delAllViews).toHaveBeenCalled()
     expect(auth.removeToken).toHaveBeenCalled()

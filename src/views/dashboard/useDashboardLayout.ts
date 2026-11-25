@@ -16,6 +16,23 @@ function loadLayout(): LayoutItem[] {
   return normalizeLayout(cache.local.getJSON(STORAGE_KEY))
 }
 
+/**
+ * 会话边界清除仪表盘布局（b332，b305/b326 同族漏网）。
+ *
+ * `STORAGE_KEY = 'dashboard-layout'` 是不含 uid 的全局单键：账号 A 调过卡片顺序/
+ * 显隐后登出，账号 B 登录进仪表盘会 `loadLayout()` 读到 A 的布局（跨账号偏好串味）。
+ * `clearLocalSession()` 清了 user-prefs/search-persist 却漏了本键——按 b326 教训
+ * "清理清单要按键是否含 uid 逐项对账"，这里把删除动作收敛到唯一入口：
+ * 键常量与读/写同处一文件，清除函数不重复字面量，将来改键不会漏改清理。
+ *
+ * 注：layout ref 是 composable 内每次调用新建（非模块级 const），且登出时
+ * `delAllViews()` 会清空 keep-alive 名单令 dashboard 组件卸载——故下次进入必然
+ * 重新 `loadLayout()`，清 localStorage 即覆盖内存断面，无需额外 reset。
+ */
+export function clearDashboardLayout(): void {
+  cache.local.remove(STORAGE_KEY)
+}
+
 export function useDashboardLayout() {
   const layout = ref<LayoutItem[]>(loadLayout())
   const editing = ref(false)

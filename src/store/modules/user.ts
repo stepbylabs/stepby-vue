@@ -7,6 +7,7 @@ import { clearAllApiCache } from '@/utils/apiCache'
 import { purgeSessionSwCaches } from '@/utils/swCache'
 import { clearAllSearchPersistence } from '@/composables/useSearchPersistence'
 import { resetCaptureForLogout } from '@/utils/opRecordingCapture'
+import { clearDashboardLayout } from '@/views/dashboard/useDashboardLayout'
 import { announceIdentityIfChanged, announceSessionEnded } from '@/utils/crossTab'
 import { registerReloginHandler } from '@/utils/reloginHandler'
 import useLockStore from '@/store/modules/lock'
@@ -329,6 +330,9 @@ const useUserStore = defineStore('user', {
       // b326：user-prefs 同样是不含 uid 的全局单键，且 settings store 的 userPrefs 是
       // 模块级 const（切号不重载）——不清则账号 B 沿用 A 的列显隐/水印/密度/时区/快捷键
       useSettingsStore().resetUserPrefs()
+      // b332：仪表盘布局也是不含 uid 的全局单键（dashboard-layout）——不清则下个
+      // 账号进入仪表盘读到上个账号的卡片顺序/显隐（b305/b326 同族漏网）
+      clearDashboardLayout()
       // b305：录制开关是会话绑定态（recordingId 归属发起账号）——残留会让下个账号
       // 看到上个账号的"在录"徽标（后续请求 403/404，界面错乱）
       resetCaptureForLogout()
