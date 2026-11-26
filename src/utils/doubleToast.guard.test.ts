@@ -12,15 +12,21 @@
  *
  * ## 判定口径
  *
- * 采集面 = src 目录下所有 .vue 的 script 段。判据 = catch 块体内出现
- * `msgError(t('common.failed'))` 或 `msgError(t("common.failed"))`。
+ * 采集面 = src 目录下所有 .vue 的 script 段。判据 = catch 块体内出现任意
+ * `msgError(...)` / `message.error(...)`——b344 收紧：旧版只认字面 `common.failed`，
+ * 于是 `t('cache.tip.loadFailed')`、`t('gen.createTable.msg.createFail')` 这类
+ * **同义不同键**的第二条提示全部逃逸（实测三处），守卫形同虚设。
  *
  * 合法例外（白名单逐条带理由，语料迁走即红）：只对**不经 request**的本地失败开放——
- *   - `views/tool/gen/editTable.vue`：本地表单校验 / clone 异常，无网络请求，
- *     不弹就"什么都没发生"。
- * 凡失败源走 request（API 调用）的 catch，一律不得再弹通用失败。新增例外须登记理由。
- * 注意：`TenantDomainPanel.vue` 的 clipboard 失败用 if/else 分支而非 catch，本就不在判据面内，
- * 不进白名单。
+ *   - `views/tool/gen/editTable.vue`：本地表单校验 / clone 异常，无网络请求；
+ *   - `components/CommandPalette/index.vue`：本地 command.action() 同步异常；
+ *   - `components/FileUpload/index.vue`：分片链按 b138 刻意走裸 axios（无拦截器），
+ *     彻底失败必须自己报一次；
+ *   - `views/system/file/index.vue`：同上，只有 `chunked` 分支需要自报；
+ *   - `views/monitor/operlog/index.vue`：PDF 导出是浏览器本地打印，无 request。
+ * 凡失败源走 request（API 调用）的 catch，一律不得再弹任何错误提示。新增例外须
+ * 写清失败源为何不在拦截器面内。注意：`TenantDomainPanel.vue` 的 clipboard
+ * 失败用 if/else 分支而非 catch，本就不在判据面内，不进白名单。
  */
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -31,12 +37,16 @@ import { collectByExt, blankHtmlComments, maskVueForScan, EXCLUDED_DIRS } from '
 const VUE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SRC = resolve(VUE_ROOT, 'src')
 
-/** 本地失败（无 request 调用）才允许 catch 内弹一次通用失败；逐条带理由。 */
+/** 本地/裸通道失败（无 request 拦截器兜底）才允许 catch 内自弹一次；逐条带理由。 */
 const LOCAL_ONLY_ALLOW: Record<string, string> = {
-  'views/tool/gen/editTable.vue': '本地表单校验 / clone 异常，无网络请求，不弹则用户看不到失败'
+  'views/tool/gen/editTable.vue': '本地表单校验 / clone 异常，无网络请求，不弹则用户看不到失败',
+  'components/CommandPalette/index.vue': '本地 command.action() 同步异常，无 request',
+  'components/FileUpload/index.vue': '分片链按 b138 走裸 axios（无 errorHub 拦截器），彻底失败必须自报',
+  'views/system/file/index.vue': '仅 chunked 分支走裸 axios；单请求失败由拦截器统一报',
+  'views/monitor/operlog/index.vue': 'PDF 导出走浏览器本地打印，无 request'
 }
 
-const GENERIC_FAIL = /(?:msgError|message\.error)\(\s*t\(\s*['"]common\.failed['"]/
+const GENERIC_FAIL = /(?:msgError|message\.error)\s*\(/
 
 /**
  * b335 自检：本守卫初稿手写 `text.match(/<script…<\/script>/)` 只取第一块，
@@ -90,7 +100,7 @@ describe('全仓 catch 不重复弹通用失败 toast（b335）', () => {
       for (const body of catchBodies(script)) {
         if (GENERIC_FAIL.test(body)) {
           if (!(rel in LOCAL_ONLY_ALLOW)) {
-            violations.push(`${rel}: catch 内重复弹 common.failed（request 层已弹）`)
+            violations.push(`${rel}: catch 内重复弹错误提示（request 层 errorHub 已弹）`)
           }
         }
       }
@@ -107,8 +117,9 @@ describe('全仓 catch 不重复弹通用失败 toast（b335）', () => {
     }
   })
 
-  it('可证伪：合成一个走 request 的 catch 重复弹窗必须被判红', () => {
-    const synth = "catch { modal.msgError(t('common.failed')) }"
+  it('可证伪：非 common.failed 键的重复弹窗也必须被判红（b344 收紧）', () => {
+    // 真实逃逸形状：cache.tip.loadFailed / gen.createTable.msg.createFail 等语义等价键。
+    const synth = "catch { modal.msgError(t('cache.tip.loadFailed')) }"
     expect(catchBodies(synth).filter((b) => GENERIC_FAIL.test(b)).length).toBe(1)
   })
 

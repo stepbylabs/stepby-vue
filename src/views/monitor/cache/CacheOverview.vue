@@ -344,9 +344,11 @@ function getList(): void {
       lastSuccessAt.value = Date.now()
       await renderCharts(data)
     })
-    .catch(() => {
+    .catch((e) => {
       if (!refreshGuard.isCurrent(my)) return
-      modal.msgError(t('cache.tip.loadFailed'))
+      // getCache 走 request 层：失败已由 errorHub 统一弹出（含追踪号）。这里只留 DEV 痕，
+      // 用户可见的失败状态由下方 chartError 横幅/空态给出，避免同一次失败两条提示。
+      if (import.meta.env.DEV) console.error(e)
       // 成功过 ⇒ 旧信息保留 + 横幅说明时刻；从未成功 ⇒ 空态显示"取数失败"而不是"未连接"
       chartError.value = true
     })

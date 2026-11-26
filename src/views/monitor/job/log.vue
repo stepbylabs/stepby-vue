@@ -273,8 +273,9 @@ function getList() {
     })
     .catch((e) => {
       if (!listGuard.isCurrent(ticket)) return
+      // 请求层失败已由 errorHub 弹（含追踪号），页面 catch 再弹就是同一次失败两条提示。
+      // 用户可见的失败面由下方 loadError 空态承担，不靠第二条 toast。
       if (import.meta.env.DEV) console.error(e)
-      modal.msgError(t('common.requestFailed'))
       // 失败不再静默吞成"暂无数据"：置位后空态显示「加载失败 + 重试」
       // b314 AN-1：同时清空列表与 total，否则旧 rows 让 #empty 槽不渲染、失败提示不可见
       loadError.value = true

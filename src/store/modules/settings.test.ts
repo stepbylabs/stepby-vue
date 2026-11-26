@@ -528,6 +528,18 @@ describe('store/modules/settings', () => {
     expect(store.sideTheme).toBe('theme-light')
   })
 
+  it('b344：resetLayoutSettings 清除显式选择标记，让下一个账号重新吃平台缺省', async () => {
+    const store = await loadSettingsStore()
+    expect(store.setUserSideTheme('theme-light')).toBe(true)
+    expect(hasUserChosenSideTheme()).toBe(true)
+
+    store.resetLayoutSettings()
+
+    expect(hasUserChosenSideTheme()).toBe(false)
+    expect(store.applyPlatformSideTheme('theme-dark')).toBe(true)
+    expect(store.sideTheme).toBe('theme-dark')
+  })
+
   it('applyPlatformSideTheme 对值域外的下发值不生效（边界防御，含历史脏值）', async () => {
     const store = await loadSettingsStore()
     const before = store.sideTheme

@@ -21,7 +21,7 @@
  *   判的是接线而不是文本（写了没接线 = 没写）。
  */
 import defaultSettings from '@/settings'
-import { getItem, setItem } from '@/utils/webStorage'
+import { getItem, removeItem, setItem } from '@/utils/webStorage'
 
 /**
  * 治理判据读取的**前端镜像常量区**。
@@ -72,4 +72,16 @@ export function hasUserChosenSideTheme(): boolean {
 export function markUserChoseSideTheme(): void {
   // 隐私模式/配额满：外观偏好不得阻断交互（`setItem` 不抛，返回 false 即"没记住"）
   setItem(SIDE_THEME_USER_SET_KEY, '1')
+}
+
+/**
+ * b344：会话边界清除"用户显式选过侧栏主题"的标记。
+ *
+ * 与 `stepby_fsd_user_set` 同一形态：标记是不带 uid 的全局键，而 `applyPlatformSideTheme`
+ * 把它当作"平台缺省永久让位"的判据。只在 `clearLocalSession` 删掉存档、不删这个标记，
+ * 下一个账号登录后平台下发的新缺省会被无声忽略（而它的 store 侧栏值已经复位到出厂，
+ * 用户看到的是"管理员改了参数但对我没生效"的死旋钮复辟）。
+ */
+export function clearUserChosenSideTheme(): void {
+  removeItem(SIDE_THEME_USER_SET_KEY)
 }

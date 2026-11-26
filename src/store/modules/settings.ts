@@ -8,6 +8,7 @@ import { LAYOUT_SETTING_KEY, persistLayoutSettings, type LayoutSettings } from '
 import { reportPersistUnavailable, reportPersistWrite } from '@/utils/persistResult'
 import { DEFAULT_USER_PREFS, sanitizeUserPrefs, USER_PREFS_KEY, type UserPrefs } from '@/utils/userPrefs'
 import {
+  clearUserChosenSideTheme,
   DEFAULT_SIDE_THEME,
   hasUserChosenSideTheme,
   isSideThemeOption,
@@ -338,6 +339,10 @@ const useSettingsStore = defineStore('settings', {
       this.dynamicTitle = dynamicTitle
       this.footerVisible = footerVisible
       cache.local.remove(LAYOUT_SETTING_KEY)
+      // b344：sideTheme 的"用户显式选过"标记是**独立全局键**，不随 layout-setting
+      // 一起删。留着它会让下一个账号登录后 `applyPlatformSideTheme` 永久返回 false，
+      // 平台刚下发的新缺省对这个人完全无效（死旋钮复辟）。
+      clearUserChosenSideTheme()
     },
     // 初始化系统暗色模式监听（在 App.vue 或 layout onMounted 调用）
     initSystemDarkWatcher() {

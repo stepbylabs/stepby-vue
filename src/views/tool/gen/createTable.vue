@@ -541,8 +541,10 @@ async function submitTable(): Promise<void> {
       modal.msgError(res.msg || t('gen.createTable.msg.createFail'))
     }
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err)
-    modal.msgError(message || t('gen.createTable.msg.createFail'))
+    // createTable 走 request 层：网络/业务码失败已由 errorHub 统一弹（含后端原文与追踪号）。
+    // 这里再弹一条 err.message 会让同一次失败出现两种措辞（b335 双 toast 同族），
+    // 只留 DEV 痕；对话框保持打开，用户能改完再提交。
+    if (import.meta.env.DEV) console.error('[createTable] create failed:', err)
   }
 }
 
