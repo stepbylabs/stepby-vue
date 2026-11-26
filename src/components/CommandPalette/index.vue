@@ -142,6 +142,7 @@ import useLockStore from '@/store/modules/lock'
 import useUserStore from '@/store/modules/user'
 import { goLogin } from '@/utils/navigation'
 import { createLatestGuard } from '@/composables/latestRequest'
+import { useListboxActiveScroll } from '@/composables/useListboxActiveScroll'
 import modal from '@/plugins/modal'
 import { translateTitle } from '@/composables/useMenuTitle'
 import { globalSearch } from '@/api/common'
@@ -353,6 +354,14 @@ const filteredCommands = computed<Command[]>(() => {
   if (isSearchMode.value) return [...local, ...searchResults.value].slice(0, 30)
   return local.slice(0, 30)
 })
+
+// 焦点留在 input 的 combobox：方向键改 activeIndex 后浏览器不会自动滚动，必须显式跟随
+// 否则按 Enter 会执行屏幕外的命令（b340）。接线必须在 filteredCommands 定义之后——
+// watch 建链时就会取一次 activeId 初值，早于依赖定义会撞 TDZ（实测 12 例全红）。
+useListboxActiveScroll(
+  () => listboxId,
+  () => activeId.value
+)
 
 // ==================== 全局搜索模式（GET /common/global-search） ====================
 const searchLoading = ref(false)

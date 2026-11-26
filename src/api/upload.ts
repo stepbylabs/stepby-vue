@@ -24,7 +24,7 @@
  */
 import axios from 'axios'
 import { getToken } from '@/utils/auth'
-import { isUploadAborted, uploadAbortError } from '@/utils/uploadAbort'
+import { uploadAbortError } from '@/utils/uploadAbort'
 import { CHUNK_PART_TIMEOUT, CONTROL_REQUEST_TIMEOUT, LONG_TASK_TIMEOUT } from '@/utils/timeouts'
 
 /** 分流阈值：> 8MB 走分片（单请求 body limit 10MB 含 multipart 边界开销，留 2MB 余量） */
@@ -153,7 +153,7 @@ export async function completeChunk(sessionId: string, signal?: AbortSignal): Pr
   const res = await axios.post(
     `${BASE}/common/upload/chunk/complete`,
     { sessionId },
-    { headers: authHeaders(), timeout: LONG_TASK_TIMEOUT }
+    { headers: authHeaders(), timeout: LONG_TASK_TIMEOUT, signal }
   )
   const body = res.data as { code: number; data?: ChunkCompleteResult }
   return (body.data ?? (body as unknown as ChunkCompleteResult)) as ChunkCompleteResult

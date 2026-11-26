@@ -133,6 +133,7 @@ import { translateTitle } from '@/composables/useMenuTitle'
 // b191：数据搜索的过期响应判废走统一票据原语（与 CommandPalette 对齐），
 // 文本相等判断在"删空后再输回相同关键词"时必然失效，导致同批结果被重复追加。
 import { createLatestGuard } from '@/composables/latestRequest'
+import { useListboxActiveScroll } from '@/composables/useListboxActiveScroll'
 import type { AppRouteRecord } from '@/types'
 // UX-9：数据级搜索（用户 / 角色 / 字典）
 import { listUser } from '@/api/system/user'
@@ -244,6 +245,12 @@ const activeId = computed(() =>
   options.value.length > 0 && activeIndex.value >= 0 && activeIndex.value < options.value.length
     ? optionId(activeIndex.value)
     : undefined
+)
+// 焦点留在 input 的 combobox：方向键改 activeIndex 后浏览器不会自动滚动，必须显式跟随
+// 否则按 Enter 会跳到屏幕外的结果（b340）。
+useListboxActiveScroll(
+  () => listboxId,
+  () => activeId.value
 )
 // el-input 的 props 类型白名单不含 aria-* / role，逐属性写会被 vue-tsc 判 TS2353；
 // 用 v-bind 对象一次性透传到内部 <input>（Element Plus 会把 attrs 落到原生 input）。

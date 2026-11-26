@@ -352,6 +352,46 @@ describe('G-10 分片上传 · 直连请求必须带显式超时', () => {
     expect(fnBlock('abortChunk')).toContain('timeout: CONTROL_REQUEST_TIMEOUT')
     expect(fnBlock('initChunk')).toContain('timeout: CONTROL_REQUEST_TIMEOUT')
   })
+
+  it('声明 signal 的四个请求都必须把信号传给 axios（b340：completeChunk 取消漏网）', async () => {
+    const src = await readUploadSource()
+    const fnBlock = (name: string): string => {
+      const start = src.indexOf(`export async function ${name}(`)
+      expect(start, `${name} 必须存在（采集面失效）`).toBeGreaterThanOrEqual(0)
+      const end = src.indexOf('\n}', start)
+      expect(end, `${name} 的函数体边界找不到`).toBeGreaterThan(start)
+      return src.slice(start, end)
+    }
+    // 四个对外接受 AbortSignal 的端点：任一处声明了参数却没传给 axios，
+    // 用户在长任务（尤其 complete 合并）期间点取消就会出现"前端已取消、后端仍在跑"的
+    // 中间态——catch 里的 abortChunk 会删会话，而合并可能已写出最终对象。
+    // abortChunk 不接受 signal（它是清理用的 best-effort 短请求），不在此列。
+    for (const name of ['initChunk', 'uploadChunkPart', 'getChunkSession', 'completeChunk']) {
+      const block = fnBlock(name)
+      expect(block, `${name} 必须声明 signal 参数（采集面失效）`).toMatch(/signal\??:\s*AbortSignal/)
+      // 剥掉函数签名（首个 `{` 之前）再判——否则参数声明会喂饱判据造成假绿
+      const body = block.slice(block.indexOf('{') + 1)
+      expect(body, `${name} 必须把 signal 传进 axios config，取消才能中断在飞请求`).toMatch(/\bsignal\b/)
+    }
+  })
+
+  it('completeChunk 行为级：传入的 AbortSignal 必须出现在 axios config（可证伪）', async () => {
+    // 本 describe 无 beforeEach(mockReset)，先清历史调用，避免 find 命中前面用例残留的
+    // complete 请求（b321 教训：clearAllMocks 不清 once 队列，这里用 mockReset 彻底清）
+    axiosMock.mockReset()
+    const { completeChunk } = await import('./upload')
+    const controller = new AbortController()
+    axiosMock.mockImplementation(() =>
+      Promise.resolve({ data: { code: 200, msg: 'ok', data: { url: '/uploads/final.bin', fileName: 'final.bin' } } })
+    )
+    await completeChunk('sid-signal', controller.signal)
+    const call = axiosMock.mock.calls.find(([m, u]) => m === 'POST' && String(u).includes('/chunk/complete'))
+    expect(call, 'complete 请求必须真的发出').toBeDefined()
+    // mock 签名是 axiosMock('POST', url, body, config)——config 在第 4 参（index 3）
+    const config = call?.[3] as { signal?: AbortSignal; timeout?: number }
+    expect(config?.signal, 'signal 必须透传到 axios，否则取消时合并长任务仍在服务端跑').toBe(controller.signal)
+    expect(config?.timeout).toBeDefined()
+  })
 })
 
 // ============================================================================
