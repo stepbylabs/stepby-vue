@@ -342,13 +342,15 @@ describe('layout/components/HeaderNotice', () => {
     expect(hoisted.open).toHaveBeenCalledWith(9)
   })
 
-  it('previewNotice：markRead 失败 → toast 报错且仍打开详情（不阻断）', async () => {
+  it('previewNotice：markRead 失败 → 不重复弹窗（errorHub 单通道），仍打开详情（不阻断）', async () => {
+    // b343：页面 catch 不得再弹 msgError——request 层 errorHub 已统一弹过，
+    // 双 toast 是 b324/b331 纪律同族缺陷。变异：恢复页面层弹窗即本例红。
     hoisted.markRead.mockImplementationOnce(() => Promise.reject(new Error('net')))
     const vm = factory()
     await nextTick()
     await api(vm).previewNotice(mkNotice({ noticeId: 11, isRead: false }))
     await flushPromises()
-    expect(hoisted.msgError).toHaveBeenCalledWith('noticeCenter.markReadFail')
+    expect(hoisted.msgError).not.toHaveBeenCalled()
     expect(hoisted.open).toHaveBeenCalledWith(11)
   })
 

@@ -300,6 +300,11 @@ const useUserStore = defineStore('user', {
       useRecordingCommandStore().clearLocal()
       // 清理动态路由，防止权限泄漏（P0-60）
       usePermissionStore().resetRoutes()
+      // b343：锁屏态必须一并解除——锁屏守卫（permission.ts）排在登录白名单**之前**，
+      // isLock 残留时任何 goLogin 都会被弹回 /lock：跨页签 session-ended（本函数是
+      // 它的唯一清理出口）走到这里时 token 已清，锁屏页的解锁接口必然 401，
+      // 用户卡死在锁屏页。本页登出同走此出口，登出后停在锁屏页同样不合理。
+      useLockStore().unlockScreen()
       this.token = ''
       this.roles = []
       this.permissions = []

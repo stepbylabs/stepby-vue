@@ -289,8 +289,10 @@ async function previewNotice(item: SysNotice): Promise<void> {
   if (!item.isRead) {
     try {
       await noticeStore.markRead(item.noticeId)
-    } catch {
-      modal.msgError(t('noticeCenter.markReadFail'))
+    } catch (e) {
+      // b343：markRead 走 request 层，失败已由 errorHub 统一弹窗（带理由/traceId）；
+      // 此处再弹 markReadFail = 同一次失败两条提示（b324/b331 双 toast 纪律同族）。
+      if (import.meta.env.DEV) console.error('[HeaderNotice] markRead 失败', e)
     }
   }
   noticeViewRef.value?.open(item.noticeId)

@@ -60,9 +60,12 @@ router.beforeEach(async (to, _from) => {
       // 三者都走 params（路径段）。原实现用 `query: { activeTab }` 生成 `/user/profile?activeTab=resetPwd`，
       // 该 URL 无路径段 ⇒ profile 页 `route.params.activeTab` 为 undefined ⇒ 回落「基本信息」页，
       // 被强改用户看不到改密表单（后端 pwd_gate 又拦住其它业务，用户被卡住）。
-      // 判据覆盖资料页全路径（`/user/profile` 与 `/user/profile/resetPwd` 等任意页签），
-      // 避免 params 目标二次进入守卫时被再次重定向成死循环。
-      const isProfilePath = to.path === profilePath || to.path.startsWith(`${profilePath}/`)
+      // b343：白名单精确到改密页签——旧判据 `startsWith('/user/profile/')` 把
+      // pat/oauth/pref/totp/userinfo 等兄弟页签一并放行（守卫注释宣称"仅允许改密页签"
+      // 名存实亡，强改用户地址栏直改即可进入，后端 pwd_gate 拦 API 但页面照常渲染 =
+      // 假入口）。精确匹配两路径同样无死循环：重定向目标 `/user/profile/resetPwd`
+      // 二次进入守卫时全等命中。
+      const isProfilePath = to.path === profilePath || to.path === `${profilePath}/resetPwd`
       if (!isProfilePath) {
         doneProgress()
         return { name: 'Profile', params: { activeTab: 'resetPwd' } }

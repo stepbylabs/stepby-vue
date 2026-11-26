@@ -416,7 +416,7 @@ describe('store/modules/user', () => {
   })
 
   // b122：跨标签页收到 session-ended 时只做本地收尾——对方已删令牌，再发远程登出只会 401
-  it('clearLocalSession 只清本地：不发远程 logout、不广播', async () => {
+  it('clearLocalSession 只清本地：不发远程 logout、不广播，且解除锁屏（b343）', async () => {
     const store = useUserStore()
     store.token = 't'
     store.roles = ['admin']
@@ -427,6 +427,10 @@ describe('store/modules/user', () => {
     expect(store.token).toBe('')
     expect(store.roles).toEqual([])
     expect(collaborators.permissionStore.resetRoutes).toHaveBeenCalled()
+    // b343：锁屏守卫排在登录白名单之前，isLock 残留时跨页签 session-ended 的 goLogin
+    // 会被弹回 /lock（token 已清 ⇒ 解锁接口 401 ⇒ 卡死在锁屏页）。变异：删掉
+    // clearLocalSession 里的 unlockScreen 调用，本断言红。
+    expect(collaborators.lockStore.unlockScreen).toHaveBeenCalled()
   })
 
   // b122：getInfo 拿到身份后广播（换账号时其他标签页据此重载）

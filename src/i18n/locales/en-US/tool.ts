@@ -118,7 +118,6 @@ export default {
       previewPdf: 'Preview PDF'
     },
     tip: {
-      previewFail: 'Failed to load PDF preview',
       confirmDelete: 'Are you sure to delete file "{name}"?',
       confirmBatchDelete: 'Are you sure to delete {count} selected files?',
       linkCopied: 'Link copied',

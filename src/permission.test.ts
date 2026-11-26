@@ -161,13 +161,26 @@ describe('② 强制改密拦截', () => {
     await expect(g(to('/user/profile'), {})).resolves.toBe(true)
   })
 
-  it('资料页任意页签路径 /user/profile/resetPwd 放行（params 目标二次进入守卫不成死循环）', async () => {
+  it('资料页改密路径 /user/profile/resetPwd 放行（params 目标二次进入守卫不成死循环）', async () => {
     mocks.getToken.value = 't'
     mocks.user.roles = ['admin']
     mocks.user.mustChangePassword = true
     const g = await guard()
     await expect(g(to('/user/profile/resetPwd'), {})).resolves.toBe(true)
-    await expect(g(to('/user/profile/passkeys'), {})).resolves.toBe(true)
+  })
+
+  it('b343：兄弟页签不再放行——强改用户访问 pat/passkeys 一律转回改密页（白名单精确化）', async () => {
+    // 旧判据 startsWith('/user/profile/') 把兄弟页签一并放行：守卫宣称"仅允许改密页签"
+    // 名存实亡，强改用户地址栏直改即可进入（后端 pwd_gate 拦 API 但页面照常渲染 = 假入口）。
+    mocks.getToken.value = 't'
+    mocks.user.roles = ['admin']
+    mocks.user.mustChangePassword = true
+    const g = await guard()
+    for (const tab of ['passkeys', 'pat', 'oauth', 'pref', 'totp', 'userinfo']) {
+      await expect(g(to(`/user/profile/${tab}`), {})).resolves.toEqual(
+        expect.objectContaining({ name: 'Profile', params: { activeTab: 'resetPwd' } })
+      )
+    }
   })
 
   it('冷加载（roles 尚空）不得误拦——先取用户信息再判定', async () => {

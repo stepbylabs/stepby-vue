@@ -383,8 +383,9 @@ async function handlePdfPreview(row: FileInfo): Promise<void> {
     pdfPreview.url = URL.createObjectURL(res)
   } catch (err) {
     if (!previewGuard.isCurrent(ticket)) return
+    // b343：downloadFileBlob 走 request 层，HTTP 错误已由 errorHub 统一弹窗；
+    // 此处再弹 previewFail = 同一次失败两条提示（双 toast 纪律同族）。关闭预览的收尾保留。
     if (import.meta.env.DEV) console.error('[FileMgr] PDF preview failed:', err)
-    modal.msgError(t('file.tip.previewFail'))
     pdfPreview.open = false
   } finally {
     // 关 loading 也必须判票：旧请求把新请求的骨架屏关掉是同一族缺陷的另一半（b119 义务 2）

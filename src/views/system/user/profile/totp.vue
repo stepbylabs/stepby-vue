@@ -232,8 +232,9 @@ async function handleSetup(): Promise<void> {
     stepActive.value = 1
     modal.msgSuccess(t('profile.totp.keyGenSuccess'))
   } catch (err) {
+    // b343：setupTotp 走 request 层，失败已由 errorHub 统一弹窗；此处再弹 keyGenFail
+    // = 同一次失败两条提示（b324/b331 双 toast 纪律同族）。
     if (import.meta.env.DEV) console.error('[TOTP] Failed to generate secret:', err)
-    modal.msgError(t('profile.totp.keyGenFail'))
   } finally {
     setupLoading.value = false
   }

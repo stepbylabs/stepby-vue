@@ -146,6 +146,22 @@ describe('Workbench：模板状态完整性与失败态', () => {
     expect(w.find('.alert-stub').exists()).toBe(false)
   })
 
+  it('b343：noticeType 标签分支与全库基准一致（1=通知，旧实现写反成公告）', async () => {
+    // i18n 被装成"返回键名"，单条 noticeType='1' 的数据即可钉住分支方向：
+    // 必须显示 typeNotice（通知），不得出现 typeAnnouncement（公告）——
+    // 与 notice-center/HeaderNotice 的语义基准对齐（变异：模板两支文案对调即红）。
+    hoisted.request.mockResolvedValue({ data: [] })
+    hoisted.listNoticeTop.mockResolvedValue({
+      data: [{ noticeId: 1, noticeType: '1', noticeTitle: 'n1' }]
+    })
+    hoisted.listOnline.mockResolvedValue({ rows: [] })
+    const w = mount(Workbench, { global: globalOptions })
+    await flushPromises()
+    const text = w.text()
+    expect(text).toContain('workbench.typeNotice')
+    expect(text).not.toContain('workbench.typeAnnouncement')
+  })
+
   it('三项取数全失败：仍渲染失败态与重试，不崩溃', async () => {
     hoisted.request.mockRejectedValue(new Error('down'))
     hoisted.listNoticeTop.mockRejectedValue(new Error('down'))

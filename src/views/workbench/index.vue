@@ -266,7 +266,9 @@
                 @keydown.space.prevent="goToNotice(notice.noticeId)"
               >
                 <el-tag :type="notice.noticeType === '1' ? 'warning' : 'success'" size="small" effect="plain">
-                  {{ notice.noticeType === '1' ? t('workbench.typeAnnouncement') : t('workbench.typeNotice') }}
+                  <!-- b343：文案分支与全库基准（notice-center/HeaderNotice）对齐——'1'=通知、'0'=公告。
+                       旧实现把两支文案写反：同一条通知在工作台显示"公告"、在通知中心显示"通知"。 -->
+                  {{ notice.noticeType === '1' ? t('workbench.typeNotice') : t('workbench.typeAnnouncement') }}
                 </el-tag>
                 <span
                   class="notice-title flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[13px]"
