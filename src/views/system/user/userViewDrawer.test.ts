@@ -13,6 +13,10 @@
  * ② 失败后重试成功 ⇒ 数据回来、告警消失（防"永远禁用/永远报警"的假修复）；
  * ③ 200 但 `data` 为空 ⇒ 同样算"没读到"（b133 ②，空对象冒充资料与拿上一个人的资料同级）；
  * ④ 成功且字段缺省 ⇒ 不得留着上一个人的该字段（assign 不删键这一支单独钉）。
+ *
+ * b346 追加两组（取数代次）：⑥ 先发的响应后到不得覆盖后发的人；⑦ 旧代次失败后到
+ * 不得把已成功渲染的新数据打成失败态。触发面是 `open()` 被连续调用（它是 `defineExpose`
+ * 的公开入口），与 b185 在 `useCrudTable` 里立的 `detailGuard` 同一形状——本页是手写详情，漏网。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
@@ -158,5 +162,75 @@ describe('用户详情抽屉的陈旧快照与失败态（b146）', () => {
     expect(wrapper.text()).toContain('frank')
     expect(wrapper.text()).toContain('nick-frank')
     expect(wrapper.text()).toContain('dept-frank')
+  })
+})
+
+/**
+ * 竞态锁（b346）：`open()` 是 `defineExpose` 的公开入口，连着调两次时两次 `getUser`
+ * 各自在飞；先发的响应后到会把后发的那个人资料覆盖掉（b185 在 `useCrudTable` 里
+ * 立过案的同一形状，本页是手写详情因而漏网）。
+ *
+ * 两条判据：① 旧代次响应不得写入任何字段；② 旧代次也不得改终态（loading / 失败条），
+ * 否则屏上会先闪一下"读完了"或误报"加载失败"。
+ */
+describe('用户详情抽屉的取数代次（b346）', () => {
+  it('⑥ 先发的响应后到：不得覆盖后发的用户，也不得误报失败', async () => {
+    const deferred: Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }> = []
+    hoisted.getUser.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          deferred.push({ resolve, reject })
+        })
+    )
+
+    const wrapper = mountDrawer()
+    const vm = wrapper.vm as unknown as { open: (id: number) => Promise<void> }
+    const first = vm.open(1)
+    const second = vm.open(2)
+    expect(hoisted.getUser).toHaveBeenCalledTimes(2)
+
+    // 后发（id=2）先回：屏上应是 second
+    deferred[1].resolve(userPayload('second'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('second')
+
+    // 先发（id=1）后回：必须整段丢弃
+    deferred[0].resolve(userPayload('first'))
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text, '旧代次的响应覆盖了后发的用户').toContain('second')
+    for (const stale of ['first', 'nick-first', 'dept-first', 'post-first', 'role-first']) {
+      expect(text, `旧代次字段泄漏：${stale}`).not.toContain(stale)
+    }
+    expect(text, '旧代次不得把成功路径报成失败').not.toContain('common.loadFailed')
+
+    await Promise.all([first, second])
+  })
+
+  it('⑦ 旧代次失败后到：不得把已经成功渲染的新用户打成失败态', async () => {
+    const deferred: Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }> = []
+    hoisted.getUser.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          deferred.push({ resolve, reject })
+        })
+    )
+
+    const wrapper = mountDrawer()
+    const vm = wrapper.vm as unknown as { open: (id: number) => Promise<void> }
+    const first = vm.open(1)
+    const second = vm.open(2)
+
+    deferred[1].resolve(userPayload('winner'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('winner')
+
+    deferred[0].reject(new Error('late network error'))
+    await flushPromises()
+
+    expect(wrapper.text(), '旧代次的失败不该影响屏上已成功的新数据').toContain('winner')
+    expect(wrapper.findAll('.alert-stub')).toHaveLength(0)
+
+    await Promise.all([first, second])
   })
 })

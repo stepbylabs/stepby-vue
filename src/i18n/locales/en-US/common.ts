@@ -157,6 +157,9 @@ export default {
     retryHint: '{message}, click here to retry',
     // Generic load/refresh failure messages (for catch blocks to feedback users)
     loadFailed: 'Failed to load data, please refresh and retry',
+    // b346: invalid deep-link param (missing / non-positive / truncated old bookmark).
+    // Kept separate from loadFailed: retrying this branch cannot succeed, so only "back" is offered.
+    invalidParam: 'The link is invalid or has expired. Please go back to the list and open it again.',
     // Retry button on the list empty state's "load failed" branch
     retry: 'Retry',
     // Explicit annotation when refresh failed but the screen still shows the last successful load

@@ -1,5 +1,16 @@
 <template>
-  <div class="app-container">
+  <!-- b346：深链参数非法（缺参/非正数/旧书签被截断）时不给"空白表单"，也不给必然失败的重试。
+       改造前这里什么都不做：表格空着、`form.userId` 是 undefined，"提交授权"仍可点，
+       点下去发出的是 `{userId: undefined, roleIds: ''}` —— 用户得到一条与角色无关的报错，
+       而空表还在暗示"这个用户没有角色"。 -->
+  <div v-if="invalidParam" class="app-container">
+    <el-result icon="error" :title="t('common.invalidParam')">
+      <template #extra>
+        <el-button type="primary" @click="close()">{{ t('common.back') }}</el-button>
+      </template>
+    </el-result>
+  </div>
+  <div v-else class="app-container">
     <h4 class="form-header h4">{{ t('userView.basicInfo') }}</h4>
     <el-form :model="form" label-width="80px">
       <el-row>
@@ -60,7 +71,8 @@
 
     <el-form label-width="100px">
       <div class="text-center -ml-[120px] mt-[30px]">
-        <el-button type="primary" :loading="submitLoading" @click="submitForm()">
+        <!-- b346：加载失败/深链非法时 `form.userId` 为空，提交必然发出无意义请求 ⇒ 禁用 -->
+        <el-button type="primary" :loading="submitLoading" :disabled="!form.userId || loadError" @click="submitForm()">
           {{ t('userAuthRole.submit') }}
         </el-button>
         <el-button @click="close()">{{ t('userAuthRole.back') }}</el-button>
@@ -85,6 +97,8 @@ const loading = ref<boolean>(true)
 const submitLoading = ref<boolean>(false)
 // 列表加载失败标记：失败置真（空态显示"加载失败 + 重试"），成功置假
 const loadError = ref<boolean>(false)
+/** b346：深链参数非法（缺参/非正数/旧书签截断）——与"加载失败"分开：这个分支重试必然失败 */
+const invalidParam = ref<boolean>(false)
 const total = ref<number>(0)
 const pageNum = ref<number>(1)
 const pageSize = ref<number>(10)
@@ -136,7 +150,10 @@ function close() {
 
 /** 提交按钮（在途期重复点击直接丢弃，不重复发请求） */
 function submitForm() {
-  if (submitLoading.value) return
+  // b346：`form.userId` 只有加载成功才有值。改造前这里用 `userId!` 的非空断言骗过 TS，
+  // 加载失败 / 深链非法时点"提交"会发出 `{userId: undefined, roleIds: ''}`——
+  // 前端的类型断言不能当运行时判据用。
+  if (submitLoading.value || !form.value.userId) return
   const userId = form.value.userId
   const rIds = roleIds.value.join(',')
   submitLoading.value = true
@@ -157,13 +174,15 @@ function submitForm() {
 function loadAuthRole() {
   const userId = toPositiveInt(route.params.userId)
   if (!userId) {
-    // 深链参数非法（缺失/畸形/越界）：不发注定 400 的请求，也不留永久骨架
+    // 深链参数非法（缺失/畸形/越界）：不发注定 400 的请求，给"明确的死路"而不是空白表单
     loading.value = false
     loadError.value = false
+    invalidParam.value = true
     roles.value = []
     total.value = 0
     return
   }
+  invalidParam.value = false
   loading.value = true
   loadError.value = false
   getAuthRole(userId)

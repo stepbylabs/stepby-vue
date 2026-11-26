@@ -1,7 +1,17 @@
 <template>
+  // b346：非法 tableId（缺参 / 非数字 / 旧书签被截断）此前"什么都不做"——页面停在 //
+  基本信息与字段列表全空的**可编辑**表单，既没有失败提示也没有重试入口，用户还会 //
+  在这个空表单上点"保存"。这里与"读失败"分开：参数非法重试必然还失败，只给"返回"。
+  <el-card v-if="invalidParam">
+    <el-result icon="error" :title="t('common.invalidParam')">
+      <template #extra>
+        <el-button type="primary" @click="close()">{{ t('common.back') }}</el-button>
+      </template>
+    </el-result>
+  </el-card>
   <!-- b324：加载失败态阻断（b105 口径——失败后页面呈现"可编辑的空表单"是假象，
        用户在空表单上编辑并提交会把垃圾数据写库）。失败分支可访问（重试 + 返回）。 -->
-  <el-card v-if="loadFailed">
+  <el-card v-else-if="loadFailed">
     <el-result icon="error" :title="t('common.failed')">
       <template #extra>
         <el-button type="primary" @click="loadDetail()">{{ t('common.retry') }}</el-button>
@@ -189,6 +199,8 @@ const activeName = ref<TabPaneName>('columnInfo')
 const submitLoading = ref(false)
 // b324（b105 口径）：详情加载失败不再停留在"可编辑的空表单"——失败分支整卡替换
 const loadFailed = ref(false)
+// b346：深链 tableId 非法（缺参/非数字/旧书签截断）——与"读失败"分开：重试必然还失败，只给返回
+const invalidParam = ref(false)
 // H3: 使用 window.innerHeight（视口高度）而非 document.documentElement.scrollHeight（文档总高度），
 // 后者在内容超出视口时会随内容增长，导致表格高度异常膨胀
 const calcTableHeight = (): string => window.innerHeight - 245 + 'px'
@@ -294,18 +306,22 @@ useUnsavedChangesGuard(isEditDirty, () => t('common.unsavedConfirm'))
 onMounted(() => {
   // 深链参数必须过闸门：裸 Number() 会把 100 位数字串折成 1.11e+99 并照常出网（b73 轮 16 取证）
   const tableId = toPositiveInt(route.params?.tableId)
-  if (tableId !== 0) {
-    loadDetail()
-    /** 查询字典下拉列表 */
-    getDictOptionselect()
-      .then((response) => {
-        dictOptions.value = response.data ?? []
-      })
-      // M3: 字典选项加载失败不影响主流程，仅记录日志
-      .catch((e) => {
-        if (import.meta.env.DEV) console.error('Failed to load dict options:', e)
-      })
+  if (tableId === 0) {
+    // b346：非法 id 显式进"参数无效"态（此前分支为空 ⇒ 空白可编辑表单 + 可保存）
+    invalidParam.value = true
+    return
   }
+  loadDetail()
+  /** 查询字典下拉列表 */
+  getDictOptionselect()
+    .then((response) => {
+      dictOptions.value = response.data ?? []
+    })
+    // M3: 字典选项是"次要数据"，失败不阻断主流程；错误提示由 request 层 errorHub 统一给出
+    // （b324 去重口径：页面 catch 再弹一条就是双重报错），此处只留 DEV 留痕。
+    .catch((e) => {
+      if (import.meta.env.DEV) console.error('Failed to load dict options:', e)
+    })
 })
 
 /** 加载表详情（onMounted 首次 + 失败态的重试按钮共用；b324） */

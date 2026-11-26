@@ -9,7 +9,7 @@
 // 可证伪：若移除 index.vue 里的 applyA11y 注入，`aria-label` 断言立即变红。
 // 注意：jsdom 下 CodeMirror 偶尔打印 `getClientRects is not a function` 的 stderr（其自身测量逻辑），
 // 与本测试断言无关，不影响通过。
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import MarkdownEditor from './index.vue'
@@ -20,8 +20,16 @@ async function mountEditor() {
     props: { modelValue: '# hello' },
     attachTo: document.body
   })
-  // 等 onMounted → nextTick 的注入完成
-  await new Promise((r) => setTimeout(r, 50))
+  // 等 onMounted → nextTick 的注入完成。
+  // b346：原为固定 `setTimeout(50)`——慢机器/CI 满载时 50ms 不够会让本文件整体假红，
+  // 快机上又是白等。改为轮询"注入结果真的出现"，既有上界也不浪费。
+  await vi.waitFor(
+    () => {
+      const area = (wrapper.element as HTMLElement).querySelector('[role="textbox"]')
+      expect(area, '输入区尚未渲染（onMounted 的 applyA11y 注入未完成）').toBeTruthy()
+    },
+    { timeout: 3000, interval: 20 }
+  )
   return wrapper
 }
 

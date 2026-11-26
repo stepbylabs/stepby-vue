@@ -7,11 +7,13 @@
  * 同一轮还查出两个同族状态缺陷：加载失败被 `catch(() => {})` 吞成"该用户没有角色"，
  * 以及深链参数非法时 `loading` 初值 true 永不落地（页面停在永久骨架）。
  *
- * 本文件钉四件事：
+ * 本文件钉五件事：
  * 1. 提交在途：只发一次请求、按钮 loading 为真、结束后复位；
  * 2. 提交失败：不弹成功、不关页、按钮复位（可重试）；
  * 3. 加载失败：`loadError` 置真且旧行清空（与"没有角色"分形），重试成功后恢复；
- * 4. 参数非法：不发请求、不停在骨架。
+ * 4. 参数非法：不发请求、不停在骨架；
+ * 5. b346：参数非法时给"参数无效"死路（不是空白表单，也不给必然失败的重试）；
+ *    加载失败时提交按钮禁用、且直接调用 `submitForm()` 也不发请求；成功路径按钮可用。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
@@ -56,9 +58,14 @@ const stubs = {
   'el-col': { template: '<div><slot /></div>' },
   'el-input': { props: ['modelValue'], template: '<input />' },
   'el-button': {
-    props: ['loading', 'type'],
+    props: ['loading', 'type', 'disabled'],
     emits: ['click'],
-    template: '<button class="btn-stub" :data-loading="String(!!loading)" @click="$emit(\'click\')"><slot /></button>'
+    template:
+      '<button class="btn-stub" :data-loading="String(!!loading)" :data-disabled="String(!!disabled)" :disabled="!!disabled" @click="$emit(\'click\')"><slot /></button>'
+  },
+  'el-result': {
+    props: ['title', 'icon'],
+    template: '<div class="result-stub" :data-title="title"><slot name="extra" /></div>'
   },
   'el-table': {
     props: ['data'],
@@ -168,5 +175,51 @@ describe('用户授权角色页', () => {
     expect(hoisted.getAuthRole).not.toHaveBeenCalled()
     expect(vm.loading).toBe(false)
     expect(vm.loadError).toBe(false)
+  })
+
+  // ===== b346：非法参数 / 加载失败时"提交"必须不可用 =====
+
+  it('深链参数非法：给"参数无效"死路（不是空白表单），且不给必然失败的重试', async () => {
+    hoisted.routeParams = { userId: 'abc' }
+    const w = mountPage()
+    await flushPromises()
+
+    // 渲染的是"参数无效"结果页：标题走 common.invalidParam，且**没有**重试按钮
+    const result = w.find('.result-stub')
+    expect(result.exists(), '非法参数必须给明确提示，而不是空白表单').toBe(true)
+    expect(result.attributes('data-title')).toBe('common.invalidParam')
+    expect(w.find('.retry-stub').exists(), '重试必然还失败，不得给假入口').toBe(false)
+    // 空白表单/表格整段不渲染 ⇒ 不存在可点的提交按钮
+    expect(w.findAll('.btn-stub').some((b) => b.text().includes('userAuthRole.submit'))).toBe(false)
+  })
+
+  it('加载失败：提交按钮禁用，且强行调用 submitForm 也不发请求', async () => {
+    hoisted.getAuthRole.mockRejectedValueOnce(new Error('net down'))
+    const w = mountPage()
+    await flushPromises()
+    const vm = w.vm as unknown as AuthRoleVm
+
+    expect(vm.loadError).toBe(true)
+    const submitBtn = w.findAll('.btn-stub').find((b) => b.text().includes('userAuthRole.submit'))!
+    expect(submitBtn.attributes('data-disabled'), '加载失败时提交必须禁用').toBe('true')
+
+    // 按钮禁用只是 UI 层，处理函数自己也要挡（绕过 UI 的直接调用同样不得发请求）
+    vm.submitForm()
+    await flushPromises()
+    expect(hoisted.updateAuthRole, '没有 userId 时不得发出授权请求').not.toHaveBeenCalled()
+  })
+
+  it('成功路径：提交按钮可用（防"一律禁用"的假修复）', async () => {
+    const w = mountPage()
+    await flushPromises()
+    const vm = w.vm as unknown as AuthRoleVm
+
+    expect(vm.loadError).toBe(false)
+    const submitBtn = w.findAll('.btn-stub').find((b) => b.text().includes('userAuthRole.submit'))!
+    expect(submitBtn.attributes('data-disabled')).toBe('false')
+
+    vm.submitForm()
+    await flushPromises()
+    expect(hoisted.updateAuthRole).toHaveBeenCalledTimes(1)
   })
 })

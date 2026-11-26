@@ -161,11 +161,19 @@ describe('真实请求链 ⇒ 边界不卸载（打标记与分类的接线）',
       await wrapper.find('.boom').trigger('click')
       // 等到请求真的完成（不用固定 nextTick 次数：axios 的链需要几跳微任务，
       // 次数写少了会在"拒绝还没到边界"时就断言——变异证伪实测过这一空跑形态）
-      for (let i = 0; i < 50 && calls < 1; i++) await new Promise((r) => setTimeout(r, 10))
-      await new Promise((r) => setTimeout(r, 60))
-      expect(calls, '请求必须真的发出（否则断言的是空跑）').toBe(1)
-      expect(wrapper.find('.error-boundary').exists()).toBe(false)
-      expect(wrapper.find('.boom').exists()).toBe(true)
+      await vi.waitFor(() => expect(calls, '请求必须真的发出（否则断言的是空跑）').toBe(1), {
+        timeout: 3000,
+        interval: 10
+      })
+      // b346：原为固定 `setTimeout(60)` 等边界处理收尾——满负载 CI 上会假红、快机上白等。
+      // 改为轮询"终态真的成立"（页面保留、错误 UI 不出现），比等人的固定时长更贴近判据本身。
+      await vi.waitFor(
+        () => {
+          expect(wrapper.find('.error-boundary').exists(), '请求层拒绝不得卸载页面').toBe(false)
+          expect(wrapper.find('.boom').exists(), '子组件必须还在').toBe(true)
+        },
+        { timeout: 3000, interval: 10 }
+      )
       expect(errorReporter.report).not.toHaveBeenCalled()
     } finally {
       service.defaults.adapter = prev

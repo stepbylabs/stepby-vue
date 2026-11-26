@@ -37,8 +37,6 @@
     "@element-plus/icons-vue": "2.3.2",
     "@formkit/auto-animate": "^0.10.0",
     "@guolao/vue-monaco-editor": "^1.6.0",
-    "@types/dompurify": "^3.2.0",
-    "@types/prismjs": "^1.26.6",
     "@vueup/vue-quill": "1.5.5",
     "@vueuse/core": "14.3.0",
     "@vueuse/motion": "^3.0.3",
@@ -76,6 +74,7 @@
     "@tailwindcss/vite": "^4.3.3",
     "@types/crypto-js": "^4.2.2",
     "@types/node": "^26.2.0",
+    "@types/prismjs": "^1.26.6",
     "@vitejs/plugin-vue": "6.0.8",
     "@vitest/coverage-v8": "4.1.10",
     "@vitest/ui": "^4.1.10",
@@ -104,9 +103,6 @@
     "vitest": "^4.1.10",
     "vue-tsc": "3.3.7",
     "workbox-window": "7.4.1"
-  },
-  "resolutions": {
-    "quill": "2.0.2"
   },
   "lint-staged": {
     "*.{ts,tsx,vue,js,mjs,cjs}": [

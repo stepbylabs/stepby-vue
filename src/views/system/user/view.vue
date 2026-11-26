@@ -145,6 +145,7 @@
 
 <script setup lang="ts">
 import { getUser } from '@/api/system/user'
+import { createLatestGuard } from '@/composables/latestRequest'
 import type { SysUser } from '@/types/api/system/user'
 import type { SysRole } from '@/types/api/system/role'
 import type { SysPost } from '@/types/api/system/post'
@@ -160,6 +161,18 @@ const roleOptions = ref<SysRole[]>([])
 const loadError = ref<boolean>(false)
 /** 当前抽屉问的是谁 —— 重试必须重问同一个人，不能靠闭包里的旧参数 */
 const currentUserId = ref<number>(0)
+
+/**
+ * 取数代次票据（b346）：两次 `open()` 交错时，先发的请求后到会覆盖后发的结果。
+ *
+ * 这是 b185 在 `useCrudTable` 里为组合子页立过案的同一形状（"旧详情响应后到会写错对象"），
+ * 本页是手写详情，没走组合子 ⇒ 漏网。触发面窄（抽屉打开后遮罩挡住列表点击），但
+ * `open()` 本身是 `defineExpose` 的公开入口，任何宿主都能连着调；一旦命中，用户会对着
+ * A 的手机号/部门/角色以为是 B 的，属于"看错人"级别的误导。
+ *
+ * 竞态原语只用 `createLatestGuard`（b119 形状锁禁手写递增序号）。
+ */
+const detailGuard = createLatestGuard()
 
 /** 有数据才渲染明细体：`userName` 是主键列、成功响应必然带 */
 const hasData = computed<boolean>(() => !!info.userName)
@@ -215,10 +228,14 @@ const open = async (userId: number): Promise<void> => {
  * 抽屉连同父页面一起卸载（b103/b110）。失败提示走屏上的告警 + 重试，不另弹一条 toast。
  */
 const load = async (): Promise<void> => {
+  const ticket = detailGuard.begin()
   resetSnapshot()
   loading.value = true
   try {
     const res = await getUser(currentUserId.value)
+    // 旧代次的响应一律丢弃：既不能写数据，也不能改 loading / loadError 的终态
+    // （新代次还在飞，旧代次把 loading 置 false 会让屏上先闪一下"读完了"）。
+    if (!detailGuard.isCurrent(ticket)) return
     if (!res.data) {
       loadError.value = true
       return
@@ -229,10 +246,11 @@ const load = async (): Promise<void> => {
     info.postIds = res.postIds || []
     info.roleIds = res.roleIds || []
   } catch (error) {
+    if (!detailGuard.isCurrent(ticket)) return
     loadError.value = true
     if (import.meta.env.DEV) console.error('[userView] 详情读取失败:', error)
   } finally {
-    loading.value = false
+    if (detailGuard.isCurrent(ticket)) loading.value = false
   }
 }
 
