@@ -27,6 +27,10 @@
  * 凡失败源走 request（API 调用）的 catch，一律不得再弹任何错误提示。新增例外须
  * 写清失败源为何不在拦截器面内。注意：`TenantDomainPanel.vue` 的 clipboard
  * 失败用 if/else 分支而非 catch，本就不在判据面内，不进白名单。
+ *
+ * b345 补强：白名单原本是"按文件整片豁免"，同一文件里再新增一条 catch 错误提示
+ * 仍会被放过（分片页新增一个 request 失败 catch 即假绿）。现在每条登记带
+ * `expected` 命中数，实测数必须**恰好**等于它——多一条即红（b343 计数绑定纪律）。
  */
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -37,16 +41,39 @@ import { collectByExt, blankHtmlComments, maskVueForScan, EXCLUDED_DIRS } from '
 const VUE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SRC = resolve(VUE_ROOT, 'src')
 
-/** 本地/裸通道失败（无 request 拦截器兜底）才允许 catch 内自弹一次；逐条带理由。 */
-const LOCAL_ONLY_ALLOW: Record<string, string> = {
-  'views/tool/gen/editTable.vue': '本地表单校验 / clone 异常，无网络请求，不弹则用户看不到失败',
-  'components/CommandPalette/index.vue': '本地 command.action() 同步异常，无 request',
-  'components/FileUpload/index.vue': '分片链按 b138 走裸 axios（无 errorHub 拦截器），彻底失败必须自报',
-  'views/system/file/index.vue': '仅 chunked 分支走裸 axios；单请求失败由拦截器统一报',
-  'views/monitor/operlog/index.vue': 'PDF 导出走浏览器本地打印，无 request'
+/**
+ * 本地/裸通道失败（无 request 拦截器兜底）才允许 catch 内自弹一次；
+ * 逐条带理由 + **恰好允许的命中数**，多一条即判红。
+ */
+const LOCAL_ONLY_ALLOW: Record<string, { reason: string; expected: number }> = {
+  'views/tool/gen/editTable.vue': {
+    reason: '本地表单校验 / clone 异常，无网络请求，不弹则用户看不到失败',
+    expected: 1
+  },
+  'components/CommandPalette/index.vue': {
+    reason: '本地 command.action() 同步异常，无 request',
+    expected: 1
+  },
+  'components/FileUpload/index.vue': {
+    reason: '分片链按 b138 走裸 axios（无 errorHub 拦截器），彻底失败必须自报',
+    expected: 1
+  },
+  'views/system/file/index.vue': {
+    reason: '仅 chunked 分支走裸 axios；单请求失败由拦截器统一报',
+    expected: 1
+  },
+  'views/monitor/operlog/index.vue': {
+    reason: 'PDF 导出走浏览器本地打印，无 request',
+    expected: 1
+  }
 }
 
 const GENERIC_FAIL = /(?:msgError|message\.error)\s*\(/
+
+/** 数**调用次数**而不是命中块数：同一 catch 里两条提示必须算 2（b345 自检实证）。 */
+function countErrorCalls(bodies: string[]): number {
+  return bodies.reduce((sum, body) => sum + (body.match(/(?:msgError|message\.error)\s*\(/g)?.length ?? 0), 0)
+}
 
 /**
  * b335 自检：本守卫初稿手写 `text.match(/<script…<\/script>/)` 只取第一块，
@@ -108,13 +135,18 @@ describe('全仓 catch 不重复弹通用失败 toast（b335）', () => {
     expect(violations).toEqual([])
   })
 
-  it('白名单必须逐条命中（语料迁走即红，防止例外成后门）', () => {
-    const hit: Record<string, number> = {}
-    for (const rel of Object.keys(LOCAL_ONLY_ALLOW)) {
+  it('白名单必须恰好命中登记次数（少了是腐化，多了是假绿）', () => {
+    for (const [rel, entry] of Object.entries(LOCAL_ONLY_ALLOW)) {
       const script = scriptRegion(readFileSync(resolve(SRC, rel), 'utf8'))
-      hit[rel] = catchBodies(script).filter((b) => GENERIC_FAIL.test(b)).length
-      expect(hit[rel], `${rel} 的本地失败弹窗已移除，复核后从白名单删除`).toBeGreaterThan(0)
+      const hit = countErrorCalls(catchBodies(script))
+      expect(hit, `${rel}：${entry.reason}；调用次数必须与登记值相等`).toBe(entry.expected)
     }
+  })
+
+  it('可证伪：一个 catch 内两条提示必须被数成 2（整片豁免挡不住的第二条）', () => {
+    // 旧判据只判"文件在白名单里"，这里钉住计数本身能区分 1 与 2。
+    const synthetic = "catch { modal.msgError(t('local.only')); modal.msgError(t('api.alreadyToasted')); }"
+    expect(countErrorCalls(catchBodies(synthetic))).toBe(2)
   })
 
   it('可证伪：非 common.failed 键的重复弹窗也必须被判红（b344 收紧）', () => {

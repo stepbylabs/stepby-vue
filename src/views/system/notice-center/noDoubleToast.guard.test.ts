@@ -64,4 +64,19 @@ describe('notice-center 不重复弹通用失败 toast（b331）', () => {
     const bad = catchBodies(synth).filter((b) => b.includes("msgError(t('common.failed'))"))
     expect(bad.length).toBe(1)
   })
+
+  it('b345：标记已读失败时详情对话框不得关闭', () => {
+    const start = script.indexOf('async function handleDialogMarkRead')
+    expect(start, '对话框处理器必须存在').toBeGreaterThan(-1)
+    const body = script.slice(start, script.indexOf('\n}', start) + 2)
+    expect(body, '必须按 handleMarkRead 的返回值决定是否关窗').toContain('if (ok) detailVisible.value = false')
+    expect(body, '失败也必须 await 完再判断，不能无条件关窗').not.toMatch(
+      /await handleMarkRead\(row\)\s*\n\s*detailVisible\.value = false/
+    )
+    // 上游必须真的把失败折成 false（否则本判据可被恒 true 洗绿）
+    const markStart = script.indexOf('async function handleMarkRead')
+    const markBody = script.slice(markStart, start)
+    expect(markBody).toContain('return false')
+    expect(markBody).toContain('return true')
+  })
 })

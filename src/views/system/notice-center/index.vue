@@ -397,8 +397,8 @@ function clearSelectionAfterRead(): void {
 }
 
 // 标记单条已读
-async function handleMarkRead(row: SysNotice) {
-  if (!row.noticeId) return
+async function handleMarkRead(row: SysNotice): Promise<boolean> {
+  if (!row.noticeId) return false
   try {
     // P1 修复: 通过 store 标记已读（自动更新 readIds + unreadCount + topNotices）
     await noticeStore.markRead(row.noticeId)
@@ -408,17 +408,22 @@ async function handleMarkRead(row: SysNotice) {
       noticeList.value[idx] = { ...noticeList.value[idx], isRead: true }
     }
     modal.msgSuccess(t('common.success'))
+    return true
   } catch (e) {
     // b331：markRead 走 request 层，失败已由 errorHub 统一弹窗（带后端理由/traceId）；
     // 此处再弹一条笼统「操作失败」= 同一次失败两条提示（b325 双 toast 纪律）。
     if (import.meta.env.DEV) console.error('[noticeCenter] markRead 失败', e)
+    return false
   }
 }
 
-// 对话框内标记已读后关闭对话框
+// 对话框内标记已读：只有真正成功才关窗。
+// b345：此前无条件 `await handleMarkRead(row); detailVisible=false`，而 handleMarkRead
+// 的 catch 吞掉失败 ⇒ API 失败（errorHub 已弹）时对话框照样消失，用户看不到仍为未读
+// 的那一行，误以为已处理完，怀疑弹窗/列表状态不一致。
 async function handleDialogMarkRead(row: SysNotice) {
-  await handleMarkRead(row)
-  detailVisible.value = false
+  const ok = await handleMarkRead(row)
+  if (ok) detailVisible.value = false
 }
 
 // 批量标记已读
