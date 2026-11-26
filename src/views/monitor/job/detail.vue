@@ -231,7 +231,7 @@
               <el-col :span="12">
                 <div class="detail-item">
                   <span class="detail-label w-20">{{ t('common.column.updateTime') }}</span>
-                  <span class="detail-value">{{ jobForm.updateTime || '-' }}</span>
+                  <span class="detail-value">{{ parseTime(jobForm.updateTime) || '-' }}</span>
                 </div>
               </el-col>
             </el-row>

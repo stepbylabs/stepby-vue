@@ -13,7 +13,7 @@
               {{ userStore.name }}
             </div>
             <div class="summary-sub text-xs text-text-placeholder mt-1 whitespace-nowrap overflow-hidden text-ellipsis">
-              {{ t('myLogin.currentSession') }}: {{ currentSession?.loginTime || '-' }}
+              {{ t('myLogin.currentSession') }}: {{ parseTime(currentSession?.loginTime) || '-' }}
             </div>
           </div>
         </el-card>

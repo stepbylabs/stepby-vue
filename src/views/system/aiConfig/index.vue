@@ -158,19 +158,24 @@ async function load() {
   }
 }
 
+/** 保存与"测试连接"共用同一份载荷（b341）：两处各拼一遍字段，迟早漂成"保存的是 A、测的是 B"。 */
+function buildPayload() {
+  return {
+    enabled: form.value.enabled,
+    provider: form.value.provider,
+    baseUrl: form.value.baseUrl.trim(),
+    // 留空 = 保留原值（不覆盖已存密文）；测试连接同样按"空 = 沿用已存凭据"叠加
+    apiKey: apiKeyInput.value.trim(),
+    model: form.value.model.trim(),
+    allowedTables: form.value.allowedTables
+  }
+}
+
 async function onSave() {
   if (!loaded.value) return
   saving.value = true
   try {
-    await updateAiConfig({
-      enabled: form.value.enabled,
-      provider: form.value.provider,
-      baseUrl: form.value.baseUrl.trim(),
-      // 留空 = 保留原值（不覆盖已存密文）
-      apiKey: apiKeyInput.value.trim(),
-      model: form.value.model.trim(),
-      allowedTables: form.value.allowedTables
-    })
+    await updateAiConfig(buildPayload())
     ElMessage.success(t('common.saveSuccess'))
     await load()
     apiKeyInput.value = ''
@@ -184,7 +189,8 @@ async function onSave() {
 async function onTest() {
   testing.value = true
   try {
-    const res = await testAiConfig()
+    // b341：测的是**屏上这份配置**（未保存的改动一并生效），不是库里的旧值
+    const res = await testAiConfig(buildPayload())
     ElMessage.success(res.msg || t('aiConfig.tip.testOk'))
   } catch {
     // 拦截器已弹错误摘要

@@ -658,9 +658,12 @@ async function onConfigValueCommit(
         invalidateConfigCache()
         refreshCache().catch(() => {})
         modal.msgSuccess(t('config.inlineEdit.saveSuccess'))
-      } catch {
+      } catch (e) {
+        // b341：失败只回滚 + DEV 日志。请求层（网络/5xx/业务码）已由 errorHub 统一弹错，
+        // 这里再弹一句"保存失败"就是同一次失败两个 toast（b324 判据：页面 catch 不再重复报错）。
+        // 回滚本身是可见反馈——单元格退回旧值，用户不会误以为已生效。
         patch(prev)
-        modal.msgError(t('config.inlineEdit.saveFailed'))
+        if (import.meta.env.DEV) console.error('[config] inline edit failed:', e)
       }
     }
   )

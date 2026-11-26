@@ -93,7 +93,6 @@
       </template>
     </el-table-column>
   </el-table>
-  <el-empty v-if="!loading && rows.length === 0" :description="t('tenantDomain.empty')" />
 
   <!-- 新增域名绑定 -->
   <el-dialog

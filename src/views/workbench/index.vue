@@ -275,7 +275,7 @@
                   {{ notice.noticeTitle }}
                 </span>
                 <span class="notice-time shrink-0 text-[12px] text-text-placeholder">
-                  {{ notice.createTime?.substring(5, 10) || '' }}
+                  {{ parseTime(notice.createTime, '{m}-{d}') || '' }}
                 </span>
               </div>
             </div>

@@ -236,7 +236,7 @@
         </el-descriptions-item>
         <el-descriptions-item :label="t('webHook.log.column.costMs')">{{ currentLog?.costMs }}</el-descriptions-item>
         <el-descriptions-item :label="t('webHook.log.column.createTime')" :span="2">
-          {{ currentLog?.createTime || '-' }}
+          {{ parseTime(currentLog?.createTime) || '-' }}
         </el-descriptions-item>
         <el-descriptions-item :label="t('webHook.log.detail.payload')" :span="2">
           <pre

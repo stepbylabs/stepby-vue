@@ -170,3 +170,30 @@ describe('aiConfig 页面加载失败态', () => {
     expect(wrapper.find('.form-stub').attributes('data-disabled')).toBe('true')
   })
 })
+
+describe('测试连接以屏上这份配置为准（b341）', () => {
+  it('点击测试：载荷是完整表单（与保存同一份），apiKey 空 = 保留原凭据', async () => {
+    hoisted.getAiConfig.mockResolvedValue({ data: okVo() })
+    hoisted.testAiConfig.mockResolvedValue({ msg: '连通正常' })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const testBtn = wrapper.findAll('.btn-stub').find((b) => b.text().includes('aiConfig.btn.test'))!
+    await testBtn.trigger('click')
+    await flushPromises()
+
+    // 关键判据：改造前是 `testAiConfig()`（无参）⇒ 测的是库里旧值；
+    // 现在必须把屏上这份 payload 发过去，字段集合与 onSave 同源（buildPayload）。
+    expect(hoisted.testAiConfig).toHaveBeenCalledTimes(1)
+    expect(hoisted.testAiConfig).toHaveBeenCalledWith({
+      enabled: true,
+      provider: 'openai',
+      baseUrl: 'https://llm.example/v1',
+      apiKey: '',
+      model: 'gpt-test',
+      allowedTables: ['sys_user']
+    })
+    expect(hoisted.success).toHaveBeenCalled()
+  })
+})

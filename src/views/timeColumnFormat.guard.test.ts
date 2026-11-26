@@ -131,3 +131,80 @@ describe('时间列按本地时区渲染守卫（b339）', () => {
     expect(auditColumn('<el-table-column prop="name" />', 0)).toBeNull()
   })
 })
+
+// ---------------------------------------------------------------- b341：模板内联插值盲区
+//
+// b339 只扫 `<el-table-column prop="…">`，于是三处"表格之外的插值"漏网并被真机抓到：
+//   - `system/flow/index.vue`  `{{ row.dueAt || '-' }}`（表格列体里的 span，但不是 prop 列）
+//   - `monitor/job/detail.vue`  `{{ jobForm.updateTime || '-' }}`（详情栏）
+//   - `workbench/index.vue`     `{{ notice.createTime?.substring(5, 10) }}`
+//     （截断只去格式、不做时区转换：UTC 00:00–08:00 的记录会显示成前一天）
+// 这三处说明采集面必须伸到"任何模板插值"，否则同一判据在两处各有一套严格度。
+
+/** 取组件模板区（首个 `<template>` 到最后一个 `</template>`；script 里的模板串不在内）。 */
+export function templateRegion(code: string): string {
+  const start = code.search(/<template[^>]*>/)
+  if (start < 0) return ''
+  const end = code.lastIndexOf('</template>')
+  return end > start ? code.slice(start, end) : ''
+}
+
+/**
+ * 判一段 `{{ }}` 插值是否裸渲染时间字段。返回 null = 合规。
+ *
+ * 采集口径刻意收敛成"整体就是这个时间字段"的形状：
+ * - `x.createTime` / `x?.dueAt` / `(row as T).dueAt` → 命中
+ * - `x.createTime?.substring(5, 10)` 之类**只截断不转时区** → 命中（正是 b341 抓到的形状）
+ * - `x.createTime || '-'` / `?? ''` → 命中（兜底不改裸渲染事实）
+ * - `new Date(x.dueAt).getTime() < Date.now()`、`f(x.createTime)` → 不命中（非显示路径，
+ *   是否格式化由调用方/比较逻辑负责）
+ */
+export function auditInterpolation(expr: string): string | null {
+  const e = expr.trim()
+  if (!e) return null
+  if (/parseTime\s*\(|formatDateTime\s*\(/.test(e)) return null
+  const head = e.split(/\|\||\?\?/)[0].trim()
+  const m = /\.([A-Za-z0-9_]+)\s*(?:\?\.\s*(?:substring|slice|replace|split)\s*\([^)]*\))?$/.exec(head)
+  if (!m) return null
+  if (!TIME_PROPS.has(m[1])) return null
+  return `{{ ${e} }} 直接渲染 UTC 裸串（应走 parseTime）`
+}
+
+function auditInterpolationsIn(rel: string, code: string): string[] {
+  const tpl = templateRegion(code)
+  if (!tpl) return []
+  const base = code.indexOf(tpl)
+  const out: string[] = []
+  const re = /\{\{([\s\S]*?)\}\}/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(tpl))) {
+    const bad = auditInterpolation(m[1])
+    if (bad) out.push(`${rel}:${code.slice(0, base + m.index).split('\n').length} ${bad}`)
+  }
+  return out
+}
+
+describe('模板内联插值的时间渲染守卫（b341）', () => {
+  it('全仓模板插值不得裸渲染时间字段', () => {
+    const files = [...collectVue(path.join(SRC, 'views')), ...collectVue(path.join(SRC, 'components'))]
+    const bad: string[] = []
+    for (const f of files) {
+      const rel = path.relative(SRC, f).replace(/\\/g, '/')
+      bad.push(...auditInterpolationsIn(rel, fs.readFileSync(f, 'utf8')))
+    }
+    expect(bad, `以下插值直接渲染 UTC 裸串（或只截断不转时区）：\n${bad.join('\n')}`).toEqual([])
+  })
+
+  it('判据双向自证：裸渲染/截断判红、parseTime 与比较路径放行', () => {
+    expect(auditInterpolation("row.dueAt || '-'")).not.toBeNull()
+    expect(auditInterpolation('jobForm.updateTime')).not.toBeNull()
+    expect(auditInterpolation('notice.createTime?.substring(5, 10)')).not.toBeNull()
+    expect(auditInterpolation("parseTime(row.dueAt) || '-'")).toBeNull()
+    expect(auditInterpolation("parseTime(notice.createTime, '{m}-{d}')")).toBeNull()
+    expect(auditInterpolation('new Date(row.dueAt).getTime() < Date.now()')).toBeNull()
+    expect(auditInterpolation('row.status')).toBeNull()
+    // 脚本区的模板串不该被当成插值采集面
+    const code = `<template><div>{{ ok }}</div></template>\n<script setup lang="ts">\nconst s = '{{ row.createTime }}'\n</script>`
+    expect(auditInterpolationsIn('x.vue', code)).toEqual([])
+  })
+})

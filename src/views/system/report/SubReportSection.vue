@@ -189,7 +189,7 @@
         />
       </el-form-item>
       <el-form-item :label="t('report.sub.form.lastRunTime')" v-if="subForm.subId">
-        <span class="text-text-secondary">{{ subForm.lastRunTime || '-' }}</span>
+        <span class="text-text-secondary">{{ parseTime(subForm.lastRunTime) || '-' }}</span>
       </el-form-item>
     </el-form>
     <template #footer>

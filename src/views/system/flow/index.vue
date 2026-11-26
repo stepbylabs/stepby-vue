@@ -42,7 +42,7 @@
           </el-table-column>
           <el-table-column :label="t('flow.colDue')" width="170">
             <template #default="{ row }">
-              <span :class="{ 'flow-overdue': isOverdue(row as SysFlowTask) }">{{ row.dueAt || '-' }}</span>
+              <span :class="{ 'flow-overdue': isOverdue(row as SysFlowTask) }">{{ parseTime(row.dueAt) || '-' }}</span>
             </template>
           </el-table-column>
           <el-table-column :label="t('common.column.operation')" width="400" :fixed="opFixed">
