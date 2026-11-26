@@ -1,6 +1,6 @@
 <template>
   <div class="theme-editor">
-    <el-form label-width="100px" size="small">
+    <el-form label-width="100px)" size="small">
       <el-form-item :label="t('themeEditor.themeColor')">
         <div class="theme-colors flex gap-2 flex-wrap" role="group" :aria-label="t('themeEditor.themeColor')">
           <!-- 预置色是一个单选集合：色点本身没有文字内容，可访问名必须显式给（否则读屏只念"按钮"），

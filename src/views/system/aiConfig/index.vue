@@ -35,7 +35,7 @@
         </template>
       </el-alert>
 
-      <el-form label-width="180px" class="max-w-[720px]" :disabled="!loaded">
+      <el-form label-width="180px)" class="max-w-[720px]" :disabled="!loaded">
         <el-form-item :label="t('aiConfig.field.enabled')">
           <el-switch :model-value="form.enabled" @update:model-value="setEnabled" />
         </el-form-item>

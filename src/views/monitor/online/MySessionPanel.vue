@@ -125,7 +125,7 @@
         <el-table-column prop="os" :label="t('mySession.colOs')" min-width="160" show-overflow-tooltip />
         <el-table-column :label="t('mySession.colLoginTime')" width="170">
           <template #default="{ row }">
-            {{ formatTime(row.loginTime) }}
+            {{ parseTime(row.loginTime) }}
           </template>
         </el-table-column>
         <template #empty>
@@ -258,14 +258,6 @@ const filteredSessions = computed(() => {
   }
   return list
 })
-
-// 格式化时间
-function formatTime(timestamp: number): string {
-  if (!timestamp) return '-'
-  const date = new Date(timestamp)
-  const pad = (n: number) => n.toString().padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-}
 
 // 获取会话列表
 // 请求守卫（b119 单一实现）：silentRefresh 与手动刷新并发时，旧请求结果不覆盖新请求结果

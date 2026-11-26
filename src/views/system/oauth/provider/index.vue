@@ -192,7 +192,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="120px">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="120px)">
         <el-row :gutter="20">
           <el-col :span="12">
             <el-form-item :label="t('oauth.providerName')" prop="providerName">

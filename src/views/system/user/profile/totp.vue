@@ -43,7 +43,7 @@
 
       <!-- 关闭 TOTP 表单 -->
       <div v-else-if="status.enabled && showDisable" key="disabling" class="disable-form">
-        <el-form ref="disableRef" :model="disableForm" :rules="disableRules" label-width="120px">
+        <el-form ref="disableRef" :model="disableForm" :rules="disableRules" label-width="120px)">
           <el-form-item :label="t('register.password')" prop="password">
             <el-input
               v-model="disableForm.password"
@@ -130,7 +130,7 @@
 
           <!-- Step 3: 验证启用 -->
           <div v-else key="step3" class="verify-section">
-            <el-form ref="verifyRef" :model="verifyForm" :rules="verifyRules" label-width="120px">
+            <el-form ref="verifyRef" :model="verifyForm" :rules="verifyRules" label-width="120px)">
               <el-form-item :label="t('login.code')" prop="code">
                 <el-input
                   v-model="verifyForm.code"

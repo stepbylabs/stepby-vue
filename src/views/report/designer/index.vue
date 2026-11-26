@@ -135,7 +135,7 @@
     <el-empty v-if="charts.length === 0" :description="t('rp.canvasEmpty')" />
 
     <!-- 属性面板（选中卡片） -->
-    <el-drawer v-model="propOpen" :title="t('rp.chartProps')" size="360px">
+    <el-drawer v-model="propOpen" :title="t('rp.chartProps')" size="min(90%, 360px)">
       <el-form v-if="editing" label-width="90px" size="small">
         <el-alert
           v-if="editingColumnsError"

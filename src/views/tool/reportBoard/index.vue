@@ -156,7 +156,12 @@
     </el-card>
 
     <!-- 添加卡片对话框（表单配置，非拖拽——大屏路线 v1） -->
-    <el-dialog v-model="dialogVisible" :title="t('reportBoard.addCard')" :before-close="beforeAddClose" width="480px">
+    <el-dialog
+      v-model="dialogVisible"
+      :title="t('reportBoard.addCard')"
+      :before-close="beforeAddClose"
+      width="min(90%, 480px)"
+    >
       <el-form ref="formRef" :model="form" :rules="formRules" label-width="90px">
         <el-form-item :label="t('reportBoard.cardTitle')" prop="title" required>
           <el-input

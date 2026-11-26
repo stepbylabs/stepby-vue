@@ -99,7 +99,7 @@
     :close-on-click-modal="false"
     v-model="addVisible"
     :title="t('tenantDomain.addTitle')"
-    width="560px"
+    width="min(90%, 560px)"
     append-to-body
     destroy-on-close
     :before-close="beforeAddClose"
@@ -111,7 +111,7 @@
       :closable="false"
       class="mb-2"
     />
-    <el-form ref="addFormRef" :model="addForm" :rules="addRules" label-width="110px" @submit.prevent>
+    <el-form ref="addFormRef" :model="addForm" :rules="addRules" label-width="110px)" @submit.prevent>
       <el-form-item :label="t('tenantDomain.domain')" prop="domain">
         <el-input
           v-model.trim="addForm.domain"
@@ -146,7 +146,7 @@
   </el-dialog>
 
   <!-- DNS TXT 验证结果 -->
-  <el-dialog v-model="verifyVisible" :title="t('tenantDomain.verifyTitle')" width="600px" append-to-body>
+  <el-dialog v-model="verifyVisible" :title="t('tenantDomain.verifyTitle')" width="min(90%, 600px)" append-to-body>
     <el-result
       :icon="verifyResult?.verified ? 'success' : 'warning'"
       :title="verifyResult?.verified ? t('tenantDomain.verifyOk') : t('tenantDomain.verifyFail')"

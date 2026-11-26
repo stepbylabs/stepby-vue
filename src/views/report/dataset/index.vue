@@ -59,11 +59,11 @@
     <el-dialog
       v-model="editOpen"
       :title="form.datasetId ? t('common.edit') : t('common.add')"
-      width="720px"
+      width="min(90%, 720px)"
       :close-on-click-modal="false"
       :before-close="beforeClose"
     >
-      <el-form ref="formRef" :model="form" :rules="formRules" label-width="110px">
+      <el-form ref="formRef" :model="form" :rules="formRules" label-width="110px)">
         <el-form-item :label="t('rp.datasetCode')" prop="datasetCode" required>
           <el-input v-model="form.datasetCode" maxlength="64" :disabled="!!form.datasetId" />
         </el-form-item>
@@ -110,7 +110,7 @@
     </el-dialog>
 
     <!-- 试跑预览 -->
-    <el-dialog v-model="previewOpen" :title="t('rp.previewTitle')" width="860px">
+    <el-dialog v-model="previewOpen" :title="t('rp.previewTitle')" width="min(90%, 860px)">
       <div v-if="previewParams.length > 0" class="mb-3 flex flex-wrap items-center gap-2">
         <span class="text-sm">{{ t('rp.queryParams') }}:</span>
         <el-input

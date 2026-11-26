@@ -1,6 +1,6 @@
 <template>
   <!-- eslint-disable vue/no-mutating-props -->
-  <el-form ref="basicInfoForm" :model="info" :rules="rules" label-width="150px">
+  <el-form ref="basicInfoForm" :model="info" :rules="rules" label-width="150px)">
     <el-row>
       <el-col :span="12">
         <el-form-item :label="t('gen.basicInfo.tableName')" prop="tableName">

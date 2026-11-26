@@ -234,7 +234,7 @@
           {{ t('common.retry') }}
         </el-button>
       </el-alert>
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px)">
         <el-form-item :label="t('alert.form.name')" prop="name">
           <el-input v-model.trim="form.name" :placeholder="t('alert.form.phName')" :maxlength="64" />
         </el-form-item>
@@ -549,11 +549,40 @@ function loadTemplates(): void {
   void searchTemplates('')
 }
 
-/** 渠道 ID → 渠道名（列表展示；下拉未加载时回退显示 ID） */
+/** 渠道 ID → 渠道名（列表展示）。
+ *
+ * b348：展示通道与弹窗表单候选**分离**——此前直接在 `channelList`（弹窗表单用的
+ * 远程候选）里 find：弹窗内远程搜索会把候选收敛成匹配项，关闭弹窗后列表里不在
+ * 收敛集内的渠道全部退化成裸数字 ID（同一列前一秒还是名称）。展示用全集独立加载
+ * （keyword='' 一页；超出服务端单页上限的渠道由 `#id` 回退兜底，不再静默吞名）。
+ */
+const displayChannels = ref<SysMsgChannel[]>([])
+async function loadDisplayChannels(): Promise<void> {
+  try {
+    const res = await listChannel({ pageNum: 1, pageSize: 100, status: '0' })
+    displayChannels.value = res.rows ?? []
+  } catch (e) {
+    // request 层失败已统一 toast；此处只保底不重复弹错（DEV 留痕）
+    if (import.meta.env.DEV) console.error('加载展示用渠道列表失败:', e)
+  }
+}
+// 首屏数据到达即加载；翻页/筛选后若出现映射里没有的渠道 id 再补一次（幂等 GET）
+watch(
+  dataList,
+  (rows) => {
+    if (!rows.length) return
+    const known = new Set(displayChannels.value.map((ch) => ch.channelId))
+    if (rows.some((r) => r.channelId != null && !known.has(r.channelId))) {
+      void loadDisplayChannels()
+    }
+  },
+  { immediate: true }
+)
+
 function channelName(channelId: number | null): string | null {
   if (channelId == null) return null
-  const hit = channelList.value.find((ch: SysMsgChannel) => ch.channelId === channelId)
-  return hit?.channelName ?? String(channelId)
+  const hit = displayChannels.value.find((ch: SysMsgChannel) => ch.channelId === channelId)
+  return hit?.channelName ?? `#${channelId}`
 }
 
 /** 新增按钮操作（弹窗前加载渠道/模板下拉） */

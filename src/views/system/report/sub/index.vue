@@ -173,7 +173,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form ref="subRef" :model="form" :rules="rules" label-width="120px">
+      <el-form ref="subRef" :model="form" :rules="rules" label-width="120px)">
         <el-form-item :label="t('report.sub.form.subName')" prop="subName">
           <el-input
             v-model.trim="form.subName"

@@ -75,7 +75,7 @@
     destroy-on-close
     :before-close="beforeClose"
   >
-    <el-form ref="formRef" :model="form" :rules="formRules" label-width="110px" v-loading="submitting">
+    <el-form ref="formRef" :model="form" :rules="formRules" label-width="110px)" v-loading="submitting">
       <el-form-item :label="t('recordingCommand.name')" prop="name" required>
         <el-input v-model="form.name" maxlength="60" show-word-limit />
       </el-form-item>

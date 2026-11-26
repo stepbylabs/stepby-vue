@@ -165,7 +165,7 @@
         </Transition>
       </el-tab-pane>
     </el-tabs>
-    <el-form label-width="100px">
+    <el-form label-width="100px)">
       <div class="text-center ml-[-100px] mt-2.5">
         <el-button type="primary" :loading="submitLoading" @click="submitForm()">{{ t('common.submit') }}</el-button>
         <el-button @click="close()">{{ t('common.back') }}</el-button>

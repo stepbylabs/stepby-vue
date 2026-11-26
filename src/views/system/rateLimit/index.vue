@@ -176,7 +176,7 @@
       :close-on-click-modal="false"
       :before-close="beforeDialogClose"
     >
-      <el-form ref="rateLimitRef" :model="form" :rules="rules" label-width="100px">
+      <el-form ref="rateLimitRef" :model="form" :rules="rules" label-width="100px)">
         <el-form-item :label="t('rateLimit.form.routePattern')" prop="routePattern">
           <el-input v-model.trim="form.routePattern" :placeholder="t('rateLimit.form.phRoutePattern')" />
         </el-form-item>

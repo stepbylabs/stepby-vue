@@ -315,6 +315,9 @@ const aiBusy = computed(() => loading.value || replaying.value)
 async function replay(row: HistoryItem) {
   if (aiBusy.value) return
   replaying.value = true
+  // b348：进入态清理与 ask() 同口径——replay 成功后旧错误横幅若仍挂着，
+  // 页面会同时说"出错了"和"这是结果"
+  errorMsg.value = ''
   try {
     const resp = (await request({
       url: '/ai/replay',

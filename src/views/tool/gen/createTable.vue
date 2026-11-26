@@ -10,7 +10,7 @@
     :before-close="beforeClose"
     destroy-on-close
   >
-    <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
+    <el-form ref="formRef" :model="form" :rules="rules" label-width="100px)">
       <el-row :gutter="20">
         <el-col :span="8">
           <el-form-item :label="t('gen.createTable.tableName')" prop="tableName">

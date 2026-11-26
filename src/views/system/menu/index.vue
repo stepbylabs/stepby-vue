@@ -151,7 +151,7 @@
       :close-on-click-modal="false"
       :before-close="beforeDialogClose"
     >
-      <el-form ref="menuRef" :model="form" :rules="rules" label-width="100px">
+      <el-form ref="menuRef" :model="form" :rules="rules" label-width="100px)">
         <el-row>
           <el-col :span="24">
             <el-form-item :label="t('menuModule.form.parentMenu')">

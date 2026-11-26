@@ -190,7 +190,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form ref="jobRef" :model="form" :rules="rules" label-width="120px">
+      <el-form ref="jobRef" :model="form" :rules="rules" label-width="120px)">
         <el-row>
           <el-col :span="12">
             <el-form-item :label="t('job.form.jobName')" prop="jobName">

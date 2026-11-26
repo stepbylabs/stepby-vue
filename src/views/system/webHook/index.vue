@@ -250,7 +250,7 @@
       destroy-on-close
       @open="onFormDialogOpen"
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px)">
         <el-form-item :label="t('webHook.form.hookName')" prop="hookName">
           <el-input
             v-model.trim="form.hookName"
@@ -383,7 +383,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form :model="testForm" label-width="110px">
+      <el-form :model="testForm" label-width="110px)">
         <el-form-item :label="t('webHook.column.hookName')">
           <span>{{ currentHook?.hookName }}</span>
         </el-form-item>

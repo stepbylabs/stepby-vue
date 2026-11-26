@@ -78,7 +78,7 @@
       :close-on-click-modal="false"
       :before-close="beforeClose"
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px)">
         <el-form-item :label="t('dataRule.name')" prop="ruleName">
           <el-input v-model="form.ruleName" :maxlength="RULE_NAME_MAX" />
         </el-form-item>

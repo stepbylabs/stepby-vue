@@ -99,7 +99,7 @@
       />
 
       <!-- 版本对比（同 code：历史版本 vs 最新版本） -->
-      <el-drawer v-model="diffOpen" :title="t('flowDef.diffTitle', { code: diffCode })" size="480px">
+      <el-drawer v-model="diffOpen" :title="t('flowDef.diffTitle', { code: diffCode })" size="min(90%, 480px)">
         <div v-loading="diffLoading">
           <!-- 取数失败必须可见且可重试（㉗）：原先失败时抽屉里什么都没有，
                与"这两个版本确实没有差异"逐像素同形 -->
@@ -205,12 +205,13 @@
             {{ n.type }}
           </el-tag>
           <el-input
-            v-model="n.id"
+            :model-value="n.id"
             :placeholder="t('flowDef.nodeId')"
             class="w-32"
             size="small"
             :disabled="n.type === 'start'"
             :aria-label="t('flowDef.nodeId')"
+            @update:model-value="onNodeIdChange(i, $event)"
           />
           <el-input
             v-model="n.name"
@@ -263,7 +264,7 @@
             icon="Delete"
             size="small"
             :aria-label="t('common.delete')"
-            @click="formNodes.splice(i, 1)"
+            @click="removeNode(i)"
           />
         </div>
       </el-card>
@@ -329,7 +330,12 @@
       </el-card>
 
       <!-- 新增边弹窗 -->
-      <el-dialog v-model="addEdgeOpen" :title="t('flowDef.addEdge')" :before-close="beforeAddEdgeClose" width="380px">
+      <el-dialog
+        v-model="addEdgeOpen"
+        :title="t('flowDef.addEdge')"
+        :before-close="beforeAddEdgeClose"
+        width="min(90%, 380px)"
+      >
         <!-- b229：原先 required 只是红星号（无 prop/rules），confirmAddEdge 靠手写 if 校验，
              留空时零反馈、弹窗不关。改为真实 rules + validateForm，字段级红字 + 聚焦定位。 -->
         <el-form ref="addEdgeFormRef" :model="newEdgeForm" :rules="addEdgeRules" label-width="70px">
@@ -356,7 +362,7 @@
       v-model="graphSubmitOpen"
       :title="t('flowDef.submitTest')"
       :before-close="beforeGraphSubmitClose"
-      width="480px"
+      width="min(90%, 480px)"
     >
       <el-form ref="graphSubmitFormRef" :model="graphSubmitForm" :rules="graphSubmitRules" label-width="90px">
         <el-form-item :label="t('flowDef.docTitle')" prop="title" required>
@@ -443,6 +449,31 @@ const detailGuard = createLatestGuard()
 const form = ref<FlowDefUpsertFormLike>({ flowCode: '', flowName: '', graphJson: '' })
 const formNodes = ref<FlowGraphNode[]>([])
 const formEdges = ref<EdgeFormRow[]>([])
+
+/** b348：节点 id 改名联动边端点。v-model 直写时既有边仍持有旧 id——select 无匹配
+ * option 显示裸旧值（无红标无提示），保存才报 edgeFromMissing 且满屏找不到该节点。 */
+function onNodeIdChange(index: number, next: string | number) {
+  const node = formNodes.value[index]
+  if (!node) return
+  const oldId = node.id
+  const nextId = String(next)
+  node.id = nextId
+  if (!nextId || nextId === oldId) return
+  for (const e of formEdges.value) {
+    if (e.from === oldId) e.from = nextId
+    if (e.to === oldId) e.to = nextId
+  }
+}
+
+/** b348：删节点级联删引用它的边——否则孤儿端点以裸旧 id 留在画布上，
+ * 保存校验（edgeFromMissing/edgeToMissing）报的 id 在节点列表里已不存在。 */
+function removeNode(index: number) {
+  const node = formNodes.value[index]
+  if (!node) return
+  const removedId = node.id
+  formNodes.value.splice(index, 1)
+  formEdges.value = formEdges.value.filter((e) => e.from !== removedId && e.to !== removedId)
+}
 const saving = ref(false)
 const validationErrors = ref<GraphValidationMessage[]>([])
 /**

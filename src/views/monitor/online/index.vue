@@ -375,8 +375,10 @@ function handleBatchForceLogout(): void {
 
 // TierS-7: 接入自动刷新（读取 userPrefs.autoRefreshInterval，0 表示禁用）
 // hooks 规则：useAutoRefresh 必须在 setup 顶层调用，回调内判断权限
+// b348：回调补 activeTab 判据——"我的会话"页签下 admin pane 不可见，
+// 全量列表请求照发 + 隐藏表格反复重建（与 383 行首载判据同口径）
 useAutoRefresh(() => {
-  if (hasOnlinePerm.value) getList()
+  if (hasOnlinePerm.value && activeTab.value === 'admin') getList()
 })
 
 // 仅 admin tab 可见时才加载管理员数据

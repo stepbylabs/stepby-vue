@@ -130,7 +130,7 @@
     destroy-on-close
     :before-close="beforeSubClose"
   >
-    <el-form ref="subFormRef" :model="subForm" :rules="subRules" label-width="120px">
+    <el-form ref="subFormRef" :model="subForm" :rules="subRules" label-width="120px)">
       <el-form-item :label="t('report.sub.form.subName')" prop="subName">
         <el-input
           v-model.trim="subForm.subName"

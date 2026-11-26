@@ -23,7 +23,7 @@
       </div>
     </el-alert>
 
-    <el-form ref="formRef" :model="form" label-width="120px" v-loading="loading" :disabled="!loaded">
+    <el-form ref="formRef" :model="form" label-width="120px)" v-loading="loading" :disabled="!loaded">
       <el-divider content-position="left">
         <span class="divider-text">{{ t('profile.pref.notifyLabel') }}</span>
       </el-divider>

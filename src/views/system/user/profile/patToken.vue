@@ -200,7 +200,7 @@
     <el-dialog
       v-model="revealVisible"
       :title="t('pat.token.title')"
-      width="560px"
+      width="min(90%, 560px)"
       append-to-body
       :close-on-click-modal="false"
       :close-on-press-escape="false"

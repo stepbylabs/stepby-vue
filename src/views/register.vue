@@ -92,14 +92,30 @@
               @keydown.enter.prevent="getCode"
             >
               <Transition name="fade" mode="out-in">
+                <el-icon v-if="codeLoading" key="loading" class="is-loading text-2xl text-primary"><Loading /></el-icon>
                 <img
-                  v-if="codeUrl"
+                  v-else-if="codeUrl"
+                  key="img"
                   :src="codeUrl"
                   class="h-10 w-full cursor-pointer object-cover align-middle"
                   :alt="t('register.clickRefreshCaptcha')"
                 />
+                <span v-else key="failed" class="px-1 text-center text-xs text-[var(--el-color-danger)]">
+                  {{ t('common.retry') }}
+                </span>
               </Transition>
             </div>
+          </div>
+          <!-- b348：验证码读取失败必须可见且可重试（login.vue 同款，register 是同族漏网） -->
+          <div
+            v-if="captchaLoadFailed"
+            class="mt-1 flex items-center gap-2 text-xs text-[var(--el-color-danger)]"
+            role="alert"
+          >
+            <span>{{ t('login.captchaLoadFailed') }}</span>
+            <el-button link type="primary" size="small" :loading="codeLoading" @click="getCode">
+              {{ t('common.retry') }}
+            </el-button>
           </div>
         </el-form-item>
       </Transition>
@@ -142,6 +158,8 @@ const { registerPwdValidator } = usePasswordRule()
 const codeUrl = ref<string>('')
 const loading = ref<boolean>(false)
 const codeLoading = ref<boolean>(false)
+/** b348：验证码读取失败态（login.vue 同款通道）——可见且可重试，不再全静默 */
+const captchaLoadFailed = ref<boolean>(false)
 const captchaEnabled = ref<boolean>(true)
 const registerEnabled = ref<boolean | null>(null)
 
@@ -226,6 +244,8 @@ function getCode(): void {
   // 防止快速重复点击导致的竞态：上一次请求未完成时忽略新请求
   if (codeLoading.value) return
   codeLoading.value = true
+  // b348：进入时清失败态（login.vue 同款通道）——重试成功后横幅必须消失
+  captchaLoadFailed.value = false
   getCodeImg()
     .then((res) => {
       captchaEnabled.value = res.captchaEnabled === undefined ? true : res.captchaEnabled
@@ -241,6 +261,8 @@ function getCode(): void {
         captchaEnabled.value = true
         codeUrl.value = ''
         registerForm.value.uuid = ''
+        // b348：失败态可见可重试（原实现仅 toast，图区空白无重试入口——login 同族已修）
+        captchaLoadFailed.value = true
         errorHub.report('warning', 'other', t('login.captchaLoadFailed'))
       } else {
         captchaEnabled.value = false
@@ -248,7 +270,11 @@ function getCode(): void {
         registerForm.value.uuid = ''
       }
     })
-    .catch(() => {})
+    // b348：网络失败此前空吞——验证码图区一片空白、registerEnabled 恒 null
+    //（"注册已关闭"警告条也永不出现），用户提交必然 400 且毫无头绪
+    .catch(() => {
+      captchaLoadFailed.value = true
+    })
     .finally(() => {
       codeLoading.value = false
     })

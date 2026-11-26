@@ -95,7 +95,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, type Component } from 'vue'
+import { ref, computed, onMounted, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Rank, View, Hide, Setting, RefreshLeft } from '@element-plus/icons-vue'
@@ -173,15 +173,16 @@ function onReset(): void {
 }
 
 // 响应式：窄屏每卡占满整行，避免 8/16 栅格在移动端过窄
+// b348：走 useWindowResize 单一通道（b155 项 2 同族收口）——裸 window resize
+// 监听不经 KeepAlive 失活轴，缓存失活期间其它页面调整视口仍会触发回调
 const narrow = ref(false)
 function onResize(): void {
   narrow.value = window.innerWidth < 992
 }
+useWindowResize(onResize)
 onMounted(() => {
   onResize()
-  window.addEventListener('resize', onResize)
 })
-onBeforeUnmount(() => window.removeEventListener('resize', onResize))
 
 function cellSpan(item: LayoutItem): number {
   if (!item.visible) return 24

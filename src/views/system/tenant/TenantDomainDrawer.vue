@@ -2,7 +2,7 @@
   <el-drawer
     v-model="visible"
     :title="tenant ? t('tenantDomain.title', { name: tenant.tenantName }) : t('tenantDomain.manage')"
-    size="860px"
+    size="min(90%, 860px)"
     destroy-on-close
   >
     <TenantDomainPanel

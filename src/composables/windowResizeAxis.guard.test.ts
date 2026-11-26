@@ -153,11 +153,8 @@ const EXEMPT: Exemption[] = [
     handler: 'resizeHandler',
     why: '把 window.innerWidth/Height 写进 canvas 后备缓冲：写进去的是视口尺寸而非"被搬走的容器尺寸"，即便这一页被缓存也不会出现 0×0 那一型'
   },
-  {
-    file: 'src/views/dashboard/index.vue',
-    handler: 'onResize',
-    why: '只写 narrow = window.innerWidth < 992 这一布尔（栅格跨度由模板据此算），读的是视口 ⇒ 回到屏上重渲染得到同一个结论'
-  },
+  // b348：dashboard/index.vue 的 onResize 豁免已撤销——已迁移到 useWindowResize
+  // 单一通道（bare 注册消失，不再需要豁免；豁免表"必须仍命中"的活性检查会挡住 stale 项）
   {
     file: 'src/views/monitor/cache/CacheStats.vue',
     handler: 'handleListResize',

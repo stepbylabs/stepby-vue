@@ -3,13 +3,13 @@
     :close-on-click-modal="false"
     :before-close="beforeClose"
     v-model="open"
-    width="500px"
+    width="min(90%, 500px)"
     :title="t('build.codeTypeDialog.title')"
     @open="onOpen"
     @close="onClose"
     destroy-on-close
   >
-    <el-form ref="codeTypeForm" :model="formData" :rules="rules" label-width="100px">
+    <el-form ref="codeTypeForm" :model="formData" :rules="rules" label-width="100px)">
       <el-form-item :label="t('build.codeTypeDialog.type')" prop="type">
         <!-- `el-radio-group` 的 `modelValue` 值域是 `string | number | boolean | undefined`（EP 定义），
              双向绑定的回写会把那个**宽值域**写进本组件的窄字段 ⇒ 改成 `:model-value` + `@change`，

@@ -133,7 +133,7 @@
         <el-card shadow="hover" class="stat-card mb-4 text-center transition-all duration-200 hover:-translate-y-1">
           <div class="stat-title text-sm text-text-secondary mb-2">{{ t('ipLocation.stat.lastModified') }}</div>
           <div class="stat-value text-xl font-semibold text-text-primary mb-2 min-h-7">
-            {{ formatTime(status?.mmdbModified || 0) }}
+            {{ parseTime(status?.mmdbModified || 0) || '-' }}
           </div>
           <div class="stat-desc text-xs text-text-placeholder">{{ t('ipLocation.stat.modifiedDesc') }}</div>
         </el-card>
@@ -155,7 +155,7 @@
           {{ formatFileSize(status?.mmdbSize || 0) }}
         </el-descriptions-item>
         <el-descriptions-item :label="t('ipLocation.field.mmdbModified')">
-          {{ formatTime(status?.mmdbModified || 0) }}
+          {{ parseTime(status?.mmdbModified || 0) || '-' }}
         </el-descriptions-item>
         <el-descriptions-item :label="t('ipLocation.field.currentSource')">
           <el-tag :type="sourceTagType()" size="small">{{ sourceTagLabel() }}</el-tag>
@@ -197,7 +197,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form ref="configFormRef" :model="configForm" :rules="configRules" label-width="160px">
+      <el-form ref="configFormRef" :model="configForm" :rules="configRules" label-width="160px)">
         <el-form-item :label="t('ipLocation.field.updateSource')" prop="updateSource">
           <el-radio-group :model-value="configForm.updateSource" @update:model-value="setConfigUpdateSource">
             <el-radio value="p3terx">P3TERX {{ t('ipLocation.source.mirror') }}</el-radio>
@@ -290,7 +290,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form label-width="120px">
+      <el-form label-width="120px)">
         <el-form-item :label="t('ipLocation.field.updateSource')">
           <el-radio-group :model-value="updateSource" @update:model-value="setUpdateSource">
             <el-radio value="p3terx">P3TERX {{ t('ipLocation.source.mirror') }}</el-radio>
@@ -628,14 +628,6 @@ async function submitConfig() {
 }
 
 // ==================== 工具函数 ====================
-
-function formatTime(timestamp: number): string {
-  // 后端返回的为秒级 Unix 时间戳，需 *1000 转毫秒供 Date 构造
-  if (!timestamp) return '-'
-  const date = new Date(timestamp * 1000)
-  const pad = (n: number) => n.toString().padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-}
 
 // 初始化加载
 onMounted(() => {

@@ -212,7 +212,7 @@
       :close-on-click-modal="false"
       :before-close="beforeFormClose"
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" @submit.prevent>
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px)" @submit.prevent>
         <el-divider content-position="left">{{ t('tenant.baseSection') }}</el-divider>
         <el-form-item :label="t('tenant.tenantName')" prop="tenantName">
           <el-input
@@ -323,7 +323,7 @@
     <el-dialog
       v-model="capabilityVisible"
       :title="t('tenant.capabilityTitle', { package: capabilityPackageName })"
-      width="760px"
+      width="min(90%, 760px)"
       destroy-on-close
       :before-close="beforeCapabilityClose"
     >

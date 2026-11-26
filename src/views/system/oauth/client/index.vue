@@ -203,7 +203,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="120px">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="120px)">
         <el-row :gutter="20">
           <el-col :span="24">
             <el-form-item :label="t('sso.clientName')" prop="clientName">

@@ -252,7 +252,7 @@
     <el-dialog
       v-model="submitOpen"
       :title="t('flow.submitTitle')"
-      width="520px"
+      width="min(90%, 520px)"
       append-to-body
       :before-close="beforeSubmitClose"
     >
@@ -296,7 +296,13 @@
     </el-dialog>
 
     <!-- ============ 审批动作对话框 ============ -->
-    <el-dialog v-model="actOpen" :title="actTitle" width="460px" append-to-body :before-close="beforeActClose">
+    <el-dialog
+      v-model="actOpen"
+      :title="actTitle"
+      width="min(90%, 460px)"
+      append-to-body
+      :before-close="beforeActClose"
+    >
       <el-form label-width="90px">
         <el-form-item v-if="!needsTargetUser" :label="t('flow.formComment')">
           <el-input v-model="actComment" type="textarea" :rows="3" :maxlength="500" />
@@ -347,7 +353,7 @@
     </el-dialog>
 
     <!-- ============ 详情 / 时间线对话框 ============ -->
-    <el-dialog v-model="detailOpen" :title="t('flow.detailTitle')" width="640px" append-to-body>
+    <el-dialog v-model="detailOpen" :title="t('flow.detailTitle')" width="min(90%, 640px)" append-to-body>
       <el-descriptions v-if="detail" :column="2" border size="small">
         <el-descriptions-item :label="t('flow.colTitle')" :span="2">
           {{ detail.doc?.title }}

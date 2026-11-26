@@ -134,12 +134,12 @@
       :close-on-click-modal="false"
       v-model="dialogVisible"
       :title="isEdit ? t('tenantNav.editTitle') : t('tenantNav.addTitle')"
-      width="620px"
+      width="min(90%, 620px)"
       append-to-body
       destroy-on-close
       :before-close="beforeFormClose"
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" @submit.prevent>
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px)" @submit.prevent>
         <el-form-item :label="t('tenantNav.refMenu')" prop="refMenuId">
           <el-select
             :aria-label="t('tenantNav.refMenu')"
