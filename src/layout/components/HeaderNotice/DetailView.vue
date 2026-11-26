@@ -47,7 +47,8 @@
             </span>
             <span class="meta-item">
               <el-icon><Clock /></el-icon>
-              <span>{{ detail.createTime || '—' }}</span>
+              <!-- b347：时间过 parseTime（UTC→本地），与公告中心详情/列表同口径（原裸渲染 ISO 串） -->
+              <span>{{ parseTime(detail.createTime) || '—' }}</span>
             </span>
             <span class="meta-item">
               <span
@@ -83,6 +84,7 @@
 import { getNotice } from '@/api/system/notice'
 import type { SysNotice } from '@/types/api/system/notice'
 import { sanitizeHtml } from '@/utils/index'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -93,6 +95,14 @@ const detail: Ref<SysNotice | null> = ref<SysNotice | null>(null)
 const loadError = ref<boolean>(false)
 /** 最近一次请求的公告 ID：失败后重试必须仍按它取（不能拿 null 去取） */
 let lastId: number | string | null = null
+/**
+ * b347：取数代次守卫（b344 用户详情抽屉同款）。
+ * 慢网下点公告 A（fetch A 慢）再点公告 B（fetch B 快）：B 先渲染、A 的响应后到，
+ * 无守卫时 detail.value 会被 A 覆盖——抽屉标题/正文显示的是 A，用户以为在读 B。
+ * `layout/components` 不在 latestRequest.guard.test.ts 的采集面（它只 walk views/），
+ * 这是守卫面盲区的实例，修复点三段判票与 views/ 内同类同构。
+ */
+const detailGuard = createLatestGuard()
 
 const isStatusNormal = computed<boolean>(() => {
   const status = detail.value && detail.value.status
@@ -124,6 +134,9 @@ function open(payload: SysNotice | number | string) {
   }
   visible.value = true
   loadError.value = false
+  // b347：换身份一律作废在飞请求。preset 直显路径不发新请求，但不 invalidate 的话，
+  // 在飞的旧详情响应后到会覆盖刚直显的 preset（同一族乱序覆盖）。
+  detailGuard.invalidate()
   if (preset) {
     detail.value = preset
     return
@@ -138,20 +151,25 @@ function open(payload: SysNotice | number | string) {
 /** 按 ID 拉详情：失败保留「加载失败 + 重试」，不得渲染成「暂无数据」 */
 function fetchDetail(id: number | string): void {
   lastId = id
+  // b347：三段判票（落地/失败/loading 收尾各判一次——旧请求关掉新请求的 loading 是同族另一半）
+  const ticket = detailGuard.begin()
   loading.value = true
   loadError.value = false
   detail.value = null
   getNotice(id)
     .then((res) => {
+      if (!detailGuard.isCurrent(ticket)) return
       // `AjaxResult.data` 可空：200 但无载荷按"没读到"处理，与 catch 同一结局
       detail.value = res.data ?? null
       loadError.value = res.data == null
     })
     .catch(() => {
+      if (!detailGuard.isCurrent(ticket)) return
       detail.value = null
       loadError.value = true
     })
     .finally(() => {
+      if (!detailGuard.isCurrent(ticket)) return
       loading.value = false
     })
 }

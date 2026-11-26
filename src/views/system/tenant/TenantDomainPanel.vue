@@ -54,10 +54,10 @@
       </template>
     </el-table-column>
     <el-table-column :label="t('tenantDomain.verifiedAt')" width="170" align="center">
-      <template #default="{ row }">{{ formatTime(row.verifiedAt) }}</template>
+      <template #default="{ row }">{{ parseTime(row.verifiedAt) }}</template>
     </el-table-column>
     <el-table-column :label="t('common.column.createTime')" width="170" align="center">
-      <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
+      <template #default="{ row }">{{ parseTime(row.createTime) }}</template>
     </el-table-column>
     <el-table-column :label="t('common.column.operation')" width="220" align="center" fixed="right">
       <template #default="{ row }">
@@ -264,10 +264,8 @@ const addRules = {
   domainType: [{ required: true, message: () => t('common.inputText'), trigger: 'change' }]
 }
 
-function formatTime(value?: string): string {
-  if (!value) return '-'
-  return value.replace('T', ' ').slice(0, 19)
-}
+// b347：时间列统一走全局 parseTime（UTC→本地时区），与租户列表页（tenant/index.vue）
+// 同口径。原 formatTime 用 replace('T',' ') 不转时区：UTC 墙钟直出，与姊妹页相差 8 小时。
 
 function verifyLabel(status?: string): string {
   if (status === '1') return t('tenantDomain.verified')
@@ -389,7 +387,7 @@ async function copyTxtValue() {
 }
 
 async function handleSetPrimary(row: TenantDomainVo) {
-  const ok = await confirmAction(t('tenantDomain.setPrimaryConfirm', [row.domain]))
+  const ok = await confirmAction(t('tenantDomain.setPrimaryConfirm', { domain: row.domain }))
   if (!ok) return
   try {
     await setPrimaryTenantDomain(row.domainId)
@@ -432,7 +430,7 @@ async function handleStatusChange(row: TenantDomainVo): Promise<void> {
 }
 
 async function handleDelete(row: TenantDomainVo) {
-  const ok = await confirmAction(t('tenantDomain.deleteConfirm', [row.domain]))
+  const ok = await confirmAction(t('tenantDomain.deleteConfirm', { domain: row.domain }))
   if (!ok) return
   try {
     await delTenantDomain(row.domainId)

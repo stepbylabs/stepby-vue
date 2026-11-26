@@ -112,3 +112,7 @@ graphify-out/
 # 它**必须**落在 src/ 里才会进 tsconfig 的 include，因此绝不能进版本库——
 # 留在树上会让下一次裸跑 vue-tsc 多两条与产品无关的错误。
 /src/__vuetsc_liveness__.ts
+
+# b347：一次性 UI 探针产物不入库（probe-v4-final.png 曾以根级文件漏网入库——
+# `screenshots/` 规则只盖目录，根级散图漏了；零引用纯占盘，与 docs/images 有引用的文档图不同类）
+/probe*.png

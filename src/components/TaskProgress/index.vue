@@ -1,6 +1,6 @@
 <template>
   <Transition name="fade-slide">
-    <div v-if="visibleTasks.length > 0" class="task-progress-float">
+    <div v-if="visibleTasks.length > 0" class="task-progress-float" :style="{ zIndex: floatZ }">
       <div class="task-progress-header">
         <span class="title">
           <el-icon>
@@ -59,8 +59,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { Loading, Finished, ArrowUp, ArrowDown, Close } from '@element-plus/icons-vue'
+import { useZIndex } from 'element-plus'
 import { wsService, type WsMessage } from '@/utils/websocket'
 import { listTask } from '@/api/system/task'
 import useUserStore from '@/store/modules/user'
@@ -88,6 +89,21 @@ const autoDismissTimers = new Map<number, ReturnType<typeof setTimeout>>()
 const AUTO_DISMISS_MS = 30_000
 
 const visibleTasks = computed(() => tasks.value.filter((t: TaskInfo) => !dismissedIds.value.has(t.taskId)))
+
+// b347：全局悬浮件 z-index 走 EP 弹层池（useZIndex），**显示时**取号——后显示者在上
+// （b321 WsReconnectNotice 同哲学）。原硬编码 z-index:2000 恰等于 EP 弹层基线，
+// 有任务在跑时打开任意"新增/编辑"对话框（池内号更大）即把进度浮层整体压住，
+// 看不到进度也点不了"清除已完成"。弹窗先开、浮层后现（后台任务完成）时浮层在上；
+// 浮层先现、弹窗后开时弹窗在上（模态聚焦语义，与 EP 自身行为一致）。
+const { nextZIndex } = useZIndex()
+const floatZ = ref<number>(2000)
+watch(
+  () => visibleTasks.value.length > 0,
+  (on) => {
+    if (on) floatZ.value = nextZIndex()
+  },
+  { immediate: true }
+)
 
 const hasRunning = computed(() =>
   visibleTasks.value.some((t: TaskInfo) => t.status === 'pending' || t.status === 'running')
@@ -284,7 +300,6 @@ onBeforeUnmount(() => {
   background: var(--el-bg-color, #fff);
   border-radius: 8px;
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
-  z-index: 2000;
   overflow: hidden;
   display: flex;
   flex-direction: column;

@@ -1,7 +1,7 @@
 <template>
   <el-drawer
     v-model="visible"
-    :title="tenant ? t('tenantDomain.title', [tenant.tenantName]) : t('tenantDomain.manage')"
+    :title="tenant ? t('tenantDomain.title', { name: tenant.tenantName }) : t('tenantDomain.manage')"
     size="860px"
     destroy-on-close
   >

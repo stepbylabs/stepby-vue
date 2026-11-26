@@ -97,4 +97,26 @@ describe('i18n 键完整性静态守卫', () => {
     while ((m = KEY_RE.exec(sample))) found.push(m[1])
     expect(found.sort()).toEqual(['a.b', 'cancel', 'foo.bar', 'nested.deep.key', 'submit'].sort())
   })
+
+  // b347：位置插值禁新增——文案占位必须是命名参数（{name}/{count}…），禁止 {0}/{1}。
+  // 立案：位置占位与数组实参（t('k', [x])）是"活着的违规面"——当前能渲染，但任何一处
+  // 被改成命名传参（维护者不知道文案是 {0}）就整键静默渲染裸 {0}；且双语言要同步漂移
+  // 28+ 行。b347 已把 tenant/scimGroup 命名空间 12 调用点 + 双语言文案全部迁命名参数，
+  // 此锁防回潮（vue-i18n legacy:false 下两种风格并存无任何编译/运行时告警）。
+  it('语言包文案禁止位置占位 {0}/{1}（必须命名参数）', () => {
+    const positional = /\{\d+\}/
+    const offenders: string[] = []
+    const scan = (obj: unknown, prefix: string) => {
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+        for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+          scan(v, prefix ? `${prefix}.${k}` : k)
+        }
+      } else if (typeof obj === 'string' && positional.test(obj)) {
+        offenders.push(`${prefix}: ${obj}`)
+      }
+    }
+    scan(zhCN, 'zh-CN')
+    scan(enUS, 'en-US')
+    expect(offenders, offenders.join('\n')).toEqual([])
+  })
 })

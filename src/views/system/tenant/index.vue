@@ -322,7 +322,7 @@
     <!-- 套餐能力位（三层开关中间层：平台 [features] → 套餐能力位 → 角色授权；仅平台可配） -->
     <el-dialog
       v-model="capabilityVisible"
-      :title="t('tenant.capabilityTitle', [capabilityPackageName])"
+      :title="t('tenant.capabilityTitle', { package: capabilityPackageName })"
       width="760px"
       destroy-on-close
       :before-close="beforeCapabilityClose"
@@ -776,7 +776,9 @@ async function saveForm() {
       const created = res.data
       if (created?.adminUserName && created?.adminInitPassword) {
         // b337：初始密码只在这里出现一次，不得用可被 × / Esc 关掉的普通成功提示
-        proxy?.$modal.alertSecret(t('tenant.adminInitTip', [created.adminUserName, created.adminInitPassword]))
+        proxy?.$modal.alertSecret(
+          t('tenant.adminInitTip', { user: created.adminUserName, password: created.adminInitPassword })
+        )
       } else {
         proxy?.$modal.msgSuccess(t('common.success'))
       }
@@ -814,7 +816,9 @@ async function handleStatusChange(row: TenantVo): Promise<void> {
       // 旧判断 `=== '1' ? enable : disable` 用反了：管理员点停用（新值 '1'）时确认框
       // 却说"确认启用？启用后可登录"——与即将执行的破坏性动作完全相反，属高危误导。
       const ok = await confirmAction(
-        row.status === '0' ? t('tenant.enableConfirm', [row.tenantName]) : t('tenant.disableConfirm', [row.tenantName])
+        row.status === '0'
+          ? t('tenant.enableConfirm', { name: row.tenantName })
+          : t('tenant.disableConfirm', { name: row.tenantName })
       )
       if (!ok) throw new Error('cancelled')
     },
@@ -833,7 +837,7 @@ async function handleStatusChange(row: TenantVo): Promise<void> {
 }
 
 async function handleDelete(row: TenantVo) {
-  const ok = await confirmAction(t('tenant.deleteConfirm', [row.tenantName]))
+  const ok = await confirmAction(t('tenant.deleteConfirm', { name: row.tenantName }))
   if (!ok) return
   try {
     await delTenant(row.tenantId)
@@ -846,7 +850,7 @@ async function handleDelete(row: TenantVo) {
 }
 
 async function handleRestore(row: TenantVo) {
-  const ok = await confirmAction(t('tenant.restoreConfirm', [row.tenantName]))
+  const ok = await confirmAction(t('tenant.restoreConfirm', { name: row.tenantName }))
   if (!ok) return
   try {
     await restoreTenant(row.tenantId)
@@ -865,7 +869,7 @@ async function handleRestore(row: TenantVo) {
  * 只导出不导入（租户级恢复不支持）；平台租户（tid=0）同样可导出。
  */
 async function handleExport(row: TenantVo) {
-  const ok = await confirmAction(t('tenant.exportConfirm', [row.tenantName]))
+  const ok = await confirmAction(t('tenant.exportConfirm', { name: row.tenantName }))
   if (!ok) return
   // 双击防重：同一租户已在途则直接忽略（不是错误，不弹提示——按钮此时本来就在转圈）
   if (exportingIds.value.includes(row.tenantId)) return

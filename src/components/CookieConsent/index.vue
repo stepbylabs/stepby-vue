@@ -5,6 +5,7 @@
     <div
       v-if="visible"
       class="cookie-consent"
+      :style="{ zIndex: floatZ }"
       role="dialog"
       :aria-label="t('cookieConsent.ariaLabel')"
       aria-live="polite"
@@ -43,6 +44,7 @@
 
 <script setup lang="ts">
 import { getItem, setItem } from '@/utils/webStorage'
+import { useZIndex } from 'element-plus'
 
 const { t } = useI18n()
 // Cookie 同意状态存储键
@@ -84,6 +86,18 @@ function writeConsent(value: 'accepted' | 'rejected'): void {
 
 // 是否显示 Banner
 const visible = ref<boolean>(false)
+
+// b347：全局悬浮件 z-index 走 EP 弹层池（useZIndex），**显示时**取号（b321 同哲学）。
+// 原硬编码 z-index:2000 恰等于 EP 弹层基线，任何弹层后开都会把同意条压住。
+const { nextZIndex } = useZIndex()
+const floatZ = ref<number>(2000)
+watch(
+  visible,
+  (on) => {
+    if (on) floatZ.value = nextZIndex()
+  },
+  { immediate: true }
+)
 // 超时定时器
 let dismissTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -146,7 +160,6 @@ function handleReject(): void {
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
-  z-index: 2000;
   width: 90%;
   max-width: 640px;
   background-color: var(--el-bg-color-overlay);

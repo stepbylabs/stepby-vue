@@ -367,7 +367,7 @@ async function saveEdit() {
 }
 
 async function handleDelete(row: ScimGroupAdminRow) {
-  const ok = await confirmAction(t('scimGroup.deleteConfirm', [row.displayName]))
+  const ok = await confirmAction(t('scimGroup.deleteConfirm', { name: row.displayName }))
   if (!ok) return
   try {
     await delScimGroup(row.groupId)
@@ -386,7 +386,7 @@ function handleSelectionChange(rows: ScimGroupAdminRow[]) {
 
 /** 批量删除：后端 DELETE /system/scimGroup/{id} 支持逗号分隔多 id */
 async function handleBatchDelete() {
-  const ok = await confirmAction(t('scimGroup.batchDeleteConfirm', [selectedIds.value.length]))
+  const ok = await confirmAction(t('scimGroup.batchDeleteConfirm', { count: selectedIds.value.length }))
   if (!ok) return
   try {
     await delScimGroup(selectedIds.value.join(','))

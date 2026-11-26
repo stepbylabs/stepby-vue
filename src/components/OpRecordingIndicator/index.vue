@@ -6,7 +6,13 @@
     ② 容器 pointer-events:none、只有停止按钮可点——徽标存在本身绝不拦任何操作，
     包括弹窗里的表单（采集恰恰经常发生在弹窗提交上）。
   -->
-  <div v-if="armed" class="recording-indicator" data-test="recording-indicator" :class="{ 'is-mobile': isMobile }">
+  <div
+    v-if="armed"
+    class="recording-indicator"
+    data-test="recording-indicator"
+    :class="{ 'is-mobile': isMobile }"
+    :style="{ zIndex: floatZ }"
+  >
     <span class="rec-dot" aria-hidden="true"></span>
     <span class="rec-text" data-test="recording-indicator-name">
       {{ t('recording.captureBadge', { name: name }) }}
@@ -27,7 +33,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, useZIndex } from 'element-plus'
 import { captureState, disarmCapture, isCaptureArmed } from '@/utils/opRecordingCapture'
 import { useWindowSize } from '@vueuse/core'
 import { useVisiblePolling } from '@/composables/useVisiblePolling'
@@ -39,6 +45,19 @@ const isMobile = computed(() => width.value <= MOBILE_BREAKPOINT)
 
 const armed = computed(() => isCaptureArmed())
 const name = computed(() => captureState().recordingName)
+
+// b347：全局悬浮件 z-index 走 EP 弹层池（useZIndex），**显示时**取号（b321 同哲学）。
+// 原硬编码 z-index:2500 高于 EP 基线但仍是任意值；弹窗先开、录制后开启（采集常在
+// 弹窗提交场景触发）时徽标必须仍可见——显示时取号保证"后显示者在上"。
+const { nextZIndex } = useZIndex()
+const floatZ = ref<number>(2500)
+watch(
+  armed,
+  (on) => {
+    if (on) floatZ.value = nextZIndex()
+  },
+  { immediate: true }
+)
 
 /** 计时长 mm:ss——给"录了多久"一个可感知的读数，而不是只有一颗静默的红点 */
 const elapsedText = ref('00:00')
@@ -89,7 +108,6 @@ function stop(): void {
   position: fixed;
   right: 20px;
   bottom: 76px;
-  z-index: 2500;
   display: flex;
   align-items: center;
   gap: 8px;

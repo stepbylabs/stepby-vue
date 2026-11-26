@@ -74,7 +74,8 @@
                   {{ noticeTagLabel(item.noticeType) }}
                 </el-tag>
                 <span class="notice-item-title">{{ item.noticeTitle }}</span>
-                <span class="notice-item-date">{{ item.createTime }}</span>
+                <!-- b347：时间过 parseTime（UTC→本地，日期短格式防固定宽溢出），与公告中心列表同口径 -->
+                <span class="notice-item-date">{{ parseTime(item.createTime, '{y}-{m}-{d}') }}</span>
               </div>
             </transition-group>
           </div>

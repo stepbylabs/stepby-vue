@@ -423,9 +423,10 @@ export default {
     nickName: 'Nickname',
     memberReadonly:
       'Group members are managed on the SCIM IdP side and are read-only here; remove members on the IdP side to sync',
-    deleteConfirm: 'Delete group "{0}"? Its role/department grants will be revoked and the group will be soft-deleted',
+    deleteConfirm:
+      'Delete group "{name}"? Its role/department grants will be revoked and the group will be soft-deleted',
     batchDeleteConfirm:
-      'Delete the {0} selected groups? Their role/department grants will be revoked and the groups will be soft-deleted'
+      'Delete the {count} selected groups? Their role/department grants will be revoked and the groups will be soft-deleted'
   },
   tenant: {
     tenantId: 'Tenant ID',
@@ -461,24 +462,24 @@ export default {
     remark: 'Remark',
     restore: 'Restore',
     restoreConfirm:
-      'Restore tenant "{0}" from the recycle bin? It will be set to Disabled and must be enabled explicitly',
+      'Restore tenant "{name}" from the recycle bin? It will be set to Disabled and must be enabled explicitly',
     exportPackage: 'Export package',
     exportConfirm:
-      'Export the data package of tenant "{0}"? All data of this tenant will be exported as a JSON file (other tenants excluded); download it under Data Backup',
+      'Export the data package of tenant "{name}"? All data of this tenant will be exported as a JSON file (other tenants excluded); download it under Data Backup',
     exportSuccess: 'Tenant package exported and download started (see Data Backup)',
     modelTip:
       'Tenant model: the dedicated tenant table is the source of truth (independent tenant_id space); the package whitelist caps menus; disabling/deleting/expiring a tenant revokes all its sessions immediately.',
     addTitle: 'Add Tenant',
     editTitle: 'Edit Tenant',
     nameRequired: 'Tenant name is required',
-    enableConfirm: 'Enable tenant "{0}"? Its users will be able to log in again',
-    disableConfirm: 'Disable tenant "{0}"? All its sessions will be revoked immediately',
+    enableConfirm: 'Enable tenant "{name}"? Its users will be able to log in again',
+    disableConfirm: 'Disable tenant "{name}"? All its sessions will be revoked immediately',
     deleteConfirm:
-      'Delete tenant "{0}"? All tenant users must be removed first; the tenant goes to the recycle bin (restorable)',
+      'Delete tenant "{name}"? All tenant users must be removed first; the tenant goes to the recycle bin (restorable)',
     adminInitTip:
-      'Tenant admin created: username {0} / initial password {1} (shown only once — hand it over and require a password change on first login)',
+      'Tenant admin created: username {user} / initial password {password} (shown only once — hand it over and require a password change on first login)',
     capability: 'Capabilities',
-    capabilityTitle: 'Package Capabilities — {0}',
+    capabilityTitle: 'Package Capabilities — {package}',
     capabilityTip:
       'Three-layer switches: platform config [features] (what may be enabled) → package capabilities (what this tenant may enable) → role grants (what this person may use). A capability marked "platform off" cannot be enabled here; disabling one also revokes the menu grants it previously unlocked (prevents "menu visible but request 403" fake entries).',
     capabilityKey: 'Capability',
@@ -496,7 +497,7 @@ export default {
   },
   tenantDomain: {
     manage: 'Domains',
-    title: 'Domain Management — {0}',
+    title: 'Domain Management — {name}',
     tip: 'Domain routing: the gateway proxy injects the X-Tenant-Code header from Host (trusted only when the peer matches server.trusted_proxies); a custom domain must pass DNS TXT verification first, and unverified domains cannot be set as primary.',
     add: 'Add Domain',
     addTitle: 'Add Domain Binding',
@@ -527,9 +528,9 @@ export default {
     verifyFail: 'Not verified: no matching TXT record found (confirm the record has propagated)',
     verifiedAt: 'Verified At',
     setPrimary: 'Set Primary',
-    setPrimaryConfirm: 'Set "{0}" as the primary domain of this tenant?',
+    setPrimaryConfirm: 'Set "{domain}" as the primary domain of this tenant?',
     setPrimaryTip: 'Only verified and enabled domains can be set as primary',
-    deleteConfirm: 'Delete domain binding "{0}"? It will no longer participate in tenant resolution',
+    deleteConfirm: 'Delete domain binding "{domain}"? It will no longer participate in tenant resolution',
     statusTip:
       'Once disabled, this domain no longer participates in tenant resolution (Host → tenant mapping disabled)',
     empty: 'No domain bound yet',
@@ -576,7 +577,7 @@ export default {
     perms: 'Permission',
     selected: 'Added',
     empty: 'No tenant navigation configured (the navigation fully follows the platform default)',
-    deleteConfirm: 'Delete navigation item "{0}"? The node will fall back to its platform default position',
+    deleteConfirm: 'Delete navigation item "{name}"? The node will fall back to its platform default position',
     duplicate: 'This menu is already in the navigation',
     readonlyTip: 'The capability is in view-only mode (nav.l3 = view_only); navigation settings are read-only.',
     tenantListFailed: 'Failed to load the tenant list. Retry before picking a target tenant.',

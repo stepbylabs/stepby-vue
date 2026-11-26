@@ -432,7 +432,7 @@ async function submitForm() {
 }
 
 async function handleDelete(row: SysTenantMenuVo) {
-  const ok = await confirmAction(t('tenantNav.deleteConfirm', [row.refMenuName]))
+  const ok = await confirmAction(t('tenantNav.deleteConfirm', { name: row.refMenuName }))
   if (!ok) return
   try {
     await delTenantNav(row.l3Id)
