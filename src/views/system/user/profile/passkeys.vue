@@ -133,8 +133,10 @@ async function load(): Promise<void> {
     const res = await listCredentials()
     credentials.value = res.data || []
   } catch {
-    // 拦截器已弹提示；页面侧必须把它渲染成失败态（可重试），不得与"尚未绑定"同形
+    // 拦截器已弹提示；页面侧必须把它渲染成失败态（可重试），不得与"尚未绑定"同形。
+    // b326：清空行集让 #empty 槽渲染 ListEmpty 失败态（无分页页，无需归零 total）。
     loadError.value = true
+    credentials.value = []
   } finally {
     loading.value = false
   }

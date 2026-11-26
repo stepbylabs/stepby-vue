@@ -314,8 +314,12 @@ async function getList(): Promise<void> {
     total.value = res.total || 0
   } catch {
     if (!listGuard.isCurrent(ticket)) return
-    // 拦截器已弹提示；失败必须在列表区可见（否则"没有令牌"与"取不到"同形）
+    // 拦截器已弹提示；失败必须在列表区可见（否则"没有令牌"与"取不到"同形）。
+    // b326（listFailureClearsRows 判据）：清空行集并归零 total，让 #empty 槽渲染出
+    // ListEmpty 的"加载失败+重试"；否则翻页失败时旧行仍在，用户盯陈旧数据以为最新。
     loadError.value = true
+    tokenList.value = []
+    total.value = 0
   } finally {
     if (listGuard.isCurrent(ticket)) loading.value = false
   }

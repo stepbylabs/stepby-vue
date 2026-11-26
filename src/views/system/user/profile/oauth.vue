@@ -126,8 +126,11 @@ async function load(): Promise<void> {
     bindingList.value = bindingsRes.data || []
     allProviders.value = providersRes.data || []
   } catch {
-    // 两路里任一失败 ⇒ 整个"绑定面"不可信（不能只显示一半），渲染失败态 + 重试
+    // 两路里任一失败 ⇒ 整个"绑定面"不可信（不能只显示一半），渲染失败态 + 重试。
+    // b326：清空两路行集让 #empty 槽渲染 ListEmpty 失败态（无分页页，无需归零 total）。
     loadError.value = true
+    bindingList.value = []
+    allProviders.value = []
   } finally {
     loading.value = false
   }

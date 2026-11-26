@@ -15,7 +15,10 @@ export function initDrawingDefaultValue() {
       formId: 6,
       tag: 'el-input',
       placeholder: '请输入手机号',
-      defaultValue: '',
+      // 与 config.js 的空默认值种子同形：`undefined` 即「未设置」，显示层（RightPanel.setDefaultValue）
+      // 一律渲染成空框。原先这里播 `''`、config.js 播 `undefined`，同一「空」有两种配置形状，
+      // 生成的 formData 也因此一个是 `mobile: ''`、另一个是 `mobile: undefined`。
+      defaultValue: undefined,
       span: 24,
       style: { width: '100%' },
       clearable: true,

@@ -1008,6 +1008,12 @@ function setOptionValue(item: { value: unknown }, val: string): void {
   item.value = isNumberStr(val) ? +val : val
 }
 function setDefaultValue(val: unknown): string {
+  // `undefined` / `null` 表示「没有默认值」（config.js 的种子），显示成字面 "undefined"/"null"
+  // 会被用户当成已有内容续写（"undefinedX"）并固化进生成配置。空框才是未设置的呈现。
+  // 布尔不在此列：开关的 active-value / inactive-value 种子是 true/false，必须照常显示。
+  if (val === undefined || val === null) {
+    return ''
+  }
   if (Array.isArray(val)) {
     return val.join(',')
   }
@@ -1021,6 +1027,12 @@ function setDefaultValue(val: unknown): string {
 }
 
 function onDefaultValueInput(str: string): void {
+  // 与 setDefaultValue 的空框口径对称：清空即回到「未设置」(undefined，与 config.js 种子同形)，
+  // 不留在原地变成空串、也不把旧数组/布尔值悄悄留住。
+  if (str === '') {
+    props.activeData.defaultValue = undefined
+    return
+  }
   if (Array.isArray(props.activeData.defaultValue)) {
     // 数组
     props.activeData.defaultValue = str.split(',').map((val) => (isNumberStr(val) ? +val : val))

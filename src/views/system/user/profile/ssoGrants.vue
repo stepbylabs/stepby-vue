@@ -88,8 +88,10 @@ async function load(): Promise<void> {
     const res = await listSsoGrants()
     grants.value = res.data || []
   } catch {
-    // 错误提示由响应拦截器统一弹出；页面侧负责把失败渲染成失败态（含重试）
+    // 错误提示由响应拦截器统一弹出；页面侧负责把失败渲染成失败态（含重试）。
+    // b326：清空行集让 #empty 槽渲染 ListEmpty 失败态（无分页页，无需归零 total）。
     loadError.value = true
+    grants.value = []
   } finally {
     loading.value = false
   }

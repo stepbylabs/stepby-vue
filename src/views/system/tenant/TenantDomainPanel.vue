@@ -300,7 +300,10 @@ async function loadList() {
     rows.value = res.data ?? []
   } catch (e) {
     if (!listGuard.isCurrent(ticket)) return
+    // b326（listFailureClearsRows 判据）：清空行集让 #empty 槽渲染失败态——
+    // 否则切租户后取数失败时旧租户的域名行仍在，用户以为新租户有这些域名。
     loadError.value = true
+    rows.value = []
     if (import.meta.env.DEV) console.error('[tenantDomain] load:', e)
   } finally {
     if (listGuard.isCurrent(ticket)) loading.value = false

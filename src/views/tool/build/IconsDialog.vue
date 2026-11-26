@@ -7,6 +7,7 @@
       :close-on-click-modal="false"
       append-to-body
       destroy-on-close
+      @open="onOpen"
     >
       <template #header>
         {{ t('build.iconsDialog.title') }}
@@ -95,6 +96,14 @@ watch(key, (val: string) => {
     iconList.value = originList
   }
 })
+
+// 搜索词是「本次开窗」的视图状态：`destroy-on-close` 只清 DOM、不清 ref，
+// 不清零会让第二次打开另一字段时仍带着上次的关键词与筛窄后的列表（看着像全集只有那几个）。
+// 与同族 CodeTypeDialog / TreeNodeDialog 一致，复位挂在开窗事件上。
+function onOpen(): void {
+  key.value = ''
+  iconList.value = [...originList]
+}
 </script>
 <style lang="scss" scoped>
 .icon-ul {
