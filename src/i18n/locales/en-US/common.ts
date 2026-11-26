@@ -58,6 +58,10 @@ export default {
     emptyActionCreate: 'Create Now',
     emptyActionReset: 'Reset Filter',
     tip: 'Tip',
+    // b339: list joiner (the Chinese enumeration comma is not valid in English)
+    listSeparator: ', ',
+    // b339: millisecond unit (same wording across lists/details/widgets)
+    unitMs: 'ms',
     unsavedConfirm: 'The form has unsaved changes. Leave without saving?',
     leaveWithoutSaving: 'Leave without saving',
     warning: 'Warning',

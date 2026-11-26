@@ -6,12 +6,29 @@
           <el-icon><Lock /></el-icon>
           {{ t('profile.mfaSetting') }}
         </span>
-        <el-tag v-if="status.enabled" type="success">{{ t('profile.totp.enabled') }}</el-tag>
-        <el-tag v-else type="info">{{ t('profile.totp.disabled') }}</el-tag>
+        <template v-if="loadState === 'ok'">
+          <el-tag v-if="status.enabled" type="success">{{ t('profile.totp.enabled') }}</el-tag>
+          <el-tag v-else type="info">{{ t('profile.totp.disabled') }}</el-tag>
+        </template>
       </div>
     </template>
 
-    <Transition mode="out-in" name="fade-slide">
+    <!-- 状态未知时不得渲染"未启用"（那会把未知变成一条安全事实） -->
+    <div v-if="loadState === 'loading'" class="py-6 text-center text-text-secondary">
+      {{ t('common.loading') }}
+    </div>
+    <el-alert
+      v-else-if="loadState === 'error'"
+      :title="t('profile.totp.statusLoadFailed')"
+      type="error"
+      :closable="false"
+      show-icon
+      class="mb20"
+    >
+      <el-button link type="primary" @click="loadStatus">{{ t('common.retry') }}</el-button>
+    </el-alert>
+
+    <Transition v-else mode="out-in" name="fade-slide">
       <!-- 已启用 TOTP 状态 -->
       <div v-if="status.enabled && !showDisable" key="enabled" class="enabled-state">
         <el-alert :title="t('profile.totp.enabledTip')" type="success" :closable="false" show-icon>
@@ -158,6 +175,12 @@ const {
 } = useRetryAfterLock()
 
 const status = ref<TotpStatusResponse>({ enabled: false })
+/**
+ * b339：状态读取三态。原实现只有 `{ enabled: false }` 默认值 + catch 里 DEV console：
+ * 已开启 TOTP 的用户遇到 500/超时，页面会把"未知"渲染成"未启用"并给出重新生成的引导，
+ * 用户照做会产出新密钥、旧密钥与恢复码事实被界面抹掉。未知必须与"确实未启用"分开。
+ */
+const loadState = ref<'loading' | 'ok' | 'error'>('loading')
 const setupData = ref<TotpSetupResponse>({ secret: '', otpauthUrl: '', qrCode: '' })
 const stepActive = ref(0)
 const setupLoading = ref(false)
@@ -187,10 +210,15 @@ const disableRules: FormRules = {
 }
 
 async function loadStatus(): Promise<void> {
+  loadState.value = 'loading'
   try {
     const res = await getTotpStatus()
     status.value = res.data || { enabled: false }
+    loadState.value = 'ok'
   } catch (err) {
+    // 拦截器已弹出一次错误提示；这里只把页面从"未启用"改成"状态未知 + 可重试"，
+    // 禁止在未知态下进入生成/关闭流程。
+    loadState.value = 'error'
     if (import.meta.env.DEV) console.error('[TOTP] Failed to load status:', err)
   }
 }

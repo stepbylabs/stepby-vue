@@ -45,6 +45,7 @@
           <el-switch
             v-if="checkPermi(['system:webhook:event:edit'])"
             :model-value="scope.row.enabled === '1'"
+            :aria-label="`${scope.row.name ?? scope.row.eventKey} ${t('webHook.column.status')}`"
             :loading="eventEnabledLoadingIds.includes(scope.row.id)"
             @change="(val: string | number | boolean) => handleEventEnabledChange(scope.row as WebhookEventVo, val)"
           />

@@ -31,7 +31,7 @@
           <el-col :span="12">
             <div class="detail-item">
               <span class="detail-label">{{ t('operlog.detail.operTime') }}</span>
-              <span class="detail-value">{{ form.operTime }}</span>
+              <span class="detail-value">{{ parseTime(form.operTime) }}</span>
             </div>
           </el-col>
           <el-col :span="12">

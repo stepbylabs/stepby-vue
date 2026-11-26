@@ -270,15 +270,39 @@ const scimDeptTags = computed(() => {
   return out
 })
 
-/** 兼职部门树：排除当前主部门（主部门唯一事实源 = deptId，防重复归属） */
-const secondaryDeptOptions = computed<TreeSelect[]>(() => {
-  const clone = JSON.parse(JSON.stringify(props.enabledDeptOptions ?? [])) as TreeSelect[]
-  const prune = (nodes: TreeSelect[]): TreeSelect[] =>
-    nodes
-      .filter((n) => n.id !== form.value.deptId)
-      .map((n) => ({ ...n, children: n.children?.length ? prune(n.children) : n.children }))
-  return prune(clone)
-})
+/**
+ * 兼职部门树：排除当前主部门（主部门唯一事实源 = deptId，防重复归属）。
+ *
+ * b339：原实现每次都 `JSON.parse(JSON.stringify(整棵树))` 再全量递归 —— 3000+ 部门的
+ * 租户里，用户每切换一次主部门就深拷贝一次整树，弹窗内出现几十毫秒卡顿与 GC 抖动。
+ * 改为**结构共享**：只复制被剪掉的路径上的节点，未修改的子树直接复用（不深拷贝）。
+ */
+function pruneDeptTree(nodes: TreeSelect[], excluded: number | undefined): TreeSelect[] {
+  let changed = false
+  const out: TreeSelect[] = []
+  for (const n of nodes) {
+    if (n.id === excluded) {
+      changed = true
+      continue
+    }
+    if (!n.children?.length) {
+      out.push(n)
+      continue
+    }
+    const kids = pruneDeptTree(n.children, excluded)
+    if (kids === n.children) {
+      out.push(n)
+    } else {
+      changed = true
+      out.push({ ...n, children: kids })
+    }
+  }
+  return changed ? out : nodes
+}
+
+const secondaryDeptOptions = computed<TreeSelect[]>(() =>
+  pruneDeptTree(props.enabledDeptOptions ?? [], form.value.deptId)
+)
 const { sys_normal_disable, sys_user_sex } = useDict('sys_normal_disable', 'sys_user_sex')
 
 const userRef = useTemplateRef('userRef')

@@ -184,12 +184,17 @@
         width="170"
         sortable="custom"
         :sort-orders="['descending', 'ascending']"
-      />
+      >
+        <template #default="scope">
+          <span>{{ parseTime(scope.row.sendTime) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column
         :label="t('common.column.operation')"
         align="center"
         width="100"
         class-name="small-padding fixed-width"
+        fixed="right"
       >
         <template #default="scope">
           <el-button

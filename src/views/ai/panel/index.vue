@@ -144,10 +144,24 @@
     <el-card shadow="never" class="mt-3">
       <template #header>
         <div class="flex items-center justify-between">
-          <span class="font-medium">{{ t('aiPanel.historyTitle') }}</span>
-          <el-button link type="primary" icon="Refresh" @click="loadHistory">
-            {{ t('common.refresh') }}
-          </el-button>
+          <span class="font-medium">
+            {{ t('aiPanel.historyTitle') }}
+            <!-- b339：卡片只取最近 20 条且此前没有任何说明，用户翻不到更早记录会误以为历史被清空 -->
+            <span class="ml-2 text-xs font-normal text-text-secondary">{{ t('aiPanel.historyRecent') }}</span>
+          </span>
+          <div class="flex items-center gap-2">
+            <el-button
+              v-if="checkPermi(['monitor:aiHistory:list'])"
+              link
+              type="primary"
+              @click="router.push('/monitor/aiHistory')"
+            >
+              {{ t('aiPanel.historyViewAll') }}
+            </el-button>
+            <el-button link type="primary" icon="Refresh" @click="loadHistory">
+              {{ t('common.refresh') }}
+            </el-button>
+          </div>
         </div>
       </template>
       <!-- 成功过再失败：旧行保留但标注"是几点的数据"，不让它看起来像刚刷过（b108） -->
@@ -160,7 +174,11 @@
         :title="historyStaleHint"
       />
       <el-table :data="historyRows" border stripe max-height="320" v-loading="historyLoading">
-        <el-table-column prop="createTime" :label="t('aiPanel.history.time')" width="170" />
+        <el-table-column prop="createTime" :label="t('aiPanel.history.time')" width="170">
+          <template #default="scope">
+            <span>{{ parseTime(scope.row.createTime) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="question" :label="t('aiPanel.history.question')" min-width="180" show-overflow-tooltip />
         <el-table-column prop="rowsCount" :label="t('aiPanel.history.rows')" width="90" align="center" />
         <el-table-column :label="t('aiPanel.history.status')" width="90" align="center">
@@ -209,6 +227,8 @@ import { csvEscape } from '@/utils/csv'
 import { saveBlob } from '@/utils/saveBlob'
 import { confirmAction } from '@/utils/confirm'
 import { useWidgetLoad } from '@/composables/useWidgetLoad'
+import { useRouter } from 'vue-router'
+import { checkPermi } from '@/utils/permission'
 
 interface ChatResult {
   answer: string
@@ -233,6 +253,7 @@ interface AiTablesResp {
 }
 
 const { t } = useI18n()
+const router = useRouter()
 const question = ref('')
 const loading = ref(false)
 const errorMsg = ref('')

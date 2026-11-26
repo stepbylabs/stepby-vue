@@ -159,7 +159,11 @@
           </template>
         </el-table-column>
         <el-table-column prop="createBy" :label="t('noticeCenter.colCreateBy')" width="120" />
-        <el-table-column prop="createTime" :label="t('noticeCenter.colCreateTime')" width="170" />
+        <el-table-column prop="createTime" :label="t('noticeCenter.colCreateTime')" width="170">
+          <template #default="scope">
+            <span>{{ parseTime(scope.row.createTime) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column :label="t('common.column.operation')" width="160" align="center" fixed="right">
           <template #default="{ row }">
             <el-button
@@ -217,7 +221,7 @@
             </el-tag>
             <span class="meta-item inline-flex">{{ t('noticeCenter.colCreateBy') }}: {{ currentNotice.createBy }}</span>
             <span class="meta-item inline-flex">
-              {{ t('noticeCenter.colCreateTime') }}: {{ currentNotice.createTime }}
+              {{ t('noticeCenter.colCreateTime') }}: {{ parseTime(currentNotice.createTime) }}
             </span>
           </div>
           <el-divider />

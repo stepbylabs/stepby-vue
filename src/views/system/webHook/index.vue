@@ -159,12 +159,17 @@
           ></el-switch>
         </template>
       </el-table-column>
-      <el-table-column :label="t('webHook.column.createTime')" align="center" prop="createTime" width="170" />
+      <el-table-column :label="t('webHook.column.createTime')" align="center" prop="createTime" width="170">
+        <template #default="scope">
+          <span>{{ parseTime(scope.row.createTime) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column
         :label="t('common.column.operation')"
         align="center"
         width="280"
         class-name="small-padding fixed-width"
+        fixed="right"
       >
         <template #default="scope">
           <el-button

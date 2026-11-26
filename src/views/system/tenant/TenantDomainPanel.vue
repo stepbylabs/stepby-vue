@@ -45,6 +45,7 @@
       <template #default="{ row }">
         <el-switch
           v-model="row.status"
+          :aria-label="`${row.domain} ${t('common.status')}`"
           :loading="statusLoadingIds.includes(row.domainId)"
           active-value="0"
           inactive-value="1"

@@ -163,7 +163,7 @@
               />
             </div>
             <div v-if="missingRequiredParams.length > 0" class="text-xs text-[var(--el-color-warning)]">
-              {{ t('rp.chartParamMissing') }}: {{ missingRequiredParams.join('、') }}
+              {{ t('rp.chartParamMissing') }}: {{ missingRequiredParams.join(t('common.listSeparator')) }}
             </div>
           </div>
         </el-form-item>

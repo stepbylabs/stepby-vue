@@ -106,7 +106,7 @@
           <template #default="{ row }">
             <span v-if="!row.expireTime">{{ t('tenant.expireForever') }}</span>
             <el-tooltip v-else :disabled="!isExpired(row.expireTime)" :content="t('tenant.expiredTip')">
-              <span :class="{ 'text-danger': isExpired(row.expireTime) }">{{ formatTime(row.expireTime) }}</span>
+              <span :class="{ 'text-danger': isExpired(row.expireTime) }">{{ parseTime(row.expireTime) }}</span>
             </el-tooltip>
           </template>
         </el-table-column>
@@ -125,7 +125,7 @@
         </el-table-column>
         <el-table-column :label="t('common.column.createTime')" prop="createTime" width="170" align="center">
           <template #default="{ row }">
-            {{ formatTime(row.createTime) }}
+            {{ parseTime(row.createTime) }}
           </template>
         </el-table-column>
         <template #empty>
@@ -520,12 +520,6 @@ const rules = {
 const formTitle = computed(() => (isEdit.value ? t('tenant.editTitle') : t('tenant.addTitle')))
 // b216：权限判定用惰性 computed，与全仓同判据口径一致（权限运行时刷新时按钮态可重算）
 const hasEditPermi = computed(() => checkPermi(['system:tenant:edit']))
-
-/** 时间格式化为 YYYY-MM-DD HH:mm:ss（后端返回 RFC3339 / 空格分隔两种形态均兼容） */
-function formatTime(value?: string): string {
-  if (!value) return '-'
-  return value.replace('T', ' ').slice(0, 19)
-}
 
 /** 是否已过期（与当前时间比较；空值 = 永不过期，不判过期） */
 function isExpired(value?: string): boolean {

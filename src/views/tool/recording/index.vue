@@ -96,11 +96,15 @@
                 {{ runLabel(scope.row.lastRunStatus) }}
               </el-tag>
             </el-tooltip>
-            <span v-else class="text-gray-400">{{ t('recording.neverRun') }}</span>
+            <span v-else class="text-text-placeholder">{{ t('recording.neverRun') }}</span>
           </template>
         </el-table-column>
         <el-table-column :label="t('recording.owner')" prop="ownerName" width="120" :show-overflow-tooltip="true" />
-        <el-table-column :label="t('recording.createTime')" prop="createTime" width="160" align="center" />
+        <el-table-column :label="t('recording.createTime')" prop="createTime" width="160" align="center">
+          <template #default="scope">
+            <span>{{ parseTime(scope.row.createTime) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column :label="t('common.column.operation')" width="220" align="center" fixed="right">
           <template #default="scope">
             <el-tooltip :content="t('recording.detail')" placement="top">
@@ -369,7 +373,7 @@
               </template>
             </el-table-column>
             <template #empty>
-              <div class="py-6 text-center text-gray-500">{{ t('recording.noSteps') }}</div>
+              <div class="py-6 text-center text-text-secondary">{{ t('recording.noSteps') }}</div>
             </template>
           </el-table>
 
@@ -390,7 +394,11 @@
                 </template>
               </el-table-column>
               <el-table-column :label="t('recording.operator')" prop="operator" width="120" />
-              <el-table-column :label="t('recording.runStarted')" prop="startedAt" width="170" />
+              <el-table-column :label="t('recording.runStarted')" prop="startedAt" width="170">
+                <template #default="scope">
+                  <span>{{ parseTime(scope.row.startedAt) }}</span>
+                </template>
+              </el-table-column>
               <el-table-column :label="t('common.column.operation')" width="90" align="center">
                 <template #default="scope">
                   <el-button link type="primary" @click="openRun(scope.row as OpReplayRun)">
@@ -399,7 +407,7 @@
                 </template>
               </el-table-column>
               <template #empty>
-                <div class="py-4 text-center text-gray-500">{{ t('recording.noRuns') }}</div>
+                <div class="py-4 text-center text-text-secondary">{{ t('recording.noRuns') }}</div>
               </template>
             </el-table>
           </div>
@@ -424,7 +432,7 @@
             :aria-label="t('recording.replayStopOnError')"
             @update:model-value="setReplayStopOnError"
           />
-          <span class="ml-2 text-xs text-gray-500">{{ t('recording.replayStopOnErrorTip') }}</span>
+          <span class="ml-2 text-xs text-text-secondary">{{ t('recording.replayStopOnErrorTip') }}</span>
         </el-form-item>
         <el-form-item :label="t('recording.replayMaxSteps')">
           <el-input-number
@@ -443,7 +451,7 @@
             placeholder='{"deptId":"12"}'
             :aria-label="t('recording.replayVars')"
           />
-          <div class="mt-1 text-xs text-gray-500">{{ t('recording.replayVarsTip') }}</div>
+          <div class="mt-1 text-xs text-text-secondary">{{ t('recording.replayVarsTip') }}</div>
         </el-form-item>
         <el-form-item :label="t('recording.replayDryRun')">
           <el-switch
@@ -451,7 +459,7 @@
             :aria-label="t('recording.replayDryRun')"
             @update:model-value="setReplayDryRun"
           />
-          <span class="ml-2 text-xs text-gray-500">{{ t('recording.replayDryRunTip') }}</span>
+          <span class="ml-2 text-xs text-text-secondary">{{ t('recording.replayDryRunTip') }}</span>
         </el-form-item>
       </el-form>
 
@@ -481,7 +489,7 @@
               {{ runLabel(runDetail.status) }}
             </el-tag>
           </span>
-          <span class="text-xs text-gray-500">
+          <span class="text-xs text-text-secondary">
             {{ runDetail.succeeded }} / {{ runDetail.failed }} / {{ runDetail.skipped }}
           </span>
         </div>
@@ -501,7 +509,7 @@
           <el-table-column :label="t('recording.stepPath')" prop="path" min-width="180" show-overflow-tooltip />
           <el-table-column :label="t('recording.runCode')" prop="status" width="80" align="center" />
           <el-table-column :label="t('recording.runElapsed')" width="90" align="center">
-            <template #default="scope">{{ scope.row.durationMs }} ms</template>
+            <template #default="scope">{{ scope.row.durationMs }}{{ t('common.unitMs') }}</template>
           </el-table-column>
           <el-table-column :label="t('recording.runOutcome')" min-width="200">
             <template #default="scope">
@@ -550,7 +558,7 @@
           class="hidden"
           @change="onImportFilePicked"
         />
-        <span class="text-xs text-gray-500">{{ t('recording.importFileTip') }}</span>
+        <span class="text-xs text-text-secondary">{{ t('recording.importFileTip') }}</span>
       </div>
       <el-input
         v-model="importText"
@@ -585,7 +593,7 @@
         </el-form-item>
         <el-form-item :label="t('recording.stepPath')">
           <el-input v-model="stepEditForm.path" :aria-label="t('recording.stepPath')" />
-          <div class="mt-1 text-xs text-gray-500">{{ t('recording.stepPathTip') }}</div>
+          <div class="mt-1 text-xs text-text-secondary">{{ t('recording.stepPathTip') }}</div>
         </el-form-item>
         <el-form-item :label="t('recording.stepQuery')">
           <el-input
@@ -606,7 +614,7 @@
             controls-position="right"
             :aria-label="t('recording.stepExpect')"
           />
-          <span class="ml-2 text-xs text-gray-500">{{ t('recording.stepExpectTip') }}</span>
+          <span class="ml-2 text-xs text-text-secondary">{{ t('recording.stepExpectTip') }}</span>
         </el-form-item>
         <el-form-item :label="t('recording.stepExtract')">
           <el-input
@@ -614,7 +622,7 @@
             :aria-label="t('recording.stepExtract')"
             placeholder='{"deptId":"data.deptId"}'
           />
-          <div class="mt-1 text-xs text-gray-500">{{ t('recording.stepExtractTip') }}</div>
+          <div class="mt-1 text-xs text-text-secondary">{{ t('recording.stepExtractTip') }}</div>
         </el-form-item>
         <el-form-item :label="t('recording.stepNote')">
           <el-input v-model="stepEditForm.note" maxlength="200" :aria-label="t('recording.stepNote')" />
@@ -818,7 +826,7 @@ function handleDelete(row?: OpRecording): void {
     ? [row]
     : dataList.value.filter((r: OpRecording) => selectedIds.has(String(r.recordingId)))
   if (!targets.length) return
-  const names = targets.map((r: OpRecording) => r.name).join('、')
+  const names = targets.map((r: OpRecording) => r.name).join(t('common.listSeparator'))
   const key = `recording:${targets
     .map((r: OpRecording) => r.recordingId)
     .sort((a, b) => a - b)

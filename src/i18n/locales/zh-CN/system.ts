@@ -1603,6 +1603,7 @@ export default {
     },
     totp: {
       enabled: '已启用',
+      statusLoadFailed: 'TOTP 状态读取失败，请重试后再操作（当前状态未知）',
       disabled: '未启用',
       enabledTip: '您的账户已启用 TOTP 多因子认证',
       enabledDesc: '登录时需要输入 Google Authenticator 等认证器中显示的 6 位验证码。',
@@ -1964,6 +1965,8 @@ export default {
   },
   aiPanel: {
     historyTitle: '查询历史',
+    historyRecent: '仅显示最近 20 条',
+    historyViewAll: '查看全部',
     history: {
       time: '时间',
       question: '问题',

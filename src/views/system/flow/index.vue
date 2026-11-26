@@ -184,7 +184,11 @@
           </el-table-column>
           <el-table-column :label="t('flow.colRound')" prop="roundNo" width="80" />
           <el-table-column :label="t('flow.colComment')" prop="comment" show-overflow-tooltip />
-          <el-table-column :label="t('flow.colActedAt')" prop="actedAt" width="170" />
+          <el-table-column :label="t('flow.colActedAt')" prop="actedAt" width="170">
+            <template #default="scope">
+              <span>{{ parseTime(scope.row.actedAt) }}</span>
+            </template>
+          </el-table-column>
           <template #empty><list-empty :load-error="doneLoadError" @retry="loadDone" /></template>
         </el-table>
         <pagination
@@ -368,7 +372,7 @@
         >
           <b>{{ t(`flow.action.${log.action}`) }}</b>
           <span v-if="log.nodeSeq" class="ml-2">#{{ log.nodeSeq }}</span>
-          <div v-if="log.comment" class="text-xs text-gray-500">{{ log.comment }}</div>
+          <div v-if="log.comment" class="text-xs text-text-secondary">{{ log.comment }}</div>
         </el-timeline-item>
       </el-timeline>
       <el-empty v-else :description="t('common.noData')" :image-size="60" />
@@ -443,6 +447,9 @@ const listGuards = {
 // b183：连点两行「详情」时先发的响应后到会把 A 的任务详情填进 B 的抽屉（显示错对象）。
 // 详情与四个列表是独立时间线，单独一枚守卫。
 const detailGuard = createLatestGuard()
+// b339：WS `flowTodo` 每收到一帧就 reload 待办计数，多帧连发时并发请求乱序落地
+// 会让角标停在旧值（实际 0 却显示 3）。计数不在四个列表的守卫面内，单独一枚。
+const pendingCountGuard = createLatestGuard()
 
 // W-17 移动端：窄屏下取消操作列右侧固定，避免遮挡内容
 const isNarrow = ref(false)
@@ -503,10 +510,13 @@ const isOverdue = (row: SysFlowTask) =>
 
 // ---------- 数据加载 ----------
 async function loadPendingCount() {
+  const ticket = pendingCountGuard.begin()
   try {
     const res = await flowPendingCount()
+    if (!pendingCountGuard.isCurrent(ticket)) return
     pendingCount.value = Number(res.data ?? 0)
   } catch (e) {
+    if (!pendingCountGuard.isCurrent(ticket)) return
     // 拦截器已提示；角标数字保持上一次的值（不得清成 0 假装"没有待办"）
     if (import.meta.env.DEV) console.error('[flow] pendingCount:', e)
   }

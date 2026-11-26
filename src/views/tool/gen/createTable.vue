@@ -3,7 +3,7 @@
   <el-dialog
     :title="t('gen.createTable.title')"
     v-model="visible"
-    width="1100px"
+    width="min(95%, 1100px)"
     top="3vh"
     append-to-body
     :close-on-click-modal="false"

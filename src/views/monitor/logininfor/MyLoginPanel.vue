@@ -157,7 +157,11 @@
       <template #empty>
         <ListEmpty :load-error="loadError" @retry="getList" />
       </template>
-      <el-table-column :label="t('myLogin.columnTime')" align="center" prop="loginTime" width="170" sortable="custom" />
+      <el-table-column :label="t('myLogin.columnTime')" align="center" prop="loginTime" width="170" sortable="custom">
+        <template #default="scope">
+          <span>{{ parseTime(scope.row.loginTime) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column :label="t('myLogin.columnStatus')" align="center" width="90" sortable="custom" prop="status">
         <template #default="scope">
           <el-tag :type="scope.row.status === '0' ? 'success' : 'danger'" size="small">
@@ -274,7 +278,7 @@ const topIpsText = computed(() => {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 2)
     .map(([ip]) => ip)
-    .join('、')
+    .join(t('common.listSeparator'))
 })
 
 /** 异常登录检测 */

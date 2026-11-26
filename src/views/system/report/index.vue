@@ -118,6 +118,7 @@
         <template #default="scope">
           <el-switch
             v-model="scope.row.status"
+            :aria-label="`${scope.row.reportName ?? scope.row.reportCode ?? scope.row.reportId} ${t('common.column.status')}`"
             :loading="statusLoadingIds.includes(scope.row.reportId!)"
             active-value="0"
             inactive-value="1"
@@ -133,7 +134,11 @@
         width="120"
         show-overflow-tooltip
       />
-      <el-table-column :label="t('common.column.createTime')" align="center" prop="createTime" width="170" />
+      <el-table-column :label="t('common.column.createTime')" align="center" prop="createTime" width="170">
+        <template #default="scope">
+          <span>{{ parseTime(scope.row.createTime) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column
         :label="t('common.column.operation')"
         align="center"

@@ -24,7 +24,9 @@
               <div class="grant-meta text-text-secondary">
                 <span class="grant-client-id">{{ g.clientId }}</span>
                 <span>· {{ scopeText(g.scopes) }}</span>
-                <span v-if="g.consentedAt">· {{ t('sso.grants.column.consentedAt') }}: {{ g.consentedAt }}</span>
+                <span v-if="g.consentedAt">
+                  · {{ t('sso.grants.column.consentedAt') }}: {{ parseTime(g.consentedAt) }}
+                </span>
               </div>
             </div>
           </div>

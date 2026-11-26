@@ -1,6 +1,13 @@
 <template>
   <div class="icon-dialog">
-    <el-dialog v-model="value" width="980px" :close-on-click-modal="false" append-to-body destroy-on-close>
+    <el-dialog
+      v-model="value"
+      width="min(95%, 980px)"
+      :title="t('build.iconsDialog.title')"
+      :close-on-click-modal="false"
+      append-to-body
+      destroy-on-close
+    >
       <template #header>
         {{ t('build.iconsDialog.title') }}
         <el-input

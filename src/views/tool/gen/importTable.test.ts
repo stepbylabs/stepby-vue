@@ -77,7 +77,13 @@ const stubs = {
   'el-row': { template: '<div><slot /></div>' },
   'el-input': { props: ['modelValue'], template: '<div><slot /></div>' },
   'el-table': TableStub,
-  'el-table-column': { template: '<div><slot /></div>' },
+  // b339：时间列改用 `#default="scope"` 后，替身必须给出与 EP 同形的 scope；
+  // 裸 `<slot />` 会让 scope 为 undefined（`scope.row.createTime` 直接炸）。
+  'el-table-column': {
+    setup(_p: unknown, { slots }: { slots: Record<string, ((arg?: unknown) => unknown) | undefined> }) {
+      return () => h('div', slots.default?.({ row: {} }) as never)
+    }
+  },
   'el-button': ButtonStub,
   pagination: { template: '<div />' },
   'list-empty': { template: '<div class="list-empty-stub" />' }

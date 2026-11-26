@@ -292,6 +292,7 @@
               align="center"
               width="150"
               class-name="small-padding fixed-width"
+              fixed="right"
             >
               <template #default="scope">
                 <el-tooltip :content="t('common.edit')" placement="top" v-if="scope.row.userId !== 1">

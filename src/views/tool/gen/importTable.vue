@@ -5,7 +5,7 @@
     :before-close="beforeClose"
     :title="t('gen.importTable.title')"
     v-model="visible"
-    width="800px"
+    width="min(95%, 800px)"
     top="5vh"
     append-to-body
     destroy-on-close
@@ -59,8 +59,16 @@
           :label="t('gen.importTable.tableComment')"
           show-overflow-tooltip
         ></el-table-column>
-        <el-table-column prop="createTime" :label="t('common.column.createTime')"></el-table-column>
-        <el-table-column prop="updateTime" :label="t('common.column.updateTime')"></el-table-column>
+        <el-table-column prop="createTime" :label="t('common.column.createTime')">
+          <template #default="scope">
+            <span>{{ parseTime(scope.row.createTime) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="updateTime" :label="t('common.column.updateTime')">
+          <template #default="scope">
+            <span>{{ parseTime(scope.row.updateTime) }}</span>
+          </template>
+        </el-table-column>
         <template #empty>
           <list-empty :load-error="loadError" @retry="getList" />
         </template>

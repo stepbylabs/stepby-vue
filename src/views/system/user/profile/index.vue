@@ -50,7 +50,7 @@
               <li class="list-group-item">
                 <svg-icon icon-class="date" />
                 {{ t('profile.label.createTime') }}
-                <div class="pull-right">{{ state.user.createTime }}</div>
+                <div class="pull-right">{{ parseTime(state.user.createTime) }}</div>
               </li>
             </ul>
             <el-empty v-else-if="!loading && !loadError" :description="t('common.noData')" />

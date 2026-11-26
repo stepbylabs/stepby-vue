@@ -112,13 +112,18 @@
         />
         <el-table
           v-loading="subLoading"
-          :data="cacheKeys"
-          :height="listTableHeight"
+          :data="pagedCacheKeys"
+          :height="keyTableHeight"
           highlight-current-row
           @row-click="onKeyRowClick"
           class="w-full"
         >
-          <el-table-column :label="t('cache.list.keyColumn.id')" width="60" type="index"></el-table-column>
+          <el-table-column
+            :label="t('cache.list.keyColumn.id')"
+            width="70"
+            type="index"
+            :index="(i: number) => (keyPage - 1) * keyPageSize + i + 1"
+          ></el-table-column>
           <el-table-column
             :label="t('cache.list.keyColumn.key')"
             prop="key"
@@ -148,6 +153,15 @@
             </list-empty>
           </template>
         </el-table>
+        <pagination
+          v-show="keyTotal > keyPageSize"
+          v-model:page="keyPage"
+          v-model:limit="keyPageSize"
+          :total="keyTotal"
+          :page-sizes="[50, 100, 200]"
+          layout="total, sizes, prev, pager, next"
+          class="mt-2"
+        />
       </el-card>
     </el-col>
 
@@ -252,6 +266,22 @@ const namesLimit = ref(0)
 const keysTruncated = ref(false)
 const keysLimit = ref(0)
 const cacheKeys = shallowRef<CacheKeyRow[]>([])
+/**
+ * b339：单前缀最多 5000 键，直接把全量塞给 el-table 会一次性创建 5000×3 个单元格，
+ * 主线程阻塞数秒（低配机明显卡顿），清除按钮也跟着变慢。这里做**前端切片**：
+ * 取数仍是全量（清除/搜索需要全集），只把当前页交给表格渲染。
+ */
+const keyPage = ref(1)
+const keyPageSize = ref(100)
+const keyTotal = computed(() => cacheKeys.value.length)
+const pagedCacheKeys = computed(() => {
+  const start = (keyPage.value - 1) * keyPageSize.value
+  return cacheKeys.value.slice(start, start + keyPageSize.value)
+})
+/** 分页器出现时给表格让出高度，避免卡片内溢出 */
+const keyTableHeight = computed(() =>
+  keyTotal.value > keyPageSize.value ? Math.max(200, listTableHeight.value - 46) : listTableHeight.value
+)
 // 失败态与"暂无数据"分形（网络故障时不能显示"没有缓存"）
 const listError = ref(false)
 const keysError = ref(false)
@@ -343,6 +373,7 @@ function getCacheKeys(row?: SysCache): Promise<boolean> {
     cacheKeys.value = []
     keysError.value = false
     keysTruncated.value = false
+    keyPage.value = 1
   }
   subLoading.value = true
   // 选中即记住目标：失败后「重试」要能重发同一个缓存名（等成功再记会让重试按钮空转）

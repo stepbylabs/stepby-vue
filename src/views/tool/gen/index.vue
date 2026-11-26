@@ -116,7 +116,11 @@
         width="160"
         sortable="custom"
         :sort-orders="['descending', 'ascending']"
-      />
+      >
+        <template #default="scope">
+          <span>{{ parseTime(scope.row.createTime) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column
         :label="t('common.column.updateTime')"
         align="center"
@@ -124,7 +128,11 @@
         width="160"
         sortable="custom"
         :sort-orders="['descending', 'ascending']"
-      />
+      >
+        <template #default="scope">
+          <span>{{ parseTime(scope.row.updateTime) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column
         :label="t('common.column.operation')"
         align="center"

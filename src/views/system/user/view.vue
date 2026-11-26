@@ -98,7 +98,7 @@
           <el-col :span="12">
             <div class="info-item">
               <label class="info-label">{{ t('userView.label.createTime') }}</label>
-              <span class="info-value plaintext">{{ info.createTime }}</span>
+              <span class="info-value plaintext">{{ parseTime(info.createTime) }}</span>
             </div>
           </el-col>
         </el-row>
@@ -112,7 +112,7 @@
           <el-col :span="12">
             <div class="info-item">
               <label class="info-label">{{ t('userView.label.updateTime') }}</label>
-              <span class="info-value plaintext">{{ info.updateTime }}</span>
+              <span class="info-value plaintext">{{ parseTime(info.updateTime) }}</span>
             </div>
           </el-col>
         </el-row>
@@ -187,7 +187,7 @@ const postNames = computed<string>(() => {
     postOptions.value
       .filter((p: SysPost) => info.postIds?.includes(p.postId as number))
       .map((p: SysPost) => p.postName)
-      .join('、') || ''
+      .join(t('common.listSeparator')) || ''
   )
 })
 
@@ -197,7 +197,7 @@ const roleNames = computed<string>(() => {
     roleOptions.value
       .filter((r: SysRole) => info.roleIds?.includes(r.roleId as number))
       .map((r: SysRole) => r.roleName)
-      .join('、') || ''
+      .join(t('common.listSeparator')) || ''
   )
 })
 

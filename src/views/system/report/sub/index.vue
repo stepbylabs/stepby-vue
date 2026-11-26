@@ -99,6 +99,7 @@
         <template #default="scope">
           <el-switch
             v-model="scope.row.status"
+            :aria-label="`${scope.row.subName ?? scope.row.subId} ${t('common.column.status')}`"
             :loading="statusLoadingIds.includes(scope.row.subId!)"
             active-value="0"
             inactive-value="1"
@@ -107,7 +108,11 @@
           ></el-switch>
         </template>
       </el-table-column>
-      <el-table-column :label="t('report.sub.column.lastRunTime')" align="center" prop="lastRunTime" width="170" />
+      <el-table-column :label="t('report.sub.column.lastRunTime')" align="center" prop="lastRunTime" width="170">
+        <template #default="scope">
+          <span>{{ parseTime(scope.row.lastRunTime) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column
         :label="t('common.column.operation')"
         align="center"

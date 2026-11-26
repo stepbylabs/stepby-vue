@@ -58,6 +58,10 @@ export default {
     emptyActionCreate: '立即创建',
     emptyActionReset: '重置筛选',
     tip: '提示',
+    // b339：列表连接符（顿号只在中文成立，英文必须 ', '）
+    listSeparator: '、',
+    // b339：毫秒单位（列表/详情/小组件同一口径）
+    unitMs: '毫秒',
     unsavedConfirm: '当前表单内容尚未保存，确定要离开吗？',
     leaveWithoutSaving: '不保存并离开',
     warning: '警告',

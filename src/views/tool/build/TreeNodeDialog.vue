@@ -5,7 +5,7 @@
       :before-close="beforeClose"
       :title="t('build.treeNodeDialog.title')"
       v-model="open"
-      width="800px"
+      width="min(95%, 800px)"
       append-to-body
       destroy-on-close
       @open="onOpen"

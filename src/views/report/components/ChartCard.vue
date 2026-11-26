@@ -68,6 +68,9 @@ const loadError = ref('')
 const loaded = ref(false)
 const lastSuccessAt = ref<number | null>(null)
 const chartRef = ref<HTMLElement>()
+/** 上一次渲染 ECharts 的容器：分支切换（echarts→table/stat）时旧容器已卸载，
+ *  用它定位并就地释放实例/observer（b339） */
+let lastChartEl: HTMLElement | null = null
 const { getChart, resize, dispose } = useChart()
 /** 当前屏上数据来自哪个数据集（换数据集 = 换了问题，旧值不得冒充新结果） */
 /** 上次成功取数时的"查询身份"（数据集 + 参数签名）：身份变了就必须先丢旧值 */
@@ -133,10 +136,19 @@ async function load() {
 }
 
 async function renderEcharts() {
+  // b339：容器是 `v-else` 分支的临时 DOM。从 echarts 切到 table/stat 再切回来时
+  // `chartRef` 指向一个**新的 div**，旧实例/ResizeObserver 仍被 useChart 的 Map 持有
+  // （只在组件卸载时全量释放）⇒ 设计器里反复切图型会持续创建实例与游离 DOM，
+  // 窗口 resize 还会对 0×0 的旧容器调用 resize。容器换了就地释放旧的。
+  if (lastChartEl && lastChartEl !== chartRef.value) {
+    dispose(lastChartEl)
+    lastChartEl = null
+  }
   const option = buildChartOption(props.chart, rows.value)
   if (!option || !chartRef.value) return
   const inst = await getChart(chartRef.value)
   if (!inst) return // 容器未就绪等场景：下次 watch 触发重渲染
+  lastChartEl = chartRef.value
   // b215：buildChartOption 是纯函数、不读 CSS 变量，暗色文字/背景必须渲染期注入。
   // 此前解构了 useChart 却漏了 withDark，切暗黑主题后坐标轴/图例保持深色不可读。
   inst.setOption(withDarkOption(option), true)

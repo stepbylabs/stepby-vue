@@ -3,7 +3,7 @@
     <!-- 显式标注"这一屏数据来源失败"（照 tool/reportBoard 的 failedSources 形态）：
          首载失败时整屏渲染加载失败+重试，绝不渲染"已加载但所有值都是 -"的假仪表盘；
          已有成功数据、仅本轮刷新失败时，横幅声明屏上是最近一次成功加载的快照 -->
-    <list-empty v-if="loadError && !server" :load-error="true" @retry="loadServer(true)" />
+    <list-empty v-if="loadError && !server" :load-error="true" @retry="refresh" />
     <el-alert
       v-else-if="loadError"
       type="warning"
@@ -137,7 +137,7 @@
                   @update:model-value="setAutoRefresh"
                   @change="toggleAutoRefresh"
                 />
-                <el-button type="primary" link icon="Refresh" :loading="loading" @click="loadServer(true)">
+                <el-button type="primary" link icon="Refresh" :loading="refreshing" @click="refresh">
                   {{ t('server.btn.refresh') }}
                 </el-button>
                 <span v-if="lastUpdate" class="last-update text-xs text-text-secondary">
@@ -246,6 +246,7 @@ import { TrendCharts, Coin, Monitor, Cpu, Timer } from '@element-plus/icons-vue'
 import { useChart, readCssVar } from '@/composables/useChart'
 import { useMotionPresets } from '@/composables/useMotion'
 import { useVisiblePolling } from '@/composables/useVisiblePolling'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { useAliveGuard } from '@/composables/useAliveGuard'
 import useSettingsStore from '@/store/modules/settings'
 import { getServer, type ServerInfo } from '@/api/monitor/server'
@@ -312,10 +313,21 @@ function tickLabel(): string {
   return new Date().toLocaleTimeString('zh-CN', { hour12: false })
 }
 
+/**
+ * b339：手动刷新与轮询是两条发起点，此前只有轮询自带"本次不重叠"闸：
+ * 慢后端下连点刷新（或刷新与轮询同 tick）会并发发出多个 `GET /monitor/server`，
+ * 响应乱序时较旧的一帧最后落地，覆盖 `server/lastUpdate` 并往曲线追加重复时间戳
+ * （x 轴时间倒退）。统一用 `createLatestGuard` 判票，另给按钮一个独立的 refreshing 闸。
+ */
+const loadGuard = createLatestGuard()
+const refreshing = ref(false)
+
 async function loadServer(immediate = false): Promise<void> {
+  const ticket = loadGuard.begin()
   if (!immediate && !server.value) loading.value = true
   try {
     const res = await getServer()
+    if (!loadGuard.isCurrent(ticket)) return
     const data = res.data
     if (!data) {
       // 200 但无载荷不等于"读到了服务器状态"：按失败处理，不把上一帧当作最新采样
@@ -336,11 +348,24 @@ async function loadServer(immediate = false): Promise<void> {
     lastUpdate.value = tickLabel()
     await renderChart()
   } catch (e) {
+    if (!loadGuard.isCurrent(ticket)) return
     // 失败置位标记：模板据此渲染「加载失败」整屏/横幅，不再落回 "-" 假仪表盘
     loadError.value = true
     if (import.meta.env.DEV) console.error('[ServerMonitor] load failed:', e)
   } finally {
-    loading.value = false
+    // 旧请求不得关掉新请求的 loading
+    if (loadGuard.isCurrent(ticket)) loading.value = false
+  }
+}
+
+/** 手动刷新：同步置位防连点，结束后释放（轮询不走这里，避免互相挡） */
+async function refresh(): Promise<void> {
+  if (refreshing.value) return
+  refreshing.value = true
+  try {
+    await loadServer(true)
+  } finally {
+    refreshing.value = false
   }
 }
 

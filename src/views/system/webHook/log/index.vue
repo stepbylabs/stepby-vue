@@ -183,7 +183,7 @@
           :sort-orders="['descending', 'ascending']"
         >
           <template #default="scope">
-            <span>{{ scope.row.createTime }}</span>
+            <span>{{ parseTime(scope.row.createTime) }}</span>
           </template>
         </el-table-column>
         <el-table-column :label="t('common.column.operation')" align="center" class-name="small-padding fixed-width">

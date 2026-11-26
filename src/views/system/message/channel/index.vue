@@ -95,7 +95,11 @@
         min-width="180"
         show-overflow-tooltip
       />
-      <el-table-column :label="t('common.column.createTime')" align="center" prop="createTime" width="170" />
+      <el-table-column :label="t('common.column.createTime')" align="center" prop="createTime" width="170">
+        <template #default="scope">
+          <span>{{ parseTime(scope.row.createTime) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column
         :label="t('common.column.operation')"
         align="center"

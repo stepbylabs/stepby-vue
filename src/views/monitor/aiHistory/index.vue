@@ -27,7 +27,11 @@
       </template>
 
       <el-table :data="rows" border stripe max-height="560" v-loading="loading">
-        <el-table-column prop="createTime" :label="t('aiHistory.time')" width="170" />
+        <el-table-column prop="createTime" :label="t('aiHistory.time')" width="170">
+          <template #default="scope">
+            <span>{{ parseTime(scope.row.createTime) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="tenantId" :label="t('aiHistory.tenant')" width="90" align="center" />
         <el-table-column prop="userId" :label="t('aiHistory.user')" width="90" align="center" />
         <el-table-column prop="question" :label="t('aiHistory.question')" min-width="200" show-overflow-tooltip />

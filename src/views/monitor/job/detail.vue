@@ -34,7 +34,7 @@
               <el-col :span="12">
                 <div class="detail-item">
                   <span class="detail-label w-20">{{ t('jobLog.detail.recordTime') }}</span>
-                  <span class="detail-value">{{ logForm.createTime }}</span>
+                  <span class="detail-value">{{ parseTime(logForm.createTime) }}</span>
                 </div>
               </el-col>
               <el-col :span="12" v-if="logForm.durationMs !== undefined && logForm.durationMs !== null">
@@ -217,7 +217,7 @@
               <el-col :span="12">
                 <div class="detail-item">
                   <span class="detail-label w-20">{{ t('common.column.createTime') }}</span>
-                  <span class="detail-value">{{ jobForm.createTime }}</span>
+                  <span class="detail-value">{{ parseTime(jobForm.createTime) }}</span>
                 </div>
               </el-col>
             </el-row>

@@ -1641,6 +1641,7 @@ export default {
     },
     totp: {
       enabled: 'Enabled',
+      statusLoadFailed: 'Failed to load TOTP status. Retry before making changes (state unknown).',
       disabled: 'Not Enabled',
       enabledTip: 'TOTP multi-factor authentication is enabled for your account',
       enabledDesc: 'A 6-digit code from Google Authenticator or similar is required at login.',
@@ -2011,6 +2012,8 @@ export default {
   },
   aiPanel: {
     historyTitle: 'Query History',
+    historyRecent: 'Showing the latest 20 only',
+    historyViewAll: 'View all',
     history: {
       time: 'Time',
       question: 'Question',

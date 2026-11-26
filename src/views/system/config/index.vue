@@ -176,6 +176,7 @@
         align="center"
         width="150"
         class-name="small-padding fixed-width"
+        fixed="right"
       >
         <template #default="scope">
           <el-button

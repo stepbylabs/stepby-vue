@@ -363,7 +363,11 @@
           class="mb-3"
         />
         <el-table :data="complianceReport.anomalies" size="small" max-height="360" border>
-          <el-table-column prop="operTime" :label="t('operlog.compliance.colTime')" width="170" />
+          <el-table-column prop="operTime" :label="t('operlog.compliance.colTime')" width="170">
+            <template #default="scope">
+              <span>{{ parseTime(scope.row.operTime) }}</span>
+            </template>
+          </el-table-column>
           <el-table-column prop="title" :label="t('operlog.compliance.colModule')" min-width="120" />
           <el-table-column prop="operName" :label="t('operlog.compliance.colOperator')" width="110" />
           <el-table-column
@@ -398,7 +402,11 @@
       destroy-on-close
     >
       <el-table v-loading="archiveLoading" :data="archiveRows" size="small" border>
-        <el-table-column prop="deletedAt" :label="t('operlog.archive.colDeletedAt')" width="170" />
+        <el-table-column prop="deletedAt" :label="t('operlog.archive.colDeletedAt')" width="170">
+          <template #default="scope">
+            <span>{{ parseTime(scope.row.deletedAt) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column :label="t('operlog.archive.colRange')" min-width="150">
           <template #default="{ row }">#{{ row.firstOperId }} ~ #{{ row.lastOperId }}</template>
         </el-table-column>

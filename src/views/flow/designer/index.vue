@@ -35,7 +35,11 @@
           </template>
         </el-table-column>
         <el-table-column :label="t('common.column.remark')" prop="remark" min-width="140" show-overflow-tooltip />
-        <el-table-column :label="t('common.column.updateTime')" prop="updateTime" width="160" />
+        <el-table-column :label="t('common.column.updateTime')" prop="updateTime" width="160">
+          <template #default="scope">
+            <span>{{ parseTime(scope.row.updateTime) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column :label="t('common.column.operation')" width="280" fixed="right">
           <template #default="{ row }">
             <el-button

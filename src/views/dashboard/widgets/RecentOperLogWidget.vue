@@ -30,7 +30,7 @@
           </template>
         </el-table-column>
         <el-table-column prop="costTime" :label="t('common.column.duration')" width="80" align="right">
-          <template #default="{ row }">{{ row.costTime }}ms</template>
+          <template #default="{ row }">{{ row.costTime }}{{ t('common.unitMs') }}</template>
         </el-table-column>
       </el-table>
     </template>

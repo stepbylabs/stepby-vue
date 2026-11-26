@@ -50,6 +50,7 @@
           :aria-label="t('lock.passwordPlaceholder')"
           @keyup.enter="handleUnlock"
           autocomplete="current-password"
+          :disabled="loading"
         />
         <button
           class="unlock-btn w-[42px] h-[42px] rounded-full border-none text-white text-lg cursor-pointer flex items-center justify-center shrink-0"
@@ -162,6 +163,10 @@ const startClock = () => {
 }
 
 const handleUnlock = async () => {
+  // b339：Enter 是第二条提交入口。加载中再按回车会并发发出第二次解锁请求
+  // （弱网下常见）：可能触发 429/失败计数，或首个成功后第二个响应把错误渲染在
+  // 正在跳转的页面上。登录/注册页都有同步早退，本页此前漏了。
+  if (loading.value) return
   if (!password.value) {
     showError(t('lock.passwordRequired'))
     return
