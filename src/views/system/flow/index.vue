@@ -630,6 +630,9 @@ function openSubmit() {
     flowMode: 'single'
   }
   submitOpen.value = true
+  // b342：校验红字不随对话框关闭消失（el-dialog 无 destroy-on-close、reset 值不会
+  // 触发 revalidate）⇒ 上次"必填校验失败→取消→再打开"时表单一打开就是错误态。
+  nextTick(() => submitRef.value?.clearValidate())
 }
 
 async function handleSubmit() {

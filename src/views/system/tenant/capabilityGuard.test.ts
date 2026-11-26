@@ -118,7 +118,7 @@ type Vm = {
   capabilityItems: { key: string }[]
   capabilityForm: Record<string, string>
   capabilitySaving: boolean
-  exportingId: number | null
+  exportingIds: number[]
   openCapabilities: (row: Record<string, unknown>) => Promise<void>
   loadCapabilities: () => Promise<void>
   saveCapabilities: () => Promise<void>
@@ -210,7 +210,7 @@ describe('租户导出：没有备份记录不得报"已导出"（b141）', () =
     expect(hoisted.downloadBackup).not.toHaveBeenCalled()
     expect(hoisted.msgSuccess).not.toHaveBeenCalled()
     expect(hoisted.msgWarning).toHaveBeenCalledWith('tenant.exportUnknown')
-    expect(vmOf(w).exportingId).toBeNull()
+    expect(vmOf(w).exportingIds).toEqual([])
   })
 
   it('导出请求失败 ⇒ 拒绝不逸出、loading 复位、无成功提示', async () => {
@@ -218,7 +218,7 @@ describe('租户导出：没有备份记录不得报"已导出"（b141）', () =
     const w = await mountPage()
     await expect(vmOf(w).handleExport(row)).resolves.toBeUndefined()
 
-    expect(vmOf(w).exportingId).toBeNull()
+    expect(vmOf(w).exportingIds).toEqual([])
     expect(hoisted.msgSuccess).not.toHaveBeenCalled()
   })
 
@@ -238,6 +238,6 @@ describe('租户导出：没有备份记录不得报"已导出"（b141）', () =
 
     expect(hoisted.downloadBackup).toHaveBeenCalledWith(9, 't7.json')
     expect(hoisted.msgSuccess).not.toHaveBeenCalled()
-    expect(vmOf(w).exportingId).toBeNull()
+    expect(vmOf(w).exportingIds).toEqual([])
   })
 })

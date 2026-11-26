@@ -223,11 +223,40 @@ export function maybeInjectCaptureHeader(config: {
 }
 
 /**
+ * 录制链拒绝文案的**判定子串**（b342 单源导出，守卫直接读后端源码逐个对账）。
+ *
+ * 为什么不能只写中文：`service::op_recording` 的 404 走
+ * `pick("录制不存在", "Recording not found")`（按请求 locale 切换），英文环境返回英文；
+ * 只匹配中文会让"录制已被别人删掉"的采集**永不摘除**——后续每个请求继续带
+ * `X-Record-Into` 头失败，用户看到一连串报错却不知道开关还开着。
+ * middleware 侧（归档/超限/权限）是硬编码中文，故各条只给一版。
+ *
+ * 这几句后端文案改动必须同步本数组——`recordingRejectTexts.guard.test.ts` 直接读
+ * `stepby-axum/src/{service,middleware}/op_recording.rs` 逐个断言（文案漂移 = 采集静默失效）。
+ */
+export const RECORDING_NOT_FOUND_TEXTS = ['录制不存在', 'Recording not found'] as const
+export const RECORDING_ARCHIVED_TEXTS = ['已归档', '不再接收新步骤'] as const
+export const RECORDING_OVERSIZE_TEXTS = ['超过录制采集上限'] as const
+export const RECORDING_FORBIDDEN_TEXTS = ['缺少操作录制采集权限', '不能把操作录进其它租户的录制'] as const
+
+/** 全部判定子串（守卫用；顺序无关）。 */
+export const RECORDING_REJECT_TEXTS: readonly string[] = [
+  ...RECORDING_NOT_FOUND_TEXTS,
+  ...RECORDING_ARCHIVED_TEXTS,
+  ...RECORDING_OVERSIZE_TEXTS,
+  ...RECORDING_FORBIDDEN_TEXTS
+]
+
+const hitAny = (text: string, list: readonly string[]): boolean => list.some((s) => text.includes(s))
+/** 全部命中（归档判据要两个子串同时出现，避免"某业务文案恰好含归档二字"被误摘）。 */
+const hitAll = (text: string, list: readonly string[]): boolean => list.every((s) => text.includes(s))
+
+/**
  * 响应侧钩子：按失败形状判定是否自动摘除。返回实际摘除的原因（调用方据此提示，
  * 测试据此断言）。
  *
  * 只在"开关打开且失败形状确属录制链"时动作；其余失败一律不管
- * （业务自己的 404/400 与录制无关，摘了开关等于把用户的设置吃掉）。
+ * （业务自己的 404/400/400 与录制无关，摘了开关等于把用户的设置吃掉）。
  */
 export function maybeAutoDisarmCapture(
   code: number | undefined | null,
@@ -235,19 +264,19 @@ export function maybeAutoDisarmCapture(
 ): CaptureStopReason | null {
   if (state.recordingId === null) return null
   const text = String(msg ?? '')
-  if (code === 404 && text.includes('录制不存在')) {
+  if (code === 404 && hitAny(text, RECORDING_NOT_FOUND_TEXTS)) {
     disarmCapture('deleted')
     return 'deleted'
   }
-  if (code === 400 && text.includes('已归档') && text.includes('不再接收新步骤')) {
+  if (code === 400 && hitAll(text, RECORDING_ARCHIVED_TEXTS)) {
     disarmCapture('archived')
     return 'archived'
   }
-  if (text.includes('超过录制采集上限')) {
+  if (hitAny(text, RECORDING_OVERSIZE_TEXTS)) {
     disarmCapture('oversize')
     return 'oversize'
   }
-  if (code === 403 && (text.includes('缺少操作录制采集权限') || text.includes('不能把操作录进其它租户的录制'))) {
+  if (code === 403 && hitAny(text, RECORDING_FORBIDDEN_TEXTS)) {
     disarmCapture('forbidden')
     return 'forbidden'
   }

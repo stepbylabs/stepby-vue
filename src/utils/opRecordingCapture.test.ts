@@ -145,6 +145,14 @@ describe('响应侧：自动摘除', () => {
     expect(maybeAutoDisarmCapture(403, '不能把操作录进其它租户的录制')).toBe('forbidden')
   })
 
+  it('英文 locale 下 service 层 404 走 pick 的英文文案 ⇒ 同样摘除（b342）', () => {
+    armCapture(42, '巡检流程', 0)
+    // `pick("录制不存在","Recording not found")` 在英文请求下返回英文——
+    // 只匹配中文会让"录制已被别人删掉"的采集永不摘除（后续每个请求继续失败）。
+    expect(maybeAutoDisarmCapture(404, 'Recording not found')).toBe('deleted')
+    expect(isCaptureArmed()).toBe(false)
+  })
+
   it('业务自身的 404/400/403 不得误摘（摘了开关等于吃掉用户设置）', () => {
     armCapture(42, '巡检流程', 0)
     expect(maybeAutoDisarmCapture(404, '岗位不存在')).toBeNull()

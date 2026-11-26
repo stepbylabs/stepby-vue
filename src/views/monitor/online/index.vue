@@ -69,6 +69,7 @@
              只有 reserve-selection + row-key 组合才能让 EP 按 key 保留选中（与
              system/user/authRole.vue 同口径）。行 tokenId 是会话稳定唯一键。 -->
         <el-table
+          ref="onlineTableRef"
           v-loading="loading"
           :data="pagedOnlineList"
           :row-key="(row: SysUserOnline) => row.tokenId!"
@@ -223,6 +224,10 @@ const pageSize = ref<number>(10)
 const form = ref<SysUserOnline>({} as SysUserOnline)
 const formRef = ref<FormInstance | null>(null)
 const selectedTokenIds = ref<string[]>([])
+// b342：强退成功后必须清选。`reserve-selection`（b279）让勾选跨自动刷新存活，
+// 但也意味着"被强退的行已不在新数据里"时 EP 仍按 row-key 保留其选中态 ⇒
+// 按钮残留可点、再点必失败。清选与 authUser.vue 同口径（useTemplateRef + clearSelection）。
+const onlineTableRef = useTemplateRef('onlineTableRef')
 
 const queryParams = ref<OnlineQueryParams>({
   ipaddr: undefined,
@@ -353,6 +358,11 @@ function handleBatchForceLogout(): void {
       const res = await batchForceLogout(tokenIds)
       const successCount = res.data?.successCount ?? 0
       const failedCount = res.data?.failed?.length ?? 0
+      // b342：先清选再刷新——reserve-selection 会把已下线行保留在选中数组里
+      // （按 row-key），不清按钮就残留可点、再点必然失败。部分失败时也整体清选：
+      // 失败的会话还在列表里，用户重新勾选即可（比"半清半留"的可预期性好）。
+      onlineTableRef.value?.clearSelection()
+      selectedTokenIds.value = []
       getList()
       if (failedCount > 0) {
         modal.msgWarning(t('online.tip.batchForceLogoutPartial', { ok: successCount, failed: failedCount }))

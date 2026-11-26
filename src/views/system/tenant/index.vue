@@ -169,7 +169,7 @@
               link
               type="warning"
               icon="Download"
-              :loading="exportingId === row.tenantId"
+              :loading="exportingIds.includes(row.tenantId)"
               @click="handleExport(row as TenantVo)"
             >
               {{ t('tenant.exportPackage') }}
@@ -469,7 +469,11 @@ const capabilityPlatformEnabled = ref<string[]>([])
 /** 能力位注册表读取失败（b141）：读失败不得当成"这个套餐没有能力位"，更不得把空表存回去 */
 const capabilityLoadFailed = ref(false)
 // 正在导出数据包的租户 id（按钮 loading；同时防重复点击）
-const exportingId = ref<number | null>(null)
+// b342：导出在途态改**行集**。单值 `exportingId` 描述不了"两行同时在导出"：
+// A 未完成时点 B ⇒ A 的转圈消失（单值被 B 覆盖）；A 先完成 ⇒ finally 置 null 把
+// B 的转圈也提前清掉 ⇒ B 看似已完成、可再点一次（重复触发重资源导出 + 重复备份记录）。
+// b140 已在本仓多处把同类"单值 loading 冒充行级"改 runningIds，本页漏网。
+const exportingIds = ref<number[]>([])
 const form = reactive({
   tenantName: '',
   tenantCode: '',
@@ -863,7 +867,9 @@ async function handleRestore(row: TenantVo) {
 async function handleExport(row: TenantVo) {
   const ok = await confirmAction(t('tenant.exportConfirm', [row.tenantName]))
   if (!ok) return
-  exportingId.value = row.tenantId
+  // 双击防重：同一租户已在途则直接忽略（不是错误，不弹提示——按钮此时本来就在转圈）
+  if (exportingIds.value.includes(row.tenantId)) return
+  exportingIds.value = [...exportingIds.value, row.tenantId]
   try {
     const res = await exportTenantPackage(row.tenantId)
     const created = res.data
@@ -881,7 +887,8 @@ async function handleExport(row: TenantVo) {
     // 失败提示由拦截器统一弹出；导出按钮 loading 必须在 finally 复位，拒绝不得逸出（b141）
     if (import.meta.env.DEV) console.error('[tenant] handleExport:', e)
   } finally {
-    exportingId.value = null
+    // 只清自己这一行：别的租户若也在导出，它们的转圈不能被误清
+    exportingIds.value = exportingIds.value.filter((id) => id !== row.tenantId)
   }
 }
 

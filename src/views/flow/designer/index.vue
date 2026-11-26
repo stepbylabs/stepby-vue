@@ -154,7 +154,7 @@
           {{ t('flowDef.addNode') }}
         </el-button>
         <el-button icon="Plus" plain @click="addNode('end')">{{ t('flowDef.addEnd') }}</el-button>
-        <el-button icon="Plus" plain @click="addEdgeOpen = true">{{ t('flowDef.addEdge') }}</el-button>
+        <el-button icon="Plus" plain @click="openAddEdge">{{ t('flowDef.addEdge') }}</el-button>
         <el-button
           v-hasPermi="['flow:definition:add', 'flow:definition:edit']"
           type="success"
@@ -477,6 +477,14 @@ const addEdgeRules: FormRules = {
 const clearNewEdge = () => {
   newEdgeForm.from = ''
   newEdgeForm.to = ''
+}
+
+// b342：打开入口统一收口（此前是模板里 `addEdgeOpen = true`）。el-dialog 无
+// destroy-on-close、清值不触发 revalidate ⇒ "必填校验失败 → 取消 → 再打开"时
+// 两个下拉自带红字（用户还没输入就被否定）。打开时清一次校验态。
+function openAddEdge(): void {
+  addEdgeOpen.value = true
+  nextTick(() => addEdgeFormRef.value?.clearValidate())
 }
 
 // 关闭语义（b135）：新增边选了一端就按 Esc / 点遮罩原先会静默丢弃
