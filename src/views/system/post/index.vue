@@ -157,6 +157,7 @@
         <el-form-item :label="t('post.form.postName')" prop="postName">
           <el-input
             v-model.trim="form.postName"
+            :maxlength="50"
             :placeholder="t('post.search.phPostName')"
             :aria-label="t('post.search.phPostName')"
           />

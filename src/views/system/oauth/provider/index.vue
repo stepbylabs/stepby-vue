@@ -5,7 +5,7 @@
         <el-form-item :label="t('oauth.search.providerName')" prop="providerName">
           <el-input
             v-model.trim="queryParams.providerName"
-            :placeholder="t('common.form.inputPlaceholder') + t('oauth.search.providerName')"
+            :placeholder="t('common.form.inputRequired', { field: t('oauth.search.providerName') })"
             :maxlength="64"
             clearable
             class="w-[200px]"
@@ -15,7 +15,7 @@
         <el-form-item :label="t('oauth.search.providerCode')" prop="providerCode">
           <el-input
             v-model.trim="queryParams.providerCode"
-            :placeholder="t('common.form.inputPlaceholder') + t('oauth.search.providerCode')"
+            :placeholder="t('common.form.inputRequired', { field: t('oauth.search.providerCode') })"
             :maxlength="64"
             clearable
             class="w-[200px]"
@@ -192,7 +192,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="120px)">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="120px">
         <el-row :gutter="20">
           <el-col :span="12">
             <el-form-item :label="t('oauth.providerName')" prop="providerName">
@@ -409,11 +409,13 @@ const rules = computed(() => ({
   providerType: [{ required: true, message: t('oauth.tip.typeRequired'), trigger: 'change' }],
   clientSecret: !isEdit.value ? [{ required: true, message: t('oauth.tip.secretRequired'), trigger: 'blur' }] : [],
   authorizeUrl: [
-    { required: true, message: t('common.form.inputPlaceholder') + t('oauth.authorizeUrl'), trigger: 'blur' }
+    { required: true, message: t('common.form.inputRequired', { field: t('oauth.authorizeUrl') }), trigger: 'blur' }
   ],
-  tokenUrl: [{ required: true, message: t('common.form.inputPlaceholder') + t('oauth.tokenUrl'), trigger: 'blur' }],
+  tokenUrl: [
+    { required: true, message: t('common.form.inputRequired', { field: t('oauth.tokenUrl') }), trigger: 'blur' }
+  ],
   userInfoUrl: [
-    { required: true, message: t('common.form.inputPlaceholder') + t('oauth.userInfoUrl'), trigger: 'blur' }
+    { required: true, message: t('common.form.inputRequired', { field: t('oauth.userInfoUrl') }), trigger: 'blur' }
   ]
 }))
 

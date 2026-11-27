@@ -190,7 +190,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form ref="jobRef" :model="form" :rules="rules" label-width="120px)">
+      <el-form ref="jobRef" :model="form" :rules="rules" label-width="120px">
         <el-row>
           <el-col :span="12">
             <el-form-item :label="t('job.form.jobName')" prop="jobName">
@@ -236,6 +236,7 @@
               </template>
               <el-input
                 v-model="form.invokeTarget"
+                :maxlength="500"
                 :placeholder="t('job.form.phInvokeTarget')"
                 :aria-label="t('job.form.phInvokeTarget')"
               />
@@ -245,6 +246,7 @@
             <el-form-item :label="t('job.form.cronExpressionLabel')" prop="cronExpression">
               <el-input
                 v-model="form.cronExpression"
+                :maxlength="64"
                 :placeholder="t('job.form.phCronExpression')"
                 :aria-label="t('job.form.phCronExpression')"
               >
@@ -454,7 +456,7 @@ async function handleStatusChange(row: SysJob): Promise<void> {
     async () => {
       try {
         await changeJobStatus(row.jobId!, row.status!)
-        modal.msgSuccess(text + t('common.success'))
+        modal.msgSuccess(t('common.statusChangeSuccess', { action: text }))
       } catch (e) {
         row.status = oldVal
         throw e

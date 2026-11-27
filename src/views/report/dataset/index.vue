@@ -63,7 +63,7 @@
       :close-on-click-modal="false"
       :before-close="beforeClose"
     >
-      <el-form ref="formRef" :model="form" :rules="formRules" label-width="110px)">
+      <el-form ref="formRef" :model="form" :rules="formRules" label-width="110px">
         <el-form-item :label="t('rp.datasetCode')" prop="datasetCode" required>
           <el-input v-model="form.datasetCode" maxlength="64" :disabled="!!form.datasetId" />
         </el-form-item>

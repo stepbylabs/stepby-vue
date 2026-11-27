@@ -3,6 +3,11 @@
 
 export default {
   common: {
+    // b352：参数化弹窗标题/启停结果——替代 `t('common.add') + t('模块名')` 等裸拼接
+    //（en 拼出 "AddMenu Management" / "EnabledOperation succeeded"；zh 与原拼接逐字一致）
+    addTitle: '新增{module}',
+    editTitle: '修改{module}',
+    statusChangeSuccess: '{action}成功',
     // 按钮文本
     confirm: '确 定',
     cancel: '取 消',
@@ -199,7 +204,10 @@ export default {
       endDate: '结束日期',
       keyword: '请输入关键词',
       selectPlaceholder: '请选择',
-      inputPlaceholder: '请输入'
+      inputPlaceholder: '请输入',
+      // b352：参数化必填提示——替代 `t('inputPlaceholder') + t('字段名')` 裸拼接
+      //（zh 汉字相连恰好成立，en 拼出 "Please inputUsername"）
+      inputRequired: '请输入{field}'
     },
     formDraft: {
       confirmRestore: '检测到未提交的草稿，是否恢复？',

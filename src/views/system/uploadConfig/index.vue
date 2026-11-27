@@ -43,7 +43,7 @@
       </el-alert>
 
       <el-empty v-if="!loading && !loadError && !vo" :description="t('common.noData')" class="mt-2" />
-      <el-form v-loading="loading" label-width="180px)" class="max-w-[720px]" :disabled="!loaded">
+      <el-form v-loading="loading" label-width="180px" class="max-w-[720px]" :disabled="!loaded">
         <el-form-item :label="t('uploadConfig.field.accessKey')">
           <el-input
             v-model="accessKeyInput"

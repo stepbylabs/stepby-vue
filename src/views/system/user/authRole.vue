@@ -69,7 +69,7 @@
       @pagination="handlePageChange"
     />
 
-    <el-form label-width="100px)">
+    <el-form label-width="100px">
       <div class="text-center -ml-[120px] mt-[30px]">
         <!-- b346：加载失败/深链非法时 `form.userId` 为空，提交必然发出无意义请求 ⇒ 禁用 -->
         <el-button type="primary" :loading="submitLoading" :disabled="!form.userId || loadError" @click="submitForm()">

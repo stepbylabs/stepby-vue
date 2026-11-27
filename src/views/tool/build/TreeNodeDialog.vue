@@ -11,7 +11,7 @@
       @open="onOpen"
       @close="onClose"
     >
-      <el-form ref="treeNodeForm" :model="formData" :rules="rules" label-width="100px)">
+      <el-form ref="treeNodeForm" :model="formData" :rules="rules" label-width="100px">
         <el-col :span="24">
           <el-form-item :label="t('build.treeNodeDialog.label')" prop="label">
             <el-input

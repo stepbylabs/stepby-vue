@@ -7,7 +7,7 @@
         <el-form-item :label="t('sso.clientName')" prop="clientName">
           <el-input
             v-model.trim="queryParams.clientName"
-            :placeholder="t('common.form.inputPlaceholder') + t('sso.clientName')"
+            :placeholder="t('common.form.inputRequired', { field: t('sso.clientName') })"
             :maxlength="64"
             clearable
             class="w-[200px]"
@@ -17,7 +17,7 @@
         <el-form-item :label="t('sso.clientId')" prop="clientId">
           <el-input
             v-model.trim="queryParams.clientId"
-            :placeholder="t('common.form.inputPlaceholder') + t('sso.clientId')"
+            :placeholder="t('common.form.inputRequired', { field: t('sso.clientId') })"
             :maxlength="64"
             clearable
             class="w-[200px]"
@@ -203,7 +203,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="120px)">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="120px">
         <el-row :gutter="20">
           <el-col :span="24">
             <el-form-item :label="t('sso.clientName')" prop="clientName">

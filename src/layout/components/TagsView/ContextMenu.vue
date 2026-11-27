@@ -4,7 +4,13 @@
          **一个键盘出口都没有**（Tab 到不了、回车没反应），而它是"刷新页面/关闭其他/关闭全部"
          的唯一入口。改成每一项 `tabindex="0"` + 回车激活：菜单只在右键后 `v-show` 显示，
          隐藏时 `display:none` 不进 Tab 序列，因此不会给正常浏览增加 6 个停靠点。 -->
-    <ul ref="menuRef" v-show="visible" :style="{ left: left + 'px', top: top + 'px' }" class="contextmenu" role="menu">
+    <ul
+      ref="menuRef"
+      v-show="visible"
+      :style="{ left: left + 'px', top: top + 'px', zIndex: menuZ }"
+      class="contextmenu"
+      role="menu"
+    >
       <li role="menuitem" tabindex="0" @click="emit('refresh')" @keydown.enter.prevent="emit('refresh')">
         <refresh-right class="w-[1em] h-[1em]" />
         {{ safeT('layout.tagsView.refreshPage') }}
@@ -52,9 +58,10 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, useTemplateRef, watch } from 'vue'
+import { nextTick, ref, useTemplateRef, watch } from 'vue'
 import type { View } from '@/store/modules/tagsView'
 import { safeT } from '@/utils/safeI18n'
+import { useZIndex } from 'element-plus'
 
 const props = defineProps<{
   visible: boolean
@@ -67,6 +74,19 @@ const props = defineProps<{
 }>()
 
 const menuRef = useTemplateRef<HTMLElement>('menuRef')
+
+// b352：z-index 走 EP 弹层池且**显示时**取号——原硬编码 3000 是静态值，EP 弹层池
+// （dialog/select-dropdown/message 共池）单调递增，长会话累计超 3000 后已打开的
+// 下拉/弹层会压住本菜单（b347 TaskProgress 同案）。删除 CSS 里的 z-index: 3000。
+const { nextZIndex } = useZIndex()
+const menuZ = ref<number>(2000)
+watch(
+  () => props.visible,
+  (vis) => {
+    if (vis) menuZ.value = nextZIndex()
+  },
+  { immediate: true }
+)
 
 /**
  * b232：菜单打开后把焦点放进第一个可见 menuitem——此前 openMenu 只置 visible，
@@ -99,7 +119,6 @@ const emit = defineEmits<{
 .contextmenu {
   margin: 0;
   background: var(--el-bg-color-overlay, #fff);
-  z-index: 3000;
   position: fixed;
   list-style-type: none;
   padding: 5px 0;

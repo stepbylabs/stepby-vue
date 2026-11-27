@@ -182,7 +182,7 @@ const equalToPassword = (rule: Record<string, unknown>, value: string, callback:
 
 const registerRules = computed(() => ({
   username: [
-    { required: true, trigger: 'blur', message: t('common.form.inputPlaceholder') + t('register.username') },
+    { required: true, trigger: 'blur', message: t('common.form.inputRequired', { field: t('register.username') }) },
     // b228：后端 RegisterDto.username garde 2..30；旧 rule max=20 与 maxlength=30/后端三方矛盾，
     // 且 message 是通用"提示"不说明范围。改从 fieldLimits 单一事实源取值 + 参数化文案。
     {
@@ -198,12 +198,16 @@ const registerRules = computed(() => ({
   ],
   password: registerPwdValidator.value,
   confirmPassword: [
-    { required: true, trigger: 'blur', message: t('common.form.inputPlaceholder') + t('register.confirmPassword') },
+    {
+      required: true,
+      trigger: 'blur',
+      message: t('common.form.inputRequired', { field: t('register.confirmPassword') })
+    },
     { validator: equalToPassword, trigger: 'blur' }
   ],
   // 验证码关闭时（captchaEnabled=false）code 输入框 v-if 隐藏，规则也应为空避免校验失败
   code: captchaEnabled.value
-    ? [{ required: true, trigger: 'change', message: t('common.form.inputPlaceholder') + t('register.code') }]
+    ? [{ required: true, trigger: 'change', message: t('common.form.inputRequired', { field: t('register.code') }) }]
     : []
 }))
 

@@ -202,7 +202,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form ref="dictRef" :model="form" :rules="rules" label-width="100px)">
+      <el-form ref="dictRef" :model="form" :rules="rules" label-width="100px">
         <el-form-item :label="t('dict.form.dictName')" prop="dictName">
           <el-input
             v-model.trim="form.dictName"

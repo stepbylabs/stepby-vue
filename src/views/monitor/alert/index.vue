@@ -234,7 +234,7 @@
           {{ t('common.retry') }}
         </el-button>
       </el-alert>
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px)">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px">
         <el-form-item :label="t('alert.form.name')" prop="name">
           <el-input v-model.trim="form.name" :placeholder="t('alert.form.phName')" :maxlength="64" />
         </el-form-item>
@@ -622,7 +622,7 @@ async function handleEnabledChange(row: SysAlertRule): Promise<void> {
     async () => {
       try {
         await changeAlertEnabled(row.id, row.enabled ?? '0')
-        modal.msgSuccess(text + t('common.success'))
+        modal.msgSuccess(t('common.statusChangeSuccess', { action: text }))
       } catch (e) {
         // 接口失败：拦截器已弹错（勿重复弹），但开关必须回到真实状态
         row.enabled = oldVal

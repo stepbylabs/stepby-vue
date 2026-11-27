@@ -151,7 +151,7 @@
       :close-on-click-modal="false"
       :before-close="beforeDialogClose"
     >
-      <el-form ref="menuRef" :model="form" :rules="rules" label-width="100px)">
+      <el-form ref="menuRef" :model="form" :rules="rules" label-width="100px">
         <el-row>
           <el-col :span="24">
             <el-form-item :label="t('menuModule.form.parentMenu')">
@@ -622,7 +622,7 @@ async function handleAdd(row?: SysMenu) {
   }
   snapshotForm(form.value)
   open.value = true
-  title.value = t('common.add') + t('menuModule.title')
+  title.value = t('common.addTitle', { module: t('menuModule.title') })
 }
 
 /** 展开/折叠操作（由 useTreeTableSort 提供 toggleExpandAll） */
@@ -648,7 +648,7 @@ async function handleUpdate(row: SysMenu) {
       form.value = response.data!
       snapshotForm(form.value)
       open.value = true
-      title.value = t('common.edit') + t('menuModule.title')
+      title.value = t('common.editTitle', { module: t('menuModule.title') })
     })
     .catch(() => {})
 }

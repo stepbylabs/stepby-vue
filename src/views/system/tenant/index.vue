@@ -212,7 +212,7 @@
       :close-on-click-modal="false"
       :before-close="beforeFormClose"
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px)" @submit.prevent>
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" @submit.prevent>
         <el-divider content-position="left">{{ t('tenant.baseSection') }}</el-divider>
         <el-form-item :label="t('tenant.tenantName')" prop="tenantName">
           <el-input

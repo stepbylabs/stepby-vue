@@ -6,7 +6,7 @@
     <ul
       v-show="visible"
       ref="menuRef"
-      :style="{ left: left + 'px', top: top + 'px' }"
+      :style="{ left: left + 'px', top: top + 'px', zIndex: menuZ }"
       class="rec-cmd-menu"
       role="menu"
       :aria-label="t('recordingCommand.contextMenuLabel')"
@@ -39,7 +39,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, useZIndex } from 'element-plus'
 import type { Component } from 'vue'
 // b328：图标名域是有限的（编辑器只从 COMMAND_ICON_CHOICES 选），用具名白名单解析。
 // 用命名空间会把 293 个图标拉进与首屏共享的 chunk；用 `?catalog` 全量实例则会把
@@ -59,6 +59,15 @@ const visible = ref(false)
 const left = ref(0)
 const top = ref(0)
 const menuRef = useTemplateRef<HTMLElement>('menuRef')
+
+// b352：z-index 走 EP 弹层池且**显示时**取号——原硬编码 3100 是静态值，EP 弹层池
+// 单调递增，长会话累计超 3100 后已打开的弹层会压住本菜单（b347 TaskProgress 同案）。
+// 删除 CSS 里的 z-index: 3100。
+const { nextZIndex } = useZIndex()
+const menuZ = ref<number>(2000)
+watch(visible, (on) => {
+  if (on) menuZ.value = nextZIndex()
+})
 /** 当前高亮项（roving tabindex：仅活动项进 Tab 序列，方向键切换） */
 const activeIndex = ref(0)
 /** 打开菜单前的焦点元素，关闭时归还 */
@@ -331,7 +340,6 @@ onBeforeUnmount(() => {
 .rec-cmd-menu {
   margin: 0;
   background: var(--el-bg-color-overlay, #fff);
-  z-index: 3100;
   position: fixed;
   list-style-type: none;
   padding: 5px 0;

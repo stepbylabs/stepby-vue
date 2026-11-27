@@ -3,6 +3,11 @@
 
 export default {
   common: {
+    // b352：parameterized dialog title / status-change result — replaces the same
+    // family of raw concatenation ("AddMenu Management" / "EnabledOperation succeeded")
+    addTitle: 'Add {module}',
+    editTitle: 'Edit {module}',
+    statusChangeSuccess: '{action} successfully',
     // Button text
     confirm: 'OK',
     cancel: 'Cancel',
@@ -200,7 +205,10 @@ export default {
       endDate: 'End Date',
       keyword: 'Enter keyword',
       selectPlaceholder: 'Please select',
-      inputPlaceholder: 'Please input'
+      inputPlaceholder: 'Please input',
+      // b352：parameterized required prompt — replaces raw concatenation
+      // `t('inputPlaceholder') + t('field')` ("Please inputUsername")
+      inputRequired: 'Please input {field}'
     },
     formDraft: {
       confirmRestore: 'Unsaved draft detected. Restore it?',

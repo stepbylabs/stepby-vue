@@ -176,9 +176,13 @@
       :close-on-click-modal="false"
       :before-close="beforeDialogClose"
     >
-      <el-form ref="rateLimitRef" :model="form" :rules="rules" label-width="100px)">
+      <el-form ref="rateLimitRef" :model="form" :rules="rules" label-width="100px">
         <el-form-item :label="t('rateLimit.form.routePattern')" prop="routePattern">
-          <el-input v-model.trim="form.routePattern" :placeholder="t('rateLimit.form.phRoutePattern')" />
+          <el-input
+            v-model.trim="form.routePattern"
+            :maxlength="200"
+            :placeholder="t('rateLimit.form.phRoutePattern')"
+          />
         </el-form-item>
         <el-form-item :label="t('rateLimit.form.capacity')" prop="capacity">
           <!-- b173：EP input-number 双向不对称（读 number|null / 清空发 undefined）→ 两侧归一 -->

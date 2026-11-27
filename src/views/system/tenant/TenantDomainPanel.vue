@@ -111,7 +111,7 @@
       :closable="false"
       class="mb-2"
     />
-    <el-form ref="addFormRef" :model="addForm" :rules="addRules" label-width="110px)" @submit.prevent>
+    <el-form ref="addFormRef" :model="addForm" :rules="addRules" label-width="110px" @submit.prevent>
       <el-form-item :label="t('tenantDomain.domain')" prop="domain">
         <el-input
           v-model.trim="addForm.domain"

@@ -485,7 +485,7 @@ async function handleStatusChange(row: SysReport): Promise<void> {
     async () => {
       try {
         await changeReportStatus(row.reportId!, row.status!)
-        modal.msgSuccess(text + t('common.success'))
+        modal.msgSuccess(t('common.statusChangeSuccess', { action: text }))
       } catch (e) {
         row.status = oldVal
         throw e

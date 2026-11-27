@@ -35,7 +35,7 @@
         </template>
       </el-alert>
 
-      <el-form label-width="180px)" class="max-w-[720px]" :disabled="!loaded">
+      <el-form label-width="180px" class="max-w-[720px]" :disabled="!loaded">
         <el-form-item :label="t('aiConfig.field.enabled')">
           <el-switch :model-value="form.enabled" @update:model-value="setEnabled" />
         </el-form-item>
@@ -48,6 +48,7 @@
         <el-form-item :label="t('aiConfig.field.baseUrl')">
           <el-input
             v-model="form.baseUrl"
+            :maxlength="300"
             :placeholder="t('aiConfig.ph.baseUrl')"
             class="w-[420px]"
             :aria-label="t('aiConfig.ph.baseUrl')"
@@ -58,6 +59,7 @@
             v-model="apiKeyInput"
             type="password"
             show-password
+            :maxlength="200"
             :placeholder="hasKey ? t('aiConfig.ph.apiKeyKeep') : t('aiConfig.ph.apiKeyNew')"
             class="w-[420px]"
           />
@@ -66,7 +68,7 @@
           </div>
         </el-form-item>
         <el-form-item :label="t('aiConfig.field.model')">
-          <el-input v-model="form.model" class="w-[280px]" />
+          <el-input v-model="form.model" :maxlength="100" class="w-[280px]" />
         </el-form-item>
         <el-form-item :label="t('aiConfig.field.allowedTables')">
           <el-select

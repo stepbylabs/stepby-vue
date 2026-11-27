@@ -130,7 +130,7 @@
     destroy-on-close
     :before-close="beforeSubClose"
   >
-    <el-form ref="subFormRef" :model="subForm" :rules="subRules" label-width="120px)">
+    <el-form ref="subFormRef" :model="subForm" :rules="subRules" label-width="120px">
       <el-form-item :label="t('report.sub.form.subName')" prop="subName">
         <el-input
           v-model.trim="subForm.subName"
@@ -332,7 +332,7 @@ function handleSubAdd() {
     lastRunTime: undefined
   }
   subChannels.value = ['email']
-  subTitle.value = t('common.add') + t('report.sub.title')
+  subTitle.value = t('common.addTitle', { module: t('report.sub.title') })
   subFormOpen.value = true
 }
 
@@ -349,7 +349,7 @@ function handleSubEdit(row: SysReportSub) {
         ...(subForm.value.pushEmail === '1' ? ['email' as const] : []),
         ...(subForm.value.pushSysMsg === '1' ? ['site' as const] : [])
       ]
-      subTitle.value = t('common.edit') + t('report.sub.title')
+      subTitle.value = t('common.editTitle', { module: t('report.sub.title') })
       subFormOpen.value = true
       snapshotSub()
     })

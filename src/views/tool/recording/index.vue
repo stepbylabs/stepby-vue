@@ -191,7 +191,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form ref="recordingRef" :model="form" :rules="rules" label-width="110px)">
+      <el-form ref="recordingRef" :model="form" :rules="rules" label-width="110px">
         <el-form-item :label="t('recording.name')" prop="name">
           <el-input
             v-model="form.name"
@@ -425,7 +425,7 @@
       :before-close="beforeReplayClose"
       @closed="resetReplay"
     >
-      <el-form label-width="130px)">
+      <el-form label-width="130px">
         <el-form-item :label="t('recording.replayStopOnError')">
           <el-switch
             :model-value="replayForm.stopOnError"
@@ -585,7 +585,7 @@
       append-to-body
       :before-close="beforeStepEditClose"
     >
-      <el-form :model="stepEditForm" label-width="120px)">
+      <el-form :model="stepEditForm" label-width="120px">
         <el-form-item :label="t('recording.stepMethod')">
           <el-select v-model="stepEditForm.method" :aria-label="t('recording.stepMethod')">
             <el-option v-for="m in HTTP_METHODS" :key="m" :label="m" :value="m" />

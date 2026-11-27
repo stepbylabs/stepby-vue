@@ -7,7 +7,7 @@
     append-to-body
     destroy-on-close
   >
-    <el-form :model="form" label-width="140px)" label-position="right">
+    <el-form :model="form" label-width="140px" label-position="right">
       <el-divider content-position="left">{{ t('userPrefs.listDisplay') }}</el-divider>
       <el-form-item :label="t('userPrefs.defaultPageSize')">
         <el-select :aria-label="t('userPrefs.defaultPageSize')" v-model="form.defaultPageSize" class="w-[160px]">

@@ -197,7 +197,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form ref="configFormRef" :model="configForm" :rules="configRules" label-width="160px)">
+      <el-form ref="configFormRef" :model="configForm" :rules="configRules" label-width="160px">
         <el-form-item :label="t('ipLocation.field.updateSource')" prop="updateSource">
           <el-radio-group :model-value="configForm.updateSource" @update:model-value="setConfigUpdateSource">
             <el-radio value="p3terx">P3TERX {{ t('ipLocation.source.mirror') }}</el-radio>
@@ -290,7 +290,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form label-width="120px)">
+      <el-form label-width="120px">
         <el-form-item :label="t('ipLocation.field.updateSource')">
           <el-radio-group :model-value="updateSource" @update:model-value="setUpdateSource">
             <el-radio value="p3terx">P3TERX {{ t('ipLocation.source.mirror') }}</el-radio>

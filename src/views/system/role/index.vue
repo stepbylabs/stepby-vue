@@ -273,7 +273,7 @@
       append-to-body
       destroy-on-close
     >
-      <el-form ref="roleRef" :model="form" :rules="rules" label-width="100px)">
+      <el-form ref="roleRef" :model="form" :rules="rules" label-width="100px">
         <el-form-item :label="t('role.form.roleName')" prop="roleName">
           <el-input
             v-model.trim="form.roleName"

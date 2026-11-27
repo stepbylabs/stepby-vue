@@ -15,7 +15,8 @@
   <div
     v-if="items.length > 0"
     data-testid="dict-failure-notice"
-    class="fixed inset-x-0 bottom-0 z-[3000] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-[var(--el-color-danger-light-5)] bg-[var(--el-color-danger-light-9)] px-3 py-2 text-xs shadow-sm"
+    class="fixed inset-x-0 bottom-0 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-[var(--el-color-danger-light-5)] bg-[var(--el-color-danger-light-9)] px-3 py-2 text-xs shadow-sm"
+    :style="{ zIndex: bannerZ }"
     role="status"
     aria-live="polite"
     :aria-label="t('dictNotice.ariaLabel')"
@@ -28,6 +29,7 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { useZIndex } from 'element-plus'
 import useDictStore from '@/store/modules/dict'
 import { retryFailedDicts } from '@/utils/dict'
 
@@ -46,6 +48,18 @@ const items = computed(() =>
         ? t('dictNotice.item', { name: failure.key, status: failure.status })
         : t('dictNotice.itemUnknown', { name: failure.key })
   }))
+)
+
+// b352：z-index 走 EP 弹层池且显示时取号——原固定 z-[3000]，长会话池号超 3000 后
+// 已打开弹层会压住本条（b347 TaskProgress 同案；失败条必须保持可点"重试"）。
+const { nextZIndex } = useZIndex()
+const bannerZ = ref<number>(2000)
+watch(
+  () => items.value.length > 0,
+  (on) => {
+    if (on) bannerZ.value = nextZIndex()
+  },
+  { immediate: true }
 )
 
 /**

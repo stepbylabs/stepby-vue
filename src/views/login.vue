@@ -268,7 +268,7 @@ const loginRules = computed(() => ({
   // b228：后端 LoginDto.username garde 2..30；旧规则只 required，1 字符用户名前端放行、
   // 后端 garde 400（用户只看到通用 400）。与 fieldLimits 单一事实源对齐，提前给出字段级提示。
   username: [
-    { required: true, trigger: 'blur', message: t('common.form.inputPlaceholder') + t('login.username') },
+    { required: true, trigger: 'blur', message: t('common.form.inputRequired', { field: t('login.username') }) },
     {
       min: FIELD_LIMITS.userName.min,
       max: FIELD_LIMITS.userName.max,
@@ -280,13 +280,15 @@ const loginRules = computed(() => ({
       trigger: 'blur'
     }
   ],
-  password: [{ required: true, trigger: 'blur', message: t('common.form.inputPlaceholder') + t('login.password') }],
+  password: [
+    { required: true, trigger: 'blur', message: t('common.form.inputRequired', { field: t('login.password') }) }
+  ],
   code: captchaEnabled.value
-    ? [{ required: true, trigger: 'change', message: t('common.form.inputPlaceholder') + t('login.code') }]
+    ? [{ required: true, trigger: 'change', message: t('common.form.inputRequired', { field: t('login.code') }) }]
     : [],
   // P0-4：TOTP 输入步骤中必填 6 位动态码
   totpCode: totpRequired.value
-    ? [{ required: true, trigger: 'change', message: t('common.form.inputPlaceholder') + t('login.totpCode') }]
+    ? [{ required: true, trigger: 'change', message: t('common.form.inputRequired', { field: t('login.totpCode') }) }]
     : []
 }))
 

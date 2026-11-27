@@ -181,6 +181,7 @@
         <el-form-item :label="t('dict.data.label')" prop="dictLabel">
           <el-input
             v-model.trim="form.dictLabel"
+            :maxlength="100"
             :placeholder="t('common.form.inputPlaceholder')"
             :aria-label="t('dict.data.label')"
           />
@@ -188,6 +189,7 @@
         <el-form-item :label="t('dict.data.labelEn')" prop="dictLabelEn">
           <el-input
             v-model.trim="form.dictLabelEn"
+            :maxlength="100"
             :placeholder="t('common.form.inputPlaceholder')"
             :aria-label="t('dict.data.labelEn')"
           />
@@ -195,6 +197,7 @@
         <el-form-item :label="t('dict.data.value')" prop="dictValue">
           <el-input
             v-model.trim="form.dictValue"
+            :maxlength="100"
             :placeholder="t('common.form.inputPlaceholder')"
             :aria-label="t('dict.data.value')"
           />
@@ -202,6 +205,7 @@
         <el-form-item :label="t('dict.data.cssClass')" prop="cssClass">
           <el-input
             v-model="form.cssClass"
+            :maxlength="100"
             :placeholder="t('common.form.inputPlaceholder')"
             :aria-label="t('dict.data.cssClass')"
           />

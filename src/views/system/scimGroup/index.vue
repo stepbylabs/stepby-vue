@@ -120,7 +120,7 @@
       destroy-on-close
       :before-close="beforeEditClose"
     >
-      <el-form label-width="110px)" @submit.prevent>
+      <el-form label-width="110px" @submit.prevent>
         <el-form-item :label="t('scimGroup.displayName')">
           <el-input :model-value="editRow?.displayName" disabled />
         </el-form-item>

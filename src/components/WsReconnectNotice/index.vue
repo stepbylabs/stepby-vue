@@ -24,21 +24,32 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useZIndex } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import useNotificationStore from '@/store/modules/notification'
 import { swUpdateReady } from '@/utils/swUpdate'
 
-// b321：z-index 走 EP 弹层池——固定 z-[2500] 曾压住重登录对话框（MessageBox 从同池取号），
-// 会话过期弹窗被通知条挡住既看不见也点不到。动态取号让层叠顺序由打开顺序决定。
-const { nextZIndex } = useZIndex()
-const noticeZ = nextZIndex()
-
 const { t } = useI18n()
 const store = useNotificationStore()
 
 const visible = computed(() => store.reconnectFailed)
+
+// b321：z-index 走 EP 弹层池——固定 z-[2500] 曾压住重登录对话框（MessageBox 从同池取号），
+// 会话过期弹窗被通知条挡住既看不见也点不到。动态取号让层叠顺序由打开顺序决定。
+// b352：取号必须在**显示时**而非挂载时——本组件 setup 早于任何弹窗，启动即取的号
+// 是池内旧值，长会话里先开弹窗后断 WS，通知条会被已打开的弹窗压住（b347 TaskProgress
+// 同范式同案）。
+const { nextZIndex } = useZIndex()
+const noticeZ = ref<number>(2000)
+watch(
+  visible,
+  (on) => {
+    if (on) noticeZ.value = nextZIndex()
+  },
+  { immediate: true }
+)
+
 // 与 SwUpdateNotice 同处左下：两者同时出现时把本条上移一个身位，避免叠盖。
 const offsetStyle = computed(() =>
   swUpdateReady.value ? { bottom: 'calc(56px + var(--safe-bottom, 0px) + 132px)' } : undefined
