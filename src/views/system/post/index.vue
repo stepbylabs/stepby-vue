@@ -164,6 +164,7 @@
         <el-form-item :label="t('post.form.postCode')" prop="postCode">
           <el-input
             v-model.trim="form.postCode"
+            :maxlength="64"
             :placeholder="t('post.search.phPostCode')"
             :aria-label="t('post.search.phPostCode')"
           />

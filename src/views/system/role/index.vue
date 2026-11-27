@@ -277,6 +277,7 @@
         <el-form-item :label="t('role.form.roleName')" prop="roleName">
           <el-input
             v-model.trim="form.roleName"
+            :maxlength="100"
             :placeholder="t('role.search.phRoleName')"
             :aria-label="t('role.search.phRoleName')"
           />
@@ -299,7 +300,7 @@
           />
         </el-form-item>
         <el-form-item :label="t('role.form.roleSort')" prop="roleSort">
-          <el-input-number v-model="form.roleSort" controls-position="right" :min="0" />
+          <el-input-number v-model="form.roleSort" controls-position="right" :min="0" :max="9999" />
         </el-form-item>
         <el-form-item :label="t('role.form.status')">
           <el-radio-group :model-value="form.status" @change="handleStatusChangeRaw">

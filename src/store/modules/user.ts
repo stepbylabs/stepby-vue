@@ -20,7 +20,7 @@ import useNoticeStore from '@/store/modules/notice'
 import useRecordingCommandStore from '@/store/modules/recordingCommand'
 import defAva from '@/assets/images/profile.webp'
 import i18n from '@/i18n'
-import { setPwdChrType } from '@/utils/passwordRule'
+import { resetPwdChrTypeForLogout, setPwdChrType } from '@/utils/passwordRule'
 
 interface UserState {
   token: string | undefined
@@ -149,6 +149,8 @@ const useUserStore = defineStore('user', {
       setToken(token)
       this.token = token
       useLockStore().unlockScreen()
+      // b351：会话级密码复杂度档位随会话终结（跨账号残留窗口 → B 按弱档校验）
+      resetPwdChrTypeForLogout()
       // P2 修复: 登录成功后立即初始化 WebSocket 通知连接。main.ts 挂载时的 init() 因无 token 早退，
       // 必须在此 token 已写入后再触发，否则不刷新页面则实时通知/铃铛角标不生效。
       useNotificationStore().init()

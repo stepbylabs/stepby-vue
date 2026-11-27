@@ -69,6 +69,18 @@ export function setPwdChrType(val: string): void {
   reportPersistWrite('pwdChrtype', cache.session.set('pwdChrtype', v))
 }
 
+/**
+ * b351：登出/跨页签会话结束时重置——与侧栏主题标记（b343）同族。
+ * pwdChrtype 是会话级标记（模块 ref + sessionStorage 镜像）：账号 A 的强制复杂度
+ * 档位残留在内存里，账号 B 登录后（同一标签页不刷新）改密/校验规则仍按 A 的档位
+ * 判，直到 B 的 getInfo 才被覆盖——窗口内弱口令可过校验。单一清理出口挂
+ * clearLocalSession，新增清理项不再有第二份清单。
+ */
+export function resetPwdChrTypeForLogout(): void {
+  pwdChrType.value = '0'
+  cache.session.remove('pwdChrtype')
+}
+
 /** chrtype → 该档的正则与提示（不带 `trigger`：它只在组装成规则数组时补上） */
 type CharSetPolicy = { pattern: RegExp; message: string }
 

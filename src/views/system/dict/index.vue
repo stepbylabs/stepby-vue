@@ -206,6 +206,7 @@
         <el-form-item :label="t('dict.form.dictName')" prop="dictName">
           <el-input
             v-model.trim="form.dictName"
+            :maxlength="100"
             :placeholder="t('dict.search.phDictName')"
             :aria-label="t('dict.search.phDictName')"
           />
@@ -213,6 +214,7 @@
         <el-form-item prop="dictType">
           <el-input
             v-model.trim="form.dictType"
+            :maxlength="100"
             :placeholder="t('dict.search.phDictType')"
             :aria-label="t('dict.search.phDictType')"
           />

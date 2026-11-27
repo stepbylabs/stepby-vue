@@ -230,10 +230,16 @@ function handleSuccess(response: AjaxResult & { data?: ImportResultData }) {
   const data = response?.data
   successCount.value = data?.success ?? 0
   errorList.value = data?.errorList ?? []
+  // b351：取消（对话框已关闭）后的迟到成功响应——导入是单次 POST，取消只脱钩 UI
+  // 不回滚服务端；数据可能已入库，b201 的"有成功行必须刷新订阅者"义务照常履行
+  // （emit 不判可见性）；"结果弹窗 + 关闭对话框"只属于对话框还开着的场景。
+  const dialogOpen = visible.value
   if (errorList.value.length === 0) {
-    const msg = response?.msg || t('excelImport.allSuccess') + '（' + successCount.value + '）'
-    visible.value = false
-    ElMessageBox.alert(msg, t('excelImport.importResult'))
+    if (dialogOpen) {
+      const msg = response?.msg || t('excelImport.allSuccess') + '（' + successCount.value + '）'
+      visible.value = false
+      ElMessageBox.alert(msg, t('excelImport.importResult'))
+    }
   }
   // b201：只要后端确认写入了成功行，就通知父组件刷新——与是否关闭对话框解耦。
   if (successCount.value > 0) emit('success')

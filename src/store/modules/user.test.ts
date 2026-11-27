@@ -33,6 +33,7 @@ const {
     auth: { getToken: vi.fn(), setToken: vi.fn(), removeToken: vi.fn() },
     cacheSessionSet: vi.fn(),
     setPwdChrType: vi.fn(),
+    resetPwdChrTypeForLogout: vi.fn(),
     clearAllApiCache: vi.fn(),
     clearSearchPersistence: vi.fn(),
     clearDashboardLayout: vi.fn(),
@@ -48,7 +49,10 @@ const {
 vi.mock('@/api/login', () => api)
 vi.mock('@/utils/auth', () => auth)
 vi.mock('@/utils/crossTab', () => crossTab)
-vi.mock('@/utils/passwordRule', () => ({ setPwdChrType }))
+vi.mock('@/utils/passwordRule', () => ({
+  setPwdChrType,
+  resetPwdChrTypeForLogout: vi.fn()
+}))
 vi.mock('@/utils/apiCache', () => ({ clearAllApiCache }))
 // b305：登出清理链的两个新成员（键族/会话态清理）与 clearAllApiCache 同一 mock 纪律
 vi.mock('@/composables/useSearchPersistence', () => ({ clearAllSearchPersistence: clearSearchPersistence }))

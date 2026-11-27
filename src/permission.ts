@@ -108,6 +108,13 @@ router.beforeEach(async (to, _from) => {
         // P2-34: R18-3.1/3.2/3.3 根据错误类型重定向到对应错误页（保留 401 等鉴权失败的登出逻辑）
         // U6 优化：优先使用 HTTP status 判断，字符串匹配作为兜底（更健壮）
         // U6-IMPACT: 收紧字符串匹配，避免误判包含"网络"的任意错误消息
+        // b351：瞬时失败回滚会话门槛建权标记。generateRoutes 进入前 resetRoutes 已拆掉
+        // 全部动态路由，而 roles 此刻已被 getInfo 填充——不回滚则后续导航全部走
+        // `roles.length === 0` 的假门，SPA 永久失路（只能整页刷新自愈）。
+        // 401 分支随即 logOut 无影响；403/500/网络分支保留登录态，回滚让下一次
+        // 导航重新走"建权"分支（getRouters 恢复后自愈）。
+        useUserStore().roles = []
+        useUserStore().permissions = []
         const errorObj = err as AxiosError<{ message?: string }> & { httpStatus?: number }
         // 批八十六：`status` 之外还要读 `httpStatus` 标记——拦截器把 401 重写成 i18n 文案的
         // Error（组件层只认 `err.message`），`error.response` 随之丢失；不带标记时这里恒为
