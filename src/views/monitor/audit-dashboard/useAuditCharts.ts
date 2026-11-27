@@ -155,7 +155,9 @@ export function useAuditCharts(options: UseAuditChartsOptions) {
     chart.off('click')
     chart.on('click', (params: ECElementEvent) => {
       if (params.name === t('common.noData')) return
-      onPieClick?.value?.({ name: params.name })
+      // b354：b350 契约是"消费端直读 data.businessType"——包装层此前只透传 name、
+      // 把 params.data 丢弃 ⇒ code 恒 undefined，整条"扇区点击反查日志"链路死路。
+      onPieClick?.value?.({ name: params.name, data: params.data as PieClickParams['data'] })
     })
     const palette = [
       cssVar('--el-color-primary', '#409eff'),

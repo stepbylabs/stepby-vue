@@ -116,15 +116,15 @@
 </template>
 
 <script setup lang="ts" name="JobStatsPanel">
-import { onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import { onMounted, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getJobLogStats } from '@/api/monitor/jobLog'
 import type { JobLogStats, JobStatsDaily } from '@/types'
 import { createLatestGuard } from '@/composables/latestRequest'
-import { withDarkOption } from '@/composables/useChart'
+import { useChart, withDarkOption } from '@/composables/useChart'
 import useSettingsStore from '@/store/modules/settings'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
-import echarts, { type ECharts, type EChartsOption } from '@/utils/echarts'
+import { type EChartsOption } from '@/utils/echarts'
 
 const { t, locale } = useI18n()
 const settingsStore = useSettingsStore()
@@ -135,7 +135,10 @@ const collapsed = ref(false)
 const days = ref(7)
 const stats = ref<JobLogStats | null>(null)
 const trendRef = useTemplateRef<HTMLDivElement>('trendRef')
-let trendChart: ECharts | null = null
+// b354：趋势图接回 useChart 单源通道——此前裸 echarts.init 绕过了 ResizeObserver/
+// useWindowResize 的尺寸通道（全仓 8 处图表页唯一漏网），窗口缩放/侧栏折叠后画布
+// 不自适应。getChart 的实例与 observer 归 useChart 的卸载钩子统一 dispose。
+const { getChart } = useChart()
 /** 取数守卫（b195）：切换 days / 手动刷新会并发触发 load，只让最后一次的结局落地 */
 const loadGuard = createLatestGuard()
 
@@ -171,10 +174,11 @@ async function load() {
   }
 }
 
-function renderTrend() {
+async function renderTrend() {
   const el = trendRef.value
   if (!el || !stats.value) return
-  trendChart ||= echarts.init(el)
+  const chart = await getChart(el)
+  if (!chart) return
   const daily: JobStatsDaily[] = stats.value.daily
   const option: EChartsOption = {
     tooltip: { trigger: 'axis' },
@@ -204,7 +208,7 @@ function renderTrend() {
   }
   // b215：withDarkOption 是顶层纯函数（不依赖 useChart 实例、不依赖 pinia）。
   // 此前 option 用固定深色文字、切暗黑主题后不可读且不重绘；统一走单一源注入暗色配置。
-  trendChart.setOption(withDarkOption(option), true)
+  chart.setOption(withDarkOption(option), true)
 }
 
 watchEffect(() => {
@@ -213,15 +217,10 @@ watchEffect(() => {
   // 可选链：测试桩/边界场景下 useI18n() 可能只提供 t，缺 locale 不得让 watchEffect 抛错。
   void locale?.value
   void settingsStore?.isDark
-  if (stats.value && trendRef.value && !collapsed.value) renderTrend()
+  if (stats.value && trendRef.value && !collapsed.value) void renderTrend()
 })
 
 onMounted(load)
-
-onBeforeUnmount(() => {
-  trendChart?.dispose()
-  trendChart = null
-})
 
 defineExpose({ load })
 </script>
