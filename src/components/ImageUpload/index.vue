@@ -221,7 +221,11 @@ function handleUploadSuccess(res: UploadFileResult, file: ElUploadFile): void {
 // 删除图片
 function handleDelete(file: ElUploadFile): boolean {
   const findex = fileList.value.map((f: UploadImageItem) => f.name).indexOf(file.name)
-  if (findex > -1 && uploadList.value.length === number.value) {
+  if (findex > -1) {
+    // b349：无条件改组件数组——原实现仅在 `uploadList.length === number.value`
+    //（无在飞批）时才 splice，上传进行中删除只让 EP 删内部列表项，组件数组不动；
+    // 收敛时 uploadedSuccessfully 把已删项从旧数组 filter 回来拼回 ⇒ 删除被
+    // 静默回滚（对照 FileUpload 的 handleDelete 本就无条件 splice，同族不同实现）。
     fileList.value.splice(findex, 1)
     emit('update:modelValue', listToString(fileList.value))
     return false

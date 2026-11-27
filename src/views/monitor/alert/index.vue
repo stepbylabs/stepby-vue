@@ -572,7 +572,9 @@ watch(
   (rows) => {
     if (!rows.length) return
     const known = new Set(displayChannels.value.map((ch) => ch.channelId))
-    if (rows.some((r) => r.channelId != null && !known.has(r.channelId))) {
+    // b349：字段名对齐生成类型——SysAlertRule 的通知渠道字段是 notifyChannelId
+    //（b348 引入此 watch 时误写 channelId ⇒ vuetsc 红）
+    if (rows.some((r) => r.notifyChannelId != null && !known.has(r.notifyChannelId))) {
       void loadDisplayChannels()
     }
   },

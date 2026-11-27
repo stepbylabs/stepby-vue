@@ -171,7 +171,11 @@ function onGridKeydown(e: KeyboardEvent): void {
 function filterIcons(): void {
   iconList.value = icons
   if (iconName.value) {
-    iconList.value = icons.filter((item) => item.indexOf(iconName.value) !== -1)
+    // b349：大小写不敏感过滤——图标名全部来自小写文件名，裸 indexOf 使输入
+    // `User`/`Menu` 恒空（"搜索无结果"与"图标库没有"在界面上同形；
+    // HeaderSearch/CommandPalette 早已不区分大小写，全仓只剩这一处裸 indexOf）
+    const needle = iconName.value.toLowerCase()
+    iconList.value = icons.filter((item) => item.toLowerCase().includes(needle))
   }
   // 过滤后结果集变化，滚动位置归零，否则窗口区间会停在上一次的位置上
   scrollTop.value = 0

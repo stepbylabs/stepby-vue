@@ -99,8 +99,15 @@ export function useChart() {
   const fitHandlers = new Map<HTMLElement, () => void>()
   /** resize 防抖定时器（`resize()` 是"所有实例一起算"，共用一个定时器是它的语义） */
   let resizeTimer: ReturnType<typeof setTimeout> | null = null
-  /** fallback 初始化定时器（CSS 未生效时延迟 resize） */
-  let fallbackTimer: ReturnType<typeof setTimeout> | null = null
+  /**
+   * fallback 初始化定时器（CSS 未生效时延迟 resize）。
+   *
+   * b349：改逐容器 Map——原单槽在"同页两图同帧走 fallback"时互踩：容器 B
+   * `clearTimeout` 掉容器 A 已排入的清理定时器 ⇒ A 的临时内联尺寸永不回收，
+   * 图表尺寸锁死在 fallback 值直到手动 resize（b155 项 2 对 fitTimers 的
+   * 同粒度教训在这里没有镜像）。
+   */
+  const fallbackTimers = new Map<HTMLElement, ReturnType<typeof setTimeout>>()
   /**
    * 事件**键**的生成器（不是竞态票据）：`events.guard` 要求同一 handle 内键唯一，
    * 而键的身份只跟"第几个被 observe 的容器"有关。`latestRequest.guard` 的刀口按
@@ -242,9 +249,10 @@ export function useChart() {
 
     // 如果使用了 fallback，等待 Tailwind CSS 生效后移除内联样式并 resize
     if (needsFallbackResize) {
-      if (fallbackTimer) clearTimeout(fallbackTimer)
-      fallbackTimer = setTimeout(() => {
-        fallbackTimer = null
+      const prev = fallbackTimers.get(el)
+      if (prev) clearTimeout(prev)
+      const timer = setTimeout(() => {
+        fallbackTimers.delete(el)
         const c = instances.get(el)
         if (!c || c.isDisposed()) return
         // 检查 Tailwind 类是否已生效（移除内联样式后尺寸是否仍 > 0）
@@ -258,6 +266,7 @@ export function useChart() {
         // 无论如何都 resize 一次，确保图表适应最新尺寸
         c.resize()
       }, 500)
+      fallbackTimers.set(el, timer)
     }
 
     return chart
@@ -323,10 +332,8 @@ export function useChart() {
       clearTimeout(resizeTimer)
       resizeTimer = null
     }
-    if (fallbackTimer) {
-      clearTimeout(fallbackTimer)
-      fallbackTimer = null
-    }
+    fallbackTimers.forEach((t) => clearTimeout(t))
+    fallbackTimers.clear()
     fitTimers.forEach((t) => clearTimeout(t))
     fitTimers.clear()
     dispose()

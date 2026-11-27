@@ -263,7 +263,13 @@ function applyEditorA11y(): void {
 // locale 切换后重放（属性是命令式写入的，不会随 i18n 响应式自动更新）
 watch(
   () => getLanguage(),
-  () => applyEditorA11y()
+  () => {
+    applyEditorA11y()
+    // b349：可见 placeholder 同步——quill 只在初始化消费 placeholder 配置，
+    // aria-placeholder 更新了但 `.ql-editor` 的 data-placeholder 仍是旧语言
+    //（同一组件内新旧语言同屏）
+    quillInstance?.root.setAttribute('data-placeholder', t('editor.placeholder'))
+  }
 )
 
 // 如果设置了上传地址则自定义图片上传事件；同时（无条件）注入可访问名称
@@ -462,8 +468,8 @@ async function insertImage(file: File) {
     modal.msgError(t('editor.fileSizeExceeded', { size: fileSize }))
     return
   }
-  const formData = new FormData()
-  formData.append('file', file)
+  // b349：删除死代码 FormData——`uploadImage(file)` 内部自建载荷，这份
+  // 从未消费的 FormData 误导维护者以为粘贴通道的载荷组装有差异
   try {
     handleUploadSuccess(await uploadImage(file), file)
   } catch (err) {

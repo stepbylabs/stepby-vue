@@ -218,6 +218,14 @@ async function handleChunkedUpload(file: File): Promise<void> {
       onProgress: (percent) => modal.updateLoading(t('fileUpload.uploadingProgress', { percent }))
     })
     if (result.code === 200) {
+      // b349（b274 W-5 同族漏网）：分片 complete 的 fileName 同样是 200 分支的
+      // 必要字段——`api/upload.ts` completeChunk 有 `body.data ?? body` 回退路径，
+      // 契约漂移时可返回 undefined ⇒ push url:undefined 被 listToString 过滤 ⇒
+      // 屏上"上传成功"但提交后附件静默丢失。与单请求分支（handleUploadSuccess）
+      // 同一判据：断言失败走失败分支，绝不静默。
+      if (typeof result.fileName !== 'string' || !result.fileName) {
+        throw new Error('chunk complete response missing fileName')
+      }
       uploadList.value.push({ name: result.fileName, url: result.fileName })
       uploadedSuccessfully()
     } else {

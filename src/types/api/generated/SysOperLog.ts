@@ -12,7 +12,12 @@ tenantId: number,
  * 用于让资源所属租户也能在审计日志中看到涉及自身资源的代管操作；
  * 两者一致或单租户场景为 `NULL`。
  */
-targetTenantId: number | null, operId: number, title: string | null, businessType: number | null, method: string | null, requestMethod: string | null, operatorType: number | null, operName: string | null, deptName: string | null, operUrl: string | null, operIp: string | null, operLocation: string | null, operParam: string | null, 
+targetTenantId: number | null, operId: number, title: string | null, businessType: number | null, method: string | null, requestMethod: string | null, operatorType: number | null, operName: string | null, deptName: string | null, operUrl: string | null, operIp: string | null, 
+/**
+ * b349：审计完整性——与登录日志/前端错误的 UA 字段同口径（512B 截断），
+ * 会话被盗用时按终端指纹区分"同 IP 脚本操作"与真实终端
+ */
+userAgent: string | null, operLocation: string | null, operParam: string | null, 
 /**
  * 变更前数据快照（JSON，仅 PUT/DELETE 记录）
  */
