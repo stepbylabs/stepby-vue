@@ -247,7 +247,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import modal from '@/plugins/modal'
 import { listNotice, getNotice } from '@/api/system/notice'
@@ -512,10 +512,22 @@ function handleRowClick(row: SysNotice, column: { property?: string; label?: str
  * 不能只在 setup 里读一次。
  */
 const route = useRoute()
+const router = useRouter()
+
+/**
+ * b354 同族（b172 recording 页确立的模式）：深链落地后清掉 `?id`——否则刷新/分享
+ * 链接会反复自动开窗、重复发起 getNotice（公告已删时每次进入还重复弹"公告不存在"）。
+ * replace 不产生历史记录；清参触发 query watcher 空转一次（无 id 早退），无副作用。
+ */
+function clearDeepLinkQuery(): void {
+  const { id: _drop, ...rest } = route.query
+  router.replace({ query: rest }).catch(() => null)
+}
 
 async function openNoticeFromQuery(): Promise<void> {
   const noticeId = toPositiveInt(route.query.id)
   if (!noticeId) return
+  clearDeepLinkQuery()
   // 列表里已有该行时直接复用（含 isRead 状态）；否则按 id 取详情。
   const inList = noticeList.value.find((n: SysNotice) => n.noticeId === noticeId)
   await handleViewDetail(inList || ({ noticeId } as SysNotice))

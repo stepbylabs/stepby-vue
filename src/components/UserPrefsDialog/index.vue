@@ -69,13 +69,6 @@
         />
         <span class="form-tip ml-2 text-text-secondary text-xs">{{ t('userPrefs.sessionTimeoutTip') }}</span>
       </el-form-item>
-
-      <el-divider content-position="left">{{ t('userPrefs.timezoneSection') }}</el-divider>
-      <el-form-item :label="t('userPrefs.timezone')">
-        <el-select :aria-label="t('userPrefs.timezone')" v-model="form.timezone" filterable class="w-[240px]">
-          <el-option v-for="tz in timezoneOptions" :key="tz.value" :value="tz.value" :label="tz.label" />
-        </el-select>
-      </el-form-item>
     </el-form>
     <template #footer>
       <el-button @click="cancel">{{ t('userPrefs.cancel') }}</el-button>
@@ -127,17 +120,10 @@ function handleBooleanPref(
   form.value[key] = value === true
 }
 
-const timezoneOptions = computed(() => [
-  { value: 'Asia/Shanghai', label: `(UTC+8) ${t('userPrefs.tzShanghai')}` },
-  { value: 'Asia/Tokyo', label: `(UTC+9) ${t('userPrefs.tzTokyo')}` },
-  { value: 'Asia/Singapore', label: `(UTC+8) ${t('userPrefs.tzSingapore')}` },
-  { value: 'America/New_York', label: `(UTC-5) ${t('userPrefs.tzNewYork')}` },
-  { value: 'America/Los_Angeles', label: `(UTC-8) ${t('userPrefs.tzLosAngeles')}` },
-  { value: 'Europe/London', label: `(UTC+0) ${t('userPrefs.tzLondon')}` },
-  { value: 'Europe/Paris', label: `(UTC+1) ${t('userPrefs.tzParis')}` },
-  { value: 'Australia/Sydney', label: `(UTC+10) ${t('userPrefs.tzSydney')}` },
-  { value: 'UTC', label: `(UTC) ${t('userPrefs.tzUTC')}` }
-])
+// b354 轮批次（b355）：timezone 死旋钮移除——偏好对话框曾提供 9 个时区选择并持久化，
+// 但全仓无任何运行时消费点（时间渲染固定走浏览器本地时区，templateGlobals.parseTime），
+// "界面以为有、实际没有"的假旋钮（b151 同族）。存量已存值随 prefs 合并自然忽略；
+// 真正的用户级时区展示需要服务端下发 UTC 时间戳全链路换算，属新功能非缺陷修复。
 
 async function handleSave() {
   submitLoading.value = true

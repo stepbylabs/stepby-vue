@@ -228,8 +228,10 @@ import type { GenTable, GenQueryParams } from '@/types/api/tool/gen'
 import type { FormInstance } from 'element-plus'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { useRoute, useRouter } from 'vue-router'
 
 const route = useRoute()
+const router = useRouter()
 const queryRef = useTemplateRef('queryRef')
 const genRef = useTemplateRef('genRef')
 const importRef = useTemplateRef('importRef')
@@ -295,6 +297,10 @@ onActivated(() => {
     dateRange.value = []
     queryRef.value?.resetFields()
     getList()
+    // b355：一次性 token 落地后清参（b172 recording 模式）——否则 keep-alive 下 F5
+    // 重挂载会重放"重置筛选 + 回跳深链页码"，用户当前的筛选态被静默清掉。
+    const { t: _drop, pageNum: _drop2, ...rest } = route.query
+    router.replace({ query: rest }).catch(() => null)
   }
 })
 

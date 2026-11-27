@@ -39,8 +39,15 @@
       tag="u"
     >
       <li :key="file.uid" class="el-upload-list__item ele-upload-list__item-content" v-for="(file, index) in fileList">
-        <el-link :href="`${baseUrl}${file.url}`" underline="never" target="_blank" rel="noopener noreferrer">
-          <span class="el-icon-document">{{ getFileName(file.name) }}</span>
+        <el-link
+          :href="`${baseUrl}${file.url}`"
+          underline="never"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="upload-file-name-link"
+          :title="getFileName(file.name)"
+        >
+          <span class="el-icon-document upload-file-name">{{ getFileName(file.name) }}</span>
         </el-link>
         <div class="ele-upload-list__item-content-action">
           <el-button link @click="handleDelete(index)" type="danger" v-if="!disabled">
@@ -397,6 +404,20 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   color: inherit;
+}
+/* b355：长无空格文件名（哈希名等）此前撑破宿主容器且无全文提示——
+   min-width:0 允许 flex 子项收缩、省略号截断展示、title 悬停看全文 */
+.upload-file-list .upload-file-name-link {
+  min-width: 0;
+  overflow: hidden;
+}
+.upload-file-list .upload-file-name {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 .ele-upload-list__item-content-action .el-link {
   margin-right: 10px;

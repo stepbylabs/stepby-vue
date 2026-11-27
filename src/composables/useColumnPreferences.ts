@@ -6,22 +6,15 @@
  * 该 glue 在 user / role / operlog / logininfor 等页被反复手写，
  * 且手写版容易漏掉 `{ deep: true }` 或忘记合并其它页面的 key（覆盖写丢偏好）。
  *
- * 本 composable 把该 glue 收敛为单点：调用方只需传入 pageKey，
- * 得到 `applyTo(columns)`（回填已保存的可见性）+ `persist(columns)`（自动回写）。
+ * 本 composable 把该 glue 收敛为单点。
  *
- * 使用方式：
- *   const prefs = useColumnPreferences('system:role')
- *   const columns = ref<Record<string, TableShowColumns>>({ ... })
- *   prefs.applyTo(columns)   // 启动时回填 visible
- *   prefs.watch(columns)     // 变化时自动持久化（deep）
+ * 使用方式（b355 更新）：**不要**使用历史上的 `applyTo`/`watchColumns` 手写双段式
+ * ——存档 key 与页面列集不对齐时会整表隐藏（`resolveTableColumns` 的
+ * 「至少保留一列」守卫不在这条路径上）。生产统一走
+ * `useTableColumns({ getSaved: prefs.saved, save: prefs.save })`：
+ * 可见列集合的解析、脏 key 交集、保底全显都在 useTableColumns 内单点完成。
  */
-import { watch, type Ref } from 'vue'
 import useSettingsStore from '@/store/modules/settings'
-
-/** 与 RightToolbar 面板共用的最小列形状（label 由各页自行维护） */
-interface PreferenceColumn {
-  visible: boolean
-}
 
 export function useColumnPreferences(pageKey: string) {
   const settingsStore = useSettingsStore()
@@ -41,33 +34,5 @@ export function useColumnPreferences(pageKey: string) {
     })
   }
 
-  /**
-   * 把持久化的可见列回填到页面 columns（仅改 visible，不动 label）。
-   * 未保存过时不改动任何列（保持页面默认全显）。
-   */
-  function applyTo(columns: Ref<Record<string, PreferenceColumn>>): void {
-    const savedKeys = saved()
-    if (!savedKeys?.length) return
-    for (const key of Object.keys(columns.value)) {
-      columns.value[key].visible = savedKeys.includes(key)
-    }
-  }
-
-  /**
-   * 监听 columns 深度变化并回写偏好。
-   * 关键：合并写 `{ ...tableColumns, [pageKey]: visible }`，
-   * 避免覆盖其它页面的偏好（历史手写版的常见缺陷）。
-   */
-  function watchColumns(columns: Ref<Record<string, PreferenceColumn>>): void {
-    watch(
-      columns,
-      (v: Record<string, PreferenceColumn>) => {
-        const visible = Object.keys(v).filter((k) => v[k].visible)
-        save(visible)
-      },
-      { deep: true }
-    )
-  }
-
-  return { saved, save, applyTo, watchColumns }
+  return { saved, save }
 }
