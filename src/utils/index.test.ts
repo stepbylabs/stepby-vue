@@ -101,6 +101,35 @@ describe('utils/index sanitizeHtml', () => {
   it('普通文本原样保留', () => {
     expect(sanitizeHtml('<p>ok</p>')).toContain('ok')
   })
+  /**
+   * v-html 面是 `blankNoopener.guard.test.ts` 的**明确盲区**（它只扫模板字面，
+   * 绑定型与富文本内容不参与判定）。公告正文正是"服务端下发 → sanitizeHtml → v-html"
+   * 这条链，所以 `rel` 必须由唯一净化入口补齐——否则管理员在富文本里写一个
+   * `target="_blank"` 链接就是一枚绕过全部静态守卫的 reverse tabnabbing 面。
+   */
+  it('target="_blank" 的链接补齐 rel=noopener noreferrer', () => {
+    const out = sanitizeHtml('<a href="https://example.test/x" target="_blank">x</a>')
+    expect(out).toContain('target="_blank"')
+    expect(out).toMatch(/rel="[^"]*noopener[^"]*"/)
+    expect(out).toMatch(/rel="[^"]*noreferrer[^"]*"/)
+  })
+  it('已有 rel 时保留原值并去重追加（不覆盖 author 的 nofollow）', () => {
+    const out = sanitizeHtml('<a href="https://example.test/x" target="_blank" rel="nofollow">x</a>')
+    expect(out).toContain('nofollow')
+    expect(out).toMatch(/rel="[^"]*noopener[^"]*"/)
+    expect(out).toMatch(/rel="[^"]*noreferrer[^"]*"/)
+    // 重复渲染不得叠加重复 token（钩子只注册一次）
+    const twice = sanitizeHtml(out)
+    expect(twice.match(/noopener/g)?.length).toBe(1)
+  })
+  it('没有 target 的链接不凭空加 rel', () => {
+    const out = sanitizeHtml('<a href="https://example.test/x">x</a>')
+    expect(out).not.toContain('rel=')
+  })
+  it('target 大小写不敏感（_BLANK 同样补齐）', () => {
+    const out = sanitizeHtml('<a href="https://example.test/x" target="_BLANK">x</a>')
+    expect(out).toContain('noopener')
+  })
 })
 
 describe('utils/index formatFileSize（b233 F1 单一实现）', () => {

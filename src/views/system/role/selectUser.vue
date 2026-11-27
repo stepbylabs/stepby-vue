@@ -131,6 +131,15 @@ const queryParams = reactive<UserQueryParams>({
 
 // 显示弹框
 function show() {
+  // b358：筛选条件与页码必须随每次打开归零。旧实现只重置了 roleId 与选中集，
+  // `userName` / `phonenumber` / `pageNum` 会从上次使用残留下来 —— 换一个角色再点
+  // 「添加用户」，列表已被上一个角色的搜索词过滤过（用户看到"这个角色没人可选"），
+  // 而页码停在第 N 页时，新角色未分配用户不足一页就落到空页（要等 pageAfterEmptyResult
+  // 回跳一次才看见数据，中间闪一屏空态）。筛选框与列表显示的是同一份 queryParams，
+  // 所以清参数同时就把输入框清了。
+  queryParams.pageNum = 1
+  queryParams.userName = undefined
+  queryParams.phonenumber = undefined
   // `roleId` 形参声明成 `[Number, String]`（父组件给数字、深链可能给字符串），而后端要的是数字。
   // 在写进查询参数这一层归一，避免把 `'12'` 塞进类型标注为 number 的字段（本轮 vue-tsc 报出）。
   queryParams.roleId = props.roleId === undefined || props.roleId === '' ? undefined : Number(props.roleId)

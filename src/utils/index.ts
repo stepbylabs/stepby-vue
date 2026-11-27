@@ -137,6 +137,31 @@ export function isNumberStr(str: string): boolean {
 }
 
 /**
+ * `sanitizeHtml` 的配套钩子：给带 `target="_blank"` 的链接补 `rel="noopener noreferrer"`。
+ *
+ * 为什么必须在这里补：`utils/blankNoopener.guard.test.ts` 只扫 `.vue` 模板里的**字面**
+ * `target="_blank"`（它自己的文档注释写明「绑定型与 v-html 内容不参与判定」），而公告正文
+ * 这类富文本是**服务端下发、经 `sanitizeHtml` 后直接 `v-html` 渲染**的——`ALLOWED_ATTR`
+ * 放行了 `target` 却没放行"配套的 rel 一定存在"。于是管理员在公告编辑器里敲一个
+ * `target="_blank"` 链接，就是一枚绕过全部静态守卫的 reverse tabnabbing 面：
+ * 新开页可通过 `window.opener` 把原标签页导航到钓鱼页。
+ *
+ * 钩子注册在模块作用域（DOMPurify 的 hook 是全局单例）：放进 `sanitizeHtml` 函数体内
+ * 会随每次调用重复注册同一条钩子，N 次渲染后同一节点被处理 N 遍。
+ */
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  const el = node as Element
+  if (typeof el.getAttribute !== 'function') return
+  if (el.tagName !== 'A') return
+  if ((el.getAttribute('target') || '').toLowerCase() !== '_blank') return
+  const rel = (el.getAttribute('rel') || '').split(/\s+/).filter((token) => token.length > 0)
+  for (const required of ['noopener', 'noreferrer']) {
+    if (!rel.some((token) => token.toLowerCase() === required)) rel.push(required)
+  }
+  el.setAttribute('rel', rel.join(' '))
+})
+
+/**
  * 过滤 HTML，使用 DOMPurify 移除危险标签和属性，阻止 javascript:/data: 等 XSS 攻击
  * 用于 v-html 渲染服务端返回的富文本内容
  */

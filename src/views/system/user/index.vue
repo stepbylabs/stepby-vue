@@ -470,6 +470,7 @@ import type { SysPost } from '@/types/api/system/post'
 import type { TreeSelect, TableShowColumns, AjaxResult } from '@/types/api/common'
 import modal from '@/plugins/modal'
 import { addDateRange } from '@/utils/stepby'
+import { filterDeptTree } from '@/utils/deptTree'
 import { download } from '@/utils/request'
 import { getConfigKey } from '@/api/system/config'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -801,7 +802,9 @@ function getDeptTree() {
       treeError.value = false
       const tree = response.data ?? []
       deptOptions.value = tree
-      enabledDeptOptions.value = filterDisabledDept(JSON.parse(JSON.stringify(tree)))
+      // b358：裁剪已是纯函数（结构共享、不改入参），不再需要整棵深拷贝；
+      // 拷贝只为隔离"就地改写入参"的副作用，副作用消失后它就是纯开销。
+      enabledDeptOptions.value = filterDisabledDept(tree)
     })
     // 树加载失败置 treeError：侧栏显示「加载失败 + 重试」，不再与"没有部门"同形（静默空树）
     .catch(() => {
@@ -815,17 +818,16 @@ function refreshDeptTree() {
   getDeptTree()
 }
 
-/** 过滤禁用的部门 */
-function filterDisabledDept(deptList: TreeSelect[]) {
-  return deptList.filter((dept) => {
-    if (dept.disabled) {
-      return false
-    }
-    if (dept.children && dept.children.length) {
-      dept.children = filterDisabledDept(dept.children)
-    }
-    return true
-  })
+/**
+ * 过滤禁用的部门（**纯函数**：返回新数组，不改入参）。
+ *
+ * 旧实现就地改写 `dept.children`，于是调用方必须先 `JSON.parse(JSON.stringify(tree))`
+ * 深拷贝整棵树，否则被过滤掉的分支会从 `deptOptions`（左侧树的数据源）里**永久消失**。
+ * 递归实现已收敛到 `utils/deptTree`（与用户表单的"排除主部门"共用同一份裁剪逻辑，
+ * 结构共享 + 零变化零分配），这里只保留本页的谓词。
+ */
+function filterDisabledDept(deptList: TreeSelect[]): TreeSelect[] {
+  return filterDeptTree(deptList, (dept) => dept.disabled === true)
 }
 
 /** 节点单击事件 */

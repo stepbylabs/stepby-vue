@@ -130,6 +130,12 @@ const emit = defineEmits(['ok'])
 
 /** 查询参数列表 */
 function show(): void {
+  // b358：筛选条件与页码随开窗归零（与 `role/selectUser.vue` 同一判据）。旧实现只清选中集，
+  // `tableName` / `tableComment` / `pageNum` 从上次残留 —— 再次导入时列表已被上一个搜索词
+  // 过滤（用户以为"库里没表"），或停在第 N 页而候选不足一页时先闪一屏空态。
+  queryParams.pageNum = 1
+  queryParams.tableName = undefined
+  queryParams.tableComment = undefined
   // 选择集必须随开窗归零：`destroy-on-close` 重建表格时 Element Plus 只在选中集非空时
   // emit `selection-change`（table/src/store/watcher.mjs），不会补发一次 `[]`——残留的
   // 表名会让"屏幕上一个都没勾、点确定却把上次的表再导一遍"成立（b136 实测）
