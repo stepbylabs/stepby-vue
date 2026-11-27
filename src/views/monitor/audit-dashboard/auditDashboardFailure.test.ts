@@ -57,7 +57,6 @@ vi.mock('@/utils/dict', () => ({
 vi.mock('./useComplianceReport', () => ({
   useComplianceReport: () => ({
     exporting: ref(false),
-    lastBusinessTypes: ref([]),
     handleExportPdf: vi.fn(),
     handlePieChartClick: vi.fn()
   })

@@ -264,7 +264,7 @@ const stats = ref({
   activeUsers: 0
 })
 
-// 饼图扇区点击回调（依赖 lastBusinessTypes，由 useComplianceReport 创建后注入，避免循环依赖）
+// 饼图扇区点击回调（由 useComplianceReport 创建后注入，避免循环依赖）
 const onPieClick = ref<((params: PieClickParams) => void) | null>(null)
 
 const {
@@ -302,12 +302,12 @@ const {
 // 且回到屏上时 6 张图里 5 张的画布停在 0×0（台账 b155 §2）。
 useWindowResize(handleResize)
 
-const { exporting, lastBusinessTypes, handleExportPdf, handlePieChartClick } = useComplianceReport({
+const { exporting, handleExportPdf, handlePieChartClick } = useComplianceReport({
   days,
   formatBusinessType
 })
 
-// 注入饼图点击回调（其依赖 useComplianceReport 内部的 lastBusinessTypes）
+// 注入饼图点击回调（扇区数据自带 businessType，回调直读 code，无需反查缓存）
 onPieClick.value = handlePieChartClick
 
 // 异常操作告警状态
@@ -398,8 +398,6 @@ async function loadStats(): Promise<void> {
     const topModules = vo.topModules || []
     const daily = vo.daily || []
     const typeVo = (ts.data || ts) as TypeStatsVo
-    // P1-3：缓存 businessTypes 供饼图点击回调反查 code
-    lastBusinessTypes.value = businessTypes
     stats.value = {
       totalOps: summary.total || 0,
       successOps: summary.success || 0,
@@ -409,7 +407,12 @@ async function loadStats(): Promise<void> {
     }
     // 缓存最近一次数据，主题切换时复用避免重新请求接口
     lastDaily.value = daily
-    lastPieData.value = businessTypes.map((b) => ({ name: formatBusinessType(b.businessType), value: b.count }))
+    // b350：扇区数据项随行携带 businessType，点击回调直读 code（不再按显示名反查）
+    lastPieData.value = businessTypes.map((b) => ({
+      name: formatBusinessType(b.businessType),
+      value: b.count,
+      businessType: b.businessType
+    }))
     lastTopUsersData.value = topOperators.map((u) => ({ userName: u.operName, count: u.count }))
     lastTopModulesData.value = topModules.map((m) => ({ moduleName: m.moduleName, count: m.count }))
     lastTypeStats.value = {

@@ -5,7 +5,6 @@
  * - ComplianceReport 数据结构
  * - buildReportDom（构建临时报告 DOM）
  * - handleExportPdf（导出 PDF 全流程）
- * - lastBusinessTypes 缓存（饼图点击反查 code 用）
  * - handlePieChartClick（点击饼图扇区跳转 operlog）
  *
  * 依赖说明：
@@ -55,8 +54,6 @@ export function useComplianceReport(options: UseComplianceReportOptions) {
   const router = useRouter()
 
   const exporting = ref(false)
-  // 缓存最近一次 businessTypes，供饼图点击回调反查 code
-  const lastBusinessTypes = ref<Array<{ businessType: number; count: number }>>([])
 
   /** 构建临时报告 DOM（脱离文档流，导出后移除） */
   function buildReportDom(report: ComplianceReport): HTMLElement {
@@ -222,24 +219,22 @@ export function useComplianceReport(options: UseComplianceReportOptions) {
     }
   }
 
-  /** P1-3：点击饼图业务类型扇区 → 跳转 operlog 并按该业务类型筛选 */
+  /** P1-3 / b350：点击饼图业务类型扇区 → 跳转 operlog 并按该业务类型筛选。
+   * 直读 ECharts 回调携带的 data.businessType（构建扇区数据时已随行注入）。
+   * 原实现按**显示名**反查 code：两个业务类型的格式化文案重名（本地化表同文案、
+   * 或代码枚举映射重叠）时 find 永远命中第一个 ⇒ 点击 A 跳到 B 的日志筛选。 */
   function handlePieChartClick(params: PieClickParams): void {
-    // businessTypes 数据已通过 renderPieChart 传入，但 ECharts 回调不携带原始 code
-    // 因此从 name 反查最近一次 businessTypes 数据
-    const bt = lastBusinessTypes.value.find(
-      (b: { businessType: number; count: number }) => formatBusinessType(b.businessType) === params.name
-    )
-    if (!bt) return
+    const code = params.data?.businessType
+    if (code === undefined) return
     router.push({
       // 操作日志菜单动态注册路径为 /system/log/operlog（旧值 /monitor/operlog 非注册路由，命中 404）
       path: '/system/log/operlog',
-      query: { businessType: String(bt.businessType) }
+      query: { businessType: String(code) }
     })
   }
 
   return {
     exporting,
-    lastBusinessTypes,
     handleExportPdf,
     handlePieChartClick
   }

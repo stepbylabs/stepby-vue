@@ -188,7 +188,13 @@ async function loadTail(): Promise<void> {
     })) as unknown as AjaxResult<{ total: number; rows: LogLine[] }>
     // 只有最新一次请求有权落地：旧响应后到不得覆盖新筛选的正文/时刻/错误态（b178）
     if (!tailGuard.isCurrent(ticket)) return
-    rows.value = res.data?.rows ?? []
+    // b350：行级字段归一——`level: string` 只是编译期契约，运行时（后端变更/代理层
+    // 注入）不可信；模板两处 `row.level.toLowerCase()` 裸调会让 null/undefined 行崩掉
+    // 整个日志视图渲染。入口单点归一，渲染层不再做类型假设。
+    rows.value = (res.data?.rows ?? []).map((r: LogLine) => ({
+      ...r,
+      level: typeof r.level === 'string' ? r.level : String(r.level ?? '')
+    }))
     total.value = res.data?.total ?? rows.value.length
     tailLoadError.value = false
     tailLastSuccessAt.value = Date.now()

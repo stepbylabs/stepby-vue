@@ -158,14 +158,24 @@ function handleTaskProgress(msg: WsMessage) {
   mergeTask(data)
 }
 
+/** b350：进度钳制（对齐 monitor/server 的 progressPercent 先例）。WS 帧与服务端
+ * 快照的 progress 字段在运行时不可信：NaN / 负数 / >100 都会让 el-progress 抛
+ * "invalid percentage" 控制台错误且渲染异常。入口单点归一，下游全部消费合法值。 */
+function clampPercent(v: unknown): number {
+  const n = Number(v)
+  if (!Number.isFinite(n)) return 0
+  return Math.min(100, Math.max(0, Math.round(n)))
+}
+
 /** 合并一条任务状态（WS 帧与服务端快照共用同一入口），并维护终态自动清理 */
 function mergeTask(data: TaskInfo) {
   const idx = tasks.value.findIndex((t: TaskInfo) => t.taskId === data.taskId)
   const wasTerminal = idx >= 0 && tasks.value[idx].status !== 'pending' && tasks.value[idx].status !== 'running'
+  const normalized = { ...data, progress: clampPercent(data.progress) }
   if (idx >= 0) {
-    tasks.value[idx] = { ...tasks.value[idx], ...data }
+    tasks.value[idx] = { ...tasks.value[idx], ...normalized }
   } else {
-    tasks.value.unshift(data)
+    tasks.value.unshift(normalized)
   }
   // 限制最大显示数量
   if (tasks.value.length > 20) {

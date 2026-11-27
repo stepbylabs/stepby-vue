@@ -34,6 +34,8 @@ interface TrendData {
 interface PieData {
   name: string
   value: number
+  /** b350：扇区随行携带业务类型 code，点击回调直读（不再按显示名反查） */
+  businessType?: number
 }
 interface TopUsersData {
   userName: string

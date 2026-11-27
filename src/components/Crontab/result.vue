@@ -403,19 +403,28 @@ function getWeekArr(rule: string): void {
       dayRule.value = 'weekDay'
       dayRuleSup.value = getCycleArr(rule, 7, false)
     } else if (rule.indexOf('#') >= 0) {
-      dayRule.value = 'assWeek'
       const matchRule = rule.match(/[0-9]{1}/g)
-      dayRuleSup.value = [Number(matchRule?.[1]), Number(matchRule?.[0])]
-      dateArr.value[3] = [1]
-      if (dayRuleSup.value[1] === 7) {
-        dayRuleSup.value[1] = 0
+      // b350：数字段缺失（编辑器允许用户逐步输入，如 "#" 后数字还没敲出来）时按
+      // "未约束"降级——裸 Number(undefined) 得 NaN，沿 assWeek 的日期推算把整条
+      // 下次执行时间算成 Invalid Date。
+      if (matchRule && matchRule.length >= 2) {
+        dayRule.value = 'assWeek'
+        dayRuleSup.value = [Number(matchRule[1]), Number(matchRule[0])]
+        dateArr.value[3] = [1]
+        if (dayRuleSup.value[1] === 7) {
+          dayRuleSup.value[1] = 0
+        }
       }
     } else if (rule.indexOf('L') >= 0) {
-      dayRule.value = 'lastWeek'
-      dayRuleSup.value = Number(rule.match(/[0-9]{1,2}/g)?.[0])
-      dateArr.value[3] = [31]
-      if (dayRuleSup.value === 7) {
-        dayRuleSup.value = 0
+      const matchNum = rule.match(/[0-9]{1,2}/g)
+      // b350：同上——"L" 后数字缺失按未约束降级，不把 NaN 带进 lastWeek 推算
+      if (matchNum) {
+        dayRule.value = 'lastWeek'
+        dayRuleSup.value = Number(matchNum[0])
+        dateArr.value[3] = [31]
+        if (dayRuleSup.value === 7) {
+          dayRuleSup.value = 0
+        }
       }
     } else if (rule !== '*' && rule !== '?') {
       dayRule.value = 'weekDay'
@@ -435,9 +444,13 @@ function getDayArr(rule: string): void {
     dateArr.value[3] = getAverageArr(rule, 31)
     dayRuleSup.value = 'null'
   } else if (rule.indexOf('W') >= 0) {
-    dayRule.value = 'workDay'
-    dayRuleSup.value = Number(rule.match(/[0-9]{1,2}/g)?.[0])
-    dateArr.value[3] = [dayRuleSup.value]
+    const matchNum = rule.match(/[0-9]{1,2}/g)
+    // b350："W" 后数字缺失（用户正在输入）按"未约束"降级，不把 NaN 带进 workDay 推算
+    if (matchNum) {
+      dayRule.value = 'workDay'
+      dayRuleSup.value = Number(matchNum[0])
+      dateArr.value[3] = [dayRuleSup.value]
+    }
   } else if (rule.indexOf('L') >= 0) {
     dayRule.value = 'lastDay'
     dayRuleSup.value = 'null'
