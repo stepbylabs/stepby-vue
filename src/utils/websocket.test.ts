@@ -87,6 +87,7 @@ describe('utils/websocket（WebSocketService）', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
   })
 
   it('无 token 时 connect 短路（不建立连接）', () => {
@@ -102,6 +103,26 @@ describe('utils/websocket（WebSocketService）', () => {
     const ws = FakeWebSocket.instances[0]
     expect(ws.url).toMatch(/^ws:\/\/[^/]+\/ws$/)
     expect(ws.protocols).toEqual(['bearer.tok-abc'])
+  })
+
+  /**
+   * b364：WS 地址必须与 HTTP 层同一取源。
+   *
+   * 跨域分离部署（`VITE_APP_BASE_API` 配绝对地址，服务端 `cors_origins` 就是为它准备的）下，
+   * 旧实现把 WS 硬拼到页面 host ⇒ REST 走 A 域名、WS 连前端域名 ⇒ 通知/强制下线/任务进度
+   * 全部静默失效（不报错、界面上也看不出实时通道没连上）。
+   */
+  it('绝对 base 时 WS 跟随其主机（跨域部署）', () => {
+    vi.stubEnv('VITE_APP_BASE_API', 'https://api.example.com/prod-api')
+    wsService.connect()
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    expect(FakeWebSocket.instances[0].url).toBe('wss://api.example.com/ws')
+  })
+
+  it('相对 base（推荐同源部署）保持页面 host 不变', () => {
+    vi.stubEnv('VITE_APP_BASE_API', '/prod-api')
+    wsService.connect()
+    expect(FakeWebSocket.instances[0].url).toMatch(/^ws:\/\/[^/]+\/ws$/)
   })
 
   it('已 OPEN 时重复 connect 不新建连接', () => {
@@ -293,5 +314,31 @@ describe('utils/websocket（WebSocketService）', () => {
     expect(info.max).toBe(10)
     expect(info.count).toBe(0)
     expect(info.isExhausted).toBe(false)
+  })
+})
+
+describe('utils/websocket resolveWsUrl（纯函数）', () => {
+  const loc = { protocol: 'https:', host: 'app.example.com' }
+
+  it('相对前缀 / 空值 / undefined ⇒ 页面 host，协议按页面协议映射', async () => {
+    const { resolveWsUrl } = await import('@/utils/websocket')
+    expect(resolveWsUrl('/prod-api', loc)).toBe('wss://app.example.com/ws')
+    expect(resolveWsUrl('', loc)).toBe('wss://app.example.com/ws')
+    expect(resolveWsUrl(undefined, loc)).toBe('wss://app.example.com/ws')
+    expect(resolveWsUrl('/prod-api', { protocol: 'http:', host: 'localhost:5173' })).toBe('ws://localhost:5173/ws')
+  })
+
+  it('绝对 http(s) base ⇒ 同主机 ws(s)://<host>/ws（含尾斜杠/带路径前缀）', async () => {
+    const { resolveWsUrl } = await import('@/utils/websocket')
+    expect(resolveWsUrl('https://api.example.com/prod-api', loc)).toBe('wss://api.example.com/ws')
+    expect(resolveWsUrl('http://localhost:8080', loc)).toBe('ws://localhost:8080/ws')
+    expect(resolveWsUrl('https://api.example.com/', loc)).toBe('wss://api.example.com/ws')
+    // 首尾空白容忍（env 文件里粘贴常见）
+    expect(resolveWsUrl('  https://api.example.com  ', loc)).toBe('wss://api.example.com/ws')
+  })
+
+  it('畸形绝对 base 回退页面 host（一个笔误不该让实时通道彻底不可用）', async () => {
+    const { resolveWsUrl } = await import('@/utils/websocket')
+    expect(resolveWsUrl('https://', loc)).toBe('wss://app.example.com/ws')
   })
 })

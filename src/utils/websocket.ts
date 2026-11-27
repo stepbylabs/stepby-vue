@@ -49,6 +49,34 @@ type Events = {
   sessionExpired: void
 }
 
+/**
+ * 推导 WebSocket 地址（**纯函数**，便于单测）。
+ *
+ * 为什么不能只看 `window.location.host`：HTTP 层（axios `baseURL`）支持
+ * `VITE_APP_BASE_API` 配**绝对地址**（跨域分离部署的标准用法，服务端 `[server].cors_origins`
+ * 就是为它准备的）。旧实现把 WS 硬拼成 `${页面协议}//${页面 host}/ws`——REST 走 A 域名、
+ * WS 却连到前端域名，跨域部署下通知/强制下线/任务进度/会话到期事件**全部静默失效**
+ * （既不报错也没有任何入口能看出"实时通道没连上"）。
+ *
+ * 规则：
+ * - base 是绝对 http(s) 地址 ⇒ 同主机的 `ws(s)://`，路径固定 `/ws`（后端路由在根，反代同源形态）；
+ * - 其余（相对前缀 `/prod-api`、空值）⇒ 沿用页面自身 host（推荐的同源部署，行为不变）。
+ */
+export function resolveWsUrl(baseApi: string | undefined, location: { protocol: string; host: string }): string {
+  const base = (baseApi ?? '').trim()
+  if (/^https?:\/\//i.test(base)) {
+    try {
+      const parsed = new URL(base)
+      const scheme = parsed.protocol === 'https:' ? 'wss:' : 'ws:'
+      return `${scheme}//${parsed.host}/ws`
+    } catch {
+      // 非法绝对地址：回退页面 host（不因一个配置笔误让实时通道彻底不可用）
+    }
+  }
+  const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  return `${scheme}//${location.host}/ws`
+}
+
 class WebSocketService {
   private ws: WebSocket | null = null
   private reconnectCount = 0
@@ -71,10 +99,12 @@ class WebSocketService {
       return
     }
 
-    // 构建 WS URL：根据当前页面协议选择 ws/wss
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const host = window.location.host
-    const wsUrl = `${protocol}//${host}/ws`
+    // 构建 WS URL：与 HTTP 层同一取源（`VITE_APP_BASE_API` 为绝对地址时跟随其主机），
+    // 否则沿用页面自身 host（同源部署零变化）。推导逻辑见 resolveWsUrl 的文档。
+    const wsUrl = resolveWsUrl(import.meta.env.VITE_APP_BASE_API, {
+      protocol: window.location.protocol,
+      host: window.location.host
+    })
 
     this.isManualClose = false
     try {
