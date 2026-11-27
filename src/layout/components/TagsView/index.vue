@@ -243,6 +243,11 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeyDown)
   // 清理 body click 监听器，避免组件卸载后事件泄漏
   document.body.removeEventListener('click', closeMenu)
+  // b353：全屏态下经锁屏/登出走布局卸载，必须归还 body overflow 与侧栏状态
+  //（锁屏 /lock 与登录页是独立路由，不卸载本组件就回不来）
+  if (isFullscreen.value) {
+    restoreFullscreenState()
+  }
 })
 
 function handleKeyDown(event: KeyboardEvent): void {
@@ -406,13 +411,27 @@ function toggleFullscreen() {
     appStore.toggleSideBarHide(true)
     isFullscreen.value = true
   } else {
-    mainContainer.classList.remove('fullscreen-mode')
-    document.body.style.overflow = ''
-    appStore.toggleSideBarHide(savedSidebarHide.value)
+    restoreFullscreenState()
     const tagsBtn = document.querySelector('.tags-action-btn') as HTMLElement | null
     tagsBtn?.blur()
     isFullscreen.value = false
   }
+}
+
+/**
+ * b353：全屏态的回收单点。`overflow` 写在 `document.body` 上（组件树外），恢复此前
+ * 只存在于 toggle 的关闭分支——锁屏（/lock 独立路由，Layout 整体卸载）或登出（/login）
+ * 直接跳走时 onBeforeUnmount 不还原，`overflow='hidden'` 永久残留且组件重建后
+ * isFullscreen 复位 ⇒ toggle 永远走不进恢复分支，主内容区从此无法滚动；
+ * 侧栏 savedSidebarHide 随实例丢失也无法还原。锁屏/登出走本函数兜底回收。
+ */
+function restoreFullscreenState() {
+  const appStore = useAppStore()
+  const mainContainer = document.querySelector('.main-container') as HTMLElement | null
+  mainContainer?.classList.remove('fullscreen-mode')
+  document.body.style.overflow = ''
+  appStore.toggleSideBarHide(savedSidebarHide.value)
+  isFullscreen.value = false
 }
 
 function handleDropdownCommand(command: string): void {
