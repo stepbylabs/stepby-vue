@@ -251,7 +251,7 @@
               <el-input-number
                 v-model="form.displayOrder"
                 :min="0"
-                :max="9999"
+                :max="999"
                 controls-position="right"
                 class="w-full"
               />

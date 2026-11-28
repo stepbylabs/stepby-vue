@@ -172,13 +172,9 @@
           </el-select>
         </el-form-item>
         <el-form-item :label="t('tenantNav.orderNum')" prop="orderNum">
-          <el-input-number
-            :model-value="form.orderNum"
-            :min="0"
-            :max="9999"
-            controls-position="right"
-            @update:model-value="form.orderNum = $event ?? 0"
-          />
+          <!-- b374：排序号与全仓口径一致（后端服务层校验 0..=999）；经 v-model 绑定，
+               让 sortOrderInput 守卫扫得到（:model-value 是它的采集面盲区） -->
+          <el-input-number v-model="form.orderNum" :min="0" :max="999" controls-position="right" />
           <span class="ml-2 text-xs text-text-placeholder">{{ t('tenantNav.orderNumTip') }}</span>
         </el-form-item>
         <el-form-item :label="t('tenantNav.visible')" prop="visible">
@@ -271,7 +267,8 @@ const form = reactive({
   l3Id: 0,
   refMenuId: undefined as number | undefined,
   parentId: 0,
-  orderNum: 0,
+  // el-input-number 清空会回写 undefined ⇒ 提交前 `?? 0` 归一（与旧 `:model-value` 写法等价）
+  orderNum: 0 as number | undefined,
   visible: '0' as '0' | '1',
   status: '0' as '0' | '1'
 })
@@ -400,11 +397,13 @@ async function submitForm() {
       return
     }
     if (!(await validateForm(formRef.value))) return
+    // 清空输入时 el-input-number 回写 null ⇒ 归一 0（与换 v-model 前的 `?? 0` 行为一致）
+    const orderNum = form.orderNum ?? 0
     if (isEdit.value) {
       await updateTenantNav({
         l3Id: form.l3Id,
         parentId: form.parentId,
-        orderNum: form.orderNum,
+        orderNum,
         visible: form.visible,
         status: form.status
       })
@@ -413,7 +412,7 @@ async function submitForm() {
         tenantId: targetTenantId.value,
         refMenuId: form.refMenuId as number,
         parentId: form.parentId,
-        orderNum: form.orderNum,
+        orderNum,
         visible: form.visible
       })
     }

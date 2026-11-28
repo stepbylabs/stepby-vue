@@ -24,8 +24,19 @@ const SRC = path.resolve(HERE, '..')
 /** 排序号字段 → 允许上限（必须与后端 `common::order_num::ORDER_NUM_MAX` 一致） */
 const SORT_FIELDS: Record<string, number> = {
   orderNum: 999,
-  roleSort: 999
+  roleSort: 999,
+  // b374 扩员：同一"排序号"语义的其它字段名——b373 只按 orderNum/roleSort 登记，
+  // dictSort/postSort/displayOrder 因名字不同全部漏网（后端同批收口到 999）
+  dictSort: 999,
+  postSort: 999,
+  displayOrder: 999
 }
+
+/** 绑定形态采集正则：v-model 与 :model-value 都算（b374——nav 页用
+ * `:model-value` + `@update:model-value` 写法曾整页绕开本守卫，是采集面盲区）。
+ * 前向断言用 (?<![\w-]) 而不是 \b：`\b` 在 `:` 之前不成立（冒号非词字符），
+ * `:model-value` 分支会永远匹配不上（双向自证用例实测判出）。 */
+const BINDING_RE = /(?<![\w-])(?:v-model|:model-value)="([\w$.]+)"/
 
 function collectVue(dir: string, out: string[] = []): string[] {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -59,7 +70,7 @@ export function inputNumberTagAt(code: string, start: number): string {
  * 导出供合成夹具复用（判据与全仓扫描同源）。
  */
 export function auditSortInput(tag: string): string | null {
-  const m = /\bv-model="([\w$.]+)"/.exec(tag)
+  const m = BINDING_RE.exec(tag)
   if (!m) return null
   const field = m[1].split('.').pop() ?? ''
   const limit = SORT_FIELDS[field]
@@ -87,7 +98,7 @@ describe('排序号输入上限守卫（b373）', () => {
         if (start < 0) break
         const line = code.slice(0, start).split('\n').length
         const tag = inputNumberTagAt(code, start)
-        const m = /\bv-model="([\w$.]+)"/.exec(tag)
+        const m = BINDING_RE.exec(tag)
         const field = m ? (m[1].split('.').pop() ?? '') : ''
         if (field in hits) hits[field] += 1
         const problem = auditSortInput(tag)
@@ -106,6 +117,13 @@ describe('排序号输入上限守卫（b373）', () => {
     expect(auditSortInput('<el-input-number v-model="form.orderNum" :min="0" />')).not.toBeNull()
     expect(auditSortInput('<el-input-number v-model="scope.row.orderNum" :min="0" :max="9999" />')).not.toBeNull()
     expect(auditSortInput('<el-input-number v-model="form.roleSort" :min="0" :max="999" />')).toBeNull()
+    // b374 扩员字段的同判据（新登记的排序字段名同样要被管住）
+    expect(auditSortInput('<el-input-number v-model="form.dictSort" :min="0" />')).not.toBeNull()
+    expect(auditSortInput('<el-input-number v-model="form.postSort" :min="0" :max="9999" />')).not.toBeNull()
+    expect(auditSortInput('<el-input-number v-model="form.displayOrder" :min="0" :max="999" />')).toBeNull()
+    // 采集面：:model-value 形态也必须被扫到（nav 页曾以此绕开守卫）
+    expect(auditSortInput('<el-input-number :model-value="form.orderNum" :min="0" :max="9999" />')).not.toBeNull()
+    expect(auditSortInput('<el-input-number :model-value="form.orderNum" :min="0" :max="999" />')).toBeNull()
     // 非排序字段（账号数上限 999999 是另一个语义）不得误报
     expect(auditSortInput('<el-input-number v-model="form.accountCount" :min="0" :max="999999" />')).toBeNull()
     // 多行标签同样能取全（内联输入是跨行写法）
