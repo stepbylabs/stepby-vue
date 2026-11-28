@@ -57,7 +57,13 @@
           <el-button type="primary" icon="Plus" :disabled="configUnreadable" @click="openAddDialog">
             {{ t('reportBoard.addCard') }}
           </el-button>
-          <el-button type="success" icon="Check" :disabled="!activeBoard || configUnreadable" @click="saveBoard">
+          <el-button
+            type="success"
+            icon="Check"
+            :loading="loading"
+            :disabled="!activeBoard || configUnreadable"
+            @click="saveBoard"
+          >
             {{ t('reportBoard.save') }}
           </el-button>
         </template>
@@ -198,7 +204,9 @@
       </el-form>
       <template #footer>
         <el-button @click="cancelAdd">{{ t('reportBoard.cancel') }}</el-button>
-        <el-button type="primary" @click="confirmAddCard">{{ t('reportBoard.confirm') }}</el-button>
+        <el-button type="primary" :loading="savingCard" @click="confirmAddCard">
+          {{ t('reportBoard.confirm') }}
+        </el-button>
       </template>
     </el-dialog>
   </div>
@@ -251,6 +259,15 @@ const creating = ref(false)
  * 第二次删除服务端回 4xx，用户在一件已经做完的事情后面看到一条错误。
  */
 const deletingBoard = ref(false)
+/**
+ * 「添加卡片」的在途闸（b366）：b152 只给「新建/删除看板」两处加了同步占位，
+ * 本页的**添加卡片**与**保存配置**两个入口漏了同一形状。
+ *
+ * 添加卡片里 `await validateForm(...)` 是一个真实的异步窗口：连点两次会各自通过校验、
+ * 各自 `addCard(...)`——两张同标题卡片的 id 不同（`genCardId`），`validateConfig` 不认为重复，
+ * 于是看板里真的出现两张一模一样的卡片，用户只能手动删一张。
+ */
+const savingCard = ref(false)
 /** 初始加载（数据源白名单 + 看板清单）失败：与"没有看板"是两种状态（b141） */
 const pageLoadError = ref(false)
 /** 看板清单（本人） */
@@ -514,34 +531,42 @@ function openAddDialog(): void {
 
 /** 确认添加卡片：字段必填先由 EP 规则拦住（红字 + 聚焦），再走配置语义校验 */
 async function confirmAddCard(): Promise<void> {
+  // 同步闸必须排在 `await validateForm` 之前（b366）：闸位在校验之后等于没闸——
+  // 两次点击都先进校验的异步窗口，各过各的，卡片就被加了两次。
+  if (savingCard.value) return
   // 兜底判据与 rules 同口径：表单实例未挂载时仍拦住空标题/未选数据源。
   if (!form.title.trim() || !form.sourceKey) {
     ElMessage.warning(t(!form.title.trim() ? 'reportBoard.errTitle' : 'reportBoard.errSource'))
     return
   }
-  if (formRef.value?.validate && !(await validateForm(formRef.value))) return
+  savingCard.value = true
+  try {
+    if (formRef.value?.validate && !(await validateForm(formRef.value))) return
 
-  const sizeMap: Record<string, { w: 1 | 2; h: 1 | 2 }> = {
-    '1x1': { w: 1, h: 1 },
-    '2x1': { w: 2, h: 1 },
-    '2x2': { w: 2, h: 2 }
+    const sizeMap: Record<string, { w: 1 | 2; h: 1 | 2 }> = {
+      '1x1': { w: 1, h: 1 },
+      '2x1': { w: 2, h: 1 },
+      '2x2': { w: 2, h: 2 }
+    }
+    const newCard: ReportCard = {
+      id: genCardId(),
+      title: form.title.trim(),
+      chartType: form.chartType,
+      sourceKey: form.sourceKey,
+      size: sizeMap[form.sizeKey]
+    }
+    const next = addCard(config.value.cards, newCard)
+    const reason = validateConfig({ cards: next }, allowedKeys())
+    if (reason) {
+      ElMessage.warning(t(reasonToI18n(reason)))
+      return
+    }
+    config.value = { cards: next }
+    dialogVisible.value = false
+    void refreshData()
+  } finally {
+    savingCard.value = false
   }
-  const newCard: ReportCard = {
-    id: genCardId(),
-    title: form.title.trim(),
-    chartType: form.chartType,
-    sourceKey: form.sourceKey,
-    size: sizeMap[form.sizeKey]
-  }
-  const next = addCard(config.value.cards, newCard)
-  const reason = validateConfig({ cards: next }, allowedKeys())
-  if (reason) {
-    ElMessage.warning(t(reasonToI18n(reason)))
-    return
-  }
-  config.value = { cards: next }
-  dialogVisible.value = false
-  void refreshData()
 }
 
 /** 删除卡片（编辑模式，工作副本内移除并重渲染） */
@@ -576,6 +601,9 @@ async function saveBoard(): Promise<void> {
   // 按钮的 `:disabled` 只是 UI 约定，函数才是安全边界（b133①）：配置读不出来时工作副本必然是
   // 空的，PUT 又刻意做成"提供 config 即全量覆盖"——放行一次点击就永久改掉库里还能救的那一列。
   if (!activeId.value || configUnreadable.value) return
+  // b366：在途闸。连点两次会发两次全量覆盖 PUT（同载荷），并弹两条「保存成功」；
+  // `loading` 兼作页面遮罩，判它再置位，闸覆盖整个请求窗口。
+  if (loading.value) return
   const reason = validateConfig(config.value, allowedKeys())
   if (reason) {
     ElMessage.warning(t(reasonToI18n(reason)))

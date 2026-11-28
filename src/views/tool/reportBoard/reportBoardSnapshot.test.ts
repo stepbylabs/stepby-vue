@@ -107,6 +107,11 @@ type Vm = {
   loadPage: () => Promise<void>
   createBoard: () => Promise<void>
   saveBoard: () => Promise<void>
+  /** b366：连点闸用例要直接驱动「添加卡片」与工作副本 */
+  confirmAddCard: () => Promise<void>
+  config: { cards: { id: string; title: string }[] }
+  savingCard: boolean
+  form: { title: string; chartType: string; sourceKey: string; sizeKey: string }
 }
 
 function deferred<T>() {
@@ -367,5 +372,77 @@ describe('报表看板：配置读不出来不得被读成「看板是空的」�
     await vm.saveBoard()
     expect(hoisted.updateBoard).toHaveBeenCalledTimes(1)
     expect(hoisted.updateBoard.mock.calls[0][0]).toBe(2)
+  })
+})
+
+/**
+ * 连点闸（b366）：本页的「保存配置」与「添加卡片」是 b152 漏掉的两个入口。
+ *
+ * 立的案：b152 给「新建看板 / 删除看板」加了同步占位，理由是"确认框打开期间标志还没置位"；
+ * 而同一个页面的另两个入口有同一形状——
+ * ① `saveBoard` 从不检查 `loading`：连点两次各发一次全量覆盖 PUT，弹两条「保存成功」；
+ * ② `confirmAddCard` 的闸位（若存在）必须排在 `await validateForm` **之前**：闸位在异步窗口
+ *    之后等于没闸，两次点击各过各的校验，`addCard` 各插一张——两张卡片 id 不同
+ *    （`genCardId`），`validateConfig` 不认为重复，看板里就真的出现两张一模一样的卡片。
+ *
+ * 两个方向都钉：闸真的挡住第二次（计数 1），且闸会在结束后释放（第二次请求能发出去，
+ * 防"永远卡住"的假修复）。
+ */
+describe('报表看板：提交入口的 in-flight 闸（b366）', () => {
+  /** 带异步 `validate` 的表单桩：没有它，`formRef.value?.validate` 为空 ⇒ 函数是纯同步的，
+   *  并发窗口根本不存在，测试会"绿得没有意义"（这正是闸位必须排在 await 之前的原因）。 */
+  const asyncFormStub = {
+    template: '<form><slot /></form>',
+    methods: {
+      validate: () => Promise.resolve(true)
+    }
+  }
+
+  async function mountWithAsyncForm(): Promise<VueWrapper> {
+    const w = mount(ReportBoard, {
+      global: {
+        ...globalOptions,
+        stubs: { ...stubs, 'el-form': asyncFormStub }
+      }
+    })
+    await flushPromises()
+    return w
+  }
+
+  it('连点保存：第二次点击在闸上直接返回，只发一次 PUT；闸在完成后释放', async () => {
+    const w = await mountWithAsyncForm()
+    const vm = vmOf(w)
+    const gate = deferred<{ data: unknown }>()
+    hoisted.updateBoard.mockReturnValueOnce(gate.promise)
+
+    const first = vm.saveBoard()
+    const second = vm.saveBoard() // 在途期间：必须被闸挡住
+    await second
+    expect(hoisted.updateBoard).toHaveBeenCalledTimes(1)
+
+    gate.resolve({ data: null })
+    await first
+    await flushPromises()
+
+    // 闸释放后可正常再保存一次（防"永远卡住"的假修复）
+    await vm.saveBoard()
+    expect(hoisted.updateBoard).toHaveBeenCalledTimes(2)
+  })
+
+  it('连点确认添加卡片：只加一张（闸位在 await validate 之前）', async () => {
+    const w = await mountWithAsyncForm()
+    const vm = vmOf(w)
+    const before = vm.config.cards.length
+    vm.form.title = '重复卡片'
+    vm.form.sourceKey = 'sales'
+    vm.form.sizeKey = '1x1'
+
+    const first = vm.confirmAddCard()
+    const second = vm.confirmAddCard()
+    await Promise.all([first, second])
+    await flushPromises()
+
+    expect(vm.config.cards.length).toBe(before + 1)
+    expect(vm.config.cards.filter((c: { title: string }) => c.title === '重复卡片').length).toBe(1)
   })
 })

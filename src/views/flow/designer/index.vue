@@ -352,7 +352,7 @@
         </el-form>
         <template #footer>
           <el-button @click="cancelAddEdge">{{ t('common.cancel') }}</el-button>
-          <el-button type="primary" @click="confirmAddEdge">{{ t('common.confirm') }}</el-button>
+          <el-button type="primary" :loading="addingEdge" @click="confirmAddEdge">{{ t('common.confirm') }}</el-button>
         </template>
       </el-dialog>
     </template>
@@ -501,6 +501,8 @@ const addEdgeOpen = ref(false)
 // b229：两个独立 ref 合并为 reactive form，配合 el-form rules 消除"假星号"
 const newEdgeForm = reactive({ from: '', to: '' })
 const addEdgeFormRef = ref<FormInstance>()
+/** 加连线的在途闸（b366）：本地动作没有接口兜重复，必须同步占位（见 `confirmAddEdge`） */
+const addingEdge = ref(false)
 const addEdgeRules: FormRules = {
   from: [{ required: true, message: () => t('flowDef.edgeFrom'), trigger: 'change' }],
   to: [{ required: true, message: () => t('flowDef.edgeTo'), trigger: 'change' }]
@@ -762,21 +764,32 @@ function addNode(type: FlowNodeType): void {
 }
 
 async function confirmAddEdge(): Promise<void> {
-  // b229：旧实现 `if (!from || !to) return` 在必填留空时零反馈、弹窗不关——
-  // 假星号（required 无 prop/rules）让用户以为有校验。改走统一 validateForm：
-  // 字段级红字 + focusFirstError 定位聚焦，不隐藏错误。
-  if (!(await validateForm(addEdgeFormRef.value))) return
-  formEdges.value.push({
-    from: newEdgeForm.from,
-    to: newEdgeForm.to,
-    hasCondition: false,
-    condField: '',
-    condOp: '=',
-    condValue: '',
-    uiKey: nextEdgeUiKey()
-  })
-  addEdgeOpen.value = false
-  clearNewEdge()
+  // b366：同步占闸必须早于 `await validateForm`（b140 项8 C2 同族，本文件此前漏了这一处）。
+  // 加连线是**本地**动作（推一条边到 formEdges 并关窗），没有接口替它兜重复：
+  // 两次点击都停在 validate 的 await 上、都还没置位 ⇒ 两条 from/to 完全相同的边进图，
+  // 保存后持久化成两份；端点相同的边在图上重合，用户看不出哪条是多余的。
+  // 模板的 `:loading="addingEdge"` 同时把它拉进 `busyGateOrder` 守卫的采集面。
+  if (addingEdge.value) return
+  addingEdge.value = true
+  try {
+    // b229：旧实现 `if (!from || !to) return` 在必填留空时零反馈、弹窗不关——
+    // 假星号（required 无 prop/rules）让用户以为有校验。改走统一 validateForm：
+    // 字段级红字 + focusFirstError 定位聚焦，不隐藏错误。
+    if (!(await validateForm(addEdgeFormRef.value))) return
+    formEdges.value.push({
+      from: newEdgeForm.from,
+      to: newEdgeForm.to,
+      hasCondition: false,
+      condField: '',
+      condOp: '=',
+      condValue: '',
+      uiKey: nextEdgeUiKey()
+    })
+    addEdgeOpen.value = false
+    clearNewEdge()
+  } finally {
+    addingEdge.value = false
+  }
 }
 
 /** 表单 → graph_json（条件值按数字优先归型） */
