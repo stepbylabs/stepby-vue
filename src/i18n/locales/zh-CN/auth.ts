@@ -111,6 +111,7 @@ export default {
       secretRequired: '新增时请输入 Client Secret',
       codeRequired: '请输入提供商编码',
       nameRequired: '请输入提供商名称',
+      urlInvalid: '必须是合法的 http(s) 绝对地址（以 http:// 或 https:// 开头）',
       typeRequired: '请选择提供商类型',
       empty: '暂无第三方绑定',
       myBindings: '管理当前账号已绑定的第三方身份',

@@ -113,6 +113,7 @@ export default {
       secretRequired: 'Client Secret is required when adding',
       codeRequired: 'Provider code is required',
       nameRequired: 'Provider name is required',
+      urlInvalid: 'Must be a valid http(s) absolute URL (starting with http:// or https://)',
       typeRequired: 'Please select a provider type',
       empty: 'No third-party bindings yet',
       myBindings: 'Manage the third-party identities bound to your account',

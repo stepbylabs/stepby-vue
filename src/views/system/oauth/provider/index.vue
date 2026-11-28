@@ -408,15 +408,22 @@ const rules = computed(() => ({
   providerCode: [{ required: true, message: t('oauth.tip.codeRequired'), trigger: 'blur' }],
   providerType: [{ required: true, message: t('oauth.tip.typeRequired'), trigger: 'change' }],
   clientSecret: !isEdit.value ? [{ required: true, message: t('oauth.tip.secretRequired'), trigger: 'blur' }] : [],
+  // b376：URL 格式与后端 validate_provider_urls 同口径（http(s) 绝对地址）；
+  // async-validator 的 type:'url' 要求带协议前缀，与后端 scheme 判据一致。
+  // redirectUri 选填（空 = 后端按请求 host 自动解析），非空时同样校验格式。
   authorizeUrl: [
-    { required: true, message: t('common.form.inputRequired', { field: t('oauth.authorizeUrl') }), trigger: 'blur' }
+    { required: true, message: t('common.form.inputRequired', { field: t('oauth.authorizeUrl') }), trigger: 'blur' },
+    { type: 'url', message: t('oauth.tip.urlInvalid'), trigger: 'blur' }
   ],
   tokenUrl: [
-    { required: true, message: t('common.form.inputRequired', { field: t('oauth.tokenUrl') }), trigger: 'blur' }
+    { required: true, message: t('common.form.inputRequired', { field: t('oauth.tokenUrl') }), trigger: 'blur' },
+    { type: 'url', message: t('oauth.tip.urlInvalid'), trigger: 'blur' }
   ],
   userInfoUrl: [
-    { required: true, message: t('common.form.inputRequired', { field: t('oauth.userInfoUrl') }), trigger: 'blur' }
-  ]
+    { required: true, message: t('common.form.inputRequired', { field: t('oauth.userInfoUrl') }), trigger: 'blur' },
+    { type: 'url', message: t('oauth.tip.urlInvalid'), trigger: 'blur' }
+  ],
+  redirectUri: [{ type: 'url', message: t('oauth.tip.urlInvalid'), trigger: 'blur' }]
 }))
 
 // b188：行内开关改用 useRowActionGuard 的按行互斥。旧全局单值 toggleLoading 有三处缺陷：
