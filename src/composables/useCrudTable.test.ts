@@ -966,6 +966,37 @@ describe('composables/useCrudTable', () => {
       await flush()
       expect(ctx.exportLoading.value).toBe(false)
     })
+
+    // b372：页面把「创建时间」区间放在独立 ref 里（组合子看不见），必须由 exportParams 合并。
+    // 缺陷现场：列表按日期筛出 3 行，导出请求体没有日期 ⇒ 用户拿到全量 200 行。
+    it('提供 exportParams 时以其结果为准（日期区间随导出下发）', () => {
+      const { ctx, queryParams } = makeCtx({
+        exportParams: () => ({
+          ...queryParams.value,
+          params: { beginTime: '2026-11-01', endTime: '2026-11-02' }
+        })
+      })
+      download.mockResolvedValueOnce({})
+      ctx.handleExport('with-date.xlsx')
+      expect(download).toHaveBeenCalledWith(
+        '/system/post/export',
+        { pageNum: 2, name: 'a', params: { beginTime: '2026-11-01', endTime: '2026-11-02' } },
+        'with-date.xlsx'
+      )
+    })
+
+    // 参数构造发生在置在途态之前：抛错不得把按钮锁死在 loading（exportLoading=true 时
+    // 后续点击会被入口守卫直接忽略，用户只能刷新页面）。
+    it('exportParams 同步抛错时不发请求、不留下永久 loading', () => {
+      const { ctx } = makeCtx({
+        exportParams: () => {
+          throw new Error('boom')
+        }
+      })
+      expect(() => ctx.handleExport('x.xlsx')).toThrow('boom')
+      expect(download).not.toHaveBeenCalled()
+      expect(ctx.exportLoading.value).toBe(false)
+    })
   })
 })
 

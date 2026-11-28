@@ -468,6 +468,8 @@ const {
   deleteApi: delConfig,
   idField: 'configId',
   exportUrl: '/system/config/export',
+  // b372：导出带上创建时间区间（同 listApi 的 addDateRange 口径，否则导出是全量）
+  exportParams: () => addDateRange({ ...queryParams.value } as Record<string, unknown>, dateRange.value),
   defaultForm: () => ({
     configId: undefined,
     configName: undefined,

@@ -186,9 +186,9 @@ function loadPrefixStats(withLoading: boolean): Promise<void> {
     .then((response) => {
       if (!prefixGuard.isCurrent(ticket)) return
       prefixError.value = false
-      prefixStats.value = response.data!.rows ?? []
-      prefixTruncated.value = response.data!.truncated === true
-      prefixLimit.value = response.data!.limit ?? 0
+      prefixStats.value = response.data?.rows ?? []
+      prefixTruncated.value = response.data?.truncated === true
+      prefixLimit.value = response.data?.limit ?? 0
     })
     .catch(() => {
       if (!prefixGuard.isCurrent(ticket)) return
@@ -208,9 +208,9 @@ function loadHotKeys(withLoading: boolean): Promise<void> {
     .then((response) => {
       if (!hotGuard.isCurrent(ticket)) return
       hotError.value = false
-      hotKeys.value = response.data!.rows ?? []
-      hotTruncated.value = response.data!.truncated === true
-      hotLimit.value = response.data!.limit ?? 0
+      hotKeys.value = response.data?.rows ?? []
+      hotTruncated.value = response.data?.truncated === true
+      hotLimit.value = response.data?.limit ?? 0
     })
     .catch(() => {
       if (!hotGuard.isCurrent(ticket)) return

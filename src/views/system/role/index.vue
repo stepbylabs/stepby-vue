@@ -597,6 +597,9 @@ const {
   deleteApi: delRole,
   idField: 'roleId',
   exportUrl: '/system/role/export',
+  // b372：导出必须带上「创建时间」区间（dateRange 是独立 ref，组合子看不见）。
+  // 与上面的 listApi 共用 addDateRange 同一口径，否则列表筛了日期、导出是全量。
+  exportParams: () => addDateRange({ ...queryParams.value } as Record<string, unknown>, dateRange.value),
   defaultForm: () => ({
     roleId: undefined,
     roleName: undefined,
@@ -745,7 +748,15 @@ async function handleUpdate(row?: SysRole) {
     // 菜单树没拿到就不开对话框（b133）：空树 + 保存会把该角色的 menuIds 写成 []，
     // 一次加载失败就静默清空全部菜单授权——失败必须是失败，不能变成一次破坏性写入。
     if (!menuRes) return
-    form.value = roleRes.data!
+    // b372：200 + 空负载（角色在加载期间被并发删除）不得把 null 写进 form——
+    // 下一行 `form.value.roleSort` 会抛错被 catch 吞掉，而 form 留成 null 会让
+    // 之后任意一次 reset（Object.assign(form.value, …)）在点击处理器里直接崩。
+    const role = roleRes.data
+    if (!role) {
+      modal.msgError(t('common.loadDetailFailed'))
+      return
+    }
+    form.value = role
     form.value.roleSort = Number(form.value.roleSort)
     open.value = true
     title.value = t('common.edit')
@@ -933,7 +944,13 @@ async function handleDataScope(row: SysRole) {
     const [roleRes, treeRes] = await Promise.all([getRole(row.roleId!), getDeptTree(row.roleId!)])
     if (!detailGuard.isCurrent(ticket)) return
     if (!treeRes) return
-    form.value = roleRes.data!
+    // b372：同 handleUpdate——空负载不得写进 form，否则后续 reset 必崩
+    const role = roleRes.data
+    if (!role) {
+      modal.msgError(t('common.loadDetailFailed'))
+      return
+    }
+    form.value = role
     title.value = t('role.form.deptTree')
     openDataScope.value = true
     await nextTick()

@@ -76,6 +76,15 @@ export interface UseCrudTableOptions<T extends object, Q extends CrudPageQuery> 
   idField: keyof T
   /** 导出 URL（如 '/system/post/export'） */
   exportUrl?: string
+  /**
+   * 导出参数（可选，b372）：缺省 = 当前 `queryParams`。
+   *
+   * 页面若有**组合子感知不到的筛选状态**（典型是 `dateRange` 这种独立 ref，只在
+   * `listApi` 包装里用 `addDateRange` 合并），必须在这里给出同一份参数——
+   * 否则列表按日期筛、导出却是全量：用户筛完导出，拿到的是"没筛过的表"，
+   * 而屏幕上两份数据的行数对不上却没有任何提示。返回对象原样交给 `download()`。
+   */
+  exportParams?: () => Record<string, unknown>
   /** 表单默认值工厂函数 */
   defaultForm: () => T
   /** 标题 i18n key（如 'post.title'） */
@@ -307,6 +316,7 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     deleteApi,
     idField,
     exportUrl,
+    exportParams,
     defaultForm,
     titleKey,
     deleteTipKey,
@@ -773,6 +783,9 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
   /** 导出按钮操作（UX-8：导出前提示"导出中"，完成后给成功反馈） */
   function exportRaw(filename?: unknown): void {
     if (!exportUrl || exportLoading.value) return
+    // 先算参数再置在途态：页面提供的 `exportParams` 若同步抛错（访问了未初始化的
+    // 页面状态），不能留下一个永远转圈、且因 `exportLoading` 为 true 而再也点不动的按钮。
+    const params = exportParams ? exportParams() : { ...queryParams.value }
     exportLoading.value = true
     // 形参刻意取 unknown：模板里裸写 `@click="handleExport"` 时 Vue 会把 PointerEvent 送进第一个实参，
     // 而 el-button 的 click 载荷在类型上是宽松的，vue-tsc 拦不住。b73 实证：7 个页面
@@ -785,7 +798,10 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     const notifyStart = setTimeout(() => {
       if (exportLoading.value) modal.msgInfo(t('common.exporting'))
     }, 300)
-    download(exportUrl, { ...queryParams.value }, name)
+    // b372：`exportParams` 缺省回落到当前查询对象；页面若把日期区间放在独立 ref 里，
+    // 必须由它合并进来（见选项注释的立案）。参数在入口处已展开成新对象，避免下载
+    // 改为异步后用户继续改筛选、请求体跟着变。
+    download(exportUrl, params, name)
       .then((ok: boolean) => {
         // 仅在耗时较长（>800ms）时补成功反馈，短耗时直接下载即可，避免提示噪音。
         // `ok` 这一维不可省：`download()` 在四类失败上都会 resolve（旧签名 void ⇒ 这里

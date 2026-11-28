@@ -397,8 +397,18 @@ function initPage() {
   }
   getJob(jobId)
     .then((response) => {
-      queryParams.value.jobName = response.data!.jobName
-      queryParams.value.jobGroup = response.data!.jobGroup
+      // b372：任务在深链打开期间被删 ⇒ 200 + `data: null`。旧实现在这里读 `.jobName`
+      // 抛 TypeError，靠 catch 偶然落成"加载失败"——语义含糊且日志里只有一条类型错误。
+      // 显式判空后走同一条失败态：不拿"无过滤的日志列表"冒充该任务的执行日志（b110）。
+      const job = response.data
+      if (!job || typeof job !== 'object') {
+        loadError.value = true
+        jobLogList.value = []
+        total.value = 0
+        return
+      }
+      queryParams.value.jobName = job.jobName
+      queryParams.value.jobGroup = job.jobGroup
       getList()
     })
     .catch(() => {

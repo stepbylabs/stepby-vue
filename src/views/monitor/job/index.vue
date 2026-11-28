@@ -589,7 +589,14 @@ function handleUpdate(row?: SysJob) {
   getJob(jobId)
     .then((response) => {
       if (!detailGuard.isCurrent(ticket)) return
-      form.value = response.data!
+      // b372：200 + `data: null`（并发删除 / 授权变化）不得直接赋给 form——
+      // `form.value = null` 后面板一读 `form.jobId` 就抛错，整页被 ErrorBoundary 接管。
+      const data = response.data
+      if (!data || typeof data !== 'object') {
+        modal.msgError(t('common.loadDetailFailed'))
+        return
+      }
+      form.value = data
       open.value = true
       title.value = t('job.titleEdit')
     })

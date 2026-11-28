@@ -413,6 +413,7 @@ import { validateForm } from '@/utils/formValidate'
 import useUserStore from '@/store/modules/user'
 import { writeReactiveField } from '@/utils/epModel'
 import { isPlatformTenant } from '@/constants/identity'
+import { collectClearedFields } from '@/utils/clearFields'
 
 const { t } = useI18n()
 const { proxy } = getCurrentInstance() as ComponentInternalInstance
@@ -490,6 +491,16 @@ const form = reactive({
 
 // EP radio-group 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
 const setStatus = writeReactiveField(form, 'status', (v): v is '0' | '1' => v === '0' || v === '1')
+
+/**
+ * 编辑打开时的联系人快照（b372）。
+ *
+ * 后端的联系人字段是「未传 = 保持现值」语义：清空输入框后前端序列化成
+ * `contactName: undefined`，后端读作"这次不改"，于是用户看到"保存成功"而值没变。
+ * 真正的清空必须发 `clearFields: ['contactName']`（后端 `ClearFieldsDto` 白名单）。
+ * 快照用于把"**原来有值、现在空**"与"本来就空"区分开，避免每次保存都写一条无意义的清空审计。
+ */
+let originalContact: { contactName: string; contactPhone: string; contactEmail: string } | null = null
 
 const isRecycleView = computed(() => queryForm.delFlag === '2')
 
@@ -675,6 +686,7 @@ function openAdd() {
   detailGuard.invalidate()
   isEdit.value = false
   editingId.value = null
+  originalContact = null
   Object.assign(form, {
     tenantName: '',
     tenantCode: '',
@@ -714,6 +726,12 @@ async function openEdit(row: TenantVo) {
       contactEmail: d.contactEmail ?? '',
       remark: d.remark ?? ''
     })
+    // 清空判据的基线：详情里的原值（不是列表行——列表行可能没有这些字段）
+    originalContact = {
+      contactName: d.contactName ?? '',
+      contactPhone: d.contactPhone ?? '',
+      contactEmail: d.contactEmail ?? ''
+    }
     formVisible.value = true
   } catch (e) {
     // 接口错误的提示由请求层统一出口负责（b125），页面侧的职责是不让拒绝逸出
@@ -745,6 +763,19 @@ async function saveForm() {
         contactEmail: form.contactEmail || undefined,
         remark: form.remark || undefined
       }
+      // b372：把"用户清空了哪一格"翻译成后端的显式清空声明。
+      // 不接这一步时，清空联系人输入框保存会得到一句"保存成功"而值原样保留——
+      // 后端把 `undefined` 读作"这次不改"（部分更新语义，默认安全但堵死了清空）。
+      const cleared = collectClearedFields(
+        {
+          contactName: dto.contactName,
+          contactPhone: dto.contactPhone,
+          contactEmail: dto.contactEmail
+        },
+        originalContact,
+        ['contactName', 'contactPhone', 'contactEmail'] as const
+      )
+      if (cleared.length > 0) dto.clearFields = cleared
       // 套餐/配额/到期为平台分配项：仅平台提交（租户操作者提交会被后端 403，且回传需谨慎）
       // 三态语义：清理表单后显式传 null（= 不分配套餐 / 配额不限 / 永不过期），
       // 不能省略字段（省略 = 不修改，清空操作将静默失效）

@@ -116,6 +116,12 @@ export interface TenantEditDto {
   phone?: string
   email?: string
   remark?: string
+  /**
+   * 显式清空声明（后端 `ClearFieldsDto` 白名单：contactName/contactPhone/contactEmail/
+   * leader/phone/email）。联系人字段是「未传 = 保持现值」语义——只传 `undefined`
+   * 无法清空，必须在这里点名（见 `utils/clearFields`）。
+   */
+  clearFields?: string[]
 }
 
 /** 套餐下拉项（对齐后端 TenantPackageOptionVo） */

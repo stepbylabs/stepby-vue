@@ -360,12 +360,13 @@ function handleUpdate(row?: SysRateLimit) {
   getRateLimit(id)
     .then((response) => {
       if (!detailGuard.isCurrent(ticket)) return
-      if (!response.data) {
+      const data = response.data
+      if (!data) {
         // 200 无载荷：不打开表单（空表单保存会把记录覆盖成空值）
         modal.msgError(t('common.loadDetailFailed'))
         return
       }
-      form.value = response.data
+      form.value = data
       snapshotForm(form.value)
       open.value = true
       title.value = t('rateLimit.titleEdit')

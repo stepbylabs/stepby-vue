@@ -316,9 +316,9 @@ function getCacheNames(): Promise<boolean> {
       // （成功提示由调用方按结局弹；更晚那一发会给出它自己的结局）。
       if (!nameGuard.isCurrent(ticket)) return false
       listError.value = false
-      cacheNames.value = response.data!.rows ?? []
-      namesTruncated.value = response.data!.truncated === true
-      namesLimit.value = response.data!.limit ?? 0
+      cacheNames.value = response.data?.rows ?? []
+      namesTruncated.value = response.data?.truncated === true
+      namesLimit.value = response.data?.limit ?? 0
       return true
     })
     .catch(() => {
@@ -433,7 +433,15 @@ function handleCacheValue(cacheKey: string): void {
     .then((response) => {
       // 连点两行键值：旧响应后到会把 A 键的值挂在 B 键名下（右侧详情与高亮行不是同一个键）
       if (!valueGuard.isCurrent(ticket)) return
-      cacheForm.value = response.data!
+      // b372：200 + 空负载（键在读取窗口内被删）不得把 null 写进 cacheForm——
+      // 模板的 `v-else-if="cacheForm.cacheKey"` 会抛错，整块面板被 ErrorBoundary 接管。
+      const data = response.data
+      if (!data || typeof data !== 'object') {
+        cacheForm.value = {}
+        valueError.value = true
+        return
+      }
+      cacheForm.value = data
     })
     .catch(() => {
       if (!valueGuard.isCurrent(ticket)) return

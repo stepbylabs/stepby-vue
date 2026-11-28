@@ -276,7 +276,7 @@ const {
   // 树形接口无分页：包装为 { rows, total: 0 }，并在每次拉取后记录原始排序基准
   listApi: (params) =>
     listDept(params).then((response) => {
-      const tree = handleTree(response.data!, 'deptId')
+      const tree = handleTree(response.data ?? [], 'deptId')
       recordOriginalOrders(tree)
       return { rows: tree, total: 0 }
     }),
@@ -342,7 +342,7 @@ function loadDeptOptions(excludeId?: number): Promise<boolean> {
   const req = excludeId ? listDeptExcludeChild(excludeId) : listDept()
   return req
     .then((response) => {
-      pendingTree = handleTree(response.data!, 'deptId')
+      pendingTree = handleTree(response.data ?? [], 'deptId')
       return true
     })
     .catch(() => false)

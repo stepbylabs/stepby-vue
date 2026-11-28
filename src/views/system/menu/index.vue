@@ -499,7 +499,7 @@ const {
 } = useCrudTable<SysMenu, MenuCrudQueryParams>({
   listApi: (params) =>
     listMenu(params).then((response) => {
-      const tree = handleTree(response.data!, 'menuId')
+      const tree = handleTree(response.data ?? [], 'menuId')
       recordOriginalOrders(tree)
       return { rows: tree, total: 0 }
     }),
@@ -551,7 +551,7 @@ function getTreeselect(): Promise<boolean> {
   return listMenu()
     .then((response) => {
       const menu = { menuId: 0, menuName: t('menuModule.tip.menuTypeDir'), children: [] as SysMenu[] }
-      menu.children = handleTree(response.data!, 'menuId')
+      menu.children = handleTree(response.data ?? [], 'menuId')
       menuOptions.value.push(menu)
       return true
     })
@@ -645,7 +645,13 @@ async function handleUpdate(row: SysMenu) {
   getMenu(row.menuId!)
     .then((response) => {
       if (!detailGuard.isCurrent(ticket)) return
-      form.value = response.data!
+      // b372：200 + `data: null`（并发删除）时不得打开空详情——模板读 `form.menuId` 会整页崩
+      const data = response.data
+      if (!data || typeof data !== 'object') {
+        modal.msgError(t('common.loadDetailFailed'))
+        return
+      }
+      form.value = data
       snapshotForm(form.value)
       open.value = true
       title.value = t('common.editTitle', { module: t('menuModule.title') })

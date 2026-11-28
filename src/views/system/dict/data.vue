@@ -357,8 +357,17 @@ function getTypes(dictId: number) {
   getType(dictId)
     .then((response) => {
       if (!typeGuard.isCurrent(ticket)) return
-      queryParams.value.dictType = response.data!.dictType
-      defaultDictType.value = response.data!.dictType!
+      // b372：200 + 空负载（类型在切页期间被删）不得把 undefined 当 dictType 去查列表，
+      // 否则列表退回"全量字典数据"而页面标题仍显示那个已不存在的类型。
+      const type = response.data
+      if (!type) {
+        loadError.value = true
+        dataList.value = []
+        total.value = 0
+        return
+      }
+      queryParams.value.dictType = type.dictType
+      defaultDictType.value = type.dictType ?? ''
       getList()
     })
     .catch(() => {
@@ -482,7 +491,14 @@ function handleUpdate(row?: SysDictData) {
   getData(dictCode)
     .then((response) => {
       if (!detailGuard.isCurrent(ticket)) return
-      form.value = response.data!
+      // b372：200 + `data: null`（并发删除）时不得打开空详情——`form.value = null`
+      // 会让模板读 `form.dictCode` 抛错，整页被 ErrorBoundary 接管。
+      const data = response.data
+      if (!data || typeof data !== 'object') {
+        modal.msgError(t('common.loadDetailFailed'))
+        return
+      }
+      form.value = data
       open.value = true
       title.value = t('common.edit')
       snapshot()
