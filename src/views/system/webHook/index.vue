@@ -322,7 +322,7 @@
               :placeholder="
                 form.id != null && form.hasSecret ? t('webHook.form.phSecretKeep') : t('webHook.form.phSecret')
               "
-              :maxlength="256"
+              :maxlength="255"
             />
             <div class="mt-1 text-xs text-text-secondary">{{ t('webHook.form.secretTip') }}</div>
           </div>
