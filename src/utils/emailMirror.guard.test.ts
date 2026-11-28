@@ -4,7 +4,7 @@
  * ## 立的案
  *
  * 报表订阅的收件人（`receiveEmail`，逗号分隔）在两个入口都**没有任何表单规则**，
- * 而服务端 `sys_report_service.rs` 用 `split_emails` + `is_valid_email` 判它。
+ * 而服务端 `sys_report_service.rs` 用 `split_emails` + `is_valid_recipient_email` 判它（b375 改名消歧：收件邮箱宽松语义 != 账号邮箱严版 `common::contact::is_valid_email`）。
  * 于是两个方向都会坏：
  * - 不加规则：填错要跑一趟网络换回一句「收件邮箱格式不正确」，不点名是哪几个地址；
  * - 按"常见邮箱正则"加规则：`ops@mail` / `root@localhost` / `a@123` 这些**服务端接受**的
@@ -80,10 +80,10 @@ describe('收件人判据的跨仓镜像（b144）', () => {
       expect((list ?? []).length, `${name} 解析出的用例数不得低于 6（少于即解析器走偏）`).toBeGreaterThanOrEqual(6)
     }
     // 循环极性必须在：表在而极性没了 ⇒ "两半都当合法测"也能绿
-    expect(rustTable, 'valid 表必须由 assert!(is_valid_email(email)) 消费').toContain('assert!(')
+    expect(rustTable, 'valid 表必须由 assert!(is_valid_recipient_email(email)) 消费').toContain('assert!(')
     expect(rustTable).toMatch(/for email in valid/)
     expect(rustTable).toMatch(/for email in invalid/)
-    expect(rustTable, 'invalid 表必须以取反极性断言').toMatch(/assert!\(\s*!is_valid_email/)
+    expect(rustTable, 'invalid 表必须以取反极性断言').toMatch(/assert!\(\s*!is_valid_recipient_email/)
   })
 
   it('② 两侧同表：任何一方单独增删一条用例都必须红（集合相等，双向）', () => {
