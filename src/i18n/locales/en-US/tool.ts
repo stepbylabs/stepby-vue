@@ -123,7 +123,9 @@ export default {
       linkCopied: 'Link copied',
       unsupportedType: 'Unsupported file type',
       externalLinkBlocked: 'External links are not allowed to download due to security risk',
-      batchDeletePartial: '{success}/{total} deleted, {fail} failed'
+      batchDeletePartial: '{success}/{total} deleted, {fail} failed',
+      listTruncated:
+        'Too many files in storage: the list and search only cover a scanned subset. Please clean up unused files and retry'
     },
     unknownType: 'Unknown',
     ariaLabel: {

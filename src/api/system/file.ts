@@ -27,6 +27,8 @@ export interface FileQueryParams {
 export interface FileListResponse {
   rows: FileInfo[]
   total: number
+  /** 存储层枚举是否触达硬顶（b373）：true ⇒ `rows`/`total` 与搜索都只是已扫描部分 */
+  truncated?: boolean
 }
 
 /** 文件上传响应 */

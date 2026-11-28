@@ -300,7 +300,7 @@
           />
         </el-form-item>
         <el-form-item :label="t('role.form.roleSort')" prop="roleSort">
-          <el-input-number v-model="form.roleSort" controls-position="right" :min="0" :max="9999" />
+          <el-input-number v-model="form.roleSort" controls-position="right" :min="0" :max="999" />
         </el-form-item>
         <el-form-item :label="t('role.form.status')">
           <el-radio-group :model-value="form.status" @change="handleStatusChangeRaw">

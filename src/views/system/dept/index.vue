@@ -72,6 +72,7 @@
             v-model="scope.row.orderNum"
             controls-position="right"
             :min="0"
+            :max="999"
             class="w-[88px]"
           />
         </template>
@@ -149,7 +150,7 @@
           </el-col>
           <el-col :span="12">
             <el-form-item :label="t('dept.form.order')" prop="orderNum">
-              <el-input-number v-model="form.orderNum" controls-position="right" :min="0" :max="9999" />
+              <el-input-number v-model="form.orderNum" controls-position="right" :min="0" :max="999" />
             </el-form-item>
           </el-col>
           <el-col :span="12">

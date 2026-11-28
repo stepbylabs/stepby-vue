@@ -124,7 +124,8 @@ export default {
       linkCopied: '链接已复制',
       unsupportedType: '不支持的文件类型',
       externalLinkBlocked: '不支持下载外部链接，存在安全风险',
-      batchDeletePartial: '共 {total} 个，成功 {success} 个，失败 {fail} 个'
+      batchDeletePartial: '共 {total} 个，成功 {success} 个，失败 {fail} 个',
+      listTruncated: '存储目录文件过多，列表与搜索仅覆盖已扫描的一部分；请清理无用文件后重试'
     },
     unknownType: '未知',
     ariaLabel: {

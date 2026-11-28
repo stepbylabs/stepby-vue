@@ -65,6 +65,17 @@
       </el-form>
     </Transition>
 
+    <!-- b373：存储枚举触达硬顶时，列表与搜索都不是全量——必须让用户看到这句话，
+         否则"搜不到某文件"会被理解成"文件不存在"（筛选发生在截断之后） -->
+    <el-alert
+      v-if="listTruncated"
+      class="mb-3"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="t('file.tip.listTruncated')"
+    />
+
     <el-table
       v-loading="loading"
       :data="dataList"
@@ -205,6 +216,8 @@ const queryParams = ref({
   ext: ''
 })
 
+/** 存储层枚举是否触达硬顶（b373）：true ⇒ 列表与搜索都只是"已扫描部分" */
+const listTruncated = ref(false)
 // 本页无新增/编辑表单（上传/删除为独立流程）：getApi/addApi/updateApi 按惯例传空实现；
 // 删除按 fileName 逐个调用且批量删除需 allSettled 部分成功统计，故删除保留页面级实现
 const form = ref({}) as Ref<FileInfo>
@@ -228,7 +241,15 @@ const {
   // 后端 /system/file/list 响应可能包一层 data：兼容 { data: { rows, total } } 与 { rows, total }
   listApi: (params) =>
     listFiles(params).then((res: unknown) => {
-      const r = res as { data?: { rows?: FileInfo[]; total?: number }; rows?: FileInfo[]; total?: number }
+      const r = res as {
+        data?: { rows?: FileInfo[]; total?: number; truncated?: boolean }
+        rows?: FileInfo[]
+        total?: number
+        truncated?: boolean
+      }
+      // b373：截断标记不参与分页，但必须落到页面状态（否则"仅扫描了一部分"
+      // 这件事在界面上完全不可见）。响应有两种包装形态，逐层取首个非 undefined。
+      listTruncated.value = r.data?.truncated ?? r.truncated ?? false
       return { rows: r.data?.rows || r.rows || [], total: r.data?.total || r.total || 0 }
     }),
   idField: 'fileName',
