@@ -9,8 +9,12 @@
  *  3. 复杂表头（含 colspan/rowspan 的合并表头）无法可靠映射列名，标记
  *     `no-mobile-cards` 跳过卡片化、回落横向滚动策略。
  *
- * 零页面改动：全部表格（含分页/排序/筛选触发的重渲染）自动生效；
- * 开关关闭或视口回到平板/桌面时完全恢复原横滚行为（默认安全）。
+ * 零页面改动：全部表格自动生效；开关关闭或视口回到平板/桌面时完全恢复原横滚
+ * 行为（默认安全）。
+ *
+ * b381 修复"一次性注入"缺陷：旧实现注入一次后给表挂 `has-mobile-cards` 把它
+ * 排除出后续注入 ⇒ 换页/排序/筛选重建出的新 td 拿不到列名、切语言后列名冻结
+ * 旧语言（b334 记档的猜想在此实锤）。现改为幂等全量重映射 + characterData 监听。
  */
 import { watch } from 'vue'
 import { useWindowSize } from '@vueuse/core'
@@ -32,12 +36,29 @@ function hasMergedHeader(table: Element): boolean {
   )
 }
 
-/** 把表头列名注入同列 td 的 data-label（对单个 .el-table） */
-function injectLabelsIntoTable(table: Element): void {
+/**
+ * 把表头列名注入同列 td 的 data-label（对单个 .el-table）。
+ *
+ * **幂等全量**（b381）：旧实现注入一次后给表挂 `has-mobile-cards` 并把该类
+ * 排除出后续注入——tbody 换页/排序/筛选重建出的新 td 拿不到 data-label
+ * （卡片列名消失）、切语言后表头文本变了 data-label 仍冻结旧语言，
+ * 与"零页面改动、重渲染自动生效"的注释承诺相反。改为每次 observer 触发
+ * 都重新映射全表：setAttribute 是 attribute 变化，不触发本 observer 的
+ * childList/characterData 判据 ⇒ 幂等重跑不会自我循环；成本由 rAF 一帧
+ * 一次节流兜住。
+ *
+ * 导出理由（b381）：jsdom 的 MutationObserver 派发时序不稳定（同配置独立
+ * 实例在 vitest 下时通时断），行为测试无法可靠走 observer 异步链路——
+ * 注入函数本身是映射逻辑的单元，导出供测试**同步**驱动；observer 的
+ * 「变化 → scheduleInject」接线由测试内形状锁钉住源码。
+ */
+export function injectLabelsIntoTable(table: Element): void {
   if (hasMergedHeader(table)) {
     table.classList.add('no-mobile-cards')
     return
   }
+  // 列显隐/展开行可能让合并表头消失 → 重评时摘掉跳过标记（幂等）
+  table.classList.remove('no-mobile-cards')
   const ths = Array.from(table.querySelectorAll('.el-table__header-wrapper thead th'))
   const labels = ths.map((th) => (th.textContent || '').trim())
   table.querySelectorAll('.el-table__body-wrapper tbody tr').forEach((tr) => {
@@ -45,25 +66,29 @@ function injectLabelsIntoTable(table: Element): void {
       const label = labels[i]
       if (label) {
         td.setAttribute('data-label', label)
+      } else {
+        td.removeAttribute('data-label')
       }
     })
   })
-  table.classList.add('has-mobile-cards')
 }
 
-/** 全量注入（observer 回调节流到一帧一次） */
-function scheduleInject(): void {
+/** 全量注入（observer 回调节流到一帧一次）；导出同 injectLabelsIntoTable 理由 */
+export function scheduleInject(): void {
   if (rafId !== null) return
   rafId = requestAnimationFrame(() => {
     rafId = null
-    document.querySelectorAll('.el-table:not(.has-mobile-cards)').forEach(injectLabelsIntoTable)
+    document.querySelectorAll('.el-table:not(.no-mobile-cards)').forEach(injectLabelsIntoTable)
   })
 }
 
 function startObserver(): void {
   if (observer) return
   observer = new MutationObserver(() => scheduleInject())
-  observer.observe(document.body, { childList: true, subtree: true })
+  // b381：childList 覆盖行增删（换页/排序/筛选重建 tbody）；characterData 覆盖
+  // 表头文本的就地更新（vue-i18n 切语言不改 DOM 结构）。attributes 不监听——
+  // 本模块自身只写 data-label attribute，写了也不会触发回调（防自我循环）。
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true })
   scheduleInject()
 }
 
@@ -74,7 +99,12 @@ function stopObserver(): void {
     cancelAnimationFrame(rafId)
     rafId = null
   }
-  document.querySelectorAll('.el-table.has-mobile-cards').forEach((t) => t.classList.remove('has-mobile-cards'))
+  // 标记类只影响卡片化判定（CSS 用 no-mobile-cards 排除合并表头表）；关闭时
+  // 全部摘掉，重开时由注入重新评估。has-mobile-cards 曾是"已注入"标记
+  // （b381 起废除），顺带清残留。
+  document
+    .querySelectorAll('.el-table.no-mobile-cards, .el-table.has-mobile-cards')
+    .forEach((t) => t.classList.remove('no-mobile-cards', 'has-mobile-cards'))
 }
 
 /** App.vue 调用一次即可；随开关/视口自动启停 */
