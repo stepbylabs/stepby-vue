@@ -24,6 +24,28 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const VUE_ROOT = resolve(SRC, '..')
 const DESIGNER = resolve(VUE_ROOT, 'src', 'views', 'flow', 'designer', 'index.vue')
 
+/**
+ * 取 `function NAME(` 起的花括号配平函数体（容忍嵌套，止于函数结束）。
+ * 与 Editor/uploadGuard.guard.test.ts 同款——**取代固定长度窗口**：
+ * b380 实测固定 600 字符窗口被 b366 补的占闸注释挤爆（`await validateForm`
+ * 恰好落在切片边缘被截断 ⇒ 判据被注释长度而非代码本身决定，注释再加长会再度误红）。
+ */
+function fnBody(src: string, name: string): string {
+  const at = src.indexOf(`function ${name}(`)
+  if (at < 0) return ''
+  const open = src.indexOf('{', at)
+  if (open < 0) return ''
+  let depth = 0
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === '{') depth++
+    else if (src[i] === '}') {
+      depth--
+      if (depth === 0) return src.slice(open, i + 1)
+    }
+  }
+  return ''
+}
+
 describe('流程设计器新增连线必填校验（b229）', () => {
   const text = readFileSync(DESIGNER, 'utf-8')
 
@@ -42,9 +64,8 @@ describe('流程设计器新增连线必填校验（b229）', () => {
   })
 
   it('L3 confirmAddEdge 走 validateForm，不再静默 return', () => {
-    const start = text.indexOf('async function confirmAddEdge')
-    expect(start, 'confirmAddEdge 必须存在且为 async').toBeGreaterThan(-1)
-    const body = text.slice(start, start + 600)
+    const body = fnBody(text, 'confirmAddEdge')
+    expect(body, 'confirmAddEdge 必须存在（函数体切片为空 = 锚点消失）').not.toBe('')
     expect(body, '必须 await validateForm').toMatch(/await\s+validateForm\(addEdgeFormRef\.value\)/)
     expect(body, '不得退回静默 if 校验').not.toMatch(/if\s*\([^)]*!newEdgeForm\.(from|to)[^)]*\)\s*return/)
   })

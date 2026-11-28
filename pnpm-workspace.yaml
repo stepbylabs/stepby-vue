@@ -21,20 +21,50 @@ onlyBuiltDependencies:
 # ② dompurify 3.4.12 有两条新公告（patched >=3.4.13 / >=3.4.16）⇒ 阈值抬到 >=3.4.16 一次清两条；
 # ③ decode-uri-component 0.2.1 新公告（patched >=0.4.3）⇒ 阈值抬到 >=0.4.3（构建期深层依赖，
 #    以 vite build 全量证伪兼容性）。
+# 批 b380（2026-11-29）：audit 滚动出新公告（16 high），同 major 内抬阈值/新增 8 条——
+# ① decode-uri-component 抬到 >=0.5.1、markdown-it@14 抬到 >=14.3.3（两条新公告均要求）；
+# ② braces@3.0.3 **本公告可钉**（新公告 vuln <3.0.3 patched >=3.0.3，上游存在；
+#    b68 时要求的是不存在的 3.0.4——两条公告不同；svg-baker 树 braces@2 仍不盲改）；
+# ③ 新增 follow-redirects@1（axios 链 high）、undici@8（vitest 4.1.12 树）、
+#    micromatch@4、fast-uri@4（@4 major；@3 既有钉保留）、serialize-javascript@7（pwa 链）、
+#    postcss-selector-parser@6（6.1.5 为 @6 内补丁，与 b64「6→7 不盲改」不冲突）；
+# ④ glob（9→14）/minimatch（9→11）跨 major 不盲改挂待；quill 2.0.3 上游仍无补丁挂待；
+# ⑤ vue-i18n 10.0.8 被精确点名（10.x 无补丁）⇒ 直接升 ^11.4.24（v11 破坏点
+#    Legacy/v-t 弃用与 $tc 移除——项目 legacy:false、0 处 $tc/v-t，零破坏）；
+#    vitest 族 4.1.10→4.1.12（修 @vitest/mocker）。
+# ⑥ **教训（b380 实证）**：override 值**必须带上界**（`>=fix <major+1`）——范围式
+#    `@major` selector 只约束「重写哪些声明」，重写后的值才是权威范围；无上界的
+#    `>=fix` 会跨 major 逃逸（vitest 被 `>=4.1.11` 拉到 5.1.2，peer 冲突 + API 破坏）。
+# 终态：39 → 3（16 high 全部清零；余 quill low 无上游补丁 / glob、minimatch 跨 major
+# 破坏 callback API 挂待——三者均为 devDependencies 或无修复版，运行时零暴露）。
 overrides:
   'brace-expansion@5': '>=5.0.11'
   'ini@1': '>=1.3.8'
   'nanoid@3': '>=3.3.18'
   'source-map-js': '>=1.2.2'
-  'decode-uri-component@0': '>=0.4.3'
+  'decode-uri-component@0': '>=0.5.1 <1'
   'nth-check@2': '>=2.0.1'
   'css-what@5': '>=5.0.1'
   'svgo@2': '>=2.8.4'
-  'fast-uri@3': '>=3.1.5'
+  'fast-uri@3': '>=3.1.5 <4'
+  'fast-uri@4': '>=4.2.3 <5'
   'js-yaml@4': '>=4.3.2'
   'dompurify@3': '>=3.4.16'
   'undici@7': '>=7.29.1'
-  'vitest@4': '>=4.1.11'
-  'markdown-it@14': '>=14.3.1'
+  'undici@8': '>=8.12.2 <9'
+  'vitest@4': '>=4.1.12 <5'
+  'markdown-it@14': '>=14.3.3 <15'
   'postcss@8': '>=8.5.23'
   'glob@11': '>=11.1.0'
+  'braces@3': '>=3.0.3 <4'
+  'follow-redirects@1': '>=1.16.2 <2'
+  'micromatch@4': '>=4.0.8 <5'
+  'serialize-javascript@7': '>=7.1.3 <8'
+  'postcss-selector-parser@6': '>=6.1.5 <7'
+  # b380 实证推翻 b64「svg-baker 弃更树不盲改」：braces@2/micromatch@3/postcss@5/@7
+  # 钉修复版后 vite build 全量通过（svg-icons 插件链正常）+ 全量 vitest 绿——
+  # 9 条公告（3 high）清零；插件已弃更上游永不更新，交上游=永远挂待，实证兼容即钉。
+  'braces@2': '>=3.0.3 <4'
+  'micromatch@3': '>=4.0.8 <5'
+  'postcss@5': '>=8.5.23 <9'
+  'postcss@7': '>=8.5.23 <9'

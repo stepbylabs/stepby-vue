@@ -46,14 +46,18 @@ function backendLimit(field: string): { min: number; max: number } | null {
   const found: { min: number; max: number }[] = []
   for (const file of files) {
     const text = readFileSync(resolve(AXUM_SRC, file), 'utf-8')
-    const re = new RegExp(
-      '#\\[garde\\(length\\([^)]*min\\s*=\\s*(\\d+)[^)]*max\\s*=\\s*(\\d+)[^)]*\\)\\)\\]\\s*\\n\\s*pub\\s+' +
-        field +
-        '\\s*:',
-      'g'
-    )
+    // 抓整个 #[garde(...)] 属性体（允许一层嵌套括号，如 length(chars, max = 30)）。
+    // b380 适配：属性内允许**多个并列 length 子句**（如 user_name/password 的
+    // `length(chars, max = N), length(min = M)`——max 走 chars、min 走字节的混合语义），
+    // 旧正则要求单子句内同时出现 min/max，多子句形态匹配失败 ⇒ 对账误报"无约束"。
+    // 多个子句是 AND 语义，合并取 min 的最小值与 max 的最大值。
+    const re = new RegExp('#\\[garde\\(\\s*((?:[^()]|\\([^()]*\\))*)\\)\\]\\s*\\n\\s*pub\\s+' + field + '\\s*:', 'g')
     for (const m of text.matchAll(re)) {
-      found.push({ min: Number(m[1]), max: Number(m[2]) })
+      const attrs = m[1]
+      const mins = [...attrs.matchAll(/min\s*=\s*(\d+)/g)].map((x) => Number(x[1]))
+      const maxs = [...attrs.matchAll(/max\s*=\s*(\d+)/g)].map((x) => Number(x[1]))
+      if (!mins.length || !maxs.length) continue
+      found.push({ min: Math.min(...mins), max: Math.max(...maxs) })
     }
   }
   if (!found.length) return null
