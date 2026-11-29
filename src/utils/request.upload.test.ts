@@ -22,6 +22,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import service from '@/utils/request'
+import { CONTROL_REQUEST_TIMEOUT, UPLOAD_TIMEOUT } from '@/utils/timeouts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -183,5 +184,46 @@ describe('全仓上传头写法守卫（同族散点收干净）', () => {
       }
     }
     expect(offenders).toEqual([])
+  })
+})
+
+describe('b401：上传载荷的等待上限按载荷形状注入', () => {
+  /**
+   * 立的案：XHR 的 `timeout` 覆盖「上传 + 服务端处理」全程，而上传耗时由文件大小 ×
+   * 上行带宽决定——实例默认 30s 只够传 ~8MB（2.2 Mbps 上行），慢网必在中途 abort。
+   * 与下载族同一形态（b99/b138：等待上限与"传输时长由大小决定"的事实无关 ⇒ 大文件
+   * 必然失败）。修法选**单一构造点**：拦截器在 `isUploadPayload` 分支注入
+   * `UPLOAD_TIMEOUT`——逐调用点补 `timeout` 是 b371/b144 同款多份副本形态，
+   * 新增第 4 个上传端点一定漏；按载荷注入则结构上不可能漏。
+   *
+   * 判据优先序：调用点显式传了**非默认** timeout ⇒ 保留调用方值（判据
+   * `config.timeout === CONTROL_REQUEST_TIMEOUT`）；只有"未显式设置"才注入。
+   */
+  it('FormData 上传（未显式设 timeout）改走 UPLOAD_TIMEOUT', async () => {
+    clearRepeatSubmit()
+    const form = new FormData()
+    form.append('file', new Blob(['x'], { type: 'text/plain' }), 'probe.txt')
+    await service.post('/system/file/upload', form)
+    expect(last!.config.timeout).toBe(UPLOAD_TIMEOUT)
+  })
+
+  it('Blob 载荷（头像裁剪图）同样注入 UPLOAD_TIMEOUT', async () => {
+    clearRepeatSubmit()
+    await service.post('/system/user/profile/avatar', new Blob(['img'], { type: 'image/png' }))
+    expect(last!.config.timeout).toBe(UPLOAD_TIMEOUT)
+  })
+
+  it('JSON 控制请求仍是 CONTROL_REQUEST_TIMEOUT（不得连带放宽）', async () => {
+    clearRepeatSubmit()
+    await service.post('/system/file/delete', { fileName: 'a.txt' })
+    expect(last!.config.timeout).toBe(CONTROL_REQUEST_TIMEOUT)
+  })
+
+  it('调用点显式传非默认 timeout 的上传载荷：调用方值优先（不被注入覆盖）', async () => {
+    clearRepeatSubmit()
+    const form = new FormData()
+    form.append('file', new Blob(['x'], { type: 'text/plain' }), 'probe.txt')
+    await service.post('/system/file/upload', form, { timeout: 45_000 })
+    expect(last!.config.timeout).toBe(45_000)
   })
 })

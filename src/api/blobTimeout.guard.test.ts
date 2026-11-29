@@ -472,3 +472,61 @@ describe('长任务 / 下载超时契约守卫', () => {
     expect(after.length, '插入一条合成违规后增量').toBe(1)
   })
 })
+
+describe('b401：上传载荷的等待上限注入（单一构造点）', () => {
+  /**
+   * b401 立的案与 `utils/request.upload.test.ts` 的行为锁同源：XHR timeout 覆盖
+   * 「上传 + 服务端处理」全程，30s 控制档对慢网 8MB 必然中途 abort。修法取
+   * **拦截器按载荷形状注入**（`isUploadPayload` 分支）——逐 api 站点补 `timeout`
+   * 是 b371/b144 同款多份副本形态，新增第 4 个上传端点一定漏。
+   *
+   * 本文件钉**结构面**（行为面在 request.upload.test.ts，真实实例 + 桩适配器）：
+   * ① 常量住在 timeouts.ts 单一事实源；② 注入三件套齐全且顺序正确；
+   * ③ 全文件只有**一处** `config.timeout =` 赋值（第二份注入点 = 第二份副本，即红）。
+   */
+  it('timeouts.ts 必须导出 UPLOAD_TIMEOUT（等待上限常量的单一事实源）', () => {
+    const masked = muteNonCode(readFileSync(TIMEOUTS_TS, 'utf8'))
+    expect(masked, 'UPLOAD_TIMEOUT 必须在 timeouts.ts 声明（request.ts 只导入不定义）').toMatch(
+      /export const UPLOAD_TIMEOUT\s*=\s*\d{3}_000/
+    )
+  })
+
+  it('注入必须住在 isUploadPayload 分支内：三件套齐全、优先序判据在赋值之前', () => {
+    const masked = muteNonCode(readFileSync(REQUEST_TS, 'utf8'))
+    const branchAt = masked.indexOf('if (isUploadPayload(config.data))')
+    expect(branchAt, '拦截器的上传载荷分支（isUploadPayload(config.data)）必须存在').toBeGreaterThan(0)
+    // 取分支体（到该 if 的闭合大括号）而不是固定窗口：注入块将来加行不会漂出采集面
+    const open = masked.indexOf('{', branchAt)
+    let depth = 0
+    let close = -1
+    for (let i = open; i < masked.length; i++) {
+      if (masked[i] === '{') depth++
+      else if (masked[i] === '}') {
+        depth--
+        if (depth === 0) {
+          close = i
+          break
+        }
+      }
+    }
+    expect(close, '分支体必须闭合（扫描器前提）').toBeGreaterThan(0)
+    const body = masked.slice(open, close)
+    const precedence = 'config.timeout === CONTROL_REQUEST_TIMEOUT'
+    const inject = 'config.timeout = UPLOAD_TIMEOUT'
+    expect(
+      body.includes(precedence),
+      '优先序判据缺失 ⇒ 调用点显式 timeout 会被无条件覆盖（显式覆盖是契约的一部分）'
+    ).toBe(true)
+    expect(body.includes(inject), '注入缺失 ⇒ 上传载荷回落 30s，慢网 8MB 必然中途 abort').toBe(true)
+    expect(body.indexOf(precedence), '优先序判据必须在赋值之前（先判再改写）').toBeLessThan(body.indexOf(inject))
+  })
+
+  it('全文件只有一处 config.timeout 赋值（第二份注入点 = 第二份副本）', () => {
+    const masked = muteNonCode(readFileSync(REQUEST_TS, 'utf8'))
+    const sites = masked.match(/config\.timeout\s*=[^=]/g) ?? []
+    expect(
+      sites.length,
+      `config.timeout 赋值点必须唯一（实测 ${sites.length} 处）——新上传通道要改等待上限请扩本判据而不是再写一份注入`
+    ).toBe(1)
+  })
+})

@@ -24,7 +24,7 @@ import { readBlobErrorBody, type BlobErrorBody } from '@/utils/blobError'
 import { resolveApiErrorMessage } from '@/utils/apiError'
 import { parseRetryAfterSeconds, RETRY_AFTER_HEADER } from '@/utils/retryAfter'
 import { captureStopReasonKey, maybeAutoDisarmCapture, maybeInjectCaptureHeader } from '@/utils/opRecordingCapture'
-import { CONTROL_REQUEST_TIMEOUT, FILE_DOWNLOAD_TIMEOUT, LONG_TASK_TIMEOUT } from '@/utils/timeouts'
+import { CONTROL_REQUEST_TIMEOUT, FILE_DOWNLOAD_TIMEOUT, LONG_TASK_TIMEOUT, UPLOAD_TIMEOUT } from '@/utils/timeouts'
 
 // b125：实现移到 utils/blobError（plugins/download 也要用），这里原样 re-export
 // 保留既有导入点（request.blobError.test.ts / request.traceId.test.ts）。
@@ -37,7 +37,7 @@ export { parseRetryAfterSeconds, RETRY_AFTER_HEADER }
 
 // b138：等待上限常量移到 utils/timeouts（零依赖，plugins/download 与 utils/blobRequest
 // 不该为一个常量把整个请求栈拖进模块图），这里同样 re-export 保留既有导入点。
-export { CONTROL_REQUEST_TIMEOUT, FILE_DOWNLOAD_TIMEOUT, LONG_TASK_TIMEOUT }
+export { CONTROL_REQUEST_TIMEOUT, FILE_DOWNLOAD_TIMEOUT, LONG_TASK_TIMEOUT, UPLOAD_TIMEOUT }
 
 const t = i18n.global.t
 
@@ -264,7 +264,8 @@ export function classifyTransportFailure(error: {
 const service = axios.create({
   // axios中请求配置有baseURL选项，表示请求URL公共部分
   baseURL: import.meta.env.VITE_APP_BASE_API,
-  // 超时（U3 优化：从 10s 提升到 30s，避免复杂查询/文件上传超时失败）
+  // 超时：普通控制请求 30s；上传载荷在拦截器里按形状改走 UPLOAD_TIMEOUT（b401，
+  // XHR timeout 覆盖整个上传耗时，30s 对慢网 8MB 必然中途 abort）
   timeout: CONTROL_REQUEST_TIMEOUT
 })
 // L4: 设置 Content-Type 在 service 实例上，而非全局 axios.defaults，避免污染其他 axios 实例
@@ -289,6 +290,16 @@ service.interceptors.request.use(
     // JSON（文件字段整个丢失，后端 multipart 解析 400）；手动写 multipart/form-data 同样不行
     // （boundary 只有浏览器在头缺省时才补）。实证：文件页 UI 上传请求体只剩 {"file":{"uid":…}}。
     if (isUploadPayload(config.data)) {
+      // b401：上传载荷的等待上限按**载荷形状**注入——XHR 的 timeout 覆盖「上传 + 服务端
+      // 处理」全程，30s 的控制档对慢网 8MB 必然中途 abort（与下载族同一形态：传输时长
+      // 由大小 × 上行带宽决定）。注入点选在这里是**单一构造点**：`uploadFile` /
+      // `uploadAvatar` / `uploadViaRequest`（全部 `el-upload` 组件）今天 3 个 api 站点、
+      // 明天新增第 4 个时逐点补 `timeout` 一定漏，按载荷注入则结构上不可能漏。
+      // 显式覆盖保留：只有"未显式设置"（config.timeout 还是实例默认值）才改写，
+      // 今天的显式调用点（blob 下载 / 长任务）载荷都不是 FormData，互不影响。
+      if (config.timeout === CONTROL_REQUEST_TIMEOUT) {
+        config.timeout = UPLOAD_TIMEOUT
+      }
       // 置 false（而非 delete）：dispatchRequest 随后会对 post/put/patch 补
       // `application/x-www-form-urlencoded`，但 rewrite=false 的补值只在头缺省时生效；
       // 置 false 既不被覆盖，又会被 AxiosHeaders.toJSON 过滤 ⇒ 请求头不发出，交给浏览器。

@@ -11,7 +11,10 @@
  *
  * ## 口径
  *
- * - 请求走 `utils/request`：令牌、`CONTROL_REQUEST_TIMEOUT`、追踪号、401 会话失效全部统一；
+ * - 请求走 `utils/request`：令牌、追踪号、401 会话失效全部统一；等待上限由请求层按
+ *   载荷形状注入（b401：上传载荷走 `UPLOAD_TIMEOUT`，XHR timeout 覆盖整个上传耗时，
+ *   30s 控制档对慢网 8MB 必然中途 abort）——本函数与 `uploadFile`/`uploadAvatar`
+ *   都不再需要（也不应）逐点写 `timeout`；
  * - **回调驱动权归 EP**（b281）：EP 对返回 Promise 的 `http-request` 会无条件
  *   `.then(options.onSuccess, options.onError)`。本工具**绝不**自行驱动这两个回调——
  *   旧实现在 `await request` 后先调一次 `options.onSuccess(res)`，而消费方的

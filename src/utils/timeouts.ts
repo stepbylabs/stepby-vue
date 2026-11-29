@@ -45,6 +45,26 @@ export const FILE_DOWNLOAD_TIMEOUT = 600_000
 export const CONTROL_REQUEST_TIMEOUT = 30_000
 
 /**
+ * 整包上传（FormData / Blob 载荷走 `utils/request` 的单请求通道）的等待上限。
+ *
+ * **XHR 的 `timeout` 覆盖「上传 + 服务端处理」全程**，而上传耗时由文件大小 × 上行带宽
+ * 决定，与"服务端处理快慢"无关——30s 只够传 ~8MB（2.2 Mbps 上行），慢网必在中途 abort。
+ * 这与下载族（`FILE_DOWNLOAD_TIMEOUT`）是同一形态：传输时长由大小与链路决定，需要**有限**
+ * 上限（`timeout: 0` 会让挂死连接全屏 loading 永不关闭，b138 对下载的否决理由同样成立），
+ * 取与下载同一量纲 600s（10 分钟足够传完数百 MB，也足以让挂死连接落到可重试的错误）。
+ *
+ * **注入点是 `utils/request` 的请求拦截器**（`isUploadPayload` 分支，b401）：那里是
+ * 「上传载荷走 service 实例」的唯一构造点——`uploadFile` / `uploadAvatar` /
+ * `uploadViaRequest`（全部 `el-upload` 组件：用户导入等）今天共 3 个 api 站点，明天新增
+ * 第 4 个时逐点补 `timeout` 一定会漏（b371/b144 同款「多份副本」形态），在拦截器按
+ * 载荷形状注入则结构上不可能漏。调用点显式传了**非默认** timeout 时保持调用方值
+ * （判据 `config.timeout === CONTROL_REQUEST_TIMEOUT` ⇒ 只有"未显式设置"才注入；
+ * 今天的显式调用点——blob 下载/长任务——载荷都不是 FormData，互不影响）。
+ * 分片上传（`api/upload.ts` 直连通道）单片已有 `CHUNK_PART_TIMEOUT`，不经本实例，不受影响。
+ */
+export const UPLOAD_TIMEOUT = 600_000
+
+/**
  * 分片上传单片（默认 5MB/片）的等待上限。
  *
  * 按 50KB/s 的慢速公网下限，5MB 需 ≈100s，留 20s 余量取 120s。快失败比无限等好：
