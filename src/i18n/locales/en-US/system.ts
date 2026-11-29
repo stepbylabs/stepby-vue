@@ -286,6 +286,10 @@ export default {
   },
   user: {
     title: 'User Management',
+    // b400: deletion is irreversible and the server purges the user's private data
+    // in the same transaction — the confirm box must say what is removed.
+    deleteConfirm:
+      'This cannot be undone: the user\'s access tokens, preferences, AI query history, SCIM group memberships and personal dashboards will be purged (login audit and operation logs are retained for compliance). Delete the user(s) "{ids}"?',
     search: {
       username: 'Username',
       phUsername: 'Enter username',

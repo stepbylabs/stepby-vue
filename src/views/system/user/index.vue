@@ -897,7 +897,7 @@ function handleDelete(row?: SysUser) {
   }
   void guardUserDelete(
     `del:${userIds}`,
-    () => modal.confirm(t('common.confirmDelete', { ids: userIds })),
+    () => modal.confirm(t('user.deleteConfirm', { ids: userIds })),
     async () => {
       await delUser(userIds)
       getList()
