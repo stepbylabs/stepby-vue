@@ -197,6 +197,7 @@
 </template>
 
 <script setup lang="ts" name="JobLog">
+import type { FormInstance } from 'element-plus'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import JobDetail from './detail.vue'
 import JobStatsPanel from './JobStatsPanel.vue'
@@ -216,7 +217,7 @@ import { toPositiveInt } from '@/utils/validate'
 import type { SysJobLog, JobLogQueryParams } from '@/types/api/monitor/jobLog'
 
 const { t } = useI18n()
-const queryRef = useTemplateRef('queryRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 const jobLogTableRef = useTemplateRef('jobLogTableRef')
 const { sys_common_status, sys_job_group } = useDict('sys_common_status', 'sys_job_group')
 

@@ -240,6 +240,7 @@
 </template>
 
 <script setup lang="ts" name="RateLimit">
+import type { FormInstance } from 'element-plus'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import type { SysRateLimit, RateLimitQueryParams } from '@/api/system/rateLimit'
 import { listRateLimit, getRateLimit, delRateLimit, addRateLimit, updateRateLimit } from '@/api/system/rateLimit'
@@ -251,8 +252,8 @@ import { useCrudTable } from '@/composables/useCrudTable'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { isBoolean, writeRefField } from '@/utils/epModel'
 
-const rateLimitRefRef = useTemplateRef('rateLimitRef')
-const queryRefRef = useTemplateRef('queryRef')
+const rateLimitRefRef = useTemplateRef<FormInstance>('rateLimitRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { t } = useI18n()
 
 const data = reactive({

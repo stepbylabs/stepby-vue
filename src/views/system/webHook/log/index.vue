@@ -291,7 +291,7 @@ function formatEventType(key: string | null | undefined): string {
   const i18nKey = `webHook.eventType.${key.replaceAll('.', '_')}`
   return te(i18nKey) ? t(i18nKey) : key
 }
-const queryRef = useTemplateRef('queryRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 const logTableRef = useTemplateRef('logTableRef')
 const { sys_common_status } = useDict('sys_common_status')
 

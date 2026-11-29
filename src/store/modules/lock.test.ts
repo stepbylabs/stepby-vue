@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { SHA256 } from 'crypto-js'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 
 const { getToken } = vi.hoisted(() => ({ getToken: vi.fn(() => 'test-token') }))
 vi.mock('@/utils/auth', () => ({ getToken }))
@@ -38,7 +39,7 @@ describe('store/modules/lock', () => {
     const parsed = JSON.parse(rawLock as string)
     expect(parsed.value).toBe('true')
     // signature = SHA256(value + token)
-    expect(parsed.signature).toBe(SHA256('true' + 'test-token').toString())
+    expect(parsed.signature).toBe(bytesToHex(sha256(new TextEncoder().encode('true' + 'test-token'))))
     expect(parsed.signature).not.toBe(undefined)
 
     const parsedPath = JSON.parse(localStorage.getItem(LOCK_PATH_KEY) as string)

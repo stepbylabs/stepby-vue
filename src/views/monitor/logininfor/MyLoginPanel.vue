@@ -215,6 +215,7 @@
 </template>
 
 <script setup lang="ts">
+import type { FormInstance } from 'element-plus'
 import { applySortChange } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import { ref, reactive, computed, onMounted } from 'vue'
@@ -231,7 +232,7 @@ import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 const { t } = useI18n()
 const userStore = useUserStore()
 const { sys_common_status } = useDict('sys_common_status')
-const queryRefRef = useTemplateRef('queryRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 
 const loginList = shallowRef<SysLogininfor[]>([])
 const loading = ref(true)

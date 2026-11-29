@@ -346,6 +346,7 @@
 </template>
 
 <script setup lang="ts" name="Config">
+import type { FormInstance } from 'element-plus'
 import type { SysConfig, ConfigQueryParams } from '@/types/api/system/config'
 import {
   listConfig,
@@ -412,8 +413,8 @@ onMounted(() => {
 })
 const isLockedKey = computed(() => !!form.value.configKey && lockedKeys.value.has(form.value.configKey))
 
-const configRefRef = useTemplateRef('configRef')
-const queryRefRef = useTemplateRef('queryRef')
+const configRefRef = useTemplateRef<FormInstance>('configRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { t } = useI18n()
 const { sys_yes_no } = useDict('sys_yes_no')
 

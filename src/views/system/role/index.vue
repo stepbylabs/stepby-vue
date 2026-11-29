@@ -422,6 +422,7 @@ import type { TableColumnDef } from '@/utils/userPrefs'
 import type { RoleDeptTreeResult } from '@/types/api/system/role'
 import type { RoleMenuTreeselectResult } from '@/types/api/system/menu'
 import type { TreeInstance } from 'element-plus'
+import type { FormInstance } from 'element-plus'
 import useUserStore from '@/store/modules/user'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import { useColumnPreferences } from '@/composables/useColumnPreferences'
@@ -437,8 +438,8 @@ import { FIELD_LIMITS } from '@/utils/fieldLimits'
 const router = useRouter()
 const { t } = useI18n()
 const userStore = useUserStore()
-const roleRefRef = useTemplateRef('roleRef')
-const queryRefRef = useTemplateRef('queryRef')
+const roleRefRef = useTemplateRef<FormInstance>('roleRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const roleTableRef = useTemplateRef('roleTableRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 

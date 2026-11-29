@@ -329,6 +329,7 @@
 </template>
 
 <script setup lang="ts" name="MsgTemplate">
+import type { FormInstance } from 'element-plus'
 import { listTemplate, getTemplate, delTemplate, addTemplate, updateTemplate, listChannel } from '@/api/system/msg'
 import type { SysMsgChannel, SysMsgTemplate, TemplateQueryParams } from '@/types/api/system/msg'
 import { useCrudTable } from '@/composables/useCrudTable'
@@ -337,8 +338,8 @@ import { useRemoteOptions } from '@/composables/useRemoteOptions'
 import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
-const templateRefRef = useTemplateRef('templateRef')
-const queryRefRef = useTemplateRef('queryRef')
+const templateRefRef = useTemplateRef<FormInstance>('templateRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
 // 渠道类型 → 标签（列表列用；编码是用户自定的，命中不了类型时 DictTag 回显原值）

@@ -323,6 +323,7 @@
 </template>
 
 <script setup lang="ts" name="Job">
+import type { FormInstance } from 'element-plus'
 import JobDetail from './detail.vue'
 import Crontab from '@/components/Crontab/index.vue'
 import { Clock, WarningFilled } from '@element-plus/icons-vue'
@@ -338,8 +339,8 @@ import type { JobQueryParams, SysJob } from '@/types/api/monitor/job'
 
 const { t } = useI18n()
 const router = useRouter()
-const queryRef = useTemplateRef('queryRef')
-const jobRef = useTemplateRef('jobRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
+const jobRef = useTemplateRef<FormInstance>('jobRef')
 const { sys_job_group, sys_job_status } = useDict('sys_job_group', 'sys_job_status')
 
 const openView = ref<boolean>(false)

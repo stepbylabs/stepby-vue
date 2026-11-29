@@ -214,7 +214,7 @@ import { checkPermi } from '@/utils/permission'
 import { isPlatformTenant, PLATFORM_TENANT_ID } from '@/constants/identity'
 
 const { t } = useI18n()
-const queryRefRef = useTemplateRef('queryRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const userStore = useUserStore()
 
 // 前端切片分页：在线用户列表通常数据量小，全量拉取后前端分页即可，避免每页请求

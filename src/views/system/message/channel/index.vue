@@ -271,6 +271,7 @@
 </template>
 
 <script setup lang="ts" name="MsgChannel">
+import type { FormInstance } from 'element-plus'
 import { listChannel, getChannel, delChannel, addChannel, updateChannel, testChannel } from '@/api/system/msg'
 import type { SysMsgChannel, ChannelQueryParams } from '@/types/api/system/msg'
 import { useCrudTable } from '@/composables/useCrudTable'
@@ -279,11 +280,11 @@ import modal from '@/plugins/modal'
 import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
-const channelRefRef = useTemplateRef('channelRef')
+const channelRefRef = useTemplateRef<FormInstance>('channelRef')
 
 /** 显式清空渠道配置（编辑态可选）：对应后端 `clearFields: ['configJson']` */
 const clearConfig = ref(false)
-const queryRefRef = useTemplateRef('queryRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
 // 渠道类型选项（email/sms/site + 批次十八 IM 群机器人：wecom_robot/dingtalk_robot）

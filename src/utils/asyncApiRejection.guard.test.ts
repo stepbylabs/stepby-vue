@@ -295,7 +295,7 @@ function findBlockStart(masked: string, from: number): number {
  */
 function functionBodyOf(masked: string, name: string): { start: number; end: number; body: string } | null {
   const esc = name.replace(/\$/g, '\\$')
-  let after = -1
+  let after: number
   const fnRe = new RegExp(`\\bfunction\\s+${esc}\\s*\\(`, 'g')
   const m1 = fnRe.exec(masked)
   if (m1) {

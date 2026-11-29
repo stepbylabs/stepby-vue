@@ -74,6 +74,7 @@
 </template>
 
 <script setup lang="ts" name="ReadUsers">
+import type { FormInstance } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { listNoticeReadUsers } from '@/api/system/notice'
 import { createLatestGuard } from '@/composables/latestRequest'
@@ -81,7 +82,7 @@ import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import type { NoticeReadUser, NoticeReadUserQueryParams, SysNotice } from '@/types/api/system/notice'
 
 const { t } = useI18n()
-const queryRefRef = useTemplateRef('queryRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 
 const visible = ref(false)
 const loading = ref(false)

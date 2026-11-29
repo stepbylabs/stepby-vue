@@ -258,6 +258,7 @@
 </template>
 
 <script setup lang="ts" name="Dict">
+import type { FormInstance } from 'element-plus'
 import DictDataDrawer from './detail.vue'
 import useDictStore from '@/store/modules/dict'
 import { listType, getType, delType, addType, updateType, refreshCache } from '@/api/system/dict/type'
@@ -271,8 +272,8 @@ import tab from '@/plugins/tab'
 import { addDateRange } from '@/utils/stepby'
 import { writeRefWithin } from '@/utils/epModel'
 
-const dictRefRef = useTemplateRef('dictRef')
-const queryRefRef = useTemplateRef('queryRef')
+const dictRefRef = useTemplateRef<FormInstance>('dictRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { t } = useI18n()
 const { sys_normal_disable } = useDict('sys_normal_disable')
 

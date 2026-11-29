@@ -342,7 +342,7 @@ import { writeBoolean } from '@/utils/epModel'
 
 const { t, te, locale } = useI18n()
 const settingsStore = useSettingsStore()
-const queryRef = useTemplateRef('queryRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 const tableRef = useTemplateRef('tableRef')
 const dailyRef = useTemplateRef<HTMLElement>('dailyRef')
 const { getChart, withDark } = useChart()

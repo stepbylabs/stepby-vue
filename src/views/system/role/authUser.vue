@@ -111,6 +111,7 @@
 </template>
 
 <script setup lang="ts" name="AuthUser">
+import type { FormInstance } from 'element-plus'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
@@ -123,7 +124,7 @@ import tab from '@/plugins/tab'
 import { toPositiveInt } from '@/utils/validate'
 
 const route = useRoute()
-const queryRefRef = useTemplateRef('queryRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const selectRefRef = useTemplateRef('selectRef')
 /** 表格实例：批量取消成功后必须清空「保留的勾选」，否则已撤销的行仍留在选中集里 */
 const userTableRef = useTemplateRef('userTableRef')

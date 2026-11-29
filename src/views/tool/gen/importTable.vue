@@ -91,6 +91,7 @@
 </template>
 
 <script setup lang="ts">
+import type { FormInstance } from 'element-plus'
 const { t } = useI18n()
 import { listDbTable, importTable } from '@/api/tool/gen'
 import { createLatestGuard } from '@/composables/latestRequest'
@@ -110,7 +111,7 @@ const visible = ref<boolean>(false)
 const tables = ref<string[]>([])
 const dbTableList = ref<GenTable[]>([])
 const tableRef = useTemplateRef('table')
-const queryRefRef = useTemplateRef('queryRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 
 const queryParams = reactive<GenQueryParams>({
   pageNum: 1,

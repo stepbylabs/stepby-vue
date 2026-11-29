@@ -306,6 +306,7 @@
 </template>
 
 <script setup lang="ts" name="Notice">
+import type { FormInstance } from 'element-plus'
 import { useSortArrow } from '@/composables/useSortArrow'
 import NoticeDetailView from '@/layout/components/HeaderNotice/DetailView.vue'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
@@ -318,8 +319,8 @@ import useNoticeStore from '@/store/modules/notice'
 import { writeRefField, writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
-const noticeRefRef = useTemplateRef('noticeRef')
-const queryRefRef = useTemplateRef('queryRef')
+const noticeRefRef = useTemplateRef<FormInstance>('noticeRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const noticeViewRefRef = useTemplateRef('noticeViewRef')
 const readUsersRefRef = useTemplateRef('readUsersRef')
 const noticeTableRef = useTemplateRef('noticeTableRef')

@@ -214,12 +214,13 @@ import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { ElLoading } from 'element-plus'
+import type { FormInstance } from 'element-plus'
 import useUserStore from '@/store/modules/user'
 import { goLogin } from '@/utils/navigation'
 import type { Ref } from 'vue'
 
 const { t } = useI18n()
-const queryRef = useTemplateRef('queryRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 const userStore = useUserStore()
 
 const selfExporting = ref(false)

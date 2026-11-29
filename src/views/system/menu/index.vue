@@ -397,6 +397,7 @@
 </template>
 
 <script setup lang="ts" name="Menu">
+import type { FormInstance } from 'element-plus'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import {
   addMenu,
@@ -425,8 +426,8 @@ const { translateTitle } = useMenuTitle()
 // b181：连点两行「修改」时先发的详情响应可能后到，把 A 的菜单填进 B 的表单，
 // 保存即改错对象。详情取数与列表是两条独立时间线，故单独一枚守卫。
 const detailGuard = createLatestGuard()
-const menuRefRef = useTemplateRef('menuRef')
-const queryRefRef = useTemplateRef('queryRef')
+const menuRefRef = useTemplateRef<FormInstance>('menuRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const tableRef = useTemplateRef('tableRef')
 const { sys_show_hide, sys_normal_disable } = useDict('sys_show_hide', 'sys_normal_disable')
 

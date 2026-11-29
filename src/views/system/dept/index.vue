@@ -190,6 +190,7 @@
 </template>
 
 <script setup lang="ts" name="Dept">
+import type { FormInstance } from 'element-plus'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { resetQueryDefaults, useCrudTable, type CrudPageQuery } from '@/composables/useCrudTable'
@@ -212,8 +213,8 @@ import { writeRefWithin } from '@/utils/epModel'
 import { FIELD_LIMITS } from '@/utils/fieldLimits'
 
 const { t } = useI18n()
-const deptRefRef = useTemplateRef('deptRef')
-const queryRefRef = useTemplateRef('queryRef')
+const deptRefRef = useTemplateRef<FormInstance>('deptRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
 const deptOptions = ref<SysDept[]>([])

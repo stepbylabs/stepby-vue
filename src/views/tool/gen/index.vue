@@ -232,7 +232,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 const route = useRoute()
 const router = useRouter()
-const queryRef = useTemplateRef('queryRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 const genRef = useTemplateRef('genRef')
 const importRef = useTemplateRef('importRef')
 const createRef = useTemplateRef('createRef')

@@ -278,6 +278,7 @@
 </template>
 
 <script setup lang="ts" name="SysReportSub">
+import type { FormInstance } from 'element-plus'
 import {
   listSub,
   getSub,
@@ -300,8 +301,8 @@ import { recipientRule } from '@/utils/emailRecipients'
 import modal from '@/plugins/modal'
 
 const { t } = useI18n()
-const subRefRef = useTemplateRef('subRef')
-const queryRefRef = useTemplateRef('queryRef')
+const subRefRef = useTemplateRef<FormInstance>('subRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
 // 可用报表选项（用于订阅表单选择报表）

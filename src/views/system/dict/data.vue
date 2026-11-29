@@ -252,6 +252,7 @@
 </template>
 
 <script setup lang="ts" name="Data">
+import type { FormInstance } from 'element-plus'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
@@ -273,7 +274,7 @@ interface ListClassOption {
 }
 
 const dataRefRef = useTemplateRef('dataRef')
-const queryRefRef = useTemplateRef('queryRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { t } = useI18n()
 const { sys_normal_disable } = useDict('sys_normal_disable')
 

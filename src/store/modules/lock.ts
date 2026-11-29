@@ -1,8 +1,10 @@
-// b328：**子路径导入**。`crypto-js` 的根入口 `index.js` 会把 md5/sha1/sha3/sha512/
-// aes/tripledes/rc4/rabbit/blowfish/pbkdf2 全部 require 进来，且无法 tree-shake——
-// 首屏 chunk 因此多背 ~25KB(gzip)，而本模块只用 SHA256（锁屏签名防篡改）。
-// 子路径 `crypto-js/sha256` 只带 core + x64-core + sha256 三个文件。
-import SHA256 from 'crypto-js/sha256'
+// b328：**只带 SHA256 一件事**。曾用 `crypto-js`（根入口无法 tree-shake，md5/aes/rc4
+// 等全量 require，首屏多背 ~25KB gzip，后改子路径导入缓解）；b390 起 crypto-js 上游
+// 弃用（Deprecated，不再接收安全修复），替换为 @noble/hashes/sha256——审计友好、
+// 同步 API、纯 ESM。输出仍为小写 hex（bytesToHex），与旧签名逐字节兼容，
+// 已持久化的 localStorage 锁屏签名无需迁移。
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 import { getToken } from '@/utils/auth'
 import { getItem, removeItem, setItem, storageAvailable } from '@/utils/webStorage'
 
@@ -28,7 +30,7 @@ interface SignedPayload {
 // signature = SHA256(screen-lock-value + user-token)
 function computeSignature(value: string): string {
   const token = getToken() || ''
-  return SHA256(value + token).toString()
+  return bytesToHex(sha256(new TextEncoder().encode(value + token)))
 }
 
 // 读取并验证签名；签名不一致或解析失败时清除脏数据并返回 null（视为未锁屏）

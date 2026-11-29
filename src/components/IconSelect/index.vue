@@ -139,7 +139,7 @@ function focusCursorItem(): void {
 function onGridKeydown(e: KeyboardEvent): void {
   const list = iconList.value
   if (list.length === 0) return
-  let next = cursorIndex.value
+  let next: number
   switch (e.key) {
     case 'ArrowRight':
       next = Math.min(cursorIndex.value + 1, list.length - 1)

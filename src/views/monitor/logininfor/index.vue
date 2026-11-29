@@ -249,7 +249,7 @@ import type { TableColumnDef } from '@/utils/userPrefs'
 import type { TableShowColumns } from '@/types/api/common'
 
 const { t } = useI18n()
-const queryRef = useTemplateRef('queryRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 const logininforRef = useTemplateRef('logininforRef')
 const { sys_common_status } = useDict('sys_common_status')
 

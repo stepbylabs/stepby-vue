@@ -285,7 +285,7 @@ import type { FormInstance } from 'element-plus'
 
 const { t } = useI18n()
 const router = useRouter()
-const queryRef = useTemplateRef('queryRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 const taskTableRef = useTemplateRef('taskTableRef')
 
 // UX-7：列显隐偏好持久化 —— 接入 useTableColumns（用户偏好持久化单一数据源）：

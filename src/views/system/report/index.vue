@@ -350,6 +350,7 @@
 </template>
 
 <script setup lang="ts" name="SysReport">
+import type { FormInstance } from 'element-plus'
 import {
   listReport,
   getReport,
@@ -368,8 +369,8 @@ import SubReportSection from './SubReportSection.vue'
 import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
-const reportRefRef = useTemplateRef('reportRef')
-const queryRefRef = useTemplateRef('queryRef')
+const reportRefRef = useTemplateRef<FormInstance>('reportRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
 // 报表类型选项

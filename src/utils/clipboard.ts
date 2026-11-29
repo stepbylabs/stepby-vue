@@ -48,7 +48,7 @@ function legacyCopy(value: string): boolean {
   ta.style.top = '-9999px'
   ta.style.opacity = '0'
   document.body.appendChild(ta)
-  let ok = false
+  let ok: boolean
   try {
     ta.select()
     ta.setSelectionRange(0, value.length)

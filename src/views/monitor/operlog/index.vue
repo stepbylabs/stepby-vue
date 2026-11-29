@@ -495,7 +495,7 @@ const { t, te } = useI18n()
 function formatModuleTitle(title: string | undefined): string {
   return resolveModuleTitle(title, t, te)
 }
-const queryRef = useTemplateRef('queryRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 const operlogRef = useTemplateRef('operlogRef')
 const { sys_oper_type, sys_common_status } = useDict('sys_oper_type', 'sys_common_status')
 

@@ -88,6 +88,7 @@
 </template>
 
 <script setup lang="ts" name="SelectUser">
+import type { FormInstance } from 'element-plus'
 import { authUserSelectAll, unallocatedUserList } from '@/api/system/role'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
@@ -101,7 +102,7 @@ const props = defineProps({
   }
 })
 
-const queryRefRef = useTemplateRef('queryRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const refTableRef = useTemplateRef('refTable')
 /** 与 refTableRef 同一个实例；b135/b309 的语义名（打开时清空选中集） */
 const userTableRef = refTableRef

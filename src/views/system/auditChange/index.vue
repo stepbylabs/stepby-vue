@@ -225,6 +225,7 @@
 </template>
 
 <script setup lang="ts" name="AuditChange">
+import type { FormInstance } from 'element-plus'
 import { useSortArrow } from '@/composables/useSortArrow'
 import type { SortEffect } from '@/utils/sortDirection'
 import TenantColumn from '@/components/TenantColumn/index.vue'
@@ -236,7 +237,7 @@ import { useMobileFilter } from '@/composables/useMobileFilter'
 import type { Ref } from 'vue'
 
 const { t } = useI18n()
-const queryRef = useTemplateRef('queryRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 
 // 变更动作下拉（后端 action 取值域）
 const actionOptions = ['INSERT', 'UPDATE', 'DELETE']

@@ -12,7 +12,7 @@
 
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import hasPermi from './hasPermi'
 import hasRole from './hasRole'
 
@@ -25,8 +25,15 @@ vi.mock('@/store/modules/user', () => ({
 function makeEl(display = 'inline-flex'): HTMLElement {
   const el = document.createElement('button')
   el.style.display = display
+  // jsdom 31 起 getComputedStyle 对游离元素不再从内联样式计算（返回 ''），
+  // 而指令真实运行于已挂载元素——挂到 body 才与生产语义一致（b390）。
+  document.body.appendChild(el)
   return el
 }
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
 
 function binding(value: unknown) {
   return { value } as unknown as Parameters<typeof hasRole.mounted>[1]

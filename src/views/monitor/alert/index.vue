@@ -390,7 +390,7 @@ import { useRemoteOptions } from '@/composables/useRemoteOptions'
 import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
-const queryRef = useTemplateRef('queryRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 const formRef = useTemplateRef<FormInstance>('formRef')
 
 // 指标下拉（与后端 sys_alert_service.rs::VALID_METRICS 白名单对齐）

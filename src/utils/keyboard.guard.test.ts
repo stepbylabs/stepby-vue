@@ -92,7 +92,7 @@ export function collectKeydownSites(files: Array<{ file: string; code: string }>
     while ((m = listenerRe.exec(code)) !== null) {
       const rest = code.slice(m.index + m[0].length)
       const named = /^([A-Za-z_$][\w$]*)/.exec(rest)?.[1] ?? null
-      let body: string | null = null
+      let body: string | null
       if (named) {
         // 具名处理器：函数声明或常量赋值；找不到函数体按"未守卫"处理（fail-closed）
         body = namedHandlerBody(code, named)

@@ -191,7 +191,13 @@ export default [
       'no-console': 'off',
       'no-empty': ['error', { allowEmptyCatch: true }],
       'no-constant-condition': ['error', { checkLoops: false }],
-      '@typescript-eslint/no-unused-vars': 'off'
+      '@typescript-eslint/no-unused-vars': 'off',
+      // b390：no-useless-assignment 是 typescript-eslint 8.7x 新增默认启用规则，
+      // 探针脚本里"声明后等待/复写"的调试变量是常态（与 no-unused-vars 同理由）
+      'no-useless-assignment': 'off',
+      // b390：preserve-caught-error 同为 8.7x 新增——探针脚本 catch 后抛诊断错误
+      // 的 cause 链是锦上添花（stdout 产出为主），逐处补 cause 维护价值低
+      'preserve-caught-error': 'off'
     }
   },
 

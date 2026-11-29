@@ -198,6 +198,7 @@ import { useCrudTable } from '@/composables/useCrudTable'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { Document } from '@element-plus/icons-vue'
 import type { UploadRequestOptions } from 'element-plus'
+import type { FormInstance } from 'element-plus'
 import download from '@/plugins/download'
 import modal from '@/plugins/modal'
 import { listFiles, uploadFile, deleteFile, downloadFileBlob } from '@/api/system/file'
@@ -222,7 +223,7 @@ const listTruncated = ref(false)
 // 删除按 fileName 逐个调用且批量删除需 allSettled 部分成功统计，故删除保留页面级实现
 const form = ref({}) as Ref<FileInfo>
 const formRef = ref<unknown>(null)
-const queryRef = useTemplateRef('queryRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 
 const {
   dataList,

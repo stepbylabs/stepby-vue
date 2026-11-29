@@ -9,7 +9,7 @@
  *    恢复成默认 display，导致权限切换后布局错乱）。
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import hasPermi from './hasPermi'
 
 const mocks = vi.hoisted(() => ({ permissions: [] as string[] }))
@@ -22,8 +22,15 @@ vi.mock('@/store/modules/user', () => ({
 function makeEl(display = 'inline-flex'): HTMLElement {
   const el = document.createElement('button')
   el.style.display = display
+  // jsdom 31 起 getComputedStyle 对游离元素不再从内联样式计算（返回 ''），
+  // 而指令真实运行于已挂载元素——挂到 body 才与生产语义一致（b390）。
+  document.body.appendChild(el)
   return el
 }
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
 
 function binding(value: unknown) {
   return { value } as unknown as Parameters<typeof hasPermi.mounted>[1]

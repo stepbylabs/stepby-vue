@@ -237,7 +237,7 @@ import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 
 const { t } = useI18n()
-const queryRefRef = useTemplateRef('queryRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const tableRef = useTemplateRef('tableRef')
 
 const dateRange = ref<string[]>([])

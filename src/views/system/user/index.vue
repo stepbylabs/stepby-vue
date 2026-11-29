@@ -474,6 +474,7 @@ import { filterDeptTree } from '@/utils/deptTree'
 import { download } from '@/utils/request'
 import { getConfigKey } from '@/api/system/config'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import type { FormInstance } from 'element-plus'
 import { useSearchPersistence } from '@/composables/useSearchPersistence'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useTableColumns } from '@/composables/useTableColumns'
@@ -485,7 +486,7 @@ import useUserStore from '@/store/modules/user'
 const userStore = useUserStore()
 const router = useRouter()
 const { t } = useI18n()
-const queryRefRef = useTemplateRef('queryRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const deptTreeRefRef = useTemplateRef('deptTreeRef')
 const userViewRefRef = useTemplateRef('userViewRef')
 const importDialogRef = useTemplateRef('importDialogRef')

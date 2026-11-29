@@ -347,6 +347,7 @@
 </template>
 
 <script setup lang="ts" name="OauthProvider">
+import type { FormInstance } from 'element-plus'
 import type { OauthProvider, OauthProviderQueryParams, OauthProviderForm } from '@/types/api/oauth'
 import {
   listOauthProviders,
@@ -367,8 +368,8 @@ import { PLATFORM_TENANT_ID } from '@/constants/identity'
 const { t } = useI18n()
 const userStore = useUserStore()
 const { sys_yes_no } = useDict('sys_yes_no')
-const formRef = useTemplateRef('formRef')
-const queryRef = useTemplateRef('queryRef')
+const formRef = useTemplateRef<FormInstance>('formRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 
 const typeOptions = computed<Record<string, string>>(() => ({
   github: t('oauth.type.github'),

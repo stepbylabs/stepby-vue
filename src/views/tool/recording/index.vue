@@ -1363,7 +1363,7 @@ async function pollRun(recordingId: number, runId: number, ticket: number): Prom
   let consecutiveErrors = 0
   for (let i = 0; i < MAX_TRIES; i += 1) {
     if (!replayGuard.isCurrent(ticket)) return
-    let data: OpReplayRunDetail | null | undefined = null
+    let data: OpReplayRunDetail | null | undefined
     try {
       const res = await getRun(recordingId, runId)
       data = res?.data

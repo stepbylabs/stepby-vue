@@ -449,6 +449,7 @@
 </template>
 
 <script setup lang="ts" name="SysWebHook">
+import type { FormInstance } from 'element-plus'
 import {
   listWebHook,
   getWebHook,
@@ -472,8 +473,8 @@ import { writeRefField, writeRefWithin } from '@/utils/epModel'
 
 const router = useRouter()
 const { t } = useI18n()
-const formRef = useTemplateRef('formRef')
-const queryRef = useTemplateRef('queryRef')
+const formRef = useTemplateRef<FormInstance>('formRef')
+const queryRef = useTemplateRef<FormInstance>('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
 // 事件类型选项（支持 allow-create 自定义）
@@ -729,7 +730,7 @@ function doTest() {
   if (!hook || testLoading.value) return
   // 同步占闸：按钮 :loading 要等下一次渲染才置位，连点仍会在第三个微任务前发出第二次真实投递。
   testLoading.value = true
-  let payload: unknown = testForm.payload
+  let payload: unknown
   if (testForm.payload && testForm.payload.trim()) {
     try {
       payload = JSON.parse(testForm.payload)

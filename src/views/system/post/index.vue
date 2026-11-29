@@ -202,6 +202,7 @@
 </template>
 
 <script setup lang="ts" name="Post">
+import type { FormInstance } from 'element-plus'
 import { listPost, addPost, delPost, getPost, updatePost } from '@/api/system/post'
 import type { SysPost, PostQueryParams } from '@/types/api/system/post'
 import { useCrudTable } from '@/composables/useCrudTable'
@@ -210,8 +211,8 @@ import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
-const postRefRef = useTemplateRef('postRef')
-const queryRefRef = useTemplateRef('queryRef')
+const postRefRef = useTemplateRef<FormInstance>('postRef')
+const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
 const data = reactive({
