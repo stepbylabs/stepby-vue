@@ -322,7 +322,60 @@ export interface VueTemplateSlice {
 }
 
 /**
- * 取出 `.vue` 的模板区间并做两层掩码：HTML 注释 → JS 注释（字符串**保留**，
+ * 取 .vue 的 `<script setup …>…</script>` 区间**内容**（b391-1：引号感知开标签扫描）。
+ *
+ * 旧实现四处副本各写 `/<script[^>]*\bsetup\b[^>]*>([\s\S]*?)<\/script>/`——`[^>]*`
+ * 不认识**属性值里的 `>`**：Vue 3.3+ 的 `generic` 属性（如 `generic="T extends Record<K, V>"`）
+ * 值内合法含 `>` ⇒ 正则在属性值中间掐断开标签，捕获区多出属性值残余（以 `"` 开头），
+ * 下游注释掩码把它当字符串起点 ⇒ 整个 script 的注释/字符串状态全错位、**尾部整段被抹白**
+ * （首个泛型组件 StepTable 落地的当轮即被 i18n 三把守卫的刀口活性测试抓住）。
+ * 这里用逐字符引号感知扫描找开标签真正的 `>`；判据是结构性的（generic 值里只要有 `>` 就踩，
+ * 与约束写法无关），各守卫的刀口活性测试对真树泛型组件常驻背书。
+ *
+ * 返回 `null` = 无 script setup 块或结构不闭合（采集面坏了，调用方按自己的取向处理）。
+ */
+export function scriptSetupRegion(src: string): string | null {
+  const open = src.search(/<script\b[^>]*\bsetup\b/)
+  if (open < 0) return null
+  return sliceUntilClose(src, open)
+}
+
+/**
+ * 取 .vue 的**第一个** `<script …>…</script>` 区间内容（不限 setup；noDoubleToast 用）。
+ * 与 [`scriptSetupRegion`] 同一引号感知内核——开标签属性值内的 `>` 不再掐断。
+ */
+export function scriptFirstRegion(src: string): string | null {
+  const open = src.search(/<script\b/)
+  if (open < 0) return null
+  return sliceUntilClose(src, open)
+}
+
+/** 从 `open`（`<script` 起点）起，引号感知地找开标签 `>`，返回开标签后到 `</script>` 前的内容。 */
+function sliceUntilClose(src: string, open: number): string | null {
+  let i = open
+  while (i < src.length) {
+    const c = src[i]
+    if (c === '"' || c === "'" || c === '`') {
+      const q = c
+      i++
+      while (i < src.length && src[i] !== q) {
+        if (src[i] === '\\') i++
+        i++
+      }
+      i++
+      continue
+    }
+    if (c === '>') {
+      const close = src.indexOf('</script>', i)
+      return close < 0 ? null : src.slice(i + 1, close)
+    }
+    i++
+  }
+  return null
+}
+
+/**
+ * 取 .vue 的模板区间并做两层掩码：HTML 注释 → JS 注释（字符串**保留**，
  * 因为判据要读 `@click="collapsed = !collapsed"` 这类属性值）。
  *
  * 区间端点由 `<template>` 的**嵌套深度**推出，不按 `lastIndexOf('</template>')` 猜：

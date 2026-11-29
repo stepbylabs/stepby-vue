@@ -10,13 +10,14 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { scriptFirstRegion } from '@/utils/e2eSuiteScanKit'
 
 const HERE = resolve(dirname(fileURLToPath(import.meta.url)))
 const src = readFileSync(resolve(HERE, 'index.vue'), 'utf-8')
 
+/** b391-1：改走引号感知提取（开标签属性值里的 `>` 会掐断 naive `[^>]*` 正则）。 */
 function scriptRegion(text: string): string {
-  const m = text.match(/<script[^>]*>([\s\S]*?)<\/script>/)
-  return m ? m[1] : ''
+  return scriptFirstRegion(text) ?? ''
 }
 
 /** 取每个 catch 块体（花括号配对，不按下一个 catch 猜边界）。 */

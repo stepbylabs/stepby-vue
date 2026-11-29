@@ -43,6 +43,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { scriptSetupRegion } from './e2eSuiteScanKit'
 
 const VUE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SCAN_DIR = join(VUE_ROOT, 'src')
@@ -54,10 +55,10 @@ export interface FrozenOptionLabel {
   count: number
 }
 
-/** script setup 块内容（没有则空串）——只在 setup 顶层判据，template 里的 t() 不扫。 */
+/** script setup 块内容（没有则空串）——只在 setup 顶层判据，template 里的 t() 不扫。
+ *  b391-1：改走引号感知提取（generic 属性值里的 `>` 会掐断 naive 正则，四守卫收敛单点）。 */
 function setupScript(src: string): string {
-  const m = src.match(/<script[^>]*\bsetup\b[^>]*>([\s\S]*?)<\/script>/)
-  return m ? m[1] : ''
+  return scriptSetupRegion(src) ?? ''
 }
 
 /** 把 `computed(...)` 整体（含嵌套括号）替换为等长空白——其内部 `t()` 每次重算跟随 locale，

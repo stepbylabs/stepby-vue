@@ -35,6 +35,12 @@ export interface UserPrefs {
   sessionTimeout: number
   /** UX-7: 列显隐偏好 —— 页面标识 → 可见列 key 列表（未记录的页面用列定义默认值） */
   tableColumns: Record<string, string[]>
+  /**
+   * b391-1: 列宽偏好 —— 页面标识（route.path）→ 列标识（property/label）→ 宽度 px。
+   * 与 tableColumns 同族同面：经 StepTable 包装全局接线（拖宽即存、进页即恢复），
+   * 登出复位（b326）/写失败口径（b141）/单键容量管理自动继承。
+   */
+  tableColumnWidths: Record<string, Record<string, number>>
   /** D8（UX-RESPONSIVE-PLAN 阶段三）：移动端表格卡片模式（手机档表格由横滚切换为逐行卡片；默认关=横滚） */
   mobileTableCards: boolean
 }
@@ -80,6 +86,7 @@ export const USER_PREFS_KEYS: (keyof UserPrefs)[] = [
   'watermarkEnabled',
   'sessionTimeout',
   'tableColumns',
+  'tableColumnWidths',
   'mobileTableCards'
 ]
 
@@ -98,6 +105,7 @@ export const DEFAULT_USER_PREFS: UserPrefs = {
   watermarkEnabled: false,
   sessionTimeout: 30,
   tableColumns: {},
+  tableColumnWidths: {},
   mobileTableCards: false
 }
 

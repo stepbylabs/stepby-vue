@@ -27,6 +27,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { scriptSetupRegion } from './e2eSuiteScanKit'
 import { stripExecutableBodies } from './i18nSetupMessage.guard.test'
 
 const VUE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -39,11 +40,12 @@ export interface FrozenFactoryCall {
   line: number
 }
 
-/** .vue 只取 script setup（模板里的 t() 由 vue-i18n 追踪）；.ts 全文。 */
+/** .vue 只取 script setup（模板里的 t() 由 vue-i18n 追踪）；.ts 全文。
+ *  b391-1：改走引号感知提取——naive `[^>]*` 正则会被 generic 属性值里的 `>` 掐断
+ *  （首个泛型组件 StepTable 落地当轮实锤），四守卫收敛到 scriptSetupRegion 单点。 */
 function sourceView(rel: string, src: string): string {
   if (!rel.endsWith('.vue')) return src
-  const m = src.match(/<script[^>]*\bsetup\b[^>]*>([\s\S]*?)<\/script>/)
-  return m ? m[1] : ''
+  return scriptSetupRegion(src) ?? ''
 }
 
 // 注释掩码：把行注释与块注释标记替换成等长空格（字符串内的注释符不当注释），保行号对齐。

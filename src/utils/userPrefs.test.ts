@@ -31,6 +31,8 @@ describe('sanitizeUserPrefs', () => {
       watermarkEnabled: true,
       sessionTimeout: 15,
       tableColumns: { 'system:user': ['userName'] },
+      // b391-1：列宽偏好与列显隐同族同面（白名单第 12 键）
+      tableColumnWidths: { '/system/user': { userName: 180 } },
       mobileTableCards: true
     }
     const result = sanitizeUserPrefs(input)

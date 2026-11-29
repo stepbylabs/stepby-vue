@@ -3,6 +3,12 @@
 本文件记录 Stepby 的显著变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 新增
+
+- **表格列宽个性化持久化——全局透明包装**（b391）：全仓 67 个视图的 el-table 拖宽此前刷新即丢。unplugin 自定义 resolver 把 `ElTable` 编译期全量指向 `StepTable` 包装组件（67 页零改动、无旁路），拖宽即存、进页即恢复、动态列晚注册幂等重放恢复；偏好挂 `settingsStore.userPrefs.tableColumnWidths`（与列显隐同族同面，登出复位/写失败口径自动继承）。透明性契约四面齐备：`TableProps<T>` 泛型透传、18 事件显式 reemit、12 个实例方法显式转发、`inheritAttrs: false` 单通道防处理器双触发。六刀变异实证 + 形状锁 6 条（resolver 接线/防递归/样式接管/事件成对/口径统一/EP 包产物 store 形状）。
+
 ## [0.3.0] - 2026-10-20
 
 自 0.2.0 以来的累计发布：把此前"写进规范、没有实现"的五条工程硬基线（敏感操作独立限流、外部依赖

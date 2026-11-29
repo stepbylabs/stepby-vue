@@ -32,6 +32,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { scriptSetupRegion } from './e2eSuiteScanKit'
 import i18n, { setLanguage } from '@/i18n'
 import { recipientRule } from './emailRecipients'
 
@@ -47,8 +48,8 @@ export interface FrozenMessage {
 }
 
 function setupScript(src: string): string {
-  const m = src.match(/<script[^>]*\bsetup\b[^>]*>([\s\S]*?)<\/script>/)
-  return m ? m[1] : ''
+  // b391-1：改走引号感知提取（generic 属性值里的 `>` 会掐断 naive 正则，四守卫收敛单点）。
+  return scriptSetupRegion(src) ?? ''
 }
 
 function blankSpan(out: string[], s: string, start: number, end: number): void {
