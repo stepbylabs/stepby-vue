@@ -314,7 +314,7 @@
             remote
             filterable
             clearable
-            :remote-method="searchUsers"
+            :remote-method="searchUsersDebounced"
             :loading="userSearching"
             :placeholder="actAction === 'countersignDel' ? t('flow.phToUserDel') : t('flow.phToUser')"
             class="!w-full"
@@ -701,6 +701,7 @@ const {
   total: userTotal,
   truncated: userTruncated,
   search: searchUsers,
+  searchDebounced: searchUsersDebounced,
   retry: retryUserSearch,
   reset: resetUserSearch
 } = useRemoteOptions<SysUser>((keyword, pageNum, pageSize) =>

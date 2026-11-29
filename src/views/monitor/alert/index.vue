@@ -281,7 +281,7 @@
             :loading="channelLoading"
             filterable
             remote
-            :remote-method="searchChannels"
+            :remote-method="searchChannelsDebounced"
             clearable
             class="w-full"
           >
@@ -301,7 +301,7 @@
             :loading="templateLoading"
             filterable
             remote
-            :remote-method="searchTemplates"
+            :remote-method="searchTemplatesDebounced"
             clearable
             class="w-full"
           >
@@ -434,6 +434,7 @@ const {
   total: channelTotal,
   truncated: channelTruncated,
   search: searchChannels,
+  searchDebounced: searchChannelsDebounced,
   retry: retryChannels
 } = useRemoteOptions<SysMsgChannel>((keyword, pageNum, pageSize) =>
   listChannel({ pageNum, pageSize, status: '0', channelName: keyword || undefined })
@@ -445,6 +446,7 @@ const {
   total: templateTotal,
   truncated: templateTruncated,
   search: searchTemplates,
+  searchDebounced: searchTemplatesDebounced,
   retry: retryTemplates
 } = useRemoteOptions<SysMsgTemplate>((keyword, pageNum, pageSize) =>
   listTemplate({ pageNum, pageSize, status: '0', templateName: keyword || undefined })

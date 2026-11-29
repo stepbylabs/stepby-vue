@@ -1,6 +1,9 @@
-import { ref, type Ref } from 'vue'
+import { onScopeDispose, ref, type Ref } from 'vue'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { SERVER_MAX_PAGE_SIZE } from '@/utils/paging'
+
+/** remote-method 输入流的防抖窗口（连续输入合并，只发静默后的最后一次关键字） */
+export const REMOTE_SEARCH_DEBOUNCE_MS = 300
 
 export interface OptionPage<T> {
   rows?: T[] | null
@@ -16,7 +19,19 @@ export interface RemoteOptions<T> {
   /** 总数大于已取行数：模板必须显示"仅显示前 N 条，请用搜索缩小范围" */
   truncated: Ref<boolean>
   keyword: Ref<string>
+  /**
+   * 立即搜索（**不防抖**）：await 依赖完成时序的场景（打开对话框补选项、点"重试"）。
+   * 连续输入流（el-select 的 remote-method）必须绑 `searchDebounced`——见其文档。
+   */
   search: (keyword?: string) => Promise<void>
+  /**
+   * 防抖搜索（REMOTE_SEARCH_DEBOUNCE_MS）：**remote-method 专用**。
+   * 用户连续输入时每个字符都会触发 remote-method，不防抖 = 每字符一个 DB 查询
+   * （SQLite 档 max_connections=1，查询在单写者上排队，输入 10 个字符就是 10 次串行
+   * 查询）。防抖窗口内只发最后一次关键字；窗口内的旧 timer 在 reset/组件卸载时清理。
+   * 竞态正确性不依赖防抖（后发先回守卫兜底），防抖只负责省请求。
+   */
+  searchDebounced: (keyword?: string) => Promise<void>
   retry: () => Promise<void>
   reset: () => void
 }
@@ -71,9 +86,46 @@ export function useRemoteOptions<T>(
     return search(keyword.value)
   }
 
+  // b393：remote-method 输入流防抖（300ms，与常见输入联想一致）。
+  // keyword 同步更新（保持"当前关键字"的即时真相，retry 读它不会拿到旧值）；
+  // 真正的请求延迟到静默窗口结束。pending timer 必须在 reset / 作用域销毁时清理，
+  // 否则关闭弹窗后窗口到点仍会发起请求（loading 闪 true、发无效查询）。
+  // 被合并掉的旧调用也要 resolve（静默完成）——它们返回的 Promise 不得永久
+  // pending，否则任何 await searchDebounced 的调用方都会挂死。
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null
+  let debouncePendingResolvers: Array<() => void> = []
+  function cancelPendingDebounce(): void {
+    if (debounceTimer !== null) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
+    const waiting = debouncePendingResolvers
+    debouncePendingResolvers = []
+    for (const resolve of waiting) resolve()
+  }
+  onScopeDispose(cancelPendingDebounce)
+
+  function searchDebounced(next?: string): Promise<void> {
+    if (next !== undefined) keyword.value = next.trim()
+    cancelPendingDebounce()
+    return new Promise<void>((resolve) => {
+      debouncePendingResolvers.push(resolve)
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null
+        const waiting = debouncePendingResolvers
+        debouncePendingResolvers = []
+        void search(keyword.value).then(() => {
+          for (const resolve of waiting) resolve()
+        })
+      }, REMOTE_SEARCH_DEBOUNCE_MS)
+    })
+  }
+
   function reset(): void {
     // 打开/关闭对话框时调用：在飞响应必须立刻失去写权，否则关闭后还会回填候选
     guard.invalidate()
+    // 防抖窗口里的 pending 触发也一并取消（关闭后 loading 不得闪起）
+    cancelPendingDebounce()
     options.value = []
     loading.value = false
     loadError.value = false
@@ -82,5 +134,5 @@ export function useRemoteOptions<T>(
     keyword.value = ''
   }
 
-  return { options, loading, loadError, total, truncated, keyword, search, retry, reset }
+  return { options, loading, loadError, total, truncated, keyword, search, searchDebounced, retry, reset }
 }

@@ -212,7 +212,7 @@
                 :loading="channelLoading"
                 filterable
                 remote
-                :remote-method="searchChannels"
+                :remote-method="searchChannelsDebounced"
                 class="w-full"
               >
                 <el-option
@@ -358,6 +358,7 @@ const {
   total: channelTotal,
   truncated: channelTruncated,
   search: searchChannels,
+  searchDebounced: searchChannelsDebounced,
   retry: retryChannels
 } = useRemoteOptions<SysMsgChannel>((keyword, pageNum, pageSize) =>
   listChannel({ pageNum, pageSize, status: '0', channelName: keyword || undefined })

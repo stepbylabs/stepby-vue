@@ -191,7 +191,7 @@
               :loading="reportOptionsLoading"
               filterable
               remote
-              :remote-method="searchReports"
+              :remote-method="searchReportsDebounced"
               class="w-full"
             >
               <template v-for="opt in reportOptions" :key="opt.reportId">
@@ -315,6 +315,7 @@ const {
   total: reportTotal,
   truncated: reportOptionsTruncated,
   search: searchReports,
+  searchDebounced: searchReportsDebounced,
   retry: retryReportOptions
 } = useRemoteOptions<SysReport>((keyword, pageNum, pageSize) =>
   listReport({ pageNum, pageSize, reportName: keyword || undefined })

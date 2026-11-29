@@ -7,6 +7,10 @@
 
 ### 新增
 
+- **remote-method 输入流防抖**（b393）：`useRemoteOptions.search` 直连 el-select 的 `:remote-method`，每字符发一个 DB 查询（SQLite 单写者连接串行排队放大）。组合子并排导出 `searchDebounced`（300ms 窗口合并、被合并调用静默 resolve——不永久 pending、reset/组件卸载双点清理 pending timer），`search` 保持即时语义（`ensureReportOption` 的 await 时序依赖不被破坏、retry 仍立即）；全仓 5 处绑定换绑 + 新守卫 `remoteMethodDebounce.guard.test.ts` 钉"remote-method 必须绑 Debounced"。变异实证两刀（删防抖 4 用例红、绑错守卫红）。
+
+### 新增（b391）
+
 - **表格列宽个性化持久化——全局透明包装**（b391）：全仓 67 个视图的 el-table 拖宽此前刷新即丢。unplugin 自定义 resolver 把 `ElTable` 编译期全量指向 `StepTable` 包装组件（67 页零改动、无旁路），拖宽即存、进页即恢复、动态列晚注册幂等重放恢复；偏好挂 `settingsStore.userPrefs.tableColumnWidths`（与列显隐同族同面，登出复位/写失败口径自动继承）。透明性契约四面齐备：`TableProps<T>` 泛型透传、18 事件显式 reemit、12 个实例方法显式转发、`inheritAttrs: false` 单通道防处理器双触发。六刀变异实证 + 形状锁 6 条（resolver 接线/防递归/样式接管/事件成对/口径统一/EP 包产物 store 形状）。
 
 ## [0.3.0] - 2026-10-20
