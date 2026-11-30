@@ -987,6 +987,22 @@ export function selftest() {
     push('形状清理不命中在册业务名 backup-probe', !covers('backup-probe'), '')
     push('形状清理不命中无信号词的轮次名 b410sales', !covers('b410sales'), '')
 
+    // 子表必须先于父表：直连 SQL 绕过产品侧的级联事务，顺序反了子行会成永久孤儿
+    // （`ORPHAN_CHECKS` 下一轮直接红）。判据取步骤序位，不取"有没有"。
+    const order = sweep.map(([name]) => name)
+    push(
+      '形状清理先子表后父表（sys_user_role 先于 sys_user）',
+      order.indexOf('probe_shape:sys_user_role') !== -1 &&
+        order.indexOf('probe_shape:sys_user_role') < order.indexOf('probe_shape:sys_user'),
+      order.filter((n) => n.includes('sys_user')).join(' → ')
+    )
+    push(
+      '形状清理先子表后父表（sys_notice_read 先于 sys_notice）',
+      order.indexOf('probe_shape:sys_notice_read') !== -1 &&
+        order.indexOf('probe_shape:sys_notice_read') < order.indexOf('probe_shape:sys_notice'),
+      order.filter((n) => n.includes('notice')).join(' → ')
+    )
+
     // 端到端：同一行分别在"不含形状清理"与"含形状清理"两套判据面下求值——必须一红一绿，
     // 否则这条判据要么恒真（形状清理根本没生效）要么恒假（把在册数据也判成盲区）。
     db.prepare("INSERT INTO sys_user VALUES (9601,'b410probe_sweep','0','0')").run()

@@ -323,6 +323,42 @@ export const PROBE_SWEEP_EXEMPT_TABLES = new Set([
   'sys_job_log'
 ])
 
+/**
+ * 父表 → 子表外键式引用（**显式登记，不猜**）。
+ *
+ * 为什么必须有：直连 SQL 删除绕过产品侧的事务级联（`sys_notice_service` 删公告同事务删已读、
+ * 删用户清 `sys_user_role`/`sys_user_post` …），父行按形状删掉后子行就成永久孤儿，
+ * `test-data-audit` 的「跨表孤儿」判据会把下一轮判红。这里登记的就是**已经有孤儿判据的
+ * 那几对**（`ORPHAN_CHECKS` 覆盖什么，这里就登记什么），两边一起扩。
+ */
+const PROBE_SWEEP_CHILD_REFS = {
+  sys_user: [
+    ['sys_user_role', 'user_id'],
+    ['sys_user_post', 'user_id'],
+    ['sys_user_dept', 'user_id'],
+    ['sys_user_pref', 'user_id']
+  ],
+  sys_role: [
+    ['sys_role_menu', 'role_id'],
+    ['sys_role_dept', 'role_id'],
+    ['sys_role_field_perm', 'role_id']
+  ],
+  sys_post: [['sys_user_post', 'post_id']],
+  sys_dept: [
+    ['sys_role_dept', 'dept_id'],
+    ['sys_user_dept', 'dept_id']
+  ],
+  sys_tenant: [
+    ['sys_tenant_domain', 'tenant_id'],
+    ['sys_tenant_menu', 'tenant_id']
+  ],
+  sys_notice: [['sys_notice_read', 'notice_id']],
+  flow_demo_doc: [
+    ['sys_flow_task', 'biz_id'],
+    ['sys_flow_log', 'biz_id']
+  ]
+}
+
 /** 轮次探针族命名判据（值形态）：`b` + 三位数字前缀，且含 probe / smoke 信号词 */
 export function probeFamilyWhere(column) {
   const c = `(${column})`
@@ -351,26 +387,29 @@ export function probeSweepSteps(db) {
     // 表名/列名来自库元数据，仍按不可信输入处理：不符合标识符形态一律跳过。
     if (!/^[A-Za-z0-9_]+$/.test(table)) continue
     if (PROBE_SWEEP_EXEMPT_TABLES.has(table)) continue
-    let cols = []
+    let info = []
     try {
-      cols = db
-        .prepare(`PRAGMA table_info(${table})`)
-        .all()
-        .map((r) => String(r.name))
-        .filter((c) => /^[A-Za-z0-9_]+$/.test(c) && PROBE_SWEEP_COLUMN_RE.test(c))
+      info = db.prepare(`PRAGMA table_info(${table})`).all()
     } catch {
       continue
     }
+    const cols = info
+      .map((r) => String(r.name))
+      .filter((c) => /^[A-Za-z0-9_]+$/.test(c) && PROBE_SWEEP_COLUMN_RE.test(c))
     if (cols.length === 0) continue
     const where = cols.map(probeFamilyWhere).join(' OR ')
-    // 公告是**父表**：产品侧删除会级联删已读记录，而直连 SQL 绕过那个事务 ⇒ 孤儿已读行。
-    // 成对 + 顺序由 `test-data-audit.mjs::findUnpairedNoticeCleanup` 判红，所以子表步骤
-    // 必须推导出来而不是靠人记得写（同 `RESIDUE_STEPS` 里那条 notice_read 先于 notice）。
-    if (table === 'sys_notice') {
-      steps.push([
-        'probe_shape:sys_notice_read',
-        `DELETE FROM sys_notice_read WHERE notice_id IN (SELECT notice_id FROM sys_notice WHERE ${where})`
-      ])
+    const pkRow = info.find((r) => Number(r.pk) === 1)
+    const pk = pkRow ? String(pkRow.name) : null
+    // 父表先清子表：直连 SQL 绕过产品侧的级联事务（公告已读 / 用户角色分配 / 角色菜单 …），
+    // 父行按形状删掉后子行成永久孤儿，`test-data-audit` 的「跨表孤儿」判据下一轮直接红。
+    // 子表清单**只登记真正有外键式引用的那几对**，不猜——猜错会连坐真实数据。
+    if (pk && /^[A-Za-z0-9_]+$/.test(pk)) {
+      for (const [child, col] of PROBE_SWEEP_CHILD_REFS[table] || []) {
+        steps.push([
+          `probe_shape:${child}`,
+          `DELETE FROM ${child} WHERE ${col} IN (SELECT ${pk} FROM ${table} WHERE ${where})`
+        ])
+      }
     }
     steps.push([`probe_shape:${table}`, `DELETE FROM ${table} WHERE ${where}`])
   }
