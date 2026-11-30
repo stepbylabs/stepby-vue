@@ -412,7 +412,12 @@ function resetQuery() {
 /** 多选框选中数据（在基类基础上记录用户名用于解锁） */
 function onSelectionChange(selection: SysLogininfor[]) {
   handleSelectionChange(selection)
-  selectName.value = selection.map((item) => item.userName!)
+  // b416：`userName` 在类型上是可选的（系统级日志可能没有账号），裸 `!` 会把它变成
+  // `undefined`，解锁请求遂变成 `/unlock/undefined`——后端找不到该用户、删除 0 行
+  // 仍返回 200「解锁成功」。这里只收**有账号名**的行；一条都没有时按"未选择"提示。
+  selectName.value = selection
+    .map((item) => item.userName)
+    .filter((name): name is string => typeof name === 'string' && name !== '')
 }
 
 /** 箭头由页面实际下发的排序参数派生（成因见 composables/useSortArrow） */
@@ -460,6 +465,10 @@ function handleUnlock() {
     async () => {
       await unlockLogininfor(username)
       modal.msgSuccess(t('logininfor.tip.unlockSuccess', { name: username }))
+      // b416：解锁会删除该账号的失败日志（后端 `unlock_user`）并清零锁定计数，
+      // 不刷新的话列表仍显示已被删除的行——管理员看不出这次点击到底生效没有，
+      // 也无法确认账号已恢复（同一页面的删除/清空分支本来就都带 getList）。
+      getList()
     }
   )
 }

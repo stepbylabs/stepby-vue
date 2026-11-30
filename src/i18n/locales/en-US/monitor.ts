@@ -646,7 +646,8 @@ export default {
     tip: {
       confirmDelete: 'Are you sure to delete the login log with ID "{ids}"?',
       confirmClear: 'Are you sure to clear all login logs?',
-      confirmUnlock: 'Are you sure to unlock user "{name}"?',
+      confirmUnlock:
+        'Are you sure to unlock user "{name}"? The login failure counters will be cleared and the account can sign in immediately.',
       unlockSuccess: 'User {name} unlocked successfully'
     },
     search: {

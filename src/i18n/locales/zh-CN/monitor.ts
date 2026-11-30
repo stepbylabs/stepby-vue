@@ -640,7 +640,9 @@ export default {
     tip: {
       confirmDelete: '是否确认删除访问编号为"{ids}"的数据项？',
       confirmClear: '是否确认清空所有登录日志数据项？',
-      confirmUnlock: '是否确认解锁用户"{name}"数据项？',
+      // b416：解锁的对象是**用户**，不是一条"数据项"（英文版一直只说 user）；
+      // 旧文案是删除/清空族模板照抄过来的，读起来像在删日志而不是解锁账号。
+      confirmUnlock: '是否确认解锁用户"{name}"？登录失败计数将清零，账号可立即重新登录。',
       unlockSuccess: '用户{name}解锁成功'
     },
     search: {
