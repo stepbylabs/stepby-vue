@@ -574,6 +574,8 @@ export default {
     tip: {
       confirmDelete: 'Are you sure to delete the log with ID "{ids}"?',
       confirmClear: 'Are you sure to clear all operation logs?',
+      confirmClearRange:
+        'Time range {begin} to {end} is selected. Only operation logs in this range will be cleared. Continue?',
       pdfExportSuccess: 'PDF exported successfully',
       pdfExportFail: 'PDF export failed, please try again'
     },
@@ -646,6 +648,8 @@ export default {
     tip: {
       confirmDelete: 'Are you sure to delete the login log with ID "{ids}"?',
       confirmClear: 'Are you sure to clear all login logs?',
+      confirmClearRange:
+        'Time range {begin} to {end} is selected. Only login logs in this range will be cleared. Continue?',
       confirmUnlock:
         'Are you sure to unlock user "{name}"? The login failure counters will be cleared and the account can sign in immediately.',
       unlockSuccess: 'User {name} unlocked successfully'
@@ -821,6 +825,8 @@ export default {
     tip: {
       confirmDelete: 'Confirm to delete the selected frontend error records?',
       confirmClear: 'Confirm to clean frontend error records? All records beyond the retention period will be deleted.',
+      confirmClearRange:
+        'Time range {begin} to {end} is selected. Only frontend error records in this range will be deleted. Continue?',
       clearSuccess: 'Clean successful',
       noSelection: 'Please select records to delete first'
     }

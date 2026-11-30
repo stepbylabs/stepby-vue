@@ -27,10 +27,11 @@ export function unlockLogininfor(userName: string): Promise<AjaxResult> {
   })
 }
 
-// 清空登录日志
-export function cleanLogininfor(): Promise<AjaxResult> {
+// 清空登录日志（可选按时间范围：同时传 beginTime/endTime 时只清该区间）
+export function cleanLogininfor(params?: Record<string, unknown>): Promise<AjaxResult> {
   return request({
     url: '/monitor/logininfor/clean',
-    method: 'delete'
+    method: 'delete',
+    params
   })
 }

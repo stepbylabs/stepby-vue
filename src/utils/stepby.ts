@@ -112,6 +112,25 @@ export function addDateRange<T extends Record<string, unknown>>(
   return search
 }
 
+/**
+ * 清理入口的「时间范围」参数（b419）。
+ *
+ * 判据与后端 `common::cleanup_range` 同源：**两侧都有效才算区间**；
+ * 任一侧空白/缺失 ⇒ 返回 `undefined`，调用方走保留期清理分支。
+ *
+ * 为什么不能直接把 `addDateRange({}, dateRange)` 传给清理接口：
+ * 日期选择器清空后可能留下 `['', '']`，`addDateRange` 会把它写成
+ * `params[beginTime]=&params[endTime]=`；后端若把"键存在"当区间模式，
+ * 就会拿 `None, None` 去删整表（b419 立案：前端异常清理会清空全部记录）。
+ */
+export function cleanupRangeParams(dateRange: string[] | undefined): Record<string, unknown> | undefined {
+  const range = Array.isArray(dateRange) ? dateRange : []
+  const begin = typeof range[0] === 'string' ? range[0].trim() : ''
+  const end = typeof range[1] === 'string' ? range[1].trim() : ''
+  if (!begin || !end) return undefined
+  return addDateRange({}, [begin, end]) as Record<string, unknown>
+}
+
 // 回显数据字典
 export function selectDictLabel(
   datas: DictOption[] | Record<string, DictOption>,

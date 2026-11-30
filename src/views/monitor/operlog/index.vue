@@ -477,7 +477,7 @@ import type { FormInstance } from 'element-plus'
 import modal from '@/plugins/modal'
 import { download } from '@/utils/request'
 import { saveBlob } from '@/utils/saveBlob'
-import { addDateRange } from '@/utils/stepby'
+import { addDateRange, cleanupRangeParams } from '@/utils/stepby'
 import { formatModuleTitle as resolveModuleTitle } from '@/utils/operModuleTitle'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
@@ -700,13 +700,17 @@ function handleDetail(row: SysOperLog) {
   detailVisible.value = true
 }
 
-/** 清空按钮操作 */
+/** 清空按钮操作：选了时间范围就只清该区间（b419，与后端 cleanup_range 同判据） */
 function handleClean() {
+  const params = cleanupRangeParams(dateRange.value)
+  const tip = params
+    ? t('operlog.tip.confirmClearRange', { begin: dateRange.value[0], end: dateRange.value[1] })
+    : t('operlog.tip.confirmClear')
   cleanLoading.value = true
   modal
-    .confirm(t('operlog.tip.confirmClear'))
+    .confirm(tip)
     .then(function () {
-      return cleanOperlog()
+      return cleanOperlog(params)
     })
     .then(() => {
       getList()

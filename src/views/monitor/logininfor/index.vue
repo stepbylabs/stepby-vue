@@ -234,7 +234,7 @@ import TenantFilter from '@/components/TenantFilter/index.vue'
 import { list, delLogininfor, cleanLogininfor, unlockLogininfor } from '@/api/monitor/logininfor'
 import type { FormInstance, TabPaneName } from 'element-plus'
 import modal from '@/plugins/modal'
-import { addDateRange } from '@/utils/stepby'
+import { addDateRange, cleanupRangeParams } from '@/utils/stepby'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useExport } from '@/composables/useExport'
@@ -440,11 +440,17 @@ const { guarded: guardLockAction } = useRowActionGuard<string>()
 
 /** 清空按钮操作 */
 function handleClean() {
+  // b419：选了时间范围就只清该区间（与 operlog/frontendError 及后端 cleanup_range 同判据）。
+  // 旧实现无条件调 `cleanLogininfor()` ⇒ 用户筛了 7 天、点"清空"却把全部历史删除。
+  const params = cleanupRangeParams(dateRange.value)
+  const tip = params
+    ? t('logininfor.tip.confirmClearRange', { begin: dateRange.value[0], end: dateRange.value[1] })
+    : t('logininfor.tip.confirmClear')
   void guardLockAction(
     'clean',
-    () => modal.confirm(t('logininfor.tip.confirmClear')),
+    () => modal.confirm(tip),
     async () => {
-      await cleanLogininfor()
+      await cleanLogininfor(params)
       getList()
       modal.msgSuccess(t('common.clearSuccess'))
     }

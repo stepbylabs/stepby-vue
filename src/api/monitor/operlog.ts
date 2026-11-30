@@ -18,11 +18,12 @@ export function delOperlog(operId: number | number[]): Promise<AjaxResult> {
   })
 }
 
-// 清空操作日志
-export function cleanOperlog(): Promise<AjaxResult> {
+// 清空操作日志（可选按时间范围：同时传 beginTime/endTime 时只清该区间）
+export function cleanOperlog(params?: Record<string, unknown>): Promise<AjaxResult> {
   return request({
     url: '/monitor/operlog/clean',
-    method: 'delete'
+    method: 'delete',
+    params
   })
 }
 

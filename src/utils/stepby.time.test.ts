@@ -1,4 +1,4 @@
-import { parseTime, tzOffsetLabel, addDateRange } from '@/utils/stepby'
+import { parseTime, tzOffsetLabel, addDateRange, cleanupRangeParams } from '@/utils/stepby'
 
 // ============================================================================
 // parseTime 时间格式化（从 stepby.test.ts 拆分而来，覆盖时间/日期类工具）
@@ -265,5 +265,31 @@ describe('addDateRange', () => {
     const params: Record<string, unknown> = { pageNum: 1 }
     const result = addDateRange(params, ['2024-01-01', '2024-12-31'])
     expect(result).toBe(params)
+  })
+})
+
+// ============================================================================
+// cleanupRangeParams 清理区间参数（b419：两侧都有效才算区间）
+// ============================================================================
+describe('cleanupRangeParams', () => {
+  it('两侧都有值 - 生成 params[beginTime]/params[endTime]', () => {
+    expect(cleanupRangeParams(['2026-10-01 00:00:00', '2026-10-31 23:59:59'])).toEqual({
+      params: { beginTime: '2026-10-01 00:00:00', endTime: '2026-10-31 23:59:59' }
+    })
+  })
+
+  it('空白/缺省/单侧 - 返回 undefined（走保留期清理，绝不生成"全删"的区间）', () => {
+    expect(cleanupRangeParams([])).toBeUndefined()
+    expect(cleanupRangeParams(undefined)).toBeUndefined()
+    expect(cleanupRangeParams(['', ''])).toBeUndefined()
+    expect(cleanupRangeParams(['   ', '2026-10-31'])).toBeUndefined()
+    expect(cleanupRangeParams(['2026-10-01', '   '])).toBeUndefined()
+    expect(cleanupRangeParams(['2026-10-01'])).toBeUndefined()
+  })
+
+  it('trim 后仍是原始值语义 - 不把带空格的合法日期丢掉', () => {
+    expect(cleanupRangeParams([' 2026-10-01 ', ' 2026-10-02 '])).toEqual({
+      params: { beginTime: '2026-10-01', endTime: '2026-10-02' }
+    })
   })
 })

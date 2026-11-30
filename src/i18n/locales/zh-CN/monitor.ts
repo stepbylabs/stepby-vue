@@ -568,6 +568,7 @@ export default {
     tip: {
       confirmDelete: '是否确认删除日志编号为"{ids}"的数据项？',
       confirmClear: '是否确认清空所有操作日志数据项？',
+      confirmClearRange: '已选择时间范围 {begin} 至 {end}，将只清空该区间内的操作日志，是否继续？',
       pdfExportSuccess: 'PDF 导出成功',
       pdfExportFail: 'PDF 导出失败，请重试'
     },
@@ -640,6 +641,7 @@ export default {
     tip: {
       confirmDelete: '是否确认删除访问编号为"{ids}"的数据项？',
       confirmClear: '是否确认清空所有登录日志数据项？',
+      confirmClearRange: '已选择时间范围 {begin} 至 {end}，将只清空该区间内的登录日志，是否继续？',
       // b416：解锁的对象是**用户**，不是一条"数据项"（英文版一直只说 user）；
       // 旧文案是删除/清空族模板照抄过来的，读起来像在删日志而不是解锁账号。
       confirmUnlock: '是否确认解锁用户"{name}"？登录失败计数将清零，账号可立即重新登录。',
@@ -815,6 +817,7 @@ export default {
     tip: {
       confirmDelete: '确认删除选中的前端异常记录？',
       confirmClear: '确认清空前端异常记录？将删除保留期之外的全部记录。',
+      confirmClearRange: '已选择时间范围 {begin} 至 {end}，将只删除该区间内的前端异常记录，是否继续？',
       clearSuccess: '清空成功',
       noSelection: '请先选择要删除的记录'
     }

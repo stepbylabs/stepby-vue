@@ -328,7 +328,7 @@ import {
 } from '@/api/monitor/frontendError'
 import type { FormInstance } from 'element-plus'
 import modal from '@/plugins/modal'
-import { addDateRange } from '@/utils/stepby'
+import { addDateRange, cleanupRangeParams } from '@/utils/stepby'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
@@ -479,13 +479,15 @@ function handleDetail(row: SysFrontendError) {
 }
 
 function handleClean() {
+  // b419：区间判据/参数与 operlog/logininfor 同源（两侧都有效才算区间）。
+  const params = cleanupRangeParams(dateRange.value)
+  const tip = params
+    ? t('frontendError.tip.confirmClearRange', { begin: dateRange.value[0], end: dateRange.value[1] })
+    : t('frontendError.tip.confirmClear')
   cleanLoading.value = true
   modal
-    .confirm(t('frontendError.tip.confirmClear'))
-    .then(() => {
-      const params = dateRange.value.length ? addDateRange({}, dateRange.value) : undefined
-      return cleanFrontendError(params as Record<string, unknown> | undefined)
-    })
+    .confirm(tip)
+    .then(() => cleanFrontendError(params))
     .then(() => {
       getList()
       loadStats()
