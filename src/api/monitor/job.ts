@@ -1,5 +1,6 @@
 import request from '@/utils/request'
 import type { JobQueryParams, SysJob, AjaxResult, TableDataInfo } from '@/types'
+import type { JobRunReportVo } from '@/types/api/generated/JobRunReportVo'
 
 // 查询定时任务调度列表
 export function listJob(query: JobQueryParams): Promise<TableDataInfo<SysJob>> {
@@ -58,7 +59,7 @@ export function changeJobStatus(jobId: number, status: string): Promise<AjaxResu
 }
 
 // 定时任务立即执行一次
-export function runJob(jobId: number, jobGroup: string): Promise<AjaxResult> {
+export function runJob(jobId: number, jobGroup: string): Promise<AjaxResult<JobRunReportVo>> {
   const data = {
     jobId,
     jobGroup

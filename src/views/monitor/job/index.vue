@@ -484,8 +484,20 @@ function handleRun(row: SysJob) {
     `run:${row.jobId}`,
     () => modal.confirm(t('job.tip.confirmRunOnce', { name: row.jobName })),
     async () => {
-      await runJob(row.jobId!, row.jobGroup!)
-      modal.msgSuccess(t('job.tip.runOnceSuccess'))
+      // b415：后端现在回传**执行结局**（JobRunReportVo）。completed=false 表示任务体
+      // 在等待窗口内没跑完——不是失败，但也不能弹绿色成功，改以警告级提示，
+      // 让用户知道结果要以任务日志为准；completed=true 时直接展示与服务端
+      // job_log 同源的真实说明（含耗时），替代笼统的「操作成功」。
+      // 失败结局由后端以 4xx 返回，request 层统一弹错，走不到这里。
+      const res = await runJob(row.jobId!, row.jobGroup!)
+      const report = res.data
+      if (report && !report.completed) {
+        modal.msgWarning(report.message)
+      } else if (report?.message) {
+        modal.msgSuccess(report.message)
+      } else {
+        modal.msgSuccess(t('job.tip.runOnceSuccess'))
+      }
     }
   )
 }
