@@ -2876,6 +2876,16 @@ node tests/e2e/test-data-audit.mjs --selftest   # run-gates.py: testdatasynth（
 node tests/e2e/test-data-audit.mjs              # run-gates.py: testdata（读运行库，套件停止后）
 ```
 
+**b410：轮次探针族走形状判据，不再逐表手写谓词。** 每轮收尾的运行时冒烟会造 `bNNN…probe…` /
+`bNNN…smoke…` 一类行，此前靠"哪一轮用到哪张表就补一条 DELETE"来覆盖，结果是每轮都在漏
+（b409 补 4 条，b410 换个表/换个分隔符又漏 3 条）。现在 `residue-cleanup.mjs` 的
+`probeSweepSteps(db)` 按**审计同一张候选面**（同一份 `PROBE_SWEEP_COLUMN_RE` /
+`PROBE_SWEEP_EXEMPT_TABLES`）推导 DELETE，判据是"轮次前缀 `bNNN` **且** 含 probe/smoke"，
+`sys_notice` 的已读子表步骤一并推导（否则 `findUnpairedNoticeCleanup` 会红）。
+⇒ **新写探针造数只要遵守 `b<轮次>…probe|smoke…` 命名就自动有清理面**；只有"落在一张
+全新表里"才需要人补（那正是本条审计存在的意义）。新增日志/审计证据表要同时进
+`PROBE_SWEEP_EXEMPT_TABLES`——那是审计面与清理面的**唯一**开关。
+
 四条纪律（都是本条实测踩出来的，改判据前先读）：
 
 - **"每族取前 N 行"的取样实现必漏报**：同族内 `status`/`del_flag` 不同 ⇒ 覆盖结果不同，

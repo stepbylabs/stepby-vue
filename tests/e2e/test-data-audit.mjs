@@ -29,7 +29,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { RESIDUE_STEPS } from './residue-cleanup.mjs'
+import { RESIDUE_STEPS, PROBE_SWEEP_COLUMN_RE, PROBE_SWEEP_EXEMPT_TABLES, probeSweepSteps } from './residue-cleanup.mjs'
 import { DB_PATH } from './db-path.mjs'
 
 /**
@@ -44,19 +44,13 @@ export const SIGNAL_RE = /e2e|probe|smoke|测试菜单改|^test[_-]/i
  * （`cleanup_expired_logs`：oper_log/logininfor 90d、frontend_error 7d、msg_send_log 90d）
  * 负责，不属于"测试垃圾命名族"这套判据的管辖面。
  */
-export const EXEMPT_TABLES = new Set([
-  'sys_oper_log',
-  'sys_logininfor',
-  'sys_frontend_error',
-  'sys_msg_send_log',
-  'sys_web_hook_log',
-  'sys_flow_log',
-  'sys_audit_change',
-  'sys_job_log'
-])
+// b410：集合搬到 `residue-cleanup.mjs`（`PROBE_SWEEP_EXEMPT_TABLES`）与其形状清理共用一份——
+// "审计不扫的面"与"清理不碰的面"必须是同一个集合，两份常量就是两个严格度。
+export const EXEMPT_TABLES = PROBE_SWEEP_EXEMPT_TABLES
 
-/** 候选列名：名字类字段（测试数据靠命名族识别，只有这些字段承载命名） */
-export const CANDIDATE_COL_RE = /(name|title|key|code|question|label|type)/i
+/** 候选列名：名字类字段（测试数据靠命名族识别，只有这些字段承载命名）。
+ *  b410：与形状清理共用 `residue-cleanup.mjs` 的同一份（清理面不得窄于判据面）。 */
+export const CANDIDATE_COL_RE = PROBE_SWEEP_COLUMN_RE
 
 /** 归一化后的列数下限：发现逻辑坏了（表名改、PRAGMA 失败）必须响亮，不得静默扫 0 列报绿 */
 export const MIN_SCANNED_COLUMNS = 20
@@ -417,8 +411,12 @@ export function activeWriteVerdict(timing, thresholdMin = ACTIVE_WRITE_MINUTES) 
  */
 export function runAudit(
   db,
-  { nowExpr = NOW_EXPR, steps = RESIDUE_STEPS, minColumns = MIN_SCANNED_COLUMNS, rowCap = ROW_CAP_PER_COLUMN } = {}
+  { nowExpr = NOW_EXPR, steps = null, minColumns = MIN_SCANNED_COLUMNS, rowCap = ROW_CAP_PER_COLUMN } = {}
 ) {
+  // b410：默认判据面 = 静态清单一律 + **探针族形状清理**（`probeSweepSteps` 按同一张候选面
+  // 推导，见 residue-cleanup 模块注释）。自检注入 `steps` 时原样使用，不叠加——
+  // 合成库只有几个候选列，叠加会引入与被测逻辑无关的语句。
+  const effectiveSteps = steps ?? [...RESIDUE_STEPS, ...probeSweepSteps(db)]
   const tables = db
     .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
     .all()
@@ -441,7 +439,7 @@ export function runAudit(
     report.fatal = `候选列发现数 ${candidates.length} < 下限 ${minColumns} ⇒ 发现逻辑或库结构已失效，本次审计不作数`
     return report
   }
-  const spots = findCleanupBlindSpots(db, candidates, steps, rowCap)
+  const spots = findCleanupBlindSpots(db, candidates, effectiveSteps, rowCap)
   report.blind = spots.blind
   report.scanErrors = spots.scanErrors
   // 扫描失败/扫描截断都算发现：静默 `continue` 会把"这一列根本没判"洗成"这一列干净"
@@ -461,7 +459,7 @@ export function runAudit(
     report.infos.push({ label, n: typeof n === 'number' ? n : `ERR ${n.error}` })
   }
   // 公告清理成对性判的是**谓词表本身**，不是库内容：无论何时跑都必须成立
-  for (const u of findUnpairedNoticeCleanup(steps)) {
+  for (const u of findUnpairedNoticeCleanup(effectiveSteps)) {
     report.groups.push({
       kind: '公告清理未成对',
       label: `${u.step}（缺排在它之前、且标题前缀覆盖本条的 sys_notice_read 步骤；本条前缀=${u.prefixes}）`,
@@ -966,6 +964,48 @@ export function selftest() {
       'maxTime 为空串按空库处理（放行），非数值 minsAgo 不得被读成"很旧"',
       nanGate.refuse === false && nanGate.minsAgo === null,
       JSON.stringify(nanGate)
+    )
+
+    // ---- b410：轮次探针族的形状清理（`probeSweepSteps`）----
+    // 判据必须双向：形状**命中**的族要被清掉、形状**不命中**的在册命名一行都不许碰。
+    const sweep = probeSweepSteps(db)
+    const sweepByTable = new Map(sweep.map(([name, sql]) => [name.replace('probe_shape:', ''), sql]))
+    push('形状清理覆盖非豁免表（sys_user）', sweepByTable.has('sys_user'), `tables=${sweep.length}`)
+    push(
+      '形状清理不得碰审计证据表（sys_oper_log）',
+      !sweepByTable.has('sys_oper_log'),
+      sweepByTable.has('sys_oper_log') ? '出现了 sys_oper_log' : ''
+    )
+    const userWhere = (sweepByTable.get('sys_user') || '').replace(/^DELETE FROM sys_user WHERE /, '')
+    const covers = (v) =>
+      Number(
+        db.prepare(`SELECT CASE WHEN (${userWhere}) THEN 1 ELSE 0 END AS c FROM (SELECT ? AS user_name) AS t`).get(v).c
+      ) === 1
+    push('形状清理命中 b410probe_deleted_1（软删改名族）', covers('b410probe_deleted_1'), '')
+    push('形状清理命中 b410-probe-pat（连字符族）', covers('b410-probe-pat'), '')
+    push('形状清理命中 b410_smoke_x（下划线族）', covers('b410_smoke_x'), '')
+    push('形状清理不命中在册业务名 backup-probe', !covers('backup-probe'), '')
+    push('形状清理不命中无信号词的轮次名 b410sales', !covers('b410sales'), '')
+
+    // 端到端：同一行分别在"不含形状清理"与"含形状清理"两套判据面下求值——必须一红一绿，
+    // 否则这条判据要么恒真（形状清理根本没生效）要么恒假（把在册数据也判成盲区）。
+    db.prepare("INSERT INTO sys_user VALUES (9601,'b410probe_sweep','0','0')").run()
+    const tables2 = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+      .all()
+      .map((r) => r.name)
+    const cand2 = discoverCandidates(tables2, (t) => db.prepare(`PRAGMA table_info(${t})`).all()).candidates
+    const withoutSweep = findCleanupBlindSpots(db, cand2, RESIDUE_STEPS).blind
+    const withSweep = findCleanupBlindSpots(db, cand2, [...RESIDUE_STEPS, ...probeSweepSteps(db)]).blind
+    push(
+      '不含形状清理时探针族必须被判盲区（判据可证伪）',
+      withoutSweep.some((b) => b.value === 'b410probe_sweep'),
+      JSON.stringify(withoutSweep.map((b) => b.value))
+    )
+    push(
+      '含形状清理后同一行不得再判盲区（结构上不再漏）',
+      !withSweep.some((b) => b.value === 'b410probe_sweep'),
+      JSON.stringify(withSweep.map((b) => b.value))
     )
   } finally {
     db.close()

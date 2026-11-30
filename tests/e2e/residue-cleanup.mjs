@@ -280,6 +280,103 @@ export const RESIDUE_STEPS = [
   ['recording_replay_task_e2e', "DELETE FROM sys_task WHERE task_type='replay' AND task_name LIKE '回放：e2e-%'"]
 ]
 
+// ============================================================================
+// 轮次探针族的**形状判据**清理（b410）
+// ----------------------------------------------------------------------------
+// 立案：`RESIDUE_STEPS` 是**逐表手写**的。b409 已经为"运行时冒烟造数"补过四条探针族谓词，
+// 但那四条是按当轮实际用到的 (表, 形状) 写的（dict_type 的 `bNNN_` / config 的 `bNNN.probe`
+// / PAT 的 `bNNN-smoke`）。同一轮只要换个表、或同一张表换个分隔符，就又是盲区——
+// b410 首跑 `test-data-audit` 实测又冒出 3 个新族（`sys_dict_data.dict_type` 的
+// `bNNN_probe_dict`、`sys_dict_data.dict_label` 的 `bNNN-probe-label`、`sys_pat.name`
+// 的 `bNNN-probe-pat`），而这三族的造数方与 b409 完全同源。**逐表补谓词这个形状本身
+// 就是漏的来源**：判据面（审计扫 71 表 / 115 列）与清理面（手写 40 余条）永远不同步。
+//
+// 落法：把"轮次探针族"从**逐表列举**改成**形状判据 + 采集面推导**——
+//   ① 采集面 = 审计的同一张面（`PROBE_SWEEP_COLUMN_RE` 选命名类列、`PROBE_SWEEP_EXEMPT_TABLES`
+//      排除日志/审计证据表）；两个常量由本模块导出、审计模块 import，**物理上只有一份**；
+//   ② 判据 = 值以轮次前缀（`b` + 三位数字）开头 **且** 含 `probe` / `smoke` 信号词。
+//      两条同时成立才删：单看前缀会连坐真实业务名（`backup-*` 之类根本不匹配前缀）、
+//      单看信号词会删掉真实数据（"probe" 出现在业务名里的概率远高于"b410probe"整串）。
+//
+// 安全边界（三条，缺一不可）：只删命名类文本列；表名/列名在插值前过严格正则（来自
+// `sqlite_master` / `PRAGMA`，仍当不可信输入处理）；日志与审计证据表一律排除——
+// 按名字清它们是毁证据，那部分体积归保留期清理（`[sys_log].retention_days`）。
+// ============================================================================
+
+/** 命名类列（与审计的候选列判据同一份：清理面不得窄于判据面） */
+export const PROBE_SWEEP_COLUMN_RE = /(name|title|key|code|question|label|type)/i
+
+/**
+ * 不进形状清理的表：日志 / 遥测 / 审计证据面。
+ *
+ * 与 `test-data-audit.mjs` 的 `EXEMPT_TABLES` 是**同一个集合**（审计从这里 import），
+ * 所以"审计不扫的面"与"清理不碰的面"结构性一致，不会出现一边扫一边没人清。
+ */
+export const PROBE_SWEEP_EXEMPT_TABLES = new Set([
+  'sys_oper_log',
+  'sys_logininfor',
+  'sys_frontend_error',
+  'sys_msg_send_log',
+  'sys_web_hook_log',
+  'sys_flow_log',
+  'sys_audit_change',
+  'sys_job_log'
+])
+
+/** 轮次探针族命名判据（值形态）：`b` + 三位数字前缀，且含 probe / smoke 信号词 */
+export function probeFamilyWhere(column) {
+  const c = `(${column})`
+  return `${c} GLOB 'b[0-9][0-9][0-9]*' AND ` + `(lower(${c}) LIKE '%probe%' OR lower(${c}) LIKE '%smoke%')`
+}
+
+/**
+ * 按采集面推导出"形状清理"的 DELETE 步骤（每条 = 一张表，OR 起该表全部命名列）。
+ *
+ * 返回 `[[name, sql], ...]`，与 `RESIDUE_STEPS` 同构 ⇒ 调用方（清理器与审计）用同一套
+ * 执行/求值逻辑，不需要第二份解释器。**纯函数只要 db**：审计的覆盖判定也调它，
+ * 于是"清理会不会删掉这一行"与"这一行算不算被覆盖"必然是同一个答案。
+ */
+export function probeSweepSteps(db) {
+  const steps = []
+  let tables = []
+  try {
+    tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+      .all()
+      .map((r) => String(r.name))
+  } catch {
+    return steps
+  }
+  for (const table of tables) {
+    // 表名/列名来自库元数据，仍按不可信输入处理：不符合标识符形态一律跳过。
+    if (!/^[A-Za-z0-9_]+$/.test(table)) continue
+    if (PROBE_SWEEP_EXEMPT_TABLES.has(table)) continue
+    let cols = []
+    try {
+      cols = db
+        .prepare(`PRAGMA table_info(${table})`)
+        .all()
+        .map((r) => String(r.name))
+        .filter((c) => /^[A-Za-z0-9_]+$/.test(c) && PROBE_SWEEP_COLUMN_RE.test(c))
+    } catch {
+      continue
+    }
+    if (cols.length === 0) continue
+    const where = cols.map(probeFamilyWhere).join(' OR ')
+    // 公告是**父表**：产品侧删除会级联删已读记录，而直连 SQL 绕过那个事务 ⇒ 孤儿已读行。
+    // 成对 + 顺序由 `test-data-audit.mjs::findUnpairedNoticeCleanup` 判红，所以子表步骤
+    // 必须推导出来而不是靠人记得写（同 `RESIDUE_STEPS` 里那条 notice_read 先于 notice）。
+    if (table === 'sys_notice') {
+      steps.push([
+        'probe_shape:sys_notice_read',
+        `DELETE FROM sys_notice_read WHERE notice_id IN (SELECT notice_id FROM sys_notice WHERE ${where})`
+      ])
+    }
+    steps.push([`probe_shape:${table}`, `DELETE FROM ${table} WHERE ${where}`])
+  }
+  return steps
+}
+
 export async function cleanupE2eResidue({ dbPath, log = () => {}, cleanupRunUploads = null }) {
   if (process.env.E2E_SKIP_CLEANUP === '1') return
   try {
@@ -292,6 +389,17 @@ export async function cleanupE2eResidue({ dbPath, log = () => {}, cleanupRunUplo
     // 而实测代价就是 §7.18 那条归因链多花了 5 次只读查询才闭合。非零条目逐条打，归因即自证。
     const nonZero = []
     for (const [name, sql] of RESIDUE_STEPS) {
+      try {
+        const c = db.prepare(sql).run().changes
+        total += c
+        if (c > 0) nonZero.push(`${name}=${c}`)
+      } catch (e) {
+        log(`  残留清理跳过 ${name}: ${String(e).slice(0, 80)}`)
+      }
+    }
+    // b410：轮次探针族的**形状清理**（见 `probeSweepSteps` 模块注释）。放在静态清单之后、
+    // DROP 物理表之前：静态清单可能删掉被探针行引用的父行（如 `users`），顺序反了会撞外键式残留。
+    for (const [name, sql] of probeSweepSteps(db)) {
       try {
         const c = db.prepare(sql).run().changes
         total += c
