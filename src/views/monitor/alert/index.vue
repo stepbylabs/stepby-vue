@@ -393,7 +393,8 @@ const { t } = useI18n()
 const queryRef = useTemplateRef<FormInstance>('queryRef')
 const formRef = useTemplateRef<FormInstance>('formRef')
 
-// 指标下拉（与后端 sys_alert_service.rs::VALID_METRICS 白名单对齐）
+// 指标下拉（与后端 AlertMetric::ALL 集合相等，由 backend 契约锁
+// frontend_options_match_backend_allowlist 钉住——注释不再充当承诺）
 const metricOptions = computed(() => [
   { value: 'login_failed_5m', label: t('alert.metric.login_failed_5m') },
   { value: 'http_5xx_5m', label: t('alert.metric.http_5xx_5m') },
@@ -404,7 +405,7 @@ const metricOptions = computed(() => [
   { value: 'disk_usage', label: t('alert.metric.disk_usage') }
 ])
 
-// 比较器下拉（与后端 VALID_COMPARATORS 白名单对齐）
+// 比较器下拉（与后端 AlertComparator::ALL 集合相等，同一把契约锁覆盖）
 const comparatorOptions = computed(() => [
   { value: 'gt', label: t('alert.comparator.gt') },
   { value: 'lt', label: t('alert.comparator.lt') },
