@@ -119,4 +119,52 @@ describe('i18n 键完整性静态守卫', () => {
     scan(enUS, 'en-US')
     expect(offenders, offenders.join('\n')).toEqual([])
   })
+
+  // b423：**双语命名占位符必须对等**（补齐后端已有的同一条判据）。
+  //
+  // 立案：后端 `common/i18n.rs` 的 `placeholder_problems` 早已把
+  // "④ 双语占位符集合不等 ⇒ 中文正常、英文带字面量（或反之），只在切换语言时暴露"
+  // 列为硬判据；前端这边只有"键集对等"与"禁位置占位"，**没有**占位符对等。
+  // 缺口是真实的：`t('k', { count })` 只要有一侧文案写成 `{total}`（或干脆忘了写），
+  // 另一侧就会渲染出少一个数字的句子——键在、值也在、vue-i18n 不报警、只有切换到
+  // 那个语言的人看得见。这正是"同一判据只在半边落地"的同类漏网。
+  //
+  // 口径两条：
+  // - **字面量消息豁免**：`{'...'}` 是 vue-i18n 的 linked-message 字面量，里面的
+  //   `{{name}}` 是**给人看的占位示例**（如"支持 {{variable}} 占位，点击插入"），
+  //   不参与插值。不豁免就会把它判成"英文多一个占位符"（本轮真机手工核对的那一条）。
+  // - **采集面下限**：两侧都有值的键必须 >= 1000，否则语言包 import 塌成 {} 时
+  //   "零处不一致"会读成通过（本仓扫描器同一条纪律）。
+  it('双语命名占位符集合必须对等（字面量消息豁免）', () => {
+    const flat = (obj: unknown, prefix = '', out = new Map<string, string>()) => {
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+        for (const k of Object.keys(obj as Record<string, unknown>)) {
+          flat((obj as Record<string, unknown>)[k], prefix ? `${prefix}.${k}` : k, out)
+        }
+      } else if (typeof obj === 'string') {
+        out.set(prefix, obj)
+      }
+      return out
+    }
+    // 去掉 `{'...'}` 字面量段后再抽占位符（`''` 是字面量里的转义单引号）
+    const placeholders = (text: string): string[] => {
+      const stripped = text.replace(/\{'(?:[^']|'')*'\}/g, '')
+      return [...stripped.matchAll(/\{([a-zA-Z_$][\w$]*)\}/g)].map((m) => m[1]).sort()
+    }
+
+    const zh = flat(zhCN)
+    const en = flat(enUS)
+    const offenders: string[] = []
+    let compared = 0
+    for (const [key, zhText] of zh) {
+      const enText = en.get(key)
+      if (enText === undefined) continue
+      compared += 1
+      const a = placeholders(zhText).join(',')
+      const b = placeholders(enText).join(',')
+      if (a !== b) offenders.push(`${key}  zh:[${a}]  en:[${b}]`)
+    }
+    expect(compared, '采集面异常：双语共有键数过少（语言包未加载？）').toBeGreaterThanOrEqual(1000)
+    expect(offenders, offenders.join('\n')).toEqual([])
+  })
 })
