@@ -1001,9 +1001,12 @@ export default {
     startFailed: 'Failed to start',
     running: 'This task is already running, please wait for it to finish',
     doneSuccess: '"{name}" completed successfully',
-    doneFailed: '"{name}" finished with some steps failed (see task/replay history)',
+    doneFailed: '"{name}" finished with some steps failed',
     doneTimeout: '"{name}" is still running; check task/replay history later',
     doneError: 'Cannot check "{name}" progress now; see task/replay history later',
+    viewDetailHint: 'Click to view replay details (per-step status / failure reasons / response excerpts)',
+    archivedHint: '(recording archived)',
+    archivedBlocked: '"{name}" is bound to an archived recording and cannot run; restore the recording to ready first',
     deleteConfirm: 'Delete quick task "{name}"?',
     emptyBinding: '(recording was deleted)',
     manageTip:

@@ -1023,9 +1023,12 @@ export default {
     startFailed: '启动失败',
     running: '该任务正在执行中，请等待其结束后再试',
     doneSuccess: '「{name}」已执行成功',
-    doneFailed: '「{name}」执行完毕，但有步骤失败（可在任务/回放记录里查看）',
+    doneFailed: '「{name}」执行完毕，但有步骤失败',
     doneTimeout: '「{name}」仍在运行，稍后可在任务/回放记录里查看结果',
     doneError: '「{name}」的进度暂不可查，稍后可在任务/回放记录里查看',
+    viewDetailHint: '点击查看回放明细（逐步状态 / 失败原因 / 响应摘录）',
+    archivedHint: '（录制已归档）',
+    archivedBlocked: '「{name}」绑定的录制已归档，无法执行；请先恢复录制为就绪状态',
     deleteConfirm: '确定删除快捷任务「{name}」？',
     emptyBinding: '（录制已被删除）',
     manageTip: '在此配置可跨界面调用的快捷任务：绑定一条录制并设置回放选项，之后即可在右键菜单或工作台一键执行。'

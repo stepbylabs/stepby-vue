@@ -23,13 +23,17 @@
         role="menuitem"
         :tabindex="idx === activeIndex ? 0 : -1"
         :aria-label="cmd.name"
+        :aria-disabled="isArchived(cmd) || undefined"
+        :class="{ 'rec-cmd-disabled': isArchived(cmd) }"
+        :title="isArchived(cmd) ? t('recordingCommand.archivedHint') : undefined"
         @click="onRun(cmd)"
         @keydown.enter.prevent="onRun(cmd)"
         @keydown.space.prevent="onRun(cmd)"
       >
         <el-icon class="rec-cmd-icon"><component :is="iconFor(cmd)" /></el-icon>
         <span class="rec-cmd-label">{{ cmd.name }}</span>
-        <span v-if="!cmd.recordingName" class="rec-cmd-hint">{{ t('recordingCommand.emptyBinding') }}</span>
+        <span v-if="isArchived(cmd)" class="rec-cmd-hint">{{ t('recordingCommand.archivedHint') }}</span>
+        <span v-else-if="!cmd.recordingName" class="rec-cmd-hint">{{ t('recordingCommand.emptyBinding') }}</span>
       </li>
     </ul>
   </Transition>
@@ -197,28 +201,19 @@ function openAt(clientX: number, clientY: number, target: Element): void {
 /** 命令执行：启动 + 有界轮询取终态（WS 断线时仍有反馈），与工作台共用 useCommandRun */
 const { runAndWatch, invalidate: invalidateRun } = useCommandRun()
 
+/** 绑定的录制已归档 ⇒ 禁点（b406：菜单内直接可见，点了才 400 是伪装可执行） */
+function isArchived(cmd: RecordingCommand): boolean {
+  return cmd.recordingStatus === 'archived'
+}
+
 async function onRun(cmd: RecordingCommand): Promise<void> {
+  if (isArchived(cmd)) return
   closeMenu()
-  // 即时提示"已启动"；终态结论由轮询兜底（WS 浮层正常时两者不冲突）；
-  // duplicate = 同一命令已在执行中（跨组件在途互斥），提示"执行中"而非"启动失败"
-  const outcome = await runAndWatch(cmd, (started) =>
+  // b406：终态通知收敛到 useCommandRun 单源（含失败/超时的"查看回放明细"跳转），
+  // 本组件只保留启动即时提示
+  await runAndWatch(cmd, (started) =>
     ElMessage.success(t('recordingCommand.started', { name: cmd.name, total: started.total }))
   )
-  if (!outcome.started) {
-    if (outcome.duplicate) ElMessage.info(t('recordingCommand.running'))
-    else ElMessage.error(t('recordingCommand.startFailed'))
-    return
-  }
-  const key =
-    outcome.outcome === 'success'
-      ? 'doneSuccess'
-      : outcome.outcome === 'failed'
-        ? 'doneFailed'
-        : outcome.outcome === 'timeout'
-          ? 'doneTimeout'
-          : 'doneError'
-  if (outcome.outcome === 'success') ElMessage.success(t('recordingCommand.' + key, { name: cmd.name }))
-  else ElMessage.warning(t('recordingCommand.' + key, { name: cmd.name }))
 }
 
 function closeMenu(): void {
@@ -367,6 +362,16 @@ onBeforeUnmount(() => {
     &:not(.rec-cmd-title):not(.rec-cmd-empty):focus-visible {
       background: var(--el-fill-color-light, #f5f7fa);
       outline: none;
+    }
+
+    /* b406：绑定录制的 archived 禁点态（aria-disabled 可聚焦，title 说明原因） */
+    &.rec-cmd-disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+
+      .rec-cmd-icon {
+        color: var(--el-text-color-placeholder, #c0c4cc);
+      }
     }
   }
 

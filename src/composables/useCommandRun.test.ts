@@ -7,14 +7,25 @@ vi.mock('@/api/tool/recordingCommand', () => ({
   executeRecordingCommand: vi.fn(),
   parseCommandOptions: vi.fn()
 }))
+// b406：notifyOutcome 收敛进 composable 后，终态提示经 EP 弹层组件——测试直调
+// useCommandRun()（无组件上下文），ElNotification/useRouter 必须桩掉。
+vi.mock('element-plus', () => ({
+  ElMessage: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
+  ElNotification: vi.fn()
+}))
+vi.mock('vue-router', () => ({ useRouter: () => undefined }))
 
 import { getRun } from '@/api/tool/recording'
 import { executeRecordingCommand } from '@/api/tool/recordingCommand'
 import type { RecordingCommand } from '@/api/tool/recordingCommand'
+import { ElMessage, ElNotification } from 'element-plus'
 import { useCommandRun } from './useCommandRun'
 
 const mockGetRun = vi.mocked(getRun)
 const mockExecute = vi.mocked(executeRecordingCommand)
+const mockNotify = vi.mocked(ElNotification)
+const mockMsgSuccess = vi.mocked(ElMessage.success)
+const mockMsgWarning = vi.mocked(ElMessage.warning)
 
 const cmd: RecordingCommand = {
   commandId: 1,
@@ -44,11 +55,56 @@ describe('composables/useCommandRun', () => {
     // 队列顶成 success 开头，终态误判）——这里按实现级重置杜绝跨用例污染。
     mockGetRun.mockReset()
     mockExecute.mockReset()
+    mockNotify.mockReset()
+    mockMsgSuccess.mockReset()
+    mockMsgWarning.mockReset()
     vi.useFakeTimers()
   })
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('b406：绑定录制 archived 时直接拦截——不发 execute、返回 archived 标记并告警', async () => {
+    const archivedCmd: RecordingCommand = { ...cmd, recordingStatus: 'archived' }
+    const { runAndWatch } = useCommandRun()
+    const onStarted = vi.fn()
+    const result = await runAndWatch(archivedCmd, onStarted)
+    expect(result).toEqual({ started: false, archived: true })
+    expect(onStarted).not.toHaveBeenCalled()
+    expect(mockExecute).not.toHaveBeenCalled()
+    expect(mockMsgWarning).toHaveBeenCalledTimes(1)
+    // i18n 全局实例在测试环境同步加载 zh-CN ⇒ 断言落在真实文案（含命令名）上
+    expect(String(mockMsgWarning.mock.calls[0]?.[0])).toContain('已归档')
+    expect(String(mockMsgWarning.mock.calls[0]?.[0])).toContain(cmd.name)
+  })
+
+  it('b406：终态通知单源——success 走轻量 toast，failed 走可跳详情的通知', async () => {
+    mockExecute.mockResolvedValueOnce({ data: { runId: 5, taskId: 7, total: 3 } } as never)
+    mockGetRun.mockResolvedValueOnce({ data: { status: 'failed', succeeded: 1, failed: 2 } } as never)
+    const { runAndWatch } = useCommandRun()
+    const p = runAndWatch(cmd)
+    await vi.runAllTimersAsync()
+    expect(await p).toEqual({ started: true, outcome: 'failed' })
+    expect(mockNotify).toHaveBeenCalledTimes(1)
+    const n = mockNotify.mock.calls[0]?.[0] as { title: string; message: string; onClick: () => void }
+    expect(n.title).toContain('执行完毕')
+    expect(n.title).toContain(cmd.name)
+    expect(n.message).toContain('回放明细')
+    // 点击通知卡跳录制详情（?recordingId= 预填）；测试环境 router 为 undefined（防御式不炸）
+    expect(() => n.onClick()).not.toThrow()
+    expect(mockMsgSuccess).not.toHaveBeenCalled()
+  })
+
+  it('b406：success 终态不走通知（保持轻量 toast，不打扰）', async () => {
+    mockExecute.mockResolvedValueOnce({ data: { runId: 5, taskId: 7, total: 3 } } as never)
+    mockGetRun.mockResolvedValueOnce({ data: { status: 'success', succeeded: 3, failed: 0 } } as never)
+    const { runAndWatch } = useCommandRun()
+    const p = runAndWatch(cmd)
+    await vi.runAllTimersAsync()
+    expect(await p).toEqual({ started: true, outcome: 'success' })
+    expect(mockNotify).not.toHaveBeenCalled()
+    expect(mockMsgSuccess).toHaveBeenCalledTimes(1)
   })
 
   it('启动失败返回 started=false，不轮询', async () => {

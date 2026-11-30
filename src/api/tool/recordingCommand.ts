@@ -29,6 +29,8 @@ export interface RecordingCommand {
   recordingId: number
   /** 录制名称（列表展示；录制被删后可能为空） */
   recordingName?: string | null
+  /** 录制状态（b406：ready/draft/archived——archived 时菜单/工作台禁点） */
+  recordingStatus?: string | null
   placement: CommandPlacement
   /** `*` 或逗号分隔的路由前缀 */
   scope: string

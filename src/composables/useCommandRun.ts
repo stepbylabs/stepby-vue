@@ -8,8 +8,16 @@
  * 本 composable 把「执行 + 有界轮询取终态」收敛为单一实现，供右键菜单与工作台共用，
  * 避免两个消费方各写一份轮询（同类横向检索：同一渲染分支不能有副本）。
  * WS 正常时轮询只是补充结论提示，与浮层不冲突；WS 断线时它是唯一的反馈通道。
+ *
+ * b406：① 绑定的录制 archived 时直接拦截（后端 replay::start 也会 400，前端
+ * 先拦让用户不进轮询就知道原因）；② 终态通知收敛为本模块单源 `notifyOutcome`——
+ * 菜单与工作台此前各写一份同款映射（副本漂移温床），且失败终态带"查看回放明细"
+ * 的通知跳转（录制页 `?recordingId=` 预填，逐步明细/失败原因一步可达）。
  */
 import { reactive } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElNotification } from 'element-plus'
+import i18n from '@/i18n'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { getRun } from '@/api/tool/recording'
 import type { RecordingCommand } from '@/api/tool/recordingCommand'
@@ -45,15 +53,53 @@ export interface CommandRunResult {
   started: boolean
   /** true = 同一命令已有在途执行，本次点击被忽略（调用方按 i18n 提示"执行中"） */
   duplicate?: boolean
+  /** true = 绑定的录制已归档，本次点击被拦截（b406：前端先拦，后端另有 400 兜底） */
+  archived?: boolean
   outcome?: RunOutcome
 }
 
+/**
+ * 终态通知的单源实现（b406）：菜单与工作台的终态映射此前是两份逐行同款的副本；
+ * 失败/超时/进度不可查三态改用 ElNotification（整卡可点跳录制页 `?recordingId=`
+ * 预填详情——runId 所在详情抽屉逐步状态/失败原因一步可达）。成功保持轻量 toast。
+ * message 一律纯文本（name 是用户输入，不得经 dangerouslyUseHTMLString 拼 HTML）。
+ */
 export function useCommandRun() {
   const store = useRecordingCommandStore()
+  // b406：i18n 走全局实例（useI18n 在非组件上下文抛错——本 composable 的测试
+  // 以 pinia 直调，无 setup 环境；先例 useGlobalHotkeys 同法）。router 是注入式
+  // （非组件上下文 undefined）⇒ notify 的跳转用防御式调用：测试环境无路由，
+  // onClick 不触发；组件环境（菜单/工作台）正常跳转。
+  const t = i18n.global.t
+  const router = useRouter()
   const guard = createLatestGuard()
 
+  function notifyOutcome(cmd: RecordingCommand, outcome: RunOutcome): void {
+    const key =
+      outcome === 'success'
+        ? 'doneSuccess'
+        : outcome === 'failed'
+          ? 'doneFailed'
+          : outcome === 'timeout'
+            ? 'doneTimeout'
+            : 'doneError'
+    if (outcome === 'success') {
+      ElMessage.success(t('recordingCommand.' + key, { name: cmd.name }))
+      return
+    }
+    ElNotification({
+      title: t('recordingCommand.' + key, { name: cmd.name }),
+      message: t('recordingCommand.viewDetailHint'),
+      type: 'warning',
+      // 整卡可点跳详情（录制页支持 ?recordingId= 预填并打开该录制的详情抽屉）
+      onClick: () => {
+        router?.push(`/tool/recording?recordingId=${cmd.recordingId}`)
+      }
+    })
+  }
+
   /**
-   * 执行一条命令并轮询到终态。
+   * 执行一条命令并轮询到终态（终态通知由本函数统一发出，调用方无需再弹）。
    * @param cmd 命令（含 recordingId，轮询 getRun 需要两级归属）
    * @param onStarted 可选：启动成功即时回调（用于"已启动 N 步"即时提示，不等轮询）
    * @param onProgress 可选：每次轮询拿到状态时回调（调用方可据此更新自己的状态展示）
@@ -63,14 +109,26 @@ export function useCommandRun() {
     onStarted?: (started: { runId: number; taskId: number; total: number }) => void,
     onProgress?: (status: string, detail: { succeeded: number; failed: number }) => void
   ): Promise<CommandRunResult> {
+    // b406：archived 前端先拦（后端 replay::start 400 兜底）——菜单/工作台的禁点
+    // 是 UI 层防误点，这里是编排层兜底（历史缓存的 store 数据可能滞后于录制状态）。
+    if (cmd.recordingStatus === 'archived') {
+      ElMessage.warning(t('recordingCommand.archivedBlocked', { name: cmd.name }))
+      return { started: false, archived: true }
+    }
     // 在途互斥：同一命令在上一次执行（含轮询）结束前不接受重复发起。
     // duplicate 与 started=false 分开：调用方需区分"启动失败"与"已在执行中"。
+    // b406：duplicate / 启动失败的提示同样收敛进本函数（消费方零提示逻辑）。
     if (runningCommandIds.has(cmd.commandId)) {
+      ElMessage.info(t('recordingCommand.running'))
       return { started: false, duplicate: true }
     }
     runningCommandIds.add(cmd.commandId)
     try {
-      return await runAndWatchInner(cmd, onStarted, onProgress)
+      const result = await runAndWatchInner(cmd, onStarted, onProgress)
+      if (result.started && result.outcome) {
+        notifyOutcome(cmd, result.outcome)
+      }
+      return result
     } finally {
       runningCommandIds.delete(cmd.commandId)
     }
@@ -84,7 +142,10 @@ export function useCommandRun() {
     const ticket = guard.begin()
     const started = await store.execute(cmd.commandId)
     if (!guard.isCurrent(ticket)) return { started: false }
-    if (!started) return { started: false }
+    if (!started) {
+      ElMessage.error(t('recordingCommand.startFailed'))
+      return { started: false }
+    }
     onStarted?.(started)
 
     // 有界轮询取终态：status 非 running 即收敛。单次失败容忍（连续 3 次才放弃），

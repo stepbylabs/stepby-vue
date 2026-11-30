@@ -312,14 +312,18 @@
                 :key="cmd.commandId"
                 class="task-item flex flex-col items-center gap-1.5 py-3 px-2 rounded-md text-center transition-all duration-200"
                 :class="
-                  isRunning(cmd.commandId)
-                    ? 'opacity-60 cursor-not-allowed'
-                    : 'cursor-pointer hover:-translate-y-1 hover:shadow-md'
+                  isArchived(cmd)
+                    ? 'opacity-55 cursor-not-allowed'
+                    : isRunning(cmd.commandId)
+                      ? 'opacity-60 cursor-not-allowed'
+                      : 'cursor-pointer hover:-translate-y-1 hover:shadow-md'
                 "
                 role="button"
                 tabindex="0"
                 :aria-label="cmd.name"
+                :aria-disabled="isArchived(cmd) || undefined"
                 :aria-busy="isRunning(cmd.commandId) || undefined"
+                :title="isArchived(cmd) ? t('recordingCommand.archivedHint') : undefined"
                 @click="runCommand(cmd)"
                 @keydown.enter.prevent="runCommand(cmd)"
                 @keydown.space.prevent="runCommand(cmd)"
@@ -331,6 +335,9 @@
                   class="task-label text-xs text-text-regular overflow-hidden text-ellipsis whitespace-nowrap max-w-full"
                 >
                   {{ cmd.name }}
+                </span>
+                <span v-if="isArchived(cmd)" class="archived-hint text-[11px] leading-none">
+                  {{ t('recordingCommand.archivedHint') }}
                 </span>
               </div>
             </div>
@@ -431,26 +438,18 @@ function commandIcon(cmd: RecordingCommand): Component {
 
 /** 执行快捷任务：与右键菜单共用 useCommandRun（即时提示 + 轮询终态兜底 + 在途互斥） */
 const { runAndWatch, invalidate: invalidateRun, isRunning } = useCommandRun()
+/** 绑定的录制已归档 ⇒ 禁点（b406：卡片直接可见，点了才 400 是伪装可执行） */
+function isArchived(cmd: RecordingCommand): boolean {
+  return cmd.recordingStatus === 'archived'
+}
+
 async function runCommand(cmd: RecordingCommand): Promise<void> {
-  const outcome = await runAndWatch(cmd, (started) =>
+  if (isArchived(cmd)) return
+  // b406：终态/在途/失败提示全部收敛到 useCommandRun 单源（含失败/超时的
+  // "查看回放明细"跳转通知），本页只保留"已启动 N 步"即时提示
+  await runAndWatch(cmd, (started) =>
     ElMessage.success(t('recordingCommand.started', { name: cmd.name, total: started.total }))
   )
-  if (!outcome.started) {
-    // duplicate = 同一命令已在执行中（跨组件互斥），与启动失败分开提示
-    if (outcome.duplicate) ElMessage.info(t('recordingCommand.running'))
-    else ElMessage.error(t('recordingCommand.startFailed'))
-    return
-  }
-  const key =
-    outcome.outcome === 'success'
-      ? 'doneSuccess'
-      : outcome.outcome === 'failed'
-        ? 'doneFailed'
-        : outcome.outcome === 'timeout'
-          ? 'doneTimeout'
-          : 'doneError'
-  if (outcome.outcome === 'success') ElMessage.success(t('recordingCommand.' + key, { name: cmd.name }))
-  else ElMessage.warning(t('recordingCommand.' + key, { name: cmd.name }))
 }
 
 /** 翻译最近访问/收藏夹标题（优先 i18nKey，回退 title 原文，响应语言切换） */
@@ -765,6 +764,11 @@ onUnmounted(() => {
 
     .task-label {
       max-width: 100%;
+    }
+
+    /* b406：绑定录制的 archived 禁点态的提示行 */
+    .archived-hint {
+      color: var(--el-color-danger);
     }
   }
 }
