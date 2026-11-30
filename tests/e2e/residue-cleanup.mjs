@@ -63,6 +63,28 @@ export const RESIDUE_STEPS = [
   // 改本条不需要、也不应该改它。
   ['pat', "DELETE FROM sys_pat WHERE name LIKE 'e2e%'"],
   ['config', "DELETE FROM sys_config WHERE config_key LIKE 'e2e%'"],
+  // b409：**轮次探针族**（`b<N>.probe*` / `b<N>-probe*` / `b<N>_smoke*` / `b<N>_dup*` / `b<N>_re*`）。
+  //
+  // 立案：每轮收尾会启动真实二进制做运行时冒烟（登录、列表、越权、边界、导出），造出来的行
+  // 命名是"轮次前缀 + 用途"（`b408.probe` / `b408-probe` / `b408_smoke_<ts>_deleted_<pk>` /
+  // `b408-smoke`）。它们与 e2e 套件的 `e2e%` 族**同性质**（都是测试垃圾），却没有任何清理谓词
+  // 覆盖 ⇒ `test-data-audit` 判成 4 个命名族清理盲区、库内逐轮累积。判据本身是对的
+  // （"有测试信号、无清理谓词"就是盲区），缺的是探针族的谓词。
+  //
+  // 形状取舍：用 `GLOB` + 三位数字段，而不是 `LIKE 'b%'`——后者会命中任何 b 开头的真实数据
+  // （`backup-*` 之类）。三位数字段按现有轮次编号（b400+）写足；轮次到四位数时
+  // `testdata` 会重新把新族报成盲区（正是这把审计存在的意义），届时再加一段即可。
+  // 顺序：`dict_data_probe` 必须排在 `dict_type_probe` 之前（先子表后本体，与 e2e 那两条同序）。
+  [
+    'dict_data_probe',
+    "DELETE FROM sys_dict_data WHERE dict_type IN (SELECT dict_type FROM sys_dict_type WHERE dict_type GLOB 'b[0-9][0-9][0-9]_*')"
+  ],
+  ['dict_type_probe', "DELETE FROM sys_dict_type WHERE dict_type GLOB 'b[0-9][0-9][0-9]_*'"],
+  ['pat_probe', "DELETE FROM sys_pat WHERE name GLOB 'b[0-9][0-9][0-9]-smoke*'"],
+  [
+    'config_probe',
+    "DELETE FROM sys_config WHERE config_key GLOB 'b[0-9][0-9][0-9].probe*' OR config_name GLOB 'b[0-9][0-9][0-9]-probe*'"
+  ],
   // 批七十九 M87：「批量已读落库证明」会给当前账号写 sys_notice_read 行。
   // 公告本体用例自己经 API 删（软删/物理删两态都可能留行），但**已读记录没有对外的删除接口**
   // （属用户态）⇒ 不清就成了指向已删公告的孤儿行，且每轮 +1。按标题前缀连带收口。

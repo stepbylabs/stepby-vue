@@ -87,6 +87,7 @@ vi.mock('vue-i18n', async (orig) => {
 })
 
 import AlertPage from './index.vue'
+import { REMOTE_SEARCH_DEBOUNCE_MS } from '@/composables/useRemoteOptions'
 
 const ElSelectStub = defineComponent({
   name: 'ElSelectStub',
@@ -152,7 +153,12 @@ function defer<T>() {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  // b409：`clearAllMocks` 只清**调用记录**，不清 `mockXxxOnce` 的待消费队列——
+  // 上一例超时（或提前返回）留下的 once 实现会被下一例当成自己的第一响应。
+  // 实测代价：本文件第 5 例曾因第 4 例残留的 `fast.promise` 拿到"成功响应"，
+  // 于是"失败必须可见"被判成 false（假红，且指向的失败位置完全无关）。
+  // reset 把队列一并清空，再补默认实现。
+  vi.resetAllMocks()
   hoisted.listChannel.mockResolvedValue({ rows: [{ channelId: 1, channelName: '邮件渠道' }] })
   hoisted.listTemplate.mockResolvedValue({ rows: [{ templateId: 2, templateName: '告警模板' }] })
 })
@@ -211,13 +217,27 @@ describe('告警表单参考数据下拉（b133-D）', () => {
     hoisted.listChannel.mockReturnValueOnce(slow.promise).mockReturnValueOnce(fast.promise)
 
     const search = remoteMethodOf(w, 'alert.form.notifyChannelId')
-    const first = search('旧')
-    const second = search('新')
+    // b409：`remote-method` 自 b393 起绑**防抖版**（窗口内连续输入合并成一次请求）。
+    // 要构造"两个请求同时在飞"，必须让两个防抖窗口各自到点——用假定时器推进，
+    // 而不是真等 600ms（旧写法直接连调两次，两个窗口被合并 ⇒ 只发一次请求、
+    // `slow.promise` 永不被 resolve ⇒ 整例 30s 超时，且顺带把下一例的 once 队列带脏）。
+    vi.useFakeTimers()
+    try {
+      const first = search('旧')
+      await vi.advanceTimersByTimeAsync(REMOTE_SEARCH_DEBOUNCE_MS) // 首个窗口到点：旧搜索在飞
+      const second = search('新')
+      await vi.advanceTimersByTimeAsync(REMOTE_SEARCH_DEBOUNCE_MS) // 第二个窗口到点：新搜索在飞
 
-    fast.resolve({ rows: [{ channelId: 2, channelName: '新渠道' }] })
-    await second
-    slow.resolve({ rows: [{ channelId: 1, channelName: '旧渠道' }] })
-    await first
+      // 后发先回：新的先完成并写入候选，旧的随后到达但票据已失效
+      fast.resolve({ rows: [{ channelId: 2, channelName: '新渠道' }] })
+      await vi.advanceTimersByTimeAsync(0)
+      slow.resolve({ rows: [{ channelId: 1, channelName: '旧渠道' }] })
+      await vi.advanceTimersByTimeAsync(0)
+      await first
+      await second
+    } finally {
+      vi.useRealTimers()
+    }
     await flushPromises()
 
     expect(w.text()).toContain('新渠道')

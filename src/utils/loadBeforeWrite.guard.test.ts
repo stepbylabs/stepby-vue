@@ -593,8 +593,11 @@ describe('读失败不得被当成空数据写回去（b133）', () => {
   it('R3 告警表单参考数据：远程搜索接线、截断可见、既有失败态保留', () => {
     const p = find(FILES, 'views/monitor/alert/index.vue')
     expect(p.code).toMatch(/<el-select[\s\S]{0,400}?filterable[\s\S]{0,400}?remote/)
-    expect(p.code).toMatch(/:remote-method="searchChannels"/)
-    expect(p.code).toMatch(/:remote-method="searchTemplates"/)
+    // b409：绑定名随 b393 的防抖收口变为 `*Debounced`。判据原意是"两个下拉都真的接上了
+    // 远程搜索"，绑非防抖版会让每敲一个字符发一次 DB 查询（SQLite 单写者上串行排队）——
+    // 所以这里钉**防抖版**，并由 `remoteMethodDebounce.guard.test.ts` 全仓兜住"绑回非防抖"。
+    expect(p.code).toMatch(/:remote-method="searchChannelsDebounced"/)
+    expect(p.code).toMatch(/:remote-method="searchTemplatesDebounced"/)
     // b134 把两处手写搜索收进共用组合子：竞态保护（createLatestGuard 票据）随之下沉到单一实现，
     // 这里同时钉住"页面用共用件"与"共用件里有票据"——只钉页面会把重构后的合法形态判红
     expect(p.code).toMatch(/useRemoteOptions<SysMsgChannel>/)

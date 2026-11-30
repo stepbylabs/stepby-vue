@@ -106,7 +106,9 @@ const SITE_WIRING: Record<string, Needle[]> = {
   ],
   'src/views/system/report/sub/index.vue': [
     'useRemoteOptions<SysReport>',
-    ':remote-method="searchReports"',
+    // b409：绑定名随 b393 的防抖收口变为 `*Debounced`（判据原意是"下拉真的接了远程搜索"，
+    // 绑回非防抖版由 `remoteMethodDebounce.guard.test.ts` 全仓兜住）
+    ':remote-method="searchReportsDebounced"',
     'data-test="report-options-error"',
     'data-test="report-options-truncated"'
   ],

@@ -105,6 +105,27 @@ export function useRemoteOptions<T>(
   }
   onScopeDispose(cancelPendingDebounce)
 
+  /**
+   * 防抖窗口到点后的收尾：先跑一次真搜索，再放行窗口内所有被合并的调用者。
+   *
+   * b409：原写法是 `void search(...).then(...)`——一条**无人认领的 Promise 链**
+   * （b72 静态守卫点名 `useRemoteOptions.ts:117`）。`search` 自己虽然吞掉了全部错误，
+   * 但"当前不抛"不是结构保证：将来在 resolver 里加一行就可能抛成未处理拒绝，而这里
+   * 没有任何 catch 会看见它。改成 async helper + try/finally：
+   * - 成功、失败、被守卫短路三种结局都会走到 finally ⇒ 等待者**恒被 resolve**，
+   *   不会永久 pending（这是 `searchDebounced` 的对外契约）；
+   * - 失败态仍由 `search` 置 `loadError` 驱动 UI，这里不重复处理，只兜住"未处理拒绝"。
+   */
+  async function settleAfterDebounce(waiting: Array<() => void>): Promise<void> {
+    try {
+      await search(keyword.value)
+    } catch {
+      // `search` 已把失败转成 loadError（对外可见，模板据此显示失败态与重试）
+    } finally {
+      for (const resolve of waiting) resolve()
+    }
+  }
+
   function searchDebounced(next?: string): Promise<void> {
     if (next !== undefined) keyword.value = next.trim()
     cancelPendingDebounce()
@@ -114,9 +135,7 @@ export function useRemoteOptions<T>(
         debounceTimer = null
         const waiting = debouncePendingResolvers
         debouncePendingResolvers = []
-        void search(keyword.value).then(() => {
-          for (const resolve of waiting) resolve()
-        })
+        void settleAfterDebounce(waiting)
       }, REMOTE_SEARCH_DEBOUNCE_MS)
     })
   }
