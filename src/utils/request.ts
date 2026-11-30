@@ -411,6 +411,19 @@ service.interceptors.response.use(
       if (truncated) {
         ;(res.data as Blob & { _truncated?: boolean })._truncated = true
       }
+      // b422：服务端下载名侧道传递。后端 `apply_download_headers` 写的
+      // `download-filename` 是 percent-encoded 的**本地化**文件名（如「操作日志.xlsx」），
+      // 而导出页此前自己拼 `operlog_<时间戳>.xlsx`——服务端精心构造的名字从未到达用户
+      // （与 b365 后端单点接线同族的"写了没接线"，只是断在前端这一侧）。
+      // 解码失败（非法 %XX）时不覆盖，让调用方的兜底名继续生效。
+      const serverName = res.headers['download-filename']
+      if (typeof serverName === 'string' && serverName) {
+        try {
+          ;(res.data as Blob & { _filename?: string })._filename = decodeURIComponent(serverName)
+        } catch {
+          // 非法编码 ⇒ 保留调用方名字（不因为一个坏头把下载变成失败）
+        }
+      }
       return res.data
     }
     // b143：HTML 200 不得冒充成功。
@@ -705,8 +718,20 @@ export function download(
   // 改成 `object` 仍然拒绝字符串/数字这类非对象载荷，约束没有放松。
   params: object,
   filename: string,
-  config?: AxiosRequestConfig
+  config?: AxiosRequestConfig & {
+    /**
+     * 优先使用服务端 `download-filename` 头里的名字（b422）。
+     *
+     * 只有"调用方并没有指定名字、只是临时拼了个兜底名"时才该打开：导出页用
+     * `operlog_<时间戳>.xlsx` 兜底，而服务端给的是本地化名（「操作日志.xlsx」）——
+     * 打开后前端把服务端名当保存名，工作簿名与文件名才对得上。
+     * 页面**显式**覆写文件名时不得打开（`handleExport('x.xlsx')` 的契约必须保住）。
+     */
+    preferServerName?: boolean
+  }
 ): Promise<boolean> {
+  // 自定义键不转发给 axios（它会把未知键当配置项留着，虽无副作用但会让日志噪声变大）
+  const { preferServerName = false, ...axiosConfig } = config ?? {}
   // 使用局部 loading 实例，避免并发下载时模块级变量互相覆盖导致 loading 卡死
   const loadingInstance = ElLoading.service({ text: t('common.downloading'), background: 'rgba(0, 0, 0, 0.7)' })
   // responseType:'blob' 时，响应拦截器返回 res.data（Blob），故断言为 Promise<Blob>
@@ -722,7 +747,7 @@ export function download(
       // b99：导出 / 模板下载同属"生成需要时间 + 传输需要时间"，全局 30s 会在
       // 大导出上 abort（服务端 export 闸只有并发上限、没有 30s 上限）。
       timeout: FILE_DOWNLOAD_TIMEOUT,
-      ...config
+      ...axiosConfig
     }) as Promise<Blob>
   )
     .then(async (data: Blob): Promise<boolean> => {
@@ -732,9 +757,12 @@ export function download(
       const isBlob = blobValidate(data)
       if (isBlob) {
         const blob = new Blob([data])
+        // b422：服务端名优先（仅当调用方明确允许）——见 `preferServerName` 的注释
+        const serverName = (data as Blob & { _filename?: string })._filename
+        const saveAsName = preferServerName && serverName ? serverName : filename
         // 保存失败必须可见（空载荷/通道抛错）；成功分支**不弹**"下载成功"——
         // 浏览器是否落盘页面无法观测，那会是一次假成功（见 utils/saveBlob 模块文档）
-        saved = saveBlob(blob, filename)
+        saved = saveBlob(blob, saveAsName)
         if (!saved) {
           errorHub.report('error', 'download', t('common.downloadError'))
         } else if ((data as Blob & { _truncated?: boolean })._truncated) {

@@ -791,8 +791,8 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     // 而 el-button 的 click 载荷在类型上是宽松的，vue-tsc 拦不住。b73 实证：7 个页面
     // （post/role/config/dict/job/alert/webHook）因此把导出文件存成 `[object PointerEvent].txt`。
     // 只接受非空字符串覆写，其余一律走自动命名。
-    const name =
-      typeof filename === 'string' && filename ? filename : `${exportNamePrefix(exportUrl)}_${Date.now()}.xlsx`
+    const explicitName = typeof filename === 'string' && filename !== ''
+    const name = explicitName ? (filename as string) : `${exportNamePrefix(exportUrl)}_${Date.now()}.xlsx`
     // 数据量较大时后端流式生成可能耗时数秒，先给"导出中"提示避免用户以为点了没反应
     const startedAt = Date.now()
     const notifyStart = setTimeout(() => {
@@ -801,7 +801,9 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     // b372：`exportParams` 缺省回落到当前查询对象；页面若把日期区间放在独立 ref 里，
     // 必须由它合并进来（见选项注释的立案）。参数在入口处已展开成新对象，避免下载
     // 改为异步后用户继续改筛选、请求体跟着变。
-    download(exportUrl, params, name)
+    // b422：页面**没有**指定名字时，优先用服务端 `download-filename`（本地化，如
+    // 「操作日志.xlsx」）；页面显式覆写时以页面为准（`handleExport('x.xlsx')` 契约不变）。
+    download(exportUrl, params, name, { preferServerName: !explicitName })
       .then((ok: boolean) => {
         // 仅在耗时较长（>800ms）时补成功反馈，短耗时直接下载即可，避免提示噪音。
         // `ok` 这一维不可省：`download()` 在四类失败上都会 resolve（旧签名 void ⇒ 这里

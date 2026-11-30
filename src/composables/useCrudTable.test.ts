@@ -915,7 +915,10 @@ describe('composables/useCrudTable', () => {
       download.mockResolvedValueOnce({})
       ctx.handleExport('myfile.xlsx')
       expect(ctx.exportLoading.value).toBe(true)
-      expect(download).toHaveBeenCalledWith('/system/post/export', { pageNum: 2, name: 'a' }, 'myfile.xlsx')
+      // b422：页面显式给名字 ⇒ 不打开 preferServerName（服务端名不得夺权）
+      expect(download).toHaveBeenCalledWith('/system/post/export', { pageNum: 2, name: 'a' }, 'myfile.xlsx', {
+        preferServerName: false
+      })
       await flush()
       expect(ctx.exportLoading.value).toBe(false)
     })
@@ -924,10 +927,12 @@ describe('composables/useCrudTable', () => {
       const { ctx } = makeCtx()
       download.mockResolvedValueOnce({})
       ctx.handleExport()
+      // b422：没给名字（只是兜底名）⇒ 允许服务端本地化文件名接管
       expect(download).toHaveBeenCalledWith(
         '/system/post/export',
         { pageNum: 2, name: 'a' },
-        expect.stringMatching(/^post_\d+\.xlsx$/)
+        expect.stringMatching(/^post_\d+\.xlsx$/),
+        { preferServerName: true }
       )
     })
 
@@ -981,7 +986,8 @@ describe('composables/useCrudTable', () => {
       expect(download).toHaveBeenCalledWith(
         '/system/post/export',
         { pageNum: 2, name: 'a', params: { beginTime: '2026-11-01', endTime: '2026-11-02' } },
-        'with-date.xlsx'
+        'with-date.xlsx',
+        { preferServerName: false }
       )
     })
 

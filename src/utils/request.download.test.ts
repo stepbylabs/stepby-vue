@@ -193,6 +193,48 @@ describe('request.download 失败结局', () => {
     warning.mockRestore()
   })
 
+  // b422：导出文件名与工作表名同源。后端把 16 条 xlsx 导出的文件名改成
+  // `crate::tr!("excel.sheet.*")`（中英双语）后，SPA 若继续用自己拼的
+  // `operlog_<时间戳>.xlsx`，本地化名就永远到不了用户——与 b365 后端单点接线同族，
+  // 只是断在前端这一侧。上/下两条用例分别钉住"该让服务端名生效"和"不该让它夺权"。
+  it('b422：preferServerName 时保存名取服务端本地化文件名（工作簿名 = 文件名）', async () => {
+    restore = stubAdapter(
+      async (config) =>
+        ({
+          status: 200,
+          statusText: 'OK',
+          headers: { 'download-filename': encodeURIComponent('操作日志.xlsx') },
+          config,
+          request: { responseType: 'blob' },
+          data: blobOf('PK\x03\x04 fake xlsx bytes', 'application/vnd.ms-excel')
+        }) as unknown as AxiosResponse
+    )
+
+    await expect(
+      download('/monitor/operlog/export/server-name', {}, 'operlog_1699999999999.xlsx', {
+        preferServerName: true
+      })
+    ).resolves.toBe(true)
+    expect(saveAsMock.mock.calls[0][1]).toBe('操作日志.xlsx')
+  })
+
+  it('b422：页面显式覆写文件名时不打开 preferServerName ⇒ 仍用页面给的名字', async () => {
+    restore = stubAdapter(
+      async (config) =>
+        ({
+          status: 200,
+          statusText: 'OK',
+          headers: { 'download-filename': encodeURIComponent('操作日志.xlsx') },
+          config,
+          request: { responseType: 'blob' },
+          data: blobOf('PK\x03\x04 fake xlsx bytes', 'application/vnd.ms-excel')
+        }) as unknown as AxiosResponse
+    )
+
+    await expect(download('/system/user/export/explicit-name', {}, 'my.xlsx')).resolves.toBe(true)
+    expect(saveAsMock.mock.calls[0][1]).toBe('my.xlsx')
+  })
+
   // ⚠ 每条用例的 url 必须互不相同：`request.ts` 的防重复提交闸比较的是
   // **上一条请求的 url + data**（`sessionObj`，interval 内同 url 同 data 直接 reject），
   // 而这些用例的 `params` 都是 `{}`——复用同一个 url 会让后一条被闸拦掉，
