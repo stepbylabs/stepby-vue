@@ -208,13 +208,36 @@ describe('utils/websocket（WebSocketService）', () => {
     expect(onNotice).not.toHaveBeenCalled()
   })
 
-  it('非手动关闭 → 指数退避重连（1s 后新建连接，计数 +1）', () => {
-    wsService.connect()
-    FakeWebSocket.instances[0].fireOpen()
-    FakeWebSocket.instances[0].fireClose()
-    expect(wsService.getReconnectInfo().count).toBe(1)
-    vi.advanceTimersByTime(1000)
-    expect(FakeWebSocket.instances).toHaveLength(2)
+  it('非手动关闭 → 指数退避重连（基值 1s + 抖动后新建连接，计数 +1）', () => {
+    // b415：重连加了 0~1s 抖动。桩住 Math.random=0.5 ⇒ 抖动恰 500ms，总延迟 1500ms。
+    // 双向断言：advance 1000（只够基值）不得新建（证明抖动真的在生效），
+    // advance 1500（基值+抖动）必须新建（证明退避没有因抖动而丢失）。
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    try {
+      wsService.connect()
+      FakeWebSocket.instances[0].fireOpen()
+      FakeWebSocket.instances[0].fireClose()
+      expect(wsService.getReconnectInfo().count).toBe(1)
+      vi.advanceTimersByTime(1000)
+      expect(FakeWebSocket.instances).toHaveLength(1)
+      vi.advanceTimersByTime(500)
+      expect(FakeWebSocket.instances).toHaveLength(2)
+    } finally {
+      randomSpy.mockRestore()
+    }
+  })
+
+  it('重连抖动在 0~1s 内（random=0 ⇒ 恰为基值 1s）', () => {
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+    try {
+      wsService.connect()
+      FakeWebSocket.instances[0].fireOpen()
+      FakeWebSocket.instances[0].fireClose()
+      vi.advanceTimersByTime(1000)
+      expect(FakeWebSocket.instances).toHaveLength(2)
+    } finally {
+      randomSpy.mockRestore()
+    }
   })
 
   it('重连耗尽 → 派发 reconnectFailed 且不再新建连接', () => {

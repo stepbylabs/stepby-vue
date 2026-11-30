@@ -81,6 +81,10 @@ class WebSocketService {
   private ws: WebSocket | null = null
   private reconnectCount = 0
   private maxReconnectCount = 10
+  /** 重连抖动上限（毫秒）：b415。退避基值对所有客户端同节奏（1s,2s,4s...30s），
+   *  服务重启后全员会在同一拍扎堆重连（thundering herd）。附加 0~上限的随机抖动把
+   *  重连摊开，避免瞬时连接风暴压垮握手闸门。 */
+  private readonly reconnectJitterMs = 1000
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private isManualClose = false
@@ -226,7 +230,7 @@ class WebSocketService {
     }
   }
 
-  /** 指数退避重连：1s, 2s, 4s, 8s, 16s, 30s, 30s... */
+  /** 指数退避重连：1s, 2s, 4s, 8s, 16s, 30s, 30s...（每次附加 0~1s 随机抖动） */
   private scheduleReconnect(): void {
     if (this.reconnectCount >= this.maxReconnectCount) {
       if (import.meta.env.DEV) {
@@ -238,7 +242,9 @@ class WebSocketService {
       this.emitter.emit('reconnectFailed')
       return
     }
-    const delay = Math.min(1000 * Math.pow(2, this.reconnectCount), 30000)
+    const base = Math.min(1000 * Math.pow(2, this.reconnectCount), 30000)
+    const jitter = Math.floor(Math.random() * this.reconnectJitterMs)
+    const delay = base + jitter
     this.reconnectCount++
     if (import.meta.env.DEV) console.warn(`[WS] Reconnecting #${this.reconnectCount} in ${delay}ms...`)
     this.reconnectTimer = setTimeout(() => this.connect(), delay)
