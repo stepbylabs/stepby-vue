@@ -123,13 +123,9 @@ export const constantRoutes = [
     component: () => import('@/views/lock.vue'),
     hidden: true,
     meta: { title: 'route.lockScreen', i18nKey: 'route.lockScreen' }
-  },
-  {
-    // 兼容旧路径 /user（访问 /user 时重定向到首页，避免 404）
-    path: '/user',
-    redirect: '/index',
-    hidden: true
   }
+  // b418：`/user → /index` 的旧路径重定向已删除。项目未上线、没有任何存量链接/书签，
+  // 保留它只是在路由表里撒谎（看起来有条 /user 路由，实际只跳首页）。
 ]
 
 // 需要动态注册的常量路由（Vue Router 5.2.0 中常量路由的嵌套子路由不被 matched 匹配，

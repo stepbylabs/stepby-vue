@@ -542,13 +542,19 @@ async function handleViewRecording(row: SysTask): Promise<void> {
   }
 }
 
-// ==================== running 任务自动刷新 ====================
-// 存在 running 状态任务时以 5s 间隔静默轮询（不闪 loading），任务结束自动停止。
+// ==================== 未结束任务自动刷新 ====================
+// 存在**未结束**任务（pending/running）时以 5s 间隔静默轮询（不闪 loading），任务结束自动停止。
 // b113：改走 useVisiblePolling —— 隐藏即停、回到前台立即补一次（旧实现只是
 // "tick 到了就跳过请求"，所以后台那段时间从没采到过进度，回来还要再等满 5s）。
+// b418：判据从 `status === 'running'` 扩到 pending——任务创建后到首次上报进度之间有一小段
+// `pending`，旧判据在这段窗口里**不轮询**，用户看到的"等待中"会一直停到手动刷新
+// （导出类任务创建即开始，窗口短但真实存在；页面顶部还画着进度条，静止不动像是卡死）。
 const RUNNING_POLL_INTERVAL = 5000
+const OPEN_TASK_STATUSES = ['pending', 'running'] as const
 
-const hasRunningTask = computed(() => taskList.value.some((t: SysTask) => t.status === 'running'))
+const hasRunningTask = computed(() =>
+  taskList.value.some((t: SysTask) => (OPEN_TASK_STATUSES as readonly string[]).includes(t.status))
+)
 
 const runningPoller = useVisiblePolling(
   () => silentRefresh(),

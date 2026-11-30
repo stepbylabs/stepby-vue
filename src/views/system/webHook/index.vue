@@ -589,6 +589,14 @@ const {
   deleteApi: delWebHook,
   idField: 'id',
   exportUrl: '/monitor/webHook/export',
+  // b418：导出必须带上「事件类型」（`searchEventTypes` 是独立 ref，组合子看不见）。
+  // 与 `handleQuery` 里写回 `queryParams.eventTypes` 的是同一份状态、同一串形态；
+  // 缺这一项时：选完事件类型直接点导出 ⇒ 请求体里没有 eventTypes ⇒ 导出全量，
+  // 用户拿到的文件与筛选意图对不上且无任何提示（b372 同族缺陷，只是变量名不同）。
+  exportParams: () => ({
+    ...queryParams.value,
+    eventTypes: searchEventTypes.value.join(',') || undefined
+  }),
   defaultForm: () =>
     ({
       id: undefined,

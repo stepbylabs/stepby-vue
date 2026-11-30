@@ -35,7 +35,7 @@ function buildProxy(target: string): Record<string, ProxyOptions> {
       changeOrigin: true,
       rewrite: (p: string) => p.replace(/^\/stage-api/, '')
     },
-    // WebSocket 代理：实时通知推送（/ws?token=xxx）
+    // WebSocket 代理：实时通知推送（token 走 Sec-WebSocket-Protocol 子协议，b418 起不再支持 ?token=）
     // 前端 wsService 连接 ws://localhost/ws，需代理到后端 8080
     '/ws': {
       target,
