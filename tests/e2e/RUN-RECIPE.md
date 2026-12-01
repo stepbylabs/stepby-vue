@@ -2874,7 +2874,16 @@ node tests/e2e/endpoint-coverage.mjs --operlog --since='2026-10-20 00:25:00' --u
 ```bash
 node tests/e2e/test-data-audit.mjs --selftest   # run-gates.py: testdatasynth（临时库夹具，零外部依赖）
 node tests/e2e/test-data-audit.mjs              # run-gates.py: testdata（读运行库，套件停止后）
+
+# b431：判红后的**唯一处置通道**（复用同一份 RESIDUE_STEPS + probeSweepSteps，不手写 DELETE）
+node tests/e2e/residue-cleanup.mjs --dry-run    # 先看会删哪些行、各多少（数不出来即失败，不读成 0）
+node tests/e2e/residue-cleanup.mjs              # 真清；任何一步失败 ⇒ 退出码 1（不得当作已清理）
 ```
+
+`testdata` 报"需逐条回库定性"时，**不要**手写 `DELETE`：那是第二份谓词（b78 实测过它必然漂移），
+也**不要**放宽判据（审计自己写着禁止）。正确动作是上面两条命令——它们与审计共用同一份谓词文本，
+所以"审计判它该清"与"清理真的清它"恒为同一个答案。清理是物理删除、不可逆，
+先 `--dry-run` 看清行数再由人决定。
 
 **b410：轮次探针族走形状判据，不再逐表手写谓词。** 每轮收尾的运行时冒烟会造 `bNNN…probe…` /
 `bNNN…smoke…` 一类行，此前靠"哪一轮用到哪张表就补一条 DELETE"来覆盖，结果是每轮都在漏

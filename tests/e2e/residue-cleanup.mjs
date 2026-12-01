@@ -19,6 +19,9 @@ async function importSyncDatabase() {
   return mod
 }
 
+/** 命令行入口的"是否被直接运行"判据需要 `pathToFileURL`（见文件末尾）。 */
+import { pathToFileURL } from 'node:url'
+
 /**
  * 清理谓词清单（**模块级导出**，b79）。
  *
@@ -424,6 +427,36 @@ export function probeSweepSteps(db) {
   return steps
 }
 
+/**
+ * 执行全部清理谓词（静态 `RESIDUE_STEPS` + 轮次探针形状族），返回逐条结果与失败项。
+ *
+ * b431：抽成导出函数，让 **e2e 收尾**与**命令行入口**共用同一个执行器。改造前只有 e2e 收尾
+ * 能用这套谓词，而 `test-data-audit` 判红时给出的指令是"逐条回库定性"——没有任何通道，
+ * 于是处置必然变成"手写 DELETE"（谓词漂移的第二事实源）或"放宽判据消化"（审计文本自己
+ * 禁止的那条）。两份执行器同样不行：e2e 收尾对失败是**静默跳过**（不影响测试结果），
+ * CLI 必须**报错退出**——同一个失败两种结论，正是本仓反复立过的形状。
+ */
+export function applyResidueSteps(db, log = () => {}) {
+  let total = 0
+  const nonZero = []
+  const errors = []
+  const run = (name, sql) => {
+    try {
+      const changes = db.prepare(sql).run().changes
+      total += changes
+      if (changes > 0) nonZero.push(`${name}=${changes}`)
+    } catch (e) {
+      errors.push(`${name}: ${String(e).slice(0, 120)}`)
+      log(`  残留清理跳过 ${name}: ${String(e).slice(0, 80)}`)
+    }
+  }
+  for (const [name, sql] of RESIDUE_STEPS) run(name, sql)
+  // b410：轮次探针族的**形状清理**（见 `probeSweepSteps` 模块注释）。放在静态清单之后、
+  // DROP 物理表之前：静态清单可能删掉被探针行引用的父行（如 `users`），顺序反了会撞外键式残留。
+  for (const [name, sql] of probeSweepSteps(db)) run(name, sql)
+  return { total, nonZero, errors }
+}
+
 export async function cleanupE2eResidue({ dbPath, log = () => {}, cleanupRunUploads = null }) {
   if (process.env.E2E_SKIP_CLEANUP === '1') return
   try {
@@ -431,30 +464,9 @@ export async function cleanupE2eResidue({ dbPath, log = () => {}, cleanupRunUplo
     const DatabaseSync = mod.DatabaseSync
     const db = new DatabaseSync(dbPath)
     db.exec('PRAGMA busy_timeout = 5000')
-    let total = 0
     // 逐条计数（b79 N-18）：只打总数时"这一轮到底是谁删的"必须靠事后 forensic 才能回答，
     // 而实测代价就是 §7.18 那条归因链多花了 5 次只读查询才闭合。非零条目逐条打，归因即自证。
-    const nonZero = []
-    for (const [name, sql] of RESIDUE_STEPS) {
-      try {
-        const c = db.prepare(sql).run().changes
-        total += c
-        if (c > 0) nonZero.push(`${name}=${c}`)
-      } catch (e) {
-        log(`  残留清理跳过 ${name}: ${String(e).slice(0, 80)}`)
-      }
-    }
-    // b410：轮次探针族的**形状清理**（见 `probeSweepSteps` 模块注释）。放在静态清单之后、
-    // DROP 物理表之前：静态清单可能删掉被探针行引用的父行（如 `users`），顺序反了会撞外键式残留。
-    for (const [name, sql] of probeSweepSteps(db)) {
-      try {
-        const c = db.prepare(sql).run().changes
-        total += c
-        if (c > 0) nonZero.push(`${name}=${c}`)
-      } catch (e) {
-        log(`  残留清理跳过 ${name}: ${String(e).slice(0, 80)}`)
-      }
-    }
+    const { total, nonZero } = applyResidueSteps(db, log)
     // 代码生成的物理表不在 SQL 谓词清单里（RESIDUE_STEPS 只做 DELETE）。M88 正常路径
     // 自建自 DROP，中断轮会留下 e2egen<ts>；名字先过严格正则再插值，避免清理器自己变成
     // "按 LIKE 拼 DDL"的注入面（前缀命中但形态不符一律不碰）。
@@ -479,4 +491,101 @@ export async function cleanupE2eResidue({ dbPath, log = () => {}, cleanupRunUplo
   }
   // 批六十六：清理本次运行产生的**上传文件**残留（本地存储后端真实落盘，历史累积 1.3 GB）
   if (cleanupRunUploads) await cleanupRunUploads()
+}
+
+/**
+ * 命令行入口：`node tests/e2e/residue-cleanup.mjs [--db <path>] [--dry-run]`
+ *
+ * 为什么需要（b431）：`test-data-audit` 判红后的处置指令是"逐条回库定性"，而**通道不存在**——
+ * 操作者只能手写 `DELETE`（第二份谓词，必然漂移）或放宽判据（审计文本明令禁止）。
+ * 本入口复用 `applyResidueSteps`，所以"审计判它该清"与"清理真的清它"永远是同一份谓词。
+ *
+ * 与 e2e 收尾的差别只在**失败怎么报**：收尾是旁路动作（静默跳过，不影响测试结果），
+ * CLI 是人工处置动作（有任何一步失败就退出码 1，绝不静默当作已清理）。
+ * `--dry-run` 只统计**不会**执行任何 DELETE：它把每条谓词改写成 `SELECT COUNT(*)`，
+ * 拿不到确切行数就报错（"数不出来"不得读成 0 行）。
+ */
+async function cli(argv) {
+  const USAGE =
+    '用法：node tests/e2e/residue-cleanup.mjs [--dry-run] [--db <sqlite 路径>]\n' +
+    '  --dry-run  只统计会删哪些行（不执行任何 DELETE）\n' +
+    '  --db       指定运行库（默认 <repo>/stepby-axum/data/stepby.db，或 STEPBY_DB）'
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(USAGE)
+    return 0
+  }
+  // 未知旗标必须拒绝：这是个**物理删除**入口，把 `--dryrun` 这类笔误当成"继续执行"
+  // 会在操作者以为是演练时真的删库。宁可退出 2 让人重敲一次。
+  const known = new Set(['--dry-run', '--db'])
+  const unknown = argv.filter((a, i) => {
+    if (known.has(a)) return false
+    if (i > 0 && argv[i - 1] === '--db') return false
+    return true
+  })
+  if (unknown.length) {
+    console.error(`❌ 未知参数：${unknown.join(' ')}\n${USAGE}`)
+    return 2
+  }
+  const { DB_PATH } = await import('./db-path.mjs')
+  const dbIdx = argv.indexOf('--db')
+  const dbPath = dbIdx >= 0 ? argv[dbIdx + 1] : DB_PATH
+  const dryRun = argv.includes('--dry-run')
+  if (!dbPath) {
+    console.error(USAGE)
+    return 2
+  }
+  const { DatabaseSync } = await importSyncDatabase()
+  const db = new DatabaseSync(dbPath)
+  db.exec('PRAGMA busy_timeout = 5000')
+  console.log(`残留清理${dryRun ? '（dry-run）' : ''}：${dbPath}`)
+  if (!dryRun) {
+    const { total, nonZero, errors } = applyResidueSteps(db, (m) => console.log(m))
+    db.close()
+    console.log(`合计删除 ${total} 行`)
+    console.log(`逐条非零：${nonZero.join(', ') || '(无行被删)'}`)
+    if (errors.length) {
+      console.error(`❌ ${errors.length} 步执行失败（库内仍有残留，不得当作已清理）：`)
+      for (const e of errors) console.error(`   · ${e}`)
+      return 1
+    }
+    return 0
+  }
+  let total = 0
+  const failures = []
+  const countOf = (name, sql) => {
+    // DELETE → SELECT COUNT(*)：只替换首个 `DELETE FROM <表>` 前缀，WHERE 原文不动
+    const m = /^DELETE FROM ([A-Za-z0-9_]+)([\s\S]*)$/.exec(sql)
+    if (!m) {
+      failures.push(`${name}: 谓词不是可数的 DELETE 形态`)
+      return
+    }
+    try {
+      const row = db.prepare(`SELECT COUNT(*) AS c FROM ${m[1]}${m[2]}`).get()
+      const c = Number(row?.c ?? -1)
+      if (!Number.isFinite(c) || c < 0) {
+        failures.push(`${name}: 计数取不到（不得读成 0）`)
+        return
+      }
+      total += c
+      if (c > 0) console.log(`  ${name}: ${c} 行`)
+    } catch (e) {
+      failures.push(`${name}: ${String(e).slice(0, 120)}`)
+    }
+  }
+  for (const [name, sql] of RESIDUE_STEPS) countOf(name, sql)
+  for (const [name, sql] of probeSweepSteps(db)) countOf(name, sql)
+  db.close()
+  console.log(`合计可清理 ${total} 行`)
+  if (failures.length) {
+    console.error(`❌ ${failures.length} 步数不出来：`)
+    for (const f of failures) console.error(`   · ${f}`)
+    return 1
+  }
+  return 0
+}
+
+// 直接运行判定：用 fileURLToPath 比较（Windows 下 `process.argv[1]` 是盘符路径，
+// 与 `import.meta.url` 的 file:// 形态不可直接比较——按字符串替换 `\\` 会漏掉 `%20` 等转义）
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = await cli(process.argv.slice(2))
 }
