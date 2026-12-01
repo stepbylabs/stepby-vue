@@ -277,7 +277,7 @@
         <el-form-item :label="t('role.form.roleName')" prop="roleName">
           <el-input
             v-model.trim="form.roleName"
-            :maxlength="100"
+            :maxlength="FIELD_LIMITS.roleName.max"
             :placeholder="t('role.search.phRoleName')"
             :aria-label="t('role.search.phRoleName')"
           />

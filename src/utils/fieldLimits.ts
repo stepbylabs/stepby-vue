@@ -27,7 +27,12 @@ export const FIELD_LIMITS = {
   roleName: { min: 2, max: 30 },
   menuName: { min: 2, max: 50 },
   roleKey: { min: 2, max: 100 },
-  password: { min: 5, max: 20 }
+  password: { min: 5, max: 20 },
+  // b429：`sys_config.config_value` 是 `varchar(255)`，后端 garde 已补 `max = 255`。
+  // 此前前端 `maxlength` 写死 500（照抄 RuoYi 的 `varchar(500)`）⇒ 三处口径互不一致
+  // （前端 500 / schema 255 / 后端无约束），用户能输入 300 字并得到 200——SQLite 上
+  // 碰巧成功、严格方言上 500。现在三处都是 255。
+  configValue: { min: 0, max: 255 }
 } as const satisfies Record<string, FieldLimit>
 
 export type LimitedField = keyof typeof FIELD_LIMITS

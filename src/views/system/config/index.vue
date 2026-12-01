@@ -131,7 +131,7 @@
           <EditableCell
             v-if="canEditValue"
             :model-value="scope.row.configValue"
-            :maxlength="500"
+            :maxlength="FIELD_LIMITS.configValue.max"
             :validate="validateConfigValue"
             @commit="(nv, ov) => onConfigValueCommit(scope.row, nv, ov)"
           />
@@ -248,7 +248,7 @@
             v-model="form.configValue"
             type="textarea"
             :placeholder="t('common.form.inputPlaceholder')"
-            :maxlength="500"
+            :maxlength="FIELD_LIMITS.configValue.max"
             show-word-limit
             :aria-label="t('config.form.configValue')"
           />
@@ -369,6 +369,8 @@ import useUserStore from '@/store/modules/user'
 import { isPlatformTenant } from '@/constants/identity'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import EditableCell from '@/components/EditableCell/index.vue'
+// b429：参数值上限走 FIELD_LIMITS 单一事实源（与后端 garde `max = 255`、列宽 255 同源）
+import { FIELD_LIMITS } from '@/utils/fieldLimits'
 
 const userStore = useUserStore()
 /** E-04 参数治理：治理编辑仅平台管理员（租户写治理字段被后端强制 tenant_private） */

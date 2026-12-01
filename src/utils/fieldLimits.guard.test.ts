@@ -36,7 +36,9 @@ const FIELD_MAP: Record<string, keyof typeof FIELD_LIMITS> = {
   role_name: 'roleName',
   menu_name: 'menuName',
   role_key: 'roleKey',
-  password: 'password'
+  password: 'password',
+  // b429：配置值进对账（后端 `ConfigAddDto` / `ConfigEditDto` 的 `max = 255`）。
+  config_value: 'configValue'
 }
 
 /** 从 service 源码提取 `#[garde(length(min = X, max = Y))]\n pub field: T` 的第一个命中 */
@@ -128,5 +130,65 @@ describe('前后端字段长度约束单一事实源（b217 A1）', () => {
         expect(line, `${loc} ${key} 仍写死长度数字`).not.toMatch(/\b6\b|\b20\b/)
       }
     }
+  })
+
+  /**
+   * L7（b429）：**模板 `maxlength` 与 `FIELD_LIMITS` 同源**。
+   *
+   * 本条补的是 L1–L6 的共同盲区：它们只比"常量与后端 garde"，而**输入框自己的上限**
+   * 是模板里另写的一个数字。改 `FIELD_LIMITS.userName.max` 时 el-form 规则会跟着变、
+   * 模板 `maxlength="30"` 不会——于是规则允许 40 而输入框只让打 30，用户填不满且无任何提示。
+   *
+   * 实测反例（本条立项时的真实命中）：`views/system/role/index.vue:280` 的
+   * `:maxlength="100"`，而 `FIELD_LIMITS.roleName.max = 30`、后端 `role_name` 也是 30
+   * ⇒ 用户能把角色名打到 100 字，提交时被 el-form 规则拦下——输入框承诺了规则不允许的长度。
+   *
+   * 判据：页面里每个 `<el-form-item prop="x">` 元素体内出现的 `maxlength="N"` /
+   * `:maxlength="N"`（**静态数字**），若 `x` 在 `FIELD_LIMITS` 中有条目，则 N 必须等于
+   * 该条目的 `max`；写成绑定（`:maxlength="FIELD_LIMITS.x.max"`）自然合规。
+   * 不在 `FIELD_LIMITS` 里的字段（remark 500、phone 11 等纯前端上限）不参与——
+   * 那些没有跨仓契约，硬塞进来会造出"每轮必红"的噪声。
+   */
+  it('L7 b429：模板 maxlength 必须与 FIELD_LIMITS 同源（静态数字须等于 max）', () => {
+    const views = resolve(VUE_ROOT, 'src')
+    const files: string[] = []
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const fp = resolve(dir, e.name)
+        if (e.isDirectory()) {
+          if (e.name === 'node_modules' || e.name === '__snapshots__') continue
+          walk(fp)
+        } else if (e.name.endsWith('.vue')) {
+          files.push(fp)
+        }
+      }
+    }
+    walk(views)
+
+    const offences: string[] = []
+    let checked = 0
+    for (const fp of files) {
+      const text = readFileSync(fp, 'utf-8')
+      const rel = fp.slice(VUE_ROOT.length).replace(/\\/g, '/')
+      for (const m of text.matchAll(/<el-form-item\b([^>]*)>/g)) {
+        const prop = /prop="(\w+)"/.exec(m[1])?.[1]
+        if (!prop || !(prop in FIELD_LIMITS)) continue
+        const start = (m.index ?? 0) + m[0].length
+        const close = text.indexOf('</el-form-item>', start)
+        const body = text.slice(start, close < 0 ? start + 3000 : close)
+        for (const ml of body.matchAll(/:?maxlength="(\d+)"/g)) {
+          checked += 1
+          const n = Number(ml[1])
+          const want = (FIELD_LIMITS as Record<string, { max: number }>)[prop].max
+          if (n !== want) {
+            const line = text.slice(0, start + (ml.index ?? 0)).split('\n').length
+            offences.push(`${rel}:${line} prop="${prop}" maxlength=${n}，FIELD_LIMITS.max=${want}`)
+          }
+        }
+      }
+    }
+    // 体量下限：一条都没扫到 ⇒ 采集面塌陷（模板结构改名？），不得读成"没有漂移"
+    expect(checked, '采集面塌陷：一个受约束字段的 maxlength 都没扫到').toBeGreaterThanOrEqual(3)
+    expect(offences.length, `模板 maxlength 与 FIELD_LIMITS 漂移：\n${offences.join('\n')}`).toBe(0)
   })
 })
