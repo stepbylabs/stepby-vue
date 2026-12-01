@@ -49,6 +49,8 @@
       </el-form-item>
     </el-form>
 
+    <el-alert v-if="policyText" class="mb8" :title="policyText" :type="policyAlertType" :closable="false" show-icon />
+
     <el-alert
       v-if="!categories.length && !loading"
       :title="t('recycle.noCategory')"
@@ -145,19 +147,22 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref, useTemplateRef } from 'vue'
+import { onMounted, computed, reactive, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  getRecyclePolicy,
   listRecycle,
   listRecycleTables,
   purgeRecycle,
   restoreRecycle,
   type RecycleCategory,
+  type RecyclePolicy,
   type RecycleRestoreReport,
   type RecycleRow
 } from '@/api/system/recycle'
 import { parseTime } from '@/utils/stepby'
+import { recyclePolicyAlertType, recyclePolicyText } from '@/utils/recyclePolicy'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 
@@ -185,6 +190,24 @@ const queryParams = reactive<{
   pageSize: number
 }>({ table: '', keyword: '', pageNum: 1, pageSize: 20 })
 
+/**
+ * 自动清理策略（b434）。`null` = 还没读到（后端老版本 / 请求失败）⇒ 不显示提示条：
+ * 宁可不显示，也不能显示一条猜的保留期。
+ */
+const policy = ref<RecyclePolicy | null>(null)
+
+/**
+ * 提示条文案。三档语义必须**各不相同**——统一写"系统会自动清理"是最坏的选择：
+ * off 档下这句话是假的（数据其实永久留着），会让人误以为不用手动处理。
+ * 映射逻辑在 `utils/recyclePolicy.ts`（纯函数，有单测），组件只负责取词条。
+ */
+const policyText = computed(() => {
+  const text = recyclePolicyText(policy.value)
+  return text ? t(text.key, text.params) : ''
+})
+
+const policyAlertType = computed(() => recyclePolicyAlertType(policy.value))
+
 const rowKey = 'id'
 
 /** 分类名走 i18n：`system.recycle.table.<物理表名>`，缺键时回退到表名本身。 */
@@ -208,6 +231,18 @@ async function loadCategories() {
     // request 层已 toast，页面只留 DEV 现场
     if (import.meta.env.DEV) console.warn('[recycle] 分类加载失败', e)
     categories.value = []
+  }
+}
+
+/** 读自动清理策略。失败**静默**（request 层已 toast）：提示条缺一条不影响回收站本身可用。 */
+async function loadPolicy() {
+  try {
+    const res = await getRecyclePolicy()
+    policy.value = res.data || null
+  } catch (e) {
+    // request 层已 toast；这里只留 DEV 现场，且**不改** policy（保持"未知"而不是当 off）
+    if (import.meta.env.DEV) console.warn('[recycle] 策略加载失败', e)
+    policy.value = null
   }
 }
 
@@ -323,8 +358,11 @@ async function handlePurge() {
 }
 
 onMounted(async () => {
+  // 策略与分类并行取：提示条只影响文案，不该挡住列表首屏（失败也只是不显示提示）
+  const policyTask = loadPolicy()
   await loadCategories()
   await getList()
+  await policyTask
 })
 </script>
 

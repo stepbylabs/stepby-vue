@@ -46,9 +46,29 @@ export interface RecycleListParams {
   pageSize?: number
 }
 
+/** 自动彻底删除的策略快照（b434，服务端下发的唯一事实源） */
+export interface RecyclePolicy {
+  /** off | dry_run | on */
+  autoPurgeMode: string
+  /** 生效保留天数（off 档也返回：前端用来显示"开启后会留几天"） */
+  retentionDays: number
+  /** 单表单轮上限（生效值） */
+  batchLimit: number
+}
+
 /** 当前视角可用的回收站分类（平台/租户裁剪在服务端完成） */
 export function listRecycleTables(): Promise<{ data: RecycleCategory[] }> {
   return request({ url: '/system/recycle/tables', method: 'get' })
+}
+
+/**
+ * 自动彻底删除策略。
+ *
+ * 页面必须**从服务端**读这个值而不是写死文案：保留天数/档位是启动配置，写死在前端
+ * 会出现"界面说永久保留、凌晨按 30 天清掉"的假承诺（比不显示更坏）。
+ */
+export function getRecyclePolicy(): Promise<{ data: RecyclePolicy }> {
+  return request({ url: '/system/recycle/policy', method: 'get' })
 }
 
 /** 某张表的软删行分页列表 */

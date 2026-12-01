@@ -222,6 +222,9 @@ export default {
     renamedHint: '删除时为让位曾按列宽截断，还原值可能与原名不完全一致，请核对。',
     purgeConfirm: '将永久删除所选 {n} 条记录，此操作不可撤销。确认继续？',
     purged: '已彻底删除 {n} 条',
+    policyOn: '已开启自动清理：删除时间超过 {days} 天的数据将被系统彻底删除（单表单轮最多 {limit} 条，每日清理一次）。',
+    policyDryRun: '自动清理处于演练档：超过 {days} 天的数据目前只会被统计，不会被删除。',
+    policyOff: '自动清理未开启：此处数据将一直保留，需要时请手动「彻底删除」。',
     table: {
       sys_user: '用户',
       sys_role: '角色',

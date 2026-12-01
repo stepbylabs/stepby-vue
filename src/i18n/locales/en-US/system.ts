@@ -228,6 +228,10 @@ export default {
       'Keys were truncated to the column width when deleted, so a restored value may differ from the original name. Please verify.',
     purgeConfirm: 'Permanently delete the selected {n} record(s)? This cannot be undone.',
     purged: '{n} record(s) purged',
+    policyOn:
+      'Auto purge is ON: items deleted more than {days} day(s) ago are permanently removed by the system (max {limit} rows per table per run, once a day).',
+    policyDryRun: 'Auto purge is in dry-run mode: items older than {days} day(s) are only counted, never deleted.',
+    policyOff: 'Auto purge is off: items here are kept indefinitely — purge them manually when needed.',
     table: {
       sys_user: 'Users',
       sys_role: 'Roles',

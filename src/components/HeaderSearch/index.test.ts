@@ -542,10 +542,12 @@ describe('components/HeaderSearch', () => {
     // 用 setSearch 同步 search.value，模拟真实输入（文本判废路径据此判断，必须与实际一致）
     setSearch(vm, 'ab')
     api(vm).querySearch('ab')
-    vi.advanceTimersByTime(260)
-    // b304：单轮 Promise.resolve() 在并行高负载下可能赶不上定时器回调链排空微任务
-    // （b304 实证：5 文件组跑偶发 pending=2 的假红，单跑/改动版多轮复跑 0 复现）——
-    // 换 flushPromises 确定性排空，判据（pending 计数）不变
+    // b304 → b434：同步 `advanceTimersByTime` 只跑定时器回调，**不排空回调里产生的
+    // promise 作业**；全量并行跑（367 文件抢 CPU）时，回调后的微任务链可能与下一段
+    // 断言/推进交错，表现为 `pending=2` 的假红（单跑 34 用例全绿、连跑 8 轮 0 复现）。
+    // 改 `advanceTimersByTimeAsync`：推进后先排空微任务再返回，判据（pending 计数）不变，
+    // 但观察时刻不再依赖调度运气。
+    await vi.advanceTimersByTimeAsync(260)
     await flushPromises()
     expect(pending.length).toBe(1)
 
@@ -555,7 +557,7 @@ describe('components/HeaderSearch', () => {
     api(vm).querySearch('')
     setSearch(vm, 'ab')
     api(vm).querySearch('ab')
-    vi.advanceTimersByTime(260)
+    await vi.advanceTimersByTimeAsync(260)
     await flushPromises()
     expect(pending.length).toBe(2)
 
