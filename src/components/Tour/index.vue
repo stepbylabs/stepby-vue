@@ -34,8 +34,8 @@
         </div>
         <div class="stepby-tour-body text-[13px] leading-relaxed mb-4 text-text-regular">{{ currentStep.content }}</div>
         <div class="stepby-tour-footer flex justify-end gap-2 items-center">
-          <el-button v-if="currentStepIndex > 0" size="small" @click="prev">{{ t('tour.prev') }}</el-button>
-          <el-button v-if="currentStepIndex < steps.length - 1" size="small" type="primary" @click="next">
+          <el-button v-if="hasPrev" size="small" @click="prev">{{ t('tour.prev') }}</el-button>
+          <el-button v-if="hasNext" size="small" type="primary" @click="next">
             {{ t('tour.next') }}
           </el-button>
           <el-button v-else size="small" type="primary" @click="finish">{{ t('tour.finish') }}</el-button>
@@ -93,6 +93,15 @@ const emit = defineEmits<{
   'update:visible': [value: boolean]
   finish: []
   skip: []
+  /** 所有步骤的目标元素都定位不到（布局改版把 selector 改坏的典型信号） */
+  unavailable: [missing: string[]]
+  /**
+   * 第一步**真的定位成功并画出来了**（每次打开只发一次）。
+   *
+   * 调用方据此把"已看过"落库。不能在 `visible` 变 true 时落库：那时还没定位到目标，
+   * 可能一步都画不出来（全缺失）——那种情况落库等于把引导永久关掉。
+   */
+  shown: []
 }>()
 
 const currentStepIndex = ref(0)
@@ -109,6 +118,8 @@ const popoverHeight = ref(160)
 const triggerEl = ref<HTMLElement | null>(null)
 // 保存滚动等待的 setTimeout timer id，每次切换前清理避免重叠
 let scrollTimer: ReturnType<typeof setTimeout> | null = null
+// 本次打开是否已经上报过 shown（一次打开只报一次，避免每次 resize 都写一遍库）
+let shownReported = false
 
 const currentStep = computed<TourStep>(
   () => props.steps[currentStepIndex.value] || { selector: '', title: '', content: '' }
@@ -194,46 +205,119 @@ const arrowStyle = computed(() => {
   return {}
 })
 
-function updateTargetRect() {
+/** 清理滚动等待定时器（切换步骤/关闭/重定位都必须先清，否则旧回调会覆盖新状态） */
+function clearScrollTimer(): void {
+  if (scrollTimer) {
+    clearTimeout(scrollTimer)
+    scrollTimer = null
+  }
+}
+
+/**
+ * 探测目标元素。selector 来自配置，写空串或非法串时 `querySelector` 会**抛错**
+ * （`''` 抛 SyntaxError），所以这里必须 catch —— 一个配错的选择器不能把整个引导打崩。
+ */
+function findTarget(selector: string): HTMLElement | null {
+  if (!selector) return null
+  try {
+    return document.querySelector(selector) as HTMLElement | null
+  } catch {
+    return null
+  }
+}
+
+/** 从 `from`（含）向后找第一个目标存在的步骤；一个都没有返回 -1 */
+function resolveStepForward(from: number): number {
+  for (let i = Math.max(0, from); i < props.steps.length; i++) {
+    if (findTarget(props.steps[i]?.selector ?? '')) return i
+  }
+  return -1
+}
+
+/** 从 `from`（含）向前找第一个目标存在的步骤；没有返回 -1 */
+function resolveStepBackward(from: number): number {
+  for (let i = Math.min(from, props.steps.length - 1); i >= 0; i--) {
+    if (findTarget(props.steps[i]?.selector ?? '')) return i
+  }
+  return -1
+}
+
+/**
+ * 还有没有下一步 / 上一步 —— 按"目标是否真的存在"算，而不是按索引算。
+ *
+ * 只按索引算的话，中间某步目标缺失时按钮仍写「下一步」，点下去却直接结束引导
+ * （`next()` 会一路 resolve 到末尾）——用户看到的是"点下一步，浮层消失"，像坏了。
+ */
+const hasNext = computed(() => resolveStepForward(currentStepIndex.value + 1) >= 0)
+const hasPrev = computed(() => resolveStepBackward(currentStepIndex.value - 1) >= 0)
+
+/** 首次真正画出目标时上报一次；重新打开时由 watch 重置 */
+function reportShown(): void {
+  if (shownReported) return
+  shownReported = true
+  emit('shown')
+}
+
+/**
+ * 定位当前步骤的目标并计算高亮/气泡位置。
+ *
+ * `scroll: false` 用于窗口 resize：只重算矩形，不再 `scrollIntoView`
+ * （否则拖动窗口时页面会被反复"滚动到中间"，看起来像卡住）。
+ */
+function updateTargetRect(opts: { scroll?: boolean } = {}): void {
+  const { scroll = true } = opts
   if (!props.visible) return
-  // L10: querySelector 返回 Element | null，此处断言为 HTMLElement | null 用于后续 focus/scrollIntoView。
-  // 非 HTML 元素（如 SVGElement）极少作为 tour 目标，且 scrollIntoView 在 Element 上也存在，
-  // 故该断言在当前使用场景下安全可接受。
-  const el = document.querySelector(currentStep.value.selector) as HTMLElement | null
-  if (el) {
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    // 切换前清理旧 timer，避免重叠回调
-    if (scrollTimer) {
-      clearTimeout(scrollTimer)
-      scrollTimer = null
-    }
-    // 等待滚动完成后再获取 rect
-    scrollTimer = setTimeout(() => {
-      targetRect.value = el.getBoundingClientRect()
-      scrollTimer = null
-    }, 300)
-  } else {
-    // 找不到元素，跳到下一步
-    next()
+  clearScrollTimer()
+
+  // 目标不存在 ⇒ 向后找第一个能定位的步骤（"跳步不卡住"）。
+  // 但**一步都定位不到时绝不能走 finish()**：finish 会写"已完成"标记，
+  // 而用户一屏都没看到 ⇒ 引导被永久关掉，且没有任何报错
+  // （布局改版把 `.sidebar-container` 之类改掉时，就是这种静默失败）。
+  const idx = resolveStepForward(currentStepIndex.value)
+  if (idx < 0) {
+    const missing = props.steps.map((it) => it.selector).filter((sel) => !findTarget(sel))
+    emit('unavailable', missing)
+    targetRect.value = null
+    visible.value = false
+    return
   }
+  if (idx !== currentStepIndex.value) currentStepIndex.value = idx
+
+  const el = findTarget(currentStep.value.selector)
+  if (!el) return
+  if (!scroll) {
+    targetRect.value = el.getBoundingClientRect()
+    reportShown()
+    return
+  }
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  // 等待滚动完成后再获取 rect
+  scrollTimer = setTimeout(() => {
+    scrollTimer = null
+    // 期间被关掉 ⇒ 不要拿旧元素的矩形去覆盖（否则下次打开会先闪一下旧位置）
+    if (!props.visible) return
+    targetRect.value = el.getBoundingClientRect()
+    reportShown()
+  }, 300)
 }
 
-function next() {
-  if (currentStepIndex.value < props.steps.length - 1) {
-    currentStepIndex.value++
-    updateTargetRect()
-    updatePopoverHeight()
-  } else {
+function next(): void {
+  const nxt = resolveStepForward(currentStepIndex.value + 1)
+  if (nxt < 0) {
     finish()
+    return
   }
+  currentStepIndex.value = nxt
+  updateTargetRect()
+  updatePopoverHeight()
 }
 
-function prev() {
-  if (currentStepIndex.value > 0) {
-    currentStepIndex.value--
-    updateTargetRect()
-    updatePopoverHeight()
-  }
+function prev(): void {
+  const prv = resolveStepBackward(currentStepIndex.value - 1)
+  if (prv < 0) return
+  currentStepIndex.value = prv
+  updateTargetRect()
+  updatePopoverHeight()
 }
 
 /** H2: 动态测量 popover 实际高度，更新 popoverHeight 用于定位计算 */
@@ -278,7 +362,7 @@ function onMaskClick() {
 
 function onResize() {
   viewportRect.value = { width: window.innerWidth, height: window.innerHeight }
-  updateTargetRect()
+  updateTargetRect({ scroll: false })
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -366,6 +450,7 @@ watch(
       const active = document.activeElement as HTMLElement | null
       triggerEl.value = active && active !== document.body ? active : null
       currentStepIndex.value = 0
+      shownReported = false
       updateTargetRect()
       focusPopover()
       // H2: 首次打开后测量实际高度

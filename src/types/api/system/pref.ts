@@ -18,6 +18,11 @@ export interface MessagePref {
   dndStart: string
   /** 免打扰结束时间（HH:MM） */
   dndEnd: string
+  /**
+   * 已看过的新手引导版本（后端 `extra` 扩展列承载）。
+   * `null` = 从没看过；与前端 `TOUR_VERSION` 不等 = 有新内容需要再提示一次。
+   */
+  tourSeenVersion: string | null
 }
 
 /** 消息偏好 / 免打扰 更新参数（PrefUpdateDto，全部可选，传字段仅覆盖） */
@@ -28,4 +33,6 @@ export interface MessagePrefForm {
   dndEnabled?: '0' | '1'
   dndStart?: string
   dndEnd?: string
+  /** 引导版本（**展示成功后**回写；空串表示清除） */
+  tourSeenVersion?: string
 }

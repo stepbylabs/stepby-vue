@@ -25,6 +25,7 @@ import { capturePageCaptcha, fillCaptchaOnPage } from './e2e/run/auth.mjs'
 import { BASE_URL, TEST_USER, TEST_PASS } from './test-config.mjs'
 import { ROUTES } from './route-list.mjs'
 import { runRouteCoverageGate } from './route-coverage-check.mjs'
+import { ensureTourWalked } from './tour.mjs'
 
 // 口径与 main.mjs / deep-e2e.mjs / a11y-full.mjs 对齐（批七十六）：
 // 原先这里写死 `|| 'http://localhost:4173'`，既不认 STEPBY_UI_URL 也不回落 BASE_URL，
@@ -279,26 +280,6 @@ async function dismissOverlays(page, act) {
 // 首访引导遮罩（.stepby-tour-mask，pointer-events:auto）会拦截交互扫描对「新增/编辑」按钮的点击，
 // 导致对话框根本没打开——交互覆盖计数会静默退化为 0（正是"扫描器空转"陷阱）。每页加载后先移除引导，
 // 让点击落到页面自身控件上（引导本身由 main.mjs 的功能用例单独验证，非广度巡检职责）。
-async function dismissTour(page) {
-  const skipBtn = page
-    .locator(
-      'button:has-text("跳过"), button:has-text("跳过引导"), [class*="tour"] button:has-text("跳"), button:has-text("完成"), button:has-text("开始使用")'
-    )
-    .first()
-  if (await skipBtn.isVisible({ timeout: 600 }).catch(() => false)) {
-    await skipBtn.click({ timeout: 1000 }).catch(() => {})
-    await sleep(300)
-  }
-  await page.keyboard.press('Escape').catch(() => {})
-  await page
-    .evaluate(() => {
-      document
-        .querySelectorAll('.stepby-tour-mask, .tour-wrapper, [class*="driver-overlay"], [class*="tour-step"]')
-        .forEach((e) => e.remove())
-    })
-    .catch(() => {})
-  await sleep(200)
-}
 const results = []
 
 async function login(page) {
@@ -379,7 +360,7 @@ async function scanPage(page, route) {
   page.on('response', onResponse)
   await page.goto(`${FRONTEND_URL}${route}`, { waitUntil: 'networkidle', timeout: 20000 }).catch(() => {})
   await sleep(1800)
-  await dismissTour(page)
+  await ensureTourWalked(page)
 
   // 交互扫描：点击只读按钮 + 打开"新增"/行内"编辑/查看"对话框再取消，捕获仅交互态才暴露的信号。
   const act = {

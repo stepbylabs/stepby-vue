@@ -242,6 +242,75 @@ describe('components/Tour', () => {
     expect(w.find('.stepby-tour-title').text()).toBe('A')
   })
 
+  // ===== b436：目标缺失的两种结局必须区分开 =====
+  // 旧实现"找不到元素就 next()"，于是最后一步缺失时 next() 会走 finish() ——
+  // 一次性写完"已完成"标记，而用户一屏都没看到：引导被永久关掉，且没有任何报错。
+  it('全部目标都缺失 → 关闭但**不写"已看过"**（写了等于把引导永久关掉）', async () => {
+    document.body.innerHTML = ''
+    const w = factory({
+      storageKey: 'tour-k',
+      steps: [
+        { selector: '.nope-1', title: 'X', content: 'x' },
+        { selector: '.nope-2', title: 'Y', content: 'y' }
+      ]
+    })
+    await nextTick()
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+
+    const unavailable = w.emitted('unavailable')
+    expect(unavailable, '必须上报"无法展示"').toBeTruthy()
+    expect(unavailable![0][0]).toEqual(['.nope-1', '.nope-2'])
+    expect(w.emitted('update:visible')?.at(-1)).toEqual([false])
+    // 这条是核心：用户什么都没看到，不许落"completed/skipped"
+    expect(hoisted.localSet).not.toHaveBeenCalled()
+  })
+
+  it('空 selector 不会把组件打崩（querySelector("") 会抛 SyntaxError）', async () => {
+    const w = factory({
+      steps: [
+        { selector: '', title: 'E', content: 'e' },
+        { selector: '.tour-target-a', title: 'A', content: 'a' }
+      ]
+    })
+    await nextTick()
+    expect(() => window.dispatchEvent(new Event('resize'))).not.toThrow()
+    await nextTick()
+    // 空选择器视为"该步不可用"，直接落到下一步
+    expect(w.find('.stepby-tour-title').text()).toBe('A')
+  })
+
+  it('中间步骤缺失：跳过它，且按钮仍是「下一步」（不是「完成」）', async () => {
+    document.querySelector('.tour-target-b')!.remove()
+    const w = factory()
+    await nextTick()
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+    expect(w.find('.stepby-tour-title').text()).toBe('A')
+    // A 之后还有 C ⇒ 必须写「下一步」。若按索引算（index 0 < 2）虽然也对，
+    // 但 index=1 时按索引会写「下一步」而点下去直接结束——这才是要防的形态。
+    expect(btnByText(w, 'Next'), 'A 之后还有可用步骤').toBeTruthy()
+    expect(btnByText(w, 'Finish'), '还有下一步时不该显示完成').toBeFalsy()
+
+    await btnByText(w, 'Next')!.trigger('click')
+    await nextTick()
+    expect(w.find('.stepby-tour-title').text()).toBe('C')
+  })
+
+  it('末步目标缺失：从倒数第二步起就不再显示「下一步」', async () => {
+    document.querySelector('.tour-target-c')!.remove()
+    const w = factory()
+    await nextTick()
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+    await btnByText(w, 'Next')!.trigger('click')
+    await nextTick()
+    // 已在 B，后面无可定位步骤 ⇒ 显示「完成」，点「下一步」不会莫名其妙结束
+    expect(w.find('.stepby-tour-title').text()).toBe('B')
+    expect(btnByText(w, 'Finish')).toBeTruthy()
+    expect(btnByText(w, 'Next')).toBeFalsy()
+  })
+
   it('placement 定位：高亮框偏移与箭头类生效（边界钳制）', async () => {
     vi.useFakeTimers()
     const w = factory({

@@ -20,6 +20,7 @@ import { ROUTES } from './route-list.mjs'
 import { runRouteCoverageGate } from './route-coverage-check.mjs'
 import { assertFreshServedApp } from './build-freshness.mjs'
 import { ERROR_PAGE_COPY_PROBE, ERROR_PAGE_COPY_SPEC, errorPageCopyHit, waitRenderSettled } from './page-state.mjs'
+import { ensureTourWalked } from './tour.mjs'
 
 const require = createRequire(import.meta.url)
 let chromium
@@ -173,25 +174,8 @@ async function login(page) {
       `  ⚠ 登录后页面未落定（${loginSettle.waitedMs}ms / ${loginSettle.rounds} 拍）：引导层跳过可能落空，首屏扫描可能受影响`
     )
   }
-  await dismissTour(page)
+  await ensureTourWalked(page)
   return !/\/login(?:[/?#]|$)/.test(new URL(page.url()).pathname)
-}
-
-async function dismissTour(page) {
-  const skipButton = page
-    .locator(
-      'button:has-text("跳过"), button:has-text("跳过引导"), [class*="tour"] button:has-text("跳"), button:has-text("完成"), button:has-text("开始使用")'
-    )
-    .first()
-  if (
-    await skipButton
-      .waitFor({ state: 'visible', timeout: 500 })
-      .then(() => true)
-      .catch(() => false)
-  ) {
-    await skipButton.click({ timeout: 1500 }).catch(() => {})
-  }
-  await page.keyboard.press('Escape').catch(() => {})
 }
 
 async function readActiveElement(page) {
@@ -519,7 +503,7 @@ async function scanRoute(page, route) {
   // "页面加载"记 PASS，而控件可能压根没渲染出来 ⇒ 假绿。这里接住 settled 并纳入 pagePassed，
   // 证据带轮数/等待时长，让"证不了终态"成为可见的 FAIL 而不是伪装成通过。
   const settle = await waitRenderSettled(page)
-  await dismissTour(page)
+  await ensureTourWalked(page)
 
   // 错误页读数与两套件同源（b154 收 N-150-F 的第三份拷贝）：判定用哪些形状由 `page-state.mjs`
   // 一处定义（此前这里内联 `.wscn-http404-container` + `(?:[/?#]|$)` 打在 `location.pathname` 上，

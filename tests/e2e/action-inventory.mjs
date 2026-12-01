@@ -47,6 +47,7 @@ const BASE = process.env.STEPBY_BASE_URL || 'http://localhost:8080'
 // b322：凭据走 test-config 单源（fail-fast 纪律同套件其余脚本）
 const USER = TEST_USER
 import { TEST_USER, TEST_PASS } from './test-config.mjs'
+import { ensureTourWalked } from './tour.mjs'
 
 // b322 e2e 健康度：模块作用域 fetch 包装——裸 fetch 无超时，后端卡死时脚本无限挂起。
 // 10s API 超时；需要更长超时的调用点显式传 opts.signal 覆盖。
@@ -912,22 +913,6 @@ function loadSuiteSources() {
   return loadSuiteSourceFiles()
     .map((f) => f.text)
     .join('\n')
-}
-
-async function dismissTour(page) {
-  const skip = page.locator('button:has-text("跳过"), button:has-text("开始使用"), button:has-text("完成")').first()
-  if (await skip.isVisible({ timeout: 500 }).catch(() => false)) {
-    await skip.click({ timeout: 1000 }).catch(() => {})
-    await sleep(200)
-  }
-  await page.keyboard.press('Escape').catch(() => {})
-  await page
-    .evaluate(() => {
-      document
-        .querySelectorAll('.stepby-tour-mask, .tour-wrapper, [class*="driver-overlay"], [class*="tour-step"]')
-        .forEach((e) => e.remove())
-    })
-    .catch(() => {})
 }
 
 async function login(page) {
@@ -3210,7 +3195,7 @@ function main() {
       })
       // 600ms 是"SPA 首屏挂载"的下限，不是读数等待；读数一律交给下面的落定轮询。
       await sleep(600)
-      await dismissTour(page)
+      await ensureTourWalked(page)
       const settle = await waitTableSettled(page, 20000, 250, {
         inflight: () => net.inflight,
         activity: () => net.events - netBase,
@@ -3267,7 +3252,7 @@ function main() {
            * 失败就重收一次再试一次；仍失败**必须留下名字**，不得静默 continue。
            */
           const tryClick = async () => {
-            await dismissTour(page)
+            await ensureTourWalked(page)
             return page
               .locator('.el-tabs__item')
               .nth(ti)

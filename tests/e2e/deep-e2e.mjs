@@ -28,6 +28,7 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { ensureTourWalked } from './tour.mjs'
 import { createRequire } from 'module'
 // §10 N-3 的收口：`--plan` 只是**读注册表**（分片口径由 `testFns` 派生），过去却被凭据挡住——
 // `test-config.mjs` 的 fail-fast 在模块导入期就抛，而静态 import 无法"先看 argv 再决定要不要载它"。
@@ -1432,21 +1433,11 @@ async function login(page, username = CONFIG.username, password = CONFIG.passwor
 }
 
 /**
- * 关闭可能出现的 Tour 遮罩（每次页面导航后调用）
+ * 引导由 `tests/e2e/tour.mjs` 统一处理（走完并断言步骤切换/完成标记）。
+ *
+ * 这里原本是"等 300ms 不在就返回"的空转实现：引导 **1000ms** 才挂载，必然超时，
+ * 于是它在测试途中弹上来把点击吃掉。删掉本地副本，避免第二个口径。
  */
-async function dismissTour(page) {
-  const tourMask = page.locator('.stepby-tour-mask').first()
-  if (
-    await tourMask
-      .waitFor({ state: 'visible', timeout: 300 })
-      .then(() => true)
-      .catch(() => false)
-  ) {
-    await page.keyboard.press('Escape').catch(() => {})
-    await sleep(300)
-  }
-}
-
 /**
  * 点击按钮（只走 actionability，不用 force）
  * 策略：
@@ -1485,7 +1476,7 @@ async function clickButton(page, selector, options = {}) {
 
   // 2. 引导遮罩是数据加载后才挂出来的：点击那一刻重收一次，再走普通点击。
   // 这一步替代了原先的 force 回退——force 按坐标点，事件会打在遮罩上而假报成功。
-  await dismissTour(page)
+  await ensureTourWalked(page)
   await sleep(250)
   try {
     await btn.click({ timeout: Math.min(timeout, 3000) })
@@ -1596,7 +1587,7 @@ async function safeGoto(page, url, options = {}) {
     await sleep(waitMs)
 
     // 关闭可能出现的 Tour 遮罩
-    await dismissTour(page)
+    await ensureTourWalked(page)
 
     // 错误页判定走 `page-state.mjs::probeErrorPage` 唯一实现（b154 收 b151 N-150-F）。
     // 此前这里是**第二份**内联拷贝，且与主套件那份口径不同（文案正则多一条裸 `404` 支、
@@ -5062,7 +5053,7 @@ async function testModule8(page, consoleErrors, pageErrors) {
   try {
     await page.goto(`${CONFIG.frontendUrl}/404`, { waitUntil: 'load', timeout: 30000 })
     await sleep(1500)
-    await dismissTour(page)
+    await ensureTourWalked(page)
     await assertErrorPageRendered(page, M, '404 错误页加载', '.wscn-http404-container')
     const hasContent = await page
       .locator('.el-result, .error-page, .wscn-http404, [class*="error"], [class*="404"]')
@@ -8660,7 +8651,7 @@ async function testModule25(page, consoleErrors, pageErrors) {
   // 锁屏测试可能影响页面状态，重新导航确保页面正常
   await page.goto(`${CONFIG.frontendUrl}/system/post`, { waitUntil: 'load', timeout: 20000 }).catch(() => {})
   await sleep(2000)
-  await dismissTour(page)
+  await ensureTourWalked(page)
   const searchInput = page.locator('.query-form input, .el-form--inline input, .el-input__inner').first()
   const searchVisible = await searchInput
     .waitFor({ state: 'visible', timeout: 3000 })
@@ -10076,7 +10067,7 @@ async function testModule30(page, consoleErrors, pageErrors) {
     try {
       await page.goto(`${CONFIG.frontendUrl}${p.url}`, { waitUntil: 'load', timeout: 20000 })
       await sleep(1200)
-      await dismissTour(page)
+      await ensureTourWalked(page)
       // 强制暗色（覆盖 followSystemDark 的自动回切），等 EP 变量应用
       await page.evaluate(() => {
         localStorage.setItem('vueuse-color-scheme', 'dark')
@@ -10189,7 +10180,7 @@ async function testModule30(page, consoleErrors, pageErrors) {
       try {
         await page.goto(`${CONFIG.frontendUrl}${p.url}`, { waitUntil: 'load', timeout: 20000 })
         await sleep(1000)
-        await dismissTour(page)
+        await ensureTourWalked(page)
         // 检查表格表头、按钮、表单 label 中的中文残留
         const hasChinese = await page
           .evaluate(() => {
@@ -12141,7 +12132,7 @@ async function testModule38(page, consoleErrors, pageErrors) {
 
   // 38.1 Dashboard 图表渲染
   if (await safeGoto(page, `${CONFIG.frontendUrl}/dashboard`, { moduleName: M, waitMs: 3000 })) {
-    await dismissTour(page)
+    await ensureTourWalked(page)
     // ECharts 图表使用 canvas 或 [_echarts_instance_] 属性
     const chartCount = await page.locator('canvas, [_echarts_instance_], .echarts').count()
     record(M, 'Dashboard: 图表渲染', chartCount > 0, `${chartCount} 个图表`)
@@ -12168,7 +12159,7 @@ async function testModule38(page, consoleErrors, pageErrors) {
 
   // 38.2 图表 tooltip 交互
   if (await safeGoto(page, `${CONFIG.frontendUrl}/dashboard`, { moduleName: M, waitMs: 3000 })) {
-    await dismissTour(page)
+    await ensureTourWalked(page)
     const canvas = page.locator('canvas').first()
     if (
       await canvas
@@ -23058,7 +23049,7 @@ async function testModule87(page, consoleErrors, pageErrors) {
       // 按 Escape 后 `mask=false` ⇒ 引导是**数据加载之后**才挂出来的，
       // 而 `dismissTour` 只在"300ms 内可见"时按 Esc ⇒ 进页面那一次必然扑空。
       // 所以收引导必须按"点击那一刻的状态"反复判，不能沿用进页面时的那一次。
-      if (hits.some((h) => h === 'stepby-tour-mask')) await dismissTour(page)
+      if (hits.some((h) => h === 'stepby-tour-mask')) await ensureTourWalked(page)
       await sleep(200)
     }
   }
@@ -23074,7 +23065,7 @@ async function testModule87(page, consoleErrors, pageErrors) {
     // 于是"点了没反应"被记成一次成功点击（假绿）。普通点击都失败时改用 DOM click，
     // 调用方仍须用"状态确实变了"独立判据确认（M87 的可见行/请求数断言即此）。
     for (let attempt = 0; attempt < 3; attempt++) {
-      await dismissTour(page)
+      await ensureTourWalked(page)
       await waitNoOverlay()
       try {
         await locator.click({ timeout: 2500 })
@@ -23116,7 +23107,7 @@ async function testModule87(page, consoleErrors, pageErrors) {
   /** 进页面就收掉引导遮罩：safeGoto 内部不做这件事，靠每条用例自觉必然漏（本轮漏了 8 处） */
   const gotoPage = async (url, waitMs) => {
     if (!(await safeGoto(page, url, { moduleName: M, waitMs }))) return false
-    await dismissTour(page)
+    await ensureTourWalked(page)
     return true
   }
   /**

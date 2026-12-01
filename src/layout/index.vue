@@ -41,8 +41,10 @@
       v-model:visible="tourVisible"
       :steps="tourSteps"
       storage-key="stepby-layout-tour"
-      @finish="clearTourQuery"
-      @skip="clearTourQuery"
+      @shown="markTourSeenLocal"
+      @finish="onTourDone"
+      @skip="onTourDone"
+      @unavailable="onTourUnavailable"
     />
     <!-- 任务进度浮层（监听 WS taskProgress 事件） -->
     <TaskProgress />
@@ -77,7 +79,7 @@ import { safeT } from '@/utils/safeI18n'
 import Tour from '@/components/Tour/index.vue'
 import type { TourStep } from '@/components/Tour/index.vue'
 import cache from '@/plugins/cache'
-import { useIdleTourTrigger, type IdleTourHandle } from '@/composables/idleTourTrigger'
+import { getMessagePref, updateMessagePref } from '@/api/system/pref'
 
 const settingsStore = useSettingsStore()
 const appStore = useAppStore()
@@ -107,6 +109,100 @@ onMounted(() => {
   fixedHeaderObserver = new ResizeObserver(applyHeight)
   fixedHeaderObserver.observe(el)
 })
+/** 老取值归一：`completed`/`skipped` 等价于"看过当前版本" */
+function normalizeSeen(raw: string | null): string | null {
+  if (!raw) return null
+  return LEGACY_TOUR_SEEN.includes(raw) ? TOUR_VERSION : raw
+}
+
+/**
+ * 这个用户看过哪一版引导。
+ *
+ * 服务端是**唯一事实源**（每用户一行偏好，换设备也不会重复看）；读不到时（离线、
+ * 后端抖、无权限）退回本地镜像 —— 否则一次网络失败会让引导重回"每次登录都弹"。
+ */
+async function resolveTourSeen(): Promise<string | null> {
+  const local = normalizeSeen(cache.local.get(TOUR_STORAGE_KEY))
+  try {
+    const res = await getMessagePref()
+    const seen = res.data?.tourSeenVersion ?? null
+    if (seen) return seen
+  } catch {
+    // 读失败：用本地镜像兜底（下面 return local）
+  }
+  return local
+}
+
+/** 决定"要不要自动弹"。只在没看过 / 版本变了时弹，且只弹一次。 */
+async function decideAutoTour(): Promise<void> {
+  const seen = await resolveTourSeen()
+  if (seen === TOUR_VERSION) return
+  // 等待期间用户可能已经手动打开（`?tour`），或组件已卸载
+  if (tourVisible.value || route.query.tour) return
+  tourTimer.value = setTimeout(() => {
+    tourVisible.value = true
+  }, 1000)
+}
+
+/** 展示成功/用户关闭时先写本地：这是"这台设备不会再弹"的即时保证 */
+function markTourSeenLocal(): void {
+  cache.local.set(TOUR_STORAGE_KEY, TOUR_VERSION)
+}
+
+/** 用户主动结束引导时把版本落库（每用户一次，换设备不再重复看） */
+function persistTourSeen(): void {
+  markTourSeenLocal()
+  updateMessagePref({ tourSeenVersion: TOUR_VERSION }).catch(() => {
+    // 落库失败不影响本次体验：本地镜像已经写过了
+  })
+}
+
+/** 引导结束/跳过：摘掉 `?tour` 参数并把版本落库 */
+function onTourDone(): void {
+  clearTourQuery()
+  persistTourSeen()
+}
+
+/**
+ * 「重看引导」入口：`?tour=<任意非空值>`。
+ *
+ * 只在 `onMounted` 读一次不够：从帮助中心点按钮是**同一次会话内的路由跳转**，
+ * 布局不会重新挂载 ⇒ 必须监听 query 变化，否则按钮点了没有任何反应（假功能）。
+ *
+ * 值不限定 `'1'`：帮助中心每次用**时间戳**发起，保证"连续点两次"也是两次不同的
+ * query —— 相同 fullPath 的 push 会被路由当作重复导航丢掉，第二次点就静默失效。
+ */
+watch(
+  () => route.query.tour,
+  (v) => {
+    if (v) tourVisible.value = true
+  }
+)
+
+/**
+ * 引导结束/跳过/无法展示后摘掉 `tour` 参数。
+ *
+ * 参数留在地址栏，用户刷新一下又弹一次；用 replace 不留历史记录
+ * （返回键不该回到引导态）。
+ */
+function clearTourQuery(): void {
+  if (!route.query.tour) return
+  const rest = { ...route.query }
+  delete rest.tour
+  router.replace({ path: route.path, query: rest })
+}
+
+/**
+ * 所有步骤的目标元素都定位不到 ⇒ 引导无法展示。
+ *
+ * 此时**不写"已看过"标记**（用户什么都没看到，写标记等于把引导永久关掉），
+ * 但必须留痕：布局改版改了类名时，现场只有这条日志能指出来。
+ */
+function onTourUnavailable(missing: string[]): void {
+  console.warn('[tour] 引导未展示：以下目标元素在 DOM 中不存在', missing)
+  clearTourQuery()
+}
+
 onBeforeUnmount(() => {
   fixedHeaderObserver?.disconnect()
   fixedHeaderObserver = null
@@ -170,15 +266,32 @@ watch(locale, () => {
   // （出站密度里 `GET /system/dict/data/type/*` 那一族键此前就是被这句话顶上去的）。
 })
 
-// 新手引导：仅未完成时自动显示
+/**
+ * 新手引导的**内容版本**。
+ *
+ * 只在"用户没看过这个版本"时弹一次：首次登录给新用户讲清界面；以后新增功能 /
+ * 挪动入口 / 改了操作流程时把这里 +1，老用户会**再看到一次**（只一次）。
+ * 版本号存在每用户的服务端偏好里（`sys_user_pref.extra.tourSeenVersion`），
+ * 所以换浏览器、换设备、清缓存都不会重复看。
+ */
+const TOUR_VERSION = '1'
+
+/** 本地镜像键：写库失败时用它兜底，避免"刚看完又弹一次" */
+const TOUR_STORAGE_KEY = 'stepby-layout-tour'
+
+/** 改造前的取值（只有完成/跳过两种），它们代表"看过当前这版" */
+const LEGACY_TOUR_SEEN = ['completed', 'skipped']
+
 const tourVisible = ref(false)
-// b435：自动弹出的时机从「挂载后 1 秒无条件弹」改为「静候 6 秒且期间无任何交互才弹」
-// （真机取证：登录后立刻开始操作的人会被弹层挡住列表——那个人恰恰不需要引导）。
-const idleTour = ref<IdleTourHandle | null>(null)
+// P3-2：持有 setTimeout 句柄，组件卸载时清理避免内存泄漏与对已卸载组件的写操作
+const tourTimer = ref<ReturnType<typeof setTimeout> | null>(null)
 const logoutTimer = ref<ReturnType<typeof setTimeout> | null>(null)
 const tourSteps = computed<TourStep[]>(() => [
   {
-    selector: '.sidebar-container',
+    // 移动端/收起侧边栏时 `Sidebar` 是 `v-if="!sidebar.hide"`，DOM 里根本没有
+    // `.sidebar-container` —— 首步会被整段跳过，而它恰恰是最该讲的一步。
+    // 逗号选择器取先命中的那个：桌面命侧边栏，移动端命底部 tab 栏。
+    selector: '.sidebar-container, .mobile-tabbar',
     title: safeT('layout.tour.sidebarTitle'),
     content: safeT('layout.tour.sidebarContent'),
     placement: 'right'
@@ -206,53 +319,21 @@ const tourSteps = computed<TourStep[]>(() => [
 onMounted(() => {
   // 初始化系统暗色模式监听（用户偏好设置中开启时生效）
   settingsStore.initSystemDarkWatcher()
-  // 新手引导（b435）：
-  // - `?tour=1` ⇒ 立即显示（帮助中心/文档里「重看引导」的唯一入口，不受已看过标记影响）；
-  // - 否则仅在**未看过**且**静候期内没有任何交互**时才弹（见 composables/idleTourTrigger）。
-  if (route.query.tour === '1') {
+  // 新手引导：`?tour=<非空>` 是显式重看，直接开；否则按"这个用户看过哪一版"决定。
+  if (route.query.tour) {
     tourVisible.value = true
   } else {
-    const tourStatus = cache.local.get('stepby-layout-tour')
-    idleTour.value = useIdleTourTrigger({
-      alreadyDone: !!tourStatus,
-      onTrigger: () => {
-        tourVisible.value = true
-      }
-    })
+    void decideAutoTour()
   }
   // b321：forceLogout / sessionExpired 事件处理器已迁至 utils/wsSessionEvents（全局
   // 注册一次）——锁屏路由不渲染 layout，挂在组件上的监听会让强退帧在锁屏页失联。
 })
 
-/**
- * b435：`?tour=1` 是「重看引导」的唯一入口（帮助中心 → 快速上手 的按钮指向它）。
- *
- * 只在这里读一次 `onMounted` 不够：从帮助中心点按钮是**同一次会话内的路由跳转**，
- * 布局不会重新挂载 ⇒ 必须监听 query 变化，否则那个按钮点了没有任何反应（假功能）。
- */
-watch(
-  () => route.query.tour,
-  (v) => {
-    if (v === '1') tourVisible.value = true
-  }
-)
-
-/**
- * 引导结束/跳过后把 `?tour=1` 摘掉：参数留在地址栏里，用户刷新一下引导又弹一次，
- * 而这正是本组件要避免的"打扰"。用 replace 不留历史记录（返回键不该回到引导态）。
- */
-function clearTourQuery(): void {
-  if (route.query.tour !== '1') return
-  const rest = { ...route.query }
-  delete rest.tour
-  router.replace({ path: route.path, query: rest })
-}
-
 onBeforeUnmount(() => {
-  // P3-2 / b435：清理待执行的兜底（引导的定时器与交互监听统一由 handle 释放）
-  if (idleTour.value) {
-    idleTour.value.dispose()
-    idleTour.value = null
+  // P3-2：清理待执行的 setTimeout，避免对已卸载组件写入或重复跳转
+  if (tourTimer.value) {
+    clearTimeout(tourTimer.value)
+    tourTimer.value = null
   }
   if (logoutTimer.value) {
     clearTimeout(logoutTimer.value)

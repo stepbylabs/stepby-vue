@@ -3,6 +3,7 @@
 import { chromium } from 'playwright'
 import { mkdirSync } from 'fs'
 import { TEST_USER, TEST_PASS, UI_URL } from './test-config.mjs'
+import { ensureTourWalked } from './tour.mjs'
 
 // b322 e2e 健康度：模块作用域 fetch 包装——裸 fetch 无超时，后端卡死时脚本无限挂起。
 // 10s API 超时；需要更长超时的调用点显式传 opts.signal 覆盖。
@@ -53,23 +54,9 @@ try {
   console.log('LOGIN OK ->', page.url())
   await shot('11-home')
 
-  // 关闭新手引导 Tour（首次访问自动弹出，遮罩会拦截所有点击）
-  async function dismissTour() {
-    const skip = page.getByRole('button', { name: /跳过|结束|完成|Skip|Done/ }).first()
-    if (await skip.count().catch(() => 0)) {
-      await skip.click().catch(() => {})
-      await page.waitForTimeout(500)
-    }
-    // 兜底：直接移除遮罩
-    await page
-      .evaluate(() => {
-        document
-          .querySelectorAll('.stepby-tour-mask, [class*="tour-mask"], [class*="tour-popover"]')
-          .forEach((el) => el.remove())
-      })
-      .catch(() => {})
-  }
-  await dismissTour()
+  // 走一遍新手引导（引导本身也是被测功能：每一步能前进/后退/完成，完成会写标记），
+  // 走完自然就把遮罩收掉了，后续巡检不会点到遮罩上。
+  await ensureTourWalked(page)
 
   // ===== 2. 逐页巡检 =====
   const routes = [
@@ -130,7 +117,7 @@ try {
   currentTag = 'dark-mode'
   await page.goto(BASE + '/index', { waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(1500)
-  await dismissTour()
+  await ensureTourWalked(page)
   const themeBtn = page.getByRole('button', { name: '主题模式' })
   if (await themeBtn.count()) {
     await themeBtn.click()

@@ -333,7 +333,10 @@ function goTo(path: string): void {
  */
 function replayTour(): void {
   cache.local.remove('stepby-layout-tour')
-  router.push({ path: route.path, query: { ...route.query, tour: '1' } }).catch(() => {})
+  // 用时间戳而不是固定值：连续点两次必须产生两次**不同**的 query，
+  // 否则第二次 `router.push` 与当前 fullPath 相同、被当作重复导航丢掉
+  // ——按钮会变成"点一次能用、第二次没反应"。
+  router.push({ path: route.path, query: { ...route.query, tour: String(Date.now()) } }).catch(() => {})
 }
 
 function openContact(url: string): void {
