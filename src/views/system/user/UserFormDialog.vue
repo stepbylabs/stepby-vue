@@ -62,12 +62,35 @@
       <el-row>
         <el-col :span="12">
           <el-form-item :label="t('user.form.phone')" prop="phonenumber">
+            <!-- b430：区号选择器 + 按地区校验，与个人中心（profile/userInfo.vue）同口径。
+                 此前这里写死 `maxlength=11` + `/^1[3-9]\d{9}$/`，而同一字段在个人中心
+                 支持国际号码、后端也按地区校验 ⇒ 同一个 `sys_user.phonenumber`
+                 有两条互不相认的输入契约：API/个人中心建的国际号码用户，
+                 管理员在这张表单里**改不动**（一保存就被 CN 正则拒）。
+                 aria-label 必须显式给：`#prepend` 里的 el-select 会成为第一个表单控件，
+                 el-form-item 的 label `for` 会指向它而不是手机号输入框。 -->
             <el-input
               v-model.trim="form.phonenumber"
               :placeholder="t('common.form.inputPlaceholder')"
-              maxlength="11"
+              maxlength="20"
               :aria-label="t('user.form.phone')"
-            />
+            >
+              <template #prepend>
+                <el-select
+                  v-model="form.countryCode"
+                  :aria-label="t('profile.label.country')"
+                  :placeholder="t('profile.placeholder.areaCode')"
+                  class="w-[120px]"
+                >
+                  <el-option
+                    v-for="opt in regionOptions"
+                    :key="opt.value"
+                    :label="t(opt.labelKey)"
+                    :value="opt.value"
+                  />
+                </el-select>
+              </template>
+            </el-input>
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -221,6 +244,8 @@ import { usePasswordRule } from '@/utils/passwordRule'
 import { filterDeptTree } from '@/utils/deptTree'
 import { writeRefWithin } from '@/utils/epModel'
 import { FIELD_LIMITS } from '@/utils/fieldLimits'
+// b430：手机号按地区校验/归一，与个人中心 `profile/userInfo.vue` 共用同一实现
+import { REGION_OPTIONS, isValidPhoneByRegion, normalizePhoneNumber } from '@/utils/phone'
 
 const { t } = useI18n()
 
@@ -255,6 +280,7 @@ const { pwdValidator } = usePasswordRule()
 /** 未保存离开确认（UX-5）：弹窗打开时快照，× / ESC / 遮罩 / 取消 关闭前若脏则确认 */
 const { snapshotForm, markSaved, confirmLeave } = useUnsavedGuard()
 
+const regionOptions = REGION_OPTIONS
 const scimRoleIds = computed(() => props.scimRoleIds ?? [])
 const scimDeptIds = computed(() => props.scimDeptIds ?? [])
 
@@ -294,6 +320,7 @@ const form = ref<SysUser>({
   nickName: undefined,
   password: undefined,
   phonenumber: undefined,
+  countryCode: 'CN',
   email: undefined,
   sex: undefined,
   status: '0',
@@ -335,8 +362,25 @@ const rules = computed(() => ({
     }
   ],
   email: [{ type: 'email', message: t('user.validate.emailFormat'), trigger: ['blur', 'change'] }],
-  // b179：字符类里写 [3|4|…] 的 `|` 是字面竖线，会放行 1|123456789；改为区间 [3-9]。
-  phonenumber: [{ pattern: /^1[3-9]\d{9}$/, message: t('user.validate.phoneFormat'), trigger: 'blur' }]
+  // b430：按**所选国家/地区**校验（与个人中心、后端 `validate_phone_by_region` 同口径）。
+  // 旧实现写死 CN 手机号正则 `/^1[3-9]\d{9}$/`——同一个 `sys_user.phonenumber`
+  // 在个人中心能存国际号码、在这张表单里必然报"手机号格式不正确"，
+  // 于是 API/个人中心建的国际号码用户在管理端**永远存不回去**。
+  phonenumber: [
+    {
+      validator: (_rule: unknown, value: string, callback: (error?: Error) => void) => {
+        const phone = (value || '').trim()
+        const region = (form.value.countryCode || 'CN').toUpperCase()
+        // 管理端允许留空（不是必填）；留空由后端落 NULL
+        if (phone && !isValidPhoneByRegion(phone, region)) {
+          callback(new Error(t('user.validate.phoneRegion')))
+        } else {
+          callback()
+        }
+      },
+      trigger: 'blur'
+    }
+  ]
 }))
 
 /** 重置操作表单 */
@@ -348,6 +392,7 @@ function reset() {
     nickName: undefined,
     password: undefined,
     phonenumber: undefined,
+    countryCode: 'CN',
     email: undefined,
     sex: undefined,
     status: '0',
@@ -367,6 +412,9 @@ watch(open, (val: boolean) => {
   reset()
   if (props.editUser) {
     Object.assign(form.value, props.editUser, { password: '' })
+    // VO 的 countryCode 可能是历史脏值（`86`）或 null：选择器认 alpha-2，落回 CN
+    const cc = (form.value.countryCode || '').toString().toUpperCase()
+    form.value.countryCode = regionOptions.some((o) => o.value === cc) ? cc : 'CN'
   } else {
     form.value.password = props.initPassword
   }
@@ -398,6 +446,11 @@ function submitForm() {
       return
     }
     if (valid) {
+      // b430：提交前把号码归一（去空格/连字符），与个人中心同一处理；
+      // 后端仍会再归一一次（国内号码 + 地区码），前端这步只是让请求体干净。
+      form.value.phonenumber = form.value.phonenumber
+        ? normalizePhoneNumber(form.value.phonenumber)
+        : form.value.phonenumber
       // 兼职部门：提交前排除与主部门重复项（主部门唯一事实源 = deptId）
       if (form.value.deptIds?.length && form.value.deptId != null) {
         form.value.deptIds = form.value.deptIds.filter((d: number) => d !== form.value.deptId)
