@@ -1,0 +1,375 @@
+<template>
+  <div class="app-container">
+    <el-form :inline="true" :model="queryParams" class="mb8">
+      <el-form-item :label="t('recycle.category')">
+        <el-select
+          v-model="queryParams.table"
+          class="category-select"
+          :placeholder="t('recycle.categoryPlaceholder')"
+          @change="handleCategoryChange"
+        >
+          <el-option v-for="c in categories" :key="c.table" :label="categoryLabel(c.table)" :value="c.table" />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="t('recycle.keyword')">
+        <el-input
+          v-model="queryParams.keyword"
+          class="keyword-input"
+          clearable
+          :maxlength="100"
+          :placeholder="t('recycle.keywordPlaceholder')"
+          @keyup.enter="handleQuery"
+        />
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" :loading="loading" @click="handleQuery">
+          {{ t('common.search') }}
+        </el-button>
+        <el-button :disabled="loading" @click="resetQuery">{{ t('common.reset') }}</el-button>
+      </el-form-item>
+      <el-form-item>
+        <el-button
+          v-hasPermi="['system:recycle:restore']"
+          type="success"
+          :disabled="!selectedIds.length || loading"
+          :loading="restoring"
+          @click="handleRestore()"
+        >
+          {{ t('recycle.restoreSelected', { n: selectedIds.length }) }}
+        </el-button>
+        <el-button
+          v-hasPermi="['system:recycle:purge']"
+          type="danger"
+          :disabled="!selectedIds.length || loading"
+          :loading="purging"
+          @click="handlePurge"
+        >
+          {{ t('recycle.purgeSelected', { n: selectedIds.length }) }}
+        </el-button>
+      </el-form-item>
+    </el-form>
+
+    <el-alert
+      v-if="!categories.length && !loading"
+      :title="t('recycle.noCategory')"
+      type="info"
+      :closable="false"
+      show-icon
+    />
+
+    <el-table
+      v-else
+      ref="tableRef"
+      v-loading="loading"
+      :data="rows"
+      :row-key="rowKey"
+      empty-text=" "
+      @selection-change="handleSelectionChange"
+    >
+      <el-table-column type="selection" width="50" :reserve-selection="true" />
+      <el-table-column prop="label" :label="t('recycle.name')" min-width="220">
+        <template #default="{ row }">
+          <span class="mono-ellipsis" :title="row.label">{{ row.label || '—' }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column prop="id" :label="t('recycle.id')" width="120" />
+      <el-table-column :label="t('recycle.deletedAt')" width="200">
+        <template #default="{ row }">
+          <!-- 后端发 UTC ISO；时间列必须走 parseTime（裸插值会显示 T 与 Z） -->
+          {{ row.deletedAt ? parseTime(row.deletedAt) : '—' }}
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('common.column.operation')" width="160" fixed="right">
+        <template #default="{ row }">
+          <el-button
+            v-hasPermi="['system:recycle:restore']"
+            type="success"
+            link
+            :disabled="restoring"
+            @click="handleRestore(row as RecycleRow)"
+          >
+            {{ t('recycle.restore') }}
+          </el-button>
+        </template>
+      </el-table-column>
+      <template #empty>
+        <!-- b337 口径：失败态与"真的没有数据"必须可区分 -->
+        <div v-if="loadError" class="list-error" role="alert">
+          {{ t('common.loadFailed') }}
+          <el-button type="primary" link @click="getList">{{ t('common.retry') }}</el-button>
+        </div>
+        <el-empty v-else :image-size="60" :description="t('recycle.empty')" />
+      </template>
+    </el-table>
+
+    <pagination
+      v-show="total > 0"
+      v-model:page="queryParams.pageNum"
+      v-model:limit="queryParams.pageSize"
+      :total="total"
+      @pagination="getList"
+    />
+
+    <!-- 恢复结果：成功数 + 逐条跳过原因 + 被改写的唯一键 -->
+    <el-dialog v-model="resultVisible" :title="t('recycle.resultTitle')" width="640px">
+      <el-alert
+        :title="t('recycle.restoredCount', { n: result.restored })"
+        :type="result.skipped.length ? 'warning' : 'success'"
+        :closable="false"
+        show-icon
+      />
+      <div v-if="result.skipped.length" class="result-block">
+        <div class="result-sub">{{ t('recycle.skippedTitle', { n: result.skipped.length }) }}</div>
+        <ul class="result-list">
+          <li v-for="s in result.skipped" :key="`s-${s.id}`">
+            <span class="mono-ellipsis">#{{ s.id }}{{ s.label ? ' ' + s.label : '' }}</span>
+            <span class="reason">{{ s.reason }}</span>
+          </li>
+        </ul>
+      </div>
+      <div v-if="result.renamed.length" class="result-block">
+        <div class="result-sub">{{ t('recycle.renamedTitle') }}</div>
+        <div class="result-hint">{{ t('recycle.renamedHint') }}</div>
+        <ul class="result-list">
+          <li v-for="r in result.renamed" :key="`r-${r.id}-${r.column}`">
+            <span class="mono-ellipsis">#{{ r.id }} · {{ r.column }}</span>
+            <span class="reason">{{ r.value }}</span>
+          </li>
+        </ul>
+      </div>
+      <template #footer>
+        <el-button type="primary" @click="resultVisible = false">{{ t('common.confirm') }}</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, reactive, ref, useTemplateRef } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  listRecycle,
+  listRecycleTables,
+  purgeRecycle,
+  restoreRecycle,
+  type RecycleCategory,
+  type RecycleRestoreReport,
+  type RecycleRow
+} from '@/api/system/recycle'
+import { parseTime } from '@/utils/stepby'
+import { createLatestGuard } from '@/composables/latestRequest'
+import { pageAfterEmptyResult } from '@/composables/useCrudTable'
+
+const { t } = useI18n()
+
+const loading = ref(false)
+const restoring = ref(false)
+const purging = ref(false)
+const loadError = ref(false)
+const categories = ref<RecycleCategory[]>([])
+const rows = ref<RecycleRow[]>([])
+const total = ref(0)
+const selectedIds = ref<number[]>([])
+const tableRef = useTemplateRef('tableRef')
+// 连点刷新 / 切分类时旧响应后到会覆盖新结果：票在第一个 await 之前取，落地处逐一判。
+const listGuard = createLatestGuard()
+
+const resultVisible = ref(false)
+const result = reactive<RecycleRestoreReport>({ restored: 0, skipped: [], renamed: [] })
+
+const queryParams = reactive<{
+  table: string
+  keyword: string
+  pageNum: number
+  pageSize: number
+}>({ table: '', keyword: '', pageNum: 1, pageSize: 20 })
+
+const rowKey = 'id'
+
+/** 分类名走 i18n：`system.recycle.table.<物理表名>`，缺键时回退到表名本身。 */
+function categoryLabel(table: string): string {
+  const key = `recycle.table.${table}`
+  return t(key) === key ? table : t(key)
+}
+
+function handleSelectionChange(selection: RecycleRow[]) {
+  selectedIds.value = selection.map((r) => r.id)
+}
+
+async function loadCategories() {
+  try {
+    const res = await listRecycleTables()
+    categories.value = res.data || []
+    if (!queryParams.table && categories.value.length) {
+      queryParams.table = categories.value[0].table
+    }
+  } catch (e) {
+    // request 层已 toast，页面只留 DEV 现场
+    if (import.meta.env.DEV) console.warn('[recycle] 分类加载失败', e)
+    categories.value = []
+  }
+}
+
+async function getList() {
+  if (!queryParams.table) return
+  const ticket = listGuard.begin()
+  loading.value = true
+  loadError.value = false
+  try {
+    const res = await listRecycle({
+      table: queryParams.table,
+      keyword: queryParams.keyword || undefined,
+      pageNum: queryParams.pageNum,
+      pageSize: queryParams.pageSize
+    })
+    // 旧响应后到不得覆盖新结果（切分类 / 切页码 / 连点刷新都会并发）
+    if (!listGuard.isCurrent(ticket)) return
+    rows.value = res.rows || []
+    total.value = res.total || 0
+    // 删空回退：恢复或彻底删除把末页最后一条清掉后，页码越界会显示"暂无数据"而前面还有数据。
+    // 传 pageSize ⇒ 一次性收敛到末页（b132），不逐页 -1。
+    const nextPage = pageAfterEmptyResult(queryParams.pageNum, rows.value.length, total.value, queryParams.pageSize)
+    if (nextPage !== queryParams.pageNum) {
+      if (!listGuard.isCurrent(ticket)) return
+      queryParams.pageNum = nextPage
+      // 递归自己会 begin() 拿新票，外层票随之作废（含 finally 的 loading）
+      await getList()
+      return
+    }
+  } catch (e) {
+    if (!listGuard.isCurrent(ticket)) return
+    if (import.meta.env.DEV) console.warn('[recycle] 列表加载失败', e)
+    rows.value = []
+    total.value = 0
+    loadError.value = true
+  } finally {
+    if (listGuard.isCurrent(ticket)) loading.value = false
+  }
+}
+
+function handleCategoryChange() {
+  // 换分类必须清空选择：`reserve-selection` 会把上一张表的主键带过来，
+  // 提交时等于拿 A 表的主键去恢复 B 表（后端会逐条 missing，但过程对使用者是噪音）。
+  tableRef.value?.clearSelection()
+  selectedIds.value = []
+  queryParams.pageNum = 1
+  getList()
+}
+
+function handleQuery() {
+  queryParams.pageNum = 1
+  getList()
+}
+
+function resetQuery() {
+  queryParams.keyword = ''
+  queryParams.pageNum = 1
+  getList()
+}
+
+function handleRestore(row?: RecycleRow) {
+  const ids = row ? [row.id] : selectedIds.value
+  if (!ids.length || restoring.value) return
+  restoring.value = true
+  restoreRecycle(queryParams.table, ids)
+    .then((res) => {
+      const report = res.data || { restored: 0, skipped: [], renamed: [] }
+      Object.assign(result, report)
+      resultVisible.value = true
+      tableRef.value?.clearSelection()
+      selectedIds.value = []
+      getList()
+    })
+    .catch((e) => {
+      if (import.meta.env.DEV) console.warn('[recycle] 恢复失败', e)
+    })
+    .finally(() => {
+      restoring.value = false
+    })
+}
+
+async function handlePurge() {
+  if (!selectedIds.value.length || purging.value) return
+  const ids = [...selectedIds.value]
+  // 占闸**必须早于任何 await**：弹框本身是 await，把置位放到弹框之后，用户双击
+  // "彻底删除"就能同时开出两个确认框、两个都能点确定 ⇒ 两次出网（b152 F5 与
+  // busyGateOrder 的同一形状）。取消时复位，不把闸留在占用态。
+  purging.value = true
+  try {
+    await ElMessageBox.confirm(t('recycle.purgeConfirm', { n: ids.length }), t('common.warning'), {
+      type: 'warning',
+      confirmButtonText: t('common.confirm'),
+      cancelButtonText: t('common.cancel')
+    })
+  } catch {
+    // 用户取消：不是失败，释放闸后静默返回
+    purging.value = false
+    return
+  }
+  purgeRecycle(queryParams.table, ids)
+    .then((res) => {
+      ElMessage.success(t('recycle.purged', { n: res.data || 0 }))
+      tableRef.value?.clearSelection()
+      selectedIds.value = []
+      getList()
+    })
+    .catch((e) => {
+      if (import.meta.env.DEV) console.warn('[recycle] 彻底删除失败', e)
+    })
+    .finally(() => {
+      purging.value = false
+    })
+}
+
+onMounted(async () => {
+  await loadCategories()
+  await getList()
+})
+</script>
+
+<style scoped>
+.category-select {
+  width: 220px;
+}
+.keyword-input {
+  width: 200px;
+}
+.mono-ellipsis {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-error {
+  padding: 16px 0;
+  color: var(--el-color-danger);
+}
+.result-block {
+  margin-top: 12px;
+}
+.result-sub {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.result-hint {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.result-list {
+  margin: 0;
+  padding-left: 16px;
+  max-height: 220px;
+  overflow: auto;
+}
+.result-list li {
+  display: flex;
+  gap: 8px;
+  line-height: 1.8;
+}
+.reason {
+  color: var(--el-text-color-secondary);
+}
+</style>

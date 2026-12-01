@@ -48,6 +48,7 @@ export default {
     mySession: 'Sessions',
     workbench: 'Workbench',
     workbenchIndex: 'Workbench Home',
+    recycle: 'Recycle bin',
     shortcuts: 'Shortcuts',
     help: 'Usage Help',
     helpCenter: 'Help Center',
@@ -202,6 +203,54 @@ export default {
       valueTypeInvalid: 'Invalid value type',
       valueRequired: 'A value is required for fixed values and the in operator',
       valueMax: 'Rule value is at most {max} characters'
+    }
+  },
+  // b433: recycle bin (soft-delete recovery). `table.*` keys must match the backend
+  // `recycle_service::RECYCLE_TABLES[].table` one-to-one (missing key falls back to the raw table name).
+  recycle: {
+    category: 'Data category',
+    categoryPlaceholder: 'Select a category to recover from',
+    keyword: 'Name',
+    keywordPlaceholder: 'Fuzzy search by name',
+    name: 'Name',
+    id: 'Primary key',
+    deletedAt: 'Deleted at',
+    empty: 'No deleted records in this category',
+    noCategory: 'This account has no available recycle bin category',
+    restore: 'Restore',
+    restoreSelected: 'Restore selected ({n})',
+    purgeSelected: 'Purge ({n})',
+    resultTitle: 'Restore result',
+    restoredCount: '{n} record(s) restored',
+    skippedTitle: '{n} record(s) could not be restored',
+    renamedTitle: 'Unique keys were restored to their pre-delete values',
+    renamedHint:
+      'Keys were truncated to the column width when deleted, so a restored value may differ from the original name. Please verify.',
+    purgeConfirm: 'Permanently delete the selected {n} record(s)? This cannot be undone.',
+    purged: '{n} record(s) purged',
+    table: {
+      sys_user: 'Users',
+      sys_role: 'Roles',
+      sys_dept: 'Departments',
+      sys_menu: 'Menus',
+      sys_post: 'Posts',
+      sys_dict_type: 'Dictionary types',
+      sys_dict_data: 'Dictionary data',
+      sys_job: 'Scheduled jobs',
+      sys_data_rule: 'Data permission rules',
+      sys_report: 'Report definitions',
+      sys_report_sub: 'Report subscriptions',
+      report_dataset: 'Report datasets',
+      report_dashboard: 'Dashboards',
+      flow_definition: 'Flow definitions',
+      flow_graph_doc: 'Flow documents',
+      sys_msg_channel: 'Message channels',
+      sys_msg_template: 'Message templates',
+      sys_web_hook: 'WebHooks',
+      sys_oauth_client: 'OAuth clients',
+      sys_scim_group: 'SCIM groups',
+      sys_tenant_domain: 'Tenant domains',
+      sys_tenant_package: 'Tenant packages'
     }
   },
   aiHistory: {
