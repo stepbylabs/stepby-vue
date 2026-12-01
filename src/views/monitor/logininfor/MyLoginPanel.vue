@@ -220,7 +220,7 @@ import { applySortChange } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { list as listLogininfor } from '@/api/monitor/logininfor'
+import { listMyLogin as listLogininfor } from '@/api/monitor/logininfor'
 import type { SysLogininfor, TableDataInfo, LogininforQueryParams } from '@/types'
 import useUserStore from '@/store/modules/user'
 import { addDateRange } from '@/utils/stepby'
@@ -249,10 +249,11 @@ const failCount = ref(0)
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
 
+// b426：不再传 userName——属主由后端登录态定死（`/monitor/my-login/list`），
+// 前端带用户名只会让人误以为隔离发生在这里。
 const queryParams = reactive<LogininforQueryParams>({
   pageNum: 1,
   pageSize: 10,
-  userName: userStore.name,
   status: undefined,
   orderByColumn: 'loginTime',
   isAsc: 'desc'

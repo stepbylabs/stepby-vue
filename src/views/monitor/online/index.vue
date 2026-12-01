@@ -187,13 +187,9 @@
         />
       </el-tab-pane>
 
-      <!-- Tab 2: 我的会话（用户视角） -->
-      <el-tab-pane v-if="hasSessionPerm" :label="t('online.tab.mySession')" name="user">
+      <!-- Tab 2: 我的会话（用户视角，登录即可见 —— 后端 /monitor/my-session/list 仅要求登录） -->
+      <el-tab-pane :label="t('online.tab.mySession')" name="user">
         <MySessionPanel />
-      </el-tab-pane>
-      <!-- 都无权限时的空状态提示 -->
-      <el-tab-pane v-if="!hasOnlinePerm && !hasSessionPerm" :label="t('common.tip')" name="empty">
-        <el-empty :description="t('common.noPermission')" />
       </el-tab-pane>
     </el-tabs>
   </div>
@@ -243,12 +239,19 @@ const isPlatform = computed(() => isPlatformTenant(userStore.tenantId))
 // 一律走 checkPermi（超管 `*:*:*` 的判定只有那一处实现），禁裸 permissions.includes——
 // 两处各写一份的结果是"超管能看 tab 但请求被 handler 拒"或反过来。
 const hasOnlinePerm = computed(() => checkPermi(['monitor:online:list']))
-const hasSessionPerm = computed(() => checkPermi(['monitor:session:list']))
+// b426：「我的会话」页签**不需要权限键**。它读 `/monitor/my-session/list`，后端
+// `is_login_only_path` 里是"仅登录"，属主恒由登录态决定（v5-N5）。
+// 旧的 `checkPermi(['monitor:session:list'])` 引用的是一个**已被删除**的键
+// （menu 126 随 `m20260802_000003_merge_session_login_menus` 合并进"在线会话"菜单），
+// 对除超管外的所有人恒 false ⇒ 页签永不渲染 ⇒ 仅登录端点无人可达（功能做了但看不见）。
+// 前端判据必须与后端判据同源：后端"仅登录"，前端就不该再加 RBAC 门。
+// 随之 `empty` 提示页签也失去意义（`user` 页签恒在），一并移除。
 
-// 默认激活 tab：有管理员权限则 admin，否则 mySession；两者都无权限时页面只渲染 `empty` 提示页签，
-// 初值必须跟着落在那一项上——否则 modelValue 匹配不到任何 pane，页签栏一个都不高亮（b176 实测）。
-// 类型取 EP 的 TabPaneName：el-tabs 自持内部状态，守卫写回被丢弃时它不回弹，会把模型钉在旧值。
-const activeTab = ref<TabPaneName>(hasOnlinePerm.value ? 'admin' : hasSessionPerm.value ? 'user' : 'empty')
+// 默认激活 tab：有管理员权限则 admin，否则 mySession。
+// 初值必须跟着落在真实存在的 pane 上——否则 modelValue 匹配不到任何 pane，
+// 页签栏一个都不高亮（b176 实测）。类型取 EP 的 TabPaneName：el-tabs 自持内部状态，
+// 守卫写回被丢弃时它不回弹，会把模型钉在旧值。
+const activeTab = ref<TabPaneName>(hasOnlinePerm.value ? 'admin' : 'user')
 
 // 复用 useCrudTable：列表数据 / loading / total / 选中态 / 查询 / 重置 等样板逻辑
 const {

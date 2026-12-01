@@ -217,8 +217,8 @@
         />
       </el-tab-pane>
 
-      <!-- Tab 2: 我的登录（用户视角） -->
-      <el-tab-pane v-if="hasMyLoginPerm" :label="t('logininfor.tab.myLogin')" name="user">
+      <!-- Tab 2: 我的登录（用户视角，登录即可见 —— 后端 /monitor/my-login/list 仅要求登录） -->
+      <el-tab-pane :label="t('logininfor.tab.myLogin')" name="user">
         <MyLoginPanel />
       </el-tab-pane>
     </el-tabs>
@@ -355,7 +355,13 @@ const formRef = ref<FormInstance | null>(null)
 
 // 权限判断：一律走 checkPermi（超管 `*:*:*` 的判定只有那一处实现）
 const hasLogininforPerm = computed(() => checkPermi(['monitor:logininfor:list']))
-const hasMyLoginPerm = computed(() => checkPermi(['monitor:mylogin:list']))
+// b426：「我的登录」页签**不需要权限键**。它读 `/monitor/my-login/list`，后端
+// `is_login_only_path` 白名单里是"仅登录"，属主恒由登录态决定。
+// 旧的 `checkPermi(['monitor:mylogin:list'])` 引用的是一个**已被删除**的键
+// （menu 123 随 `m20260802_000003_merge_session_login_menus` 合并进登录日志菜单），
+// 于是对除超管外的所有人恒 false ⇒ 页签永不渲染 ⇒ 后端那个仅登录端点成了无人可达的能力，
+// 且无 `monitor:logininfor:list` 的用户连自己的登录记录都看不到。
+// 前端判据必须与后端判据同源：后端"仅登录"，前端就不该再加 RBAC 门。
 
 // 默认激活 tab。类型取 EP 的 TabPaneName：el-tabs 自持内部状态，守卫写回被丢弃时不回弹
 // （实测见 utils/epModel.test.ts），值域由模板两个静态 name 封闭，故不加运行时守卫。
