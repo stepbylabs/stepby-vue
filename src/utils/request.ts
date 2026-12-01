@@ -260,6 +260,69 @@ export function classifyTransportFailure(error: {
   return undefined
 }
 
+/**
+ * b432：深翻页钳制的**前端消费点**。
+ *
+ * 后端 `offset_of` 把页码钳到 `MAX_PAGE_NUM`（1000）以限制 OFFSET 扫描代价，钳制本身
+ * 是刻意的（返回边界页而非空集），但真机上 `pageNum=1000/2000/999999` 三个请求返回的
+ * 行**逐字相同**、响应里没有任何信号——前端 `el-pagination` 仍按 `total` 显示 3093 页，
+ * 界面写"第 3093 页"、表格是第 1000 页的数据。做数据核对的人会据此得出错误结论。
+ *
+ * 后端现在回 `x-page-num-clamped: <实际页码>`（与既有 `x-export-truncated` 同范式：
+ * 不扩主契约、只在偶发事件上开侧道）。本函数做两件事：
+ * 1. 首次遇到时提示一次（**每会话一次**：连续翻页会连着触发，逐次弹窗等于刷屏）；
+ * 2. 把实际页码挂到响应对象上（`__pageNumClamped`），让 `useCrudTable` 能把
+ *    分页器的当前页纠正到真实页——只提示不纠正的话，用户下一次"下一页"又会撞同一个墙。
+ */
+let pageNumClampNotified = false
+
+/**
+ * 钳制事件的订阅者（`Pagination` 组件用）。
+ *
+ * 为什么需要它：`useCrudTable` 能从响应对象上读到 `__pageNumClamped` 自己纠正，
+ * 但全仓还有一批**手写分页**的页面（`monitor/operlog`、`system/dataRule` 等）自己管
+ * `page` 这个 ref，拦截器碰不到它。`Pagination` 是全局注册组件（50 个页面在用），
+ * 在那里订阅一次就能覆盖两条路径，且**只改页码不重发**——本次响应本来就是边界页的
+ * 数据，纠正后三者自洽；重发只会拿到同一份内容。
+ */
+const pageNumClampListeners = new Set<(clamped: number) => void>()
+
+/** 订阅"页码被钳"事件，返回取消函数。 */
+export function onPageNumClamped(cb: (clamped: number) => void): () => void {
+  pageNumClampListeners.add(cb)
+  return () => {
+    pageNumClampListeners.delete(cb)
+  }
+}
+
+/** 供单测复位（生产调用方不需要）。 */
+export function resetPageNumClampNoticeForTest(): void {
+  pageNumClampNotified = false
+  pageNumClampListeners.clear()
+}
+
+function attachPageNumClampNotice(headers: Record<string, unknown> | undefined, data: unknown): void {
+  const raw = headers?.['x-page-num-clamped']
+  // 后端只在确实钳制时设置，且值恒为正整数（`MAX_PAGE_NUM` 的十进制串）。
+  const clamped = typeof raw === 'string' ? Number(raw) : NaN
+  if (!Number.isFinite(clamped) || clamped <= 0) return
+  if (data && typeof data === 'object') {
+    ;(data as { __pageNumClamped?: number }).__pageNumClamped = clamped
+  }
+  // 广播给分页器（手写分页的页面靠这条把页码纠回真实页）
+  for (const cb of pageNumClampListeners) {
+    try {
+      cb(clamped)
+    } catch {
+      // 订阅方自身的异常不得吃掉提示与后续请求
+    }
+  }
+  if (!pageNumClampNotified) {
+    pageNumClampNotified = true
+    ElMessage.warning(t('common.pageNumClamped', { max: clamped }))
+  }
+}
+
 // 创建axios实例
 const service = axios.create({
   // axios中请求配置有baseURL选项，表示请求URL公共部分
@@ -490,6 +553,9 @@ service.interceptors.response.use(
       // P1 修复: Promise.reject 用 Error 而非字符串
       return Promise.reject(attachTraceId(new Error(msg), traceId))
     } else {
+      // b432：深翻页钳制提示（后端 `x-page-num-clamped`）。放在成功分支而非函数开头：
+      // 4xx/5xx 根本没走到分页查询，那条头也不会出现；在这里调用可保证"有头即有 200"。
+      attachPageNumClampNotice(res.headers as Record<string, unknown>, res.data)
       return Promise.resolve(res.data)
     }
   },

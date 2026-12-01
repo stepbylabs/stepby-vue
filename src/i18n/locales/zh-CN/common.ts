@@ -138,6 +138,10 @@ export default {
     downloadError: '下载文件出现错误，请联系管理员！',
     // P2/N5：导出截断提示
     exportTruncated: '导出数据已达上限，仅导出部分记录（如需全量请缩小查询范围）',
+    // b432：深翻页钳制提示。后端 `offset_of` 把页码钳到 MAX_PAGE_NUM（1000）以限制
+    // OFFSET 扫描代价，但**返回值不是你要的那一页**——不提示的话用户会以为自己在
+    // 第 2000 页看数据，实际是第 1000 页的重复内容（做核对的人会据此得出错误结论）。
+    pageNumClamped: '数据量较大，最多只能浏览前 {max} 页（当前显示第 {max} 页）。更早的数据请缩小筛选范围或使用导出',
     // request.ts 错误消息
     repeatSubmitWarning: '数据正在处理，请勿重复提交',
     requestSizeExceeded: '请求数据大小超出允许的5M限制，无法进行防重复提交验证。',

@@ -138,6 +138,9 @@ export default {
     downloadError: 'Download error, please contact the administrator!',
     exportTruncated:
       'Export reached the row limit; only partial records were exported (narrow your query for full export)',
+    // b432: deep-paging clamp notice (see zh-CN comment for the reason)
+    pageNumClamped:
+      'Too many records; only the first {max} pages can be browsed (showing page {max}). Narrow your filters or use Export for older data',
     // request.ts error messages
     repeatSubmitWarning: 'Data is being processed, please do not submit repeatedly',
     requestSizeExceeded: 'Request data size exceeds the 5M limit, duplicate submission check is skipped.',

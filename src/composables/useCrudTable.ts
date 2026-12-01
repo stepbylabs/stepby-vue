@@ -493,7 +493,17 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
         if (!listGuard.isCurrent(ticket)) return // discard stale response
         const resp = response as { rows: T[]; total: number }
         loadError.value = false
-        const pageNum = Number((queryParams.value as { pageNum?: number }).pageNum ?? 1)
+        let pageNum = Number((queryParams.value as { pageNum?: number }).pageNum ?? 1)
+        // b432：后端把页码钳到 `MAX_PAGE_NUM`（1000）时回 `x-page-num-clamped`，
+        // 拦截器把它挂到响应对象上。这里把 pageNum 纠回真实页——**不重发请求**：
+        // 本次响应的 `rows` 本来就是边界页的数据，纠正后"页码 / 数据 / total"三者自洽；
+        // 再发一次只会拿到同一份内容（`offset_of` 的判据是严格大于，第 1000 页不触发钳制）。
+        // 不纠的话分页器写"第 2000 页"而表格是第 1000 页的数据，用户再点"下一页"仍是同一页。
+        const clamped = (resp as { __pageNumClamped?: number }).__pageNumClamped
+        if (typeof clamped === 'number' && clamped > 0 && clamped !== pageNum) {
+          ;(queryParams.value as unknown as { pageNum: number }).pageNum = clamped
+          pageNum = clamped
+        }
         // b132：带 pageSize 一次性收敛到末页（深链 pageNum=9999 不得变成上千次请求）
         const pageSize = Number((queryParams.value as { pageSize?: number }).pageSize ?? 10) || 10
         const nextPage = pageAfterEmptyResult(pageNum, resp.rows.length, resp.total, pageSize)

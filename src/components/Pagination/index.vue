@@ -15,8 +15,9 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick } from 'vue'
+import { nextTick, onMounted, onUnmounted } from 'vue'
 import { scrollTo } from '@/utils/scroll-to'
+import { onPageNumClamped } from '@/utils/request'
 import { useWindowSize } from '@vueuse/core'
 import type { PropType } from 'vue'
 
@@ -131,6 +132,25 @@ function handleCurrentChange(val: number) {
   // 正常翻页 pendingEmit 为 null，读 props
   requestSoon(val, pendingEmit?.limit ?? pageSize.value)
 }
+
+// b432：深翻页钳制的**页码纠正**。
+//
+// 后端 `offset_of` 把页码钳到 `MAX_PAGE_NUM`（1000）并回 `x-page-num-clamped`；
+// `useCrudTable` 自己能从响应对象上读到并纠正，但本组件还服务一批**手写分页**的页面
+// （monitor/operlog、system/dataRule、flow/designer 等），它们的 `page` 是各自的 ref，
+// 拦截器碰不到。全局注册的 `<pagination>` 是两路交汇点，在这里补一次：
+// **只把超出上限的页码拉回实际页，不 emit('pagination')** —— 本次响应的 rows 本来就是
+// 边界页的数据，纠正后"页码 / 数据 / total"自洽；主动重发只会拿到同一份内容。
+let offPageNumClamped: (() => void) | null = null
+onMounted(() => {
+  offPageNumClamped = onPageNumClamped((max) => {
+    if (Number(currentPage.value) > max) currentPage.value = max
+  })
+})
+onUnmounted(() => {
+  offPageNumClamped?.()
+  offPageNumClamped = null
+})
 </script>
 
 <style scoped>

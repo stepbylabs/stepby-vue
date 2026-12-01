@@ -1156,6 +1156,55 @@ describe('useCrudTable loadError 状态机（空态分形：失败 ≠ 暂无数
 })
 
 // ---------------------------------------------------------------------------
+// 深翻页钳制纠正（b432）：后端 `offset_of` 把页码钳到 MAX_PAGE_NUM（1000）时回
+// `x-page-num-clamped`，拦截器把它挂到响应对象上（`__pageNumClamped`）。
+// 不纠正的话界面写"第 2000 页"、表格是第 1000 页的数据，且再点"下一页"仍是同一页。
+// ---------------------------------------------------------------------------
+describe('深翻页钳制纠正（b432）', () => {
+  it('响应带 __pageNumClamped ⇒ 把 queryParams.pageNum 纠到实际页（不重发）', async () => {
+    const { ctx, queryParams, listApi } = makeCtx()
+    ;(queryParams.value as unknown as { pageNum: number }).pageNum = 2000
+    listApi.mockResolvedValueOnce({
+      rows: [{ postId: 1 }],
+      total: 30914,
+      __pageNumClamped: 1000
+    } as unknown as { rows: Row[]; total: number })
+    ctx.getList()
+    await flush()
+    expect(
+      (queryParams.value as unknown as { pageNum: number }).pageNum,
+      '必须纠到后端实际使用的页码，否则分页器与数据长期错位'
+    ).toBe(1000)
+    expect(
+      listApi.mock.calls.length,
+      '不得重发：本次响应的 rows 本来就是边界页的数据，再发一次只会拿到同一份内容'
+    ).toBe(1)
+  })
+
+  it('对照：响应无 __pageNumClamped ⇒ 不得多打一次请求', async () => {
+    const { ctx, queryParams, listApi } = makeCtx()
+    listApi.mockResolvedValueOnce({ rows: [{ postId: 1 }], total: 5 })
+    ctx.getList()
+    await flush()
+    expect(listApi.mock.calls.length, '未钳制时多打一次就是回归').toBe(1)
+    expect((queryParams.value as unknown as { pageNum: number }).pageNum).toBe(2)
+  })
+
+  it('clamped 与当前页相同 ⇒ 不重发（防止自激成死循环）', async () => {
+    const { ctx, listApi } = makeCtx()
+    // 已在实际页：后端不会设头，但即便设了也必须认作"无需纠正"
+    listApi.mockResolvedValueOnce({
+      rows: [{ postId: 1 }],
+      total: 5,
+      __pageNumClamped: 2
+    } as unknown as { rows: Row[]; total: number })
+    ctx.getList()
+    await flush()
+    expect(listApi.mock.calls.length, 'clamped === pageNum 时必须停手，否则无限重发').toBe(1)
+  })
+})
+
+// ---------------------------------------------------------------------------
 // clampPageToRowCount（b102）：全量拉取 + 前端 slice 分页的页面（在线用户）
 // 删掉末页最后一条后，行数仍非 0（pageAfterEmptyResult 看不见越界），
 // 必须由本地页码收敛到仍存在的最大页，否则停在空页而前面还有数据。
