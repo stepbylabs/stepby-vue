@@ -289,7 +289,7 @@ describe('长任务 / 下载超时契约守卫', () => {
     ).toEqual([])
   })
 
-  it('request.ts 的 download() 默认值必须在 ...config 之前（可被调用点覆盖）', () => {
+  it('request.ts 的 download() 默认值必须在覆盖通道之前（可被调用点覆盖）', () => {
     const src = readFileSync(REQUEST_TS, 'utf8')
     const masked = muteNonCode(src)
     const open = masked.indexOf('service.post(url, params, {')
@@ -309,9 +309,21 @@ describe('长任务 / 下载超时契约守卫', () => {
     expect(close, 'download() 的配置对象必须闭合').toBeGreaterThan(braceStart)
     const config = masked.slice(braceStart, close)
     const timeoutAt = config.indexOf('timeout: FILE_DOWNLOAD_TIMEOUT')
-    const spreadAt = config.indexOf('...config')
     expect(timeoutAt, 'download() 必须显式声明 timeout: FILE_DOWNLOAD_TIMEOUT').toBeGreaterThanOrEqual(0)
-    expect(spreadAt, 'download() 必须保留 ...config 覆盖通道').toBeGreaterThan(timeoutAt)
+    // b431：覆盖通道的**标识符不是判据**。b422 引入 `preferServerName` 后形参先被解构，
+    // 展开的剩余对象叫 `axiosConfig`——旧判据写死 `...config` 于是红在一个正确的实现上
+    // （"判据钉的是实现的历史命名"）。这里改判语义：timeout 之后必须有一个展开表达式，
+    // 且该表达式来源是形参 `config`（`...config` 或 `const {…} = config` 后的剩余）。
+    const spreadMatch = /\.\.\.([A-Za-z_$][\w$]*)/.exec(config.slice(timeoutAt))
+    expect(
+      spreadMatch,
+      'download() 必须在 timeout 之后保留覆盖通道（展开表达式），否则调用点无法覆盖超时'
+    ).not.toBeNull()
+    const spreadName = spreadMatch![1]
+    const derivedFromConfig = spreadName === 'config' || new RegExp(`\\{[^}]*\\}\\s*=\\s*config\\b`).test(masked)
+    expect(derivedFromConfig, `展开的对象（...${spreadName}）必须源自形参 config，否则它不是"调用点覆盖通道"`).toBe(
+      true
+    )
   })
 
   it('前端上限与后端 BACKUP_TIMEOUT_SECS 对账（跨仓事实，读不到即失败）', () => {

@@ -17,7 +17,11 @@ const hoisted = vi.hoisted(() => ({
   msgSuccess: vi.fn()
 }))
 
-vi.mock('@/api/monitor/logininfor', () => ({ list: (...a: unknown[]) => hoisted.list(...a) }))
+// b431：面板在 b426 已改调 `listMyLogin`（`/monitor/my-login/list`，属主恒为登录态）。
+// 旧 mock 只导出 `list`，于是 `listMyLogin` 是 undefined ⇒ 每次调用抛 TypeError
+// 被 catch 吃成"网络失败"，**"空列表失败"那条用例因此一直假绿**（它观察到的
+// 是缺 mock，不是用例声称的 rejected promise），而"成功加载"那条直接红。
+vi.mock('@/api/monitor/logininfor', () => ({ listMyLogin: (...a: unknown[]) => hoisted.list(...a) }))
 vi.mock('@/utils/dict', () => ({ useDict: () => ({ sys_common_status: [] }) }))
 vi.mock('@/store/modules/user', () => ({ default: () => ({ name: 'tester' }) }))
 vi.mock('@/plugins/modal', () => ({
@@ -76,6 +80,10 @@ describe('MyLoginPanel 失败态与刷新提示', () => {
     hoisted.list.mockRejectedValueOnce(new Error('offline'))
     const wrapper = mountPanel()
     await flushPromises()
+    // 反向自证：这条用例必须真的**调用到被 mock 的 API** 再失败。
+    // 少了这一条，mock 里少导出一个函数（TypeError）也会让 loadError 变 true，
+    // 于是"失败可见"的断言在"根本没发请求"时同样绿——b431 实测过一次。
+    expect(hoisted.list, '失败必须来自被注入的 reject，而不是面板调用了未 mock 的函数').toHaveBeenCalledTimes(1)
     expect(wrapper.findComponent(ListEmpty).props('loadError')).toBe(true)
     // 列表为空时顶部告警条不出现（没有旧数据可提示"是旧数据"），由空态承担失败展示
     expect(wrapper.find('[data-test="my-login-load-error"]').exists()).toBe(false)
@@ -85,6 +93,7 @@ describe('MyLoginPanel 失败态与刷新提示', () => {
     hoisted.list.mockResolvedValueOnce({ rows: [row], total: 1 })
     const wrapper = mountPanel()
     await flushPromises()
+    expect(hoisted.list).toHaveBeenCalledTimes(1)
     expect(wrapper.find('.table-stub').attributes('data-rows')).toBe('1')
 
     hoisted.list.mockRejectedValueOnce(new Error('offline'))

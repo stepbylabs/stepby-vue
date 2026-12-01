@@ -290,15 +290,31 @@ describe('下载/导出结局守卫（b146）', () => {
   it('R3 签名锁：download / downloadBackup 必须把结局写进返回值', () => {
     const req = FILES.find((f) => f.rel === 'utils/request.ts')
     expect(req, 'utils/request.ts 必须在采集面里').toBeTruthy()
-    const sig = /export function download\b[\s\S]{0,400}?\)\s*:\s*Promise<(\w+)>/.exec(req!.masked)
-    expect(sig, 'download() 必须显式声明返回类型（void 与推断都不算"结局有出口"）').toBeTruthy()
-    expect(sig![1], 'download() 的返回类型必须是 boolean——否则调用点无从分流').toBe('boolean')
+
+    // b431：判据不得用固定字符窗口截签名。b422 给 `download()` 的 `config` 形参加了
+    // 一段 JSDoc（`preferServerName` 契约），签名长度一超 400 字符，旧正则
+    // `[\s\S]{0,400}?` 就**扫不到任何东西**——红的是判据的窗口，不是实现。
+    // 现在按结构定位：从函数名往下找第一个顶格的 `): Promise<T>`（签名收尾行）。
+    const returnTypeOf = (masked: string, fnName: string): string | null => {
+      const start = masked.indexOf(`export function ${fnName}`)
+      if (start < 0) return null
+      const tail = masked.slice(start)
+      // 首个 `: Promise<T>` 即返回类型：形参里不会出现 `Promise`（`download` 的
+      // config JSDoc 提到过 `Promise<Blob>`，但 `masked` 已把注释抹成空格）。
+      // 不能钉"顶格 `): Promise<`"——`downloadBackup` 的签名是单行写法。
+      const m = /:\s*Promise<(\w+)>/.exec(tail)
+      return m ? m[1] : null
+    }
+
+    const ret = returnTypeOf(req!.masked, 'download')
+    expect(ret, 'download() 必须显式声明返回类型（void 与推断都不算"结局有出口"）').not.toBeNull()
+    expect(ret, 'download() 的返回类型必须是 boolean——否则调用点无从分流').toBe('boolean')
 
     const backup = FILES.find((f) => f.rel === 'api/system/backup.ts')
     expect(backup, 'api/system/backup.ts 必须在采集面里').toBeTruthy()
-    const bsig = /export function downloadBackup\b[\s\S]{0,300}?\)\s*:\s*Promise<(\w+)>/.exec(backup!.masked)
-    expect(bsig, 'downloadBackup() 必须显式声明返回类型').toBeTruthy()
-    expect(bsig![1], 'downloadBackup() 同样返回"是否交给保存通道"').toBe('boolean')
+    const bret = returnTypeOf(backup!.masked, 'downloadBackup')
+    expect(bret, 'downloadBackup() 必须显式声明返回类型').not.toBeNull()
+    expect(bret, 'downloadBackup() 同样返回"是否交给保存通道"').toBe('boolean')
   })
 
   it('R4 接线反查（计数形态）：五个闸门站点必须都还在', () => {
