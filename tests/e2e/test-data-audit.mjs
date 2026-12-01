@@ -36,7 +36,7 @@ import { DB_PATH } from './db-path.mjs'
  * 测试数据命名信号。**故意宽于**清理谓词（清理多为 `LIKE 'e2e%'` 前缀，这里匹配任意位置）：
  * 判据的价值就在"用例改了命名族而清理没跟上"，收窄成与谓词同口径就变成自我印证。
  */
-export const SIGNAL_RE = /e2e|probe|smoke|测试菜单改|^test[_-]/i
+export const SIGNAL_RE = /e2e|probe|smoke|测试菜单改|^test[_-]|^it[_-]|^it[\u4e00-\u9fff]/i
 
 /**
  * 不扫的表：日志/遥测/审计面。
@@ -117,7 +117,15 @@ export function signalPrefilter(column) {
     `${lc} LIKE '%smoke%'`,
     // 中文家族串不套 lower()：结果相同，但避免读代码的人以为 lower 是判据的一部分
     `(${column}) LIKE '%测试菜单改%'`,
-    `substr(${lc},1,5) IN ('test_','test-')`
+    `substr(${lc},1,5) IN ('test_','test-')`,
+    // b428：Rust 集成测试的命名约定是 `it_` 前缀（`integration_tests/` 里
+    // `it_ak_pat` / `it_cap` / `it_cap_role_N` 等），此前**不在任何信号族内**——
+    // 集成测试跑隔离内存库，但**人工真机验证**造的临时行会落进运行库（实测
+    // `sys_job.job_id=101` 名为 `it手动触发保留期清理_deleted_101`，批五十九留下的，
+    // 软删后一直没人看见）。第三字符只认 `_` / `-` / 非 ASCII：
+    // 这样 `item` / `iter` / `its` 这类英文词不会被误捞。
+    `substr(${lc},1,3) IN ('it_','it-')`,
+    `(substr(${lc},1,2) = 'it' AND unicode(substr(${column},3,1)) > 127)`
   ].join(' OR ')
 }
 
@@ -193,7 +201,23 @@ export const SOFT_DELETE_CHECKS = [
   ['sys_post', 'post_code'],
   ['sys_tenant', 'tenant_name'],
   ['sys_dict_type', 'dict_type'],
-  ['sys_menu', 'menu_name']
+  ['sys_menu', 'menu_name'],
+  // b428：`sys_job` 此前不在面内。定时任务的删除是**软删**（`sys_job_service::delete_jobs`
+  // 置 `del_flag='2'`），清理脚本也只有 `job_softdel_e2e` 一条 —— 于是"命名族对得上但
+  // 前缀不是 e2e"的软删任务两头都看不见（实测残留 1 行，见 `it` 信号族的注释）。
+  ['sys_job', 'job_name'],
+  // b428 同类横向检索的产物：判据面必须包含**清理脚本会删软删行的每一张表**。
+  // `residue-cleanup.mjs` 有 `scim_group_softdel_e2e`
+  // （`DELETE FROM sys_scim_group WHERE lower(display_name) LIKE 'e2e%' AND del_flag = '2'`），
+  // 但本表此前不在面内 ⇒ 清理没跑或失败时，那行既不会被 ① 判盲区（它**确实**被某条谓词
+  // 覆盖了）也不会被 ② 判残留（本表不查）——两个判据同时沉默。这正是 ② 存在的理由：
+  // ① 管"没有谓词能删它"，② 管"有谓词但没跑掉"。
+  ['sys_scim_group', 'display_name'],
+  // b428：flow 域的"已删除"值是 `"1"` 而不是 `"2"`（`flow_definition_service::remove`
+  // 落 `"1"`，见 `entity/flow_definition.rs` 的 `del_flag` 注释）。判据原本把 `'2'` 写死
+  // ⇒ 这两张表即使进了面也永远查出 0（假绿）。第三项显式给出该表的删除标记值。
+  ['flow_definition', 'flow_code', '1'],
+  ['flow_graph_doc', 'flow_code', '1']
 ]
 
 /** 判据②b：跨表孤儿（父行已物理删除、子行还在） */
@@ -281,10 +305,10 @@ const GROUP_CHECKS = [
   [
     '软删残留',
     () =>
-      SOFT_DELETE_CHECKS.map(([t, col]) => [
+      SOFT_DELETE_CHECKS.map(([t, col, delValue = '2']) => [
         `${t}.${col}`,
         t,
-        `del_flag = '2' AND ${col} IS NOT NULL AND ${col} <> '' AND (${signalPrefilter(col)})`
+        `del_flag = '${delValue}' AND ${col} IS NOT NULL AND ${col} <> '' AND (${signalPrefilter(col)})`
       ])
   ],
   ['跨表孤儿', () => ORPHAN_CHECKS],
@@ -526,6 +550,10 @@ const SYNTH_DDL = `
   CREATE TABLE sys_tenant_domain (id INTEGER PRIMARY KEY, tenant_id INTEGER, domain TEXT);
   CREATE TABLE sys_tenant_menu (l3_id INTEGER PRIMARY KEY, tenant_id INTEGER, ref_menu_id INTEGER, del_flag TEXT);
   CREATE TABLE sys_dict_type (dict_id INTEGER PRIMARY KEY, dict_name TEXT, dict_type TEXT, status TEXT, del_flag TEXT);
+  CREATE TABLE sys_job (job_id INTEGER PRIMARY KEY, job_name TEXT, del_flag TEXT);
+  CREATE TABLE sys_scim_group (group_id INTEGER PRIMARY KEY, display_name TEXT, del_flag TEXT);
+  CREATE TABLE flow_definition (flow_id INTEGER PRIMARY KEY, flow_code TEXT, del_flag TEXT);
+  CREATE TABLE flow_graph_doc (doc_id INTEGER PRIMARY KEY, flow_code TEXT, del_flag TEXT);
   CREATE TABLE sys_config (config_id INTEGER PRIMARY KEY, config_name TEXT, config_key TEXT, config_value TEXT, config_type TEXT);
   CREATE TABLE sys_pat (pat_id INTEGER PRIMARY KEY, name TEXT, status TEXT, expire_time TEXT);
   CREATE TABLE sys_notice (notice_id INTEGER PRIMARY KEY, notice_title TEXT, status TEXT, create_time TEXT);
@@ -581,6 +609,20 @@ function synthDb() {
   // 3800-3804/4115），不得报成测试残留
   ins("INSERT INTO sys_dept VALUES (9801,'销售部','2')")
   ins("INSERT INTO sys_dept VALUES (9802,'e2e_dept_tmp','2')")
+  // b428：`sys_job` 进软删面后必须两条腿都在 —— 正例是批五十九真机残留的原样
+  // （`it` + 中文，无分隔符）；反例是英文 `item` 开头，不得被新的 `it` 信号族误捞。
+  ins("INSERT INTO sys_job VALUES (9101,'it手动触发保留期清理_deleted_101','2')")
+  ins("INSERT INTO sys_job VALUES (9102,'item-sync-daily','2')")
+  ins("INSERT INTO sys_job VALUES (9103,'retention cleanup','0')")
+  // b428：`sys_scim_group` 进面后 —— `smoke` 命名族的软删行必须被 ② 报出来。
+  // 用 `smoke` 而不是 `e2e`：`e2e` 族会被 `scim_group_softdel_e2e` 覆盖，那样这条就退化成
+  // 在考 ① 的覆盖判定，而不是 ② 的"有谓词但没跑掉"（两个判据分工不同，正控必须选对族）。
+  ins("INSERT INTO sys_scim_group VALUES (9401,'smoke-scim-grp','2')")
+  // b428：flow 域的删除标记是 `'1'`（不是 `'2'`）——判据必须按各表自己的值查，
+  // 写死 `'2'` 的实现会在这里恒绿（这两条就是钉它的）。`it_` 族同时证明信号族扩面生效。
+  ins("INSERT INTO flow_definition VALUES (9501,'it_graph_1','1')")
+  ins("INSERT INTO flow_definition VALUES (9502,'prod_flow','0')")
+  ins("INSERT INTO flow_graph_doc VALUES (9601,'it_graph_doc_1','1')")
   // 独立反证表：**只有**在册命名的软删行、没有任何 e2e 族软删行 ⇒ 收窄判据（带信号过滤）
   // 时这里必须全绿；把信号过滤摘掉的实现会在这里翻红（b79 变异证伪用得上）
   ins("INSERT INTO sys_tenant VALUES (9901,'上海租户','2')")
@@ -708,6 +750,11 @@ const SYNTH_EXPECT_GROUPS = [
   '软删残留|sys_menu.menu_name',
   '软删残留|sys_user.user_name',
   '软删残留|sys_dept.dept_name',
+  // b428：`sys_job` 新增进面 —— 上面插的 `it` + 中文软删行必须被报出来
+  '软删残留|sys_job.job_name',
+  '软删残留|sys_scim_group.display_name',
+  '软删残留|flow_definition.flow_code',
+  '软删残留|flow_graph_doc.flow_code',
   '跨表孤儿|role_menu→role',
   '跨表孤儿|notice_read→notice',
   '状态枚举越界|sys_user.status ∉ {0,1}',
@@ -778,19 +825,40 @@ export function selftest() {
     // 预筛必须是 SIGNAL_RE 的超集：每族各造一行，全部必须被 SQL 捞出（少一族 ⇒ 漏报）
     const pf = new DatabaseSync(':memory:')
     pf.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)')
-    const P_FAMILIES = ['x-e2e-x', 'x-probe-x', 'x-smoke-x', '测试菜单改一下', 'test_dict_e2e', 'test-dash-1']
+    const P_FAMILIES = [
+      'x-e2e-x',
+      'x-probe-x',
+      'x-smoke-x',
+      '测试菜单改一下',
+      'test_dict_e2e',
+      'test-dash-1',
+      'it_ak_pat',
+      'it手动触发保留期清理'
+    ]
     P_FAMILIES.forEach((v, i) => pf.prepare('INSERT INTO t VALUES (?,?)').run(i + 1, v))
     pf.prepare('INSERT INTO t VALUES (90,?)').run('admin') // 非信号，必须不被捞出
+    // b428：`it` 族只认第三字符是分隔符或非 ASCII —— 英文词不得被误捞
+    for (const [id, v] of [
+      [91, 'item-sync'],
+      [92, 'iter_all'],
+      [93, 'its-report']
+    ]) {
+      pf.prepare('INSERT INTO t VALUES (?,?)').run(id, v)
+    }
     const got = pf
       .prepare(`SELECT name FROM t WHERE (${signalPrefilter('name')}) ORDER BY id`)
       .all()
       .map((r) => r.name)
     push(
-      '预筛捞出全部六个信号族',
+      '预筛捞出全部信号族',
       P_FAMILIES.every((v) => got.includes(v)),
       got.join(',')
     )
     push('预筛不捞非信号行', !got.includes('admin'), got.join(','))
+    // b428：`it` 族收窄的**反向**证明 —— 英文同前缀词（item/iter/its）既不得被 SQL 捞，
+    // 也不得被终审正则认。少这条，`^it` 的通配写法会把它们全判成测试残留。
+    const enFalse = ['item-sync', 'iter_all', 'its-report'].filter((v) => got.includes(v) || SIGNAL_RE.test(v))
+    push('it 族不误捞英文同前缀词', enFalse.length === 0, enFalse.join(',') || 'ok')
     const missedByRe = P_FAMILIES.filter((v) => !SIGNAL_RE.test(v))
     push('预筛与终审正则同源（无"捞出但判据不认"的多余族）', missedByRe.length === 0, missedByRe.join(','))
     pf.close()

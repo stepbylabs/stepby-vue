@@ -255,6 +255,14 @@ export const RESIDUE_STEPS = [
   // 判据与 sys_user / sys_role / sys_dept 三族同形：只碰 e2e 命名族 **且** 已软删的行。
   // 在册业务任务（`retention` 那条每日 03:00 的清理任务等）零命中。
   ['job_softdel_e2e', "DELETE FROM sys_job WHERE lower(job_name) LIKE 'e2e%' AND del_flag = '2'"],
+  // b428：`e2e` 前缀之外还有**人工真机验证**留下的软删任务。实测残留
+  // `sys_job.job_id=101`（`it手动触发保留期清理_deleted_101`，remark「批五十九真实验证用临时任务」，
+  // `del_flag='2'`，批次五十九至今没人看见——它既不在 `e2e` 前缀里，`sys_job` 那时也
+  // 还没进审计的软删判据表）。第三字符只认分隔符或非 ASCII，英文 `item`/`iter` 不受影响。
+  [
+    'job_softdel_it',
+    "DELETE FROM sys_job WHERE del_flag = '2' AND (substr(lower(job_name),1,3) IN ('it_','it-') OR (substr(lower(job_name),1,2) = 'it' AND unicode(substr(job_name,3,1)) > 127))"
+  ],
   // 批八十一 M88：代码生成全链（结构化建表→导入→同步→改→删配置→DROP 物理表）。
   // 正常路径自清，但**中断轮**会留下 gen_table 行与 e2egen<ts> 物理表；删除配置不级联列定义
   // ⇒ 必须先清 gen_table_column，否则留下指向已删配置的孤儿行（test-data-audit 会报跨表孤儿）。

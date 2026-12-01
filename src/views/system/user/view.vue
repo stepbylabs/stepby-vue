@@ -126,7 +126,7 @@
           <el-col :span="12">
             <div class="info-item">
               <label class="info-label">{{ t('userView.label.lastLoginTime') }}</label>
-              <span class="info-value plaintext">{{ info.loginDate }}</span>
+              <span class="info-value plaintext">{{ parseTime(info.loginDate) }}</span>
             </div>
           </el-col>
         </el-row>
