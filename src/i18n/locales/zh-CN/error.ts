@@ -174,7 +174,8 @@ export default {
         step3Title: '3. 个性化设置',
         step3Desc: '在右上角「设置」中调整布局、主题色、暗黑模式等偏好。',
         step4Title: '4. 收藏常用功能',
-        step4Desc: '在侧边栏右键菜单中收藏常用菜单，便于快速访问。'
+        step4Desc: '在侧边栏右键菜单中收藏常用菜单，便于快速访问。',
+        replayTour: '重看界面引导'
       },
       permissions: {
         title: '权限说明',

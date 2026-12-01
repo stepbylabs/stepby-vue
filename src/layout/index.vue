@@ -37,7 +37,13 @@
       <settings ref="settingRef" />
     </div>
     <!-- 新手引导 Tour -->
-    <Tour v-model:visible="tourVisible" :steps="tourSteps" storage-key="stepby-layout-tour" />
+    <Tour
+      v-model:visible="tourVisible"
+      :steps="tourSteps"
+      storage-key="stepby-layout-tour"
+      @finish="clearTourQuery"
+      @skip="clearTourQuery"
+    />
     <!-- 任务进度浮层（监听 WS taskProgress 事件） -->
     <TaskProgress />
     <!-- 「边操作边录制」全局徽标（b171）：采集开关打开时每页可见，只停录按钮可点 -->
@@ -71,6 +77,7 @@ import { safeT } from '@/utils/safeI18n'
 import Tour from '@/components/Tour/index.vue'
 import type { TourStep } from '@/components/Tour/index.vue'
 import cache from '@/plugins/cache'
+import { useIdleTourTrigger, type IdleTourHandle } from '@/composables/idleTourTrigger'
 
 const settingsStore = useSettingsStore()
 const appStore = useAppStore()
@@ -80,6 +87,7 @@ const device = computed(() => appStore.device)
 const needTagsView = computed(() => settingsStore.tagsView)
 const fixedHeader = computed(() => settingsStore.fixedHeader)
 const route = useRoute()
+const router = useRouter()
 
 // 固定头部高度是**动态**的：EnvBanner / 公告横幅 / TagsView 都可能增删。
 // b81 实测：公告横幅出现时 header=121px，而 AppMain 的 margin-top 硬编码 84px ⇒
@@ -164,8 +172,9 @@ watch(locale, () => {
 
 // 新手引导：仅未完成时自动显示
 const tourVisible = ref(false)
-// P3-2：持有 setTimeout 句柄，组件卸载时清理避免内存泄漏与对已卸载组件的写操作
-const tourTimer = ref<ReturnType<typeof setTimeout> | null>(null)
+// b435：自动弹出的时机从「挂载后 1 秒无条件弹」改为「静候 6 秒且期间无任何交互才弹」
+// （真机取证：登录后立刻开始操作的人会被弹层挡住列表——那个人恰恰不需要引导）。
+const idleTour = ref<IdleTourHandle | null>(null)
 const logoutTimer = ref<ReturnType<typeof setTimeout> | null>(null)
 const tourSteps = computed<TourStep[]>(() => [
   {
@@ -197,22 +206,53 @@ const tourSteps = computed<TourStep[]>(() => [
 onMounted(() => {
   // 初始化系统暗色模式监听（用户偏好设置中开启时生效）
   settingsStore.initSystemDarkWatcher()
-  // 首次访问自动显示引导
-  const tourStatus = cache.local.get('stepby-layout-tour')
-  if (!tourStatus) {
-    tourTimer.value = setTimeout(() => {
-      tourVisible.value = true
-    }, 1000)
+  // 新手引导（b435）：
+  // - `?tour=1` ⇒ 立即显示（帮助中心/文档里「重看引导」的唯一入口，不受已看过标记影响）；
+  // - 否则仅在**未看过**且**静候期内没有任何交互**时才弹（见 composables/idleTourTrigger）。
+  if (route.query.tour === '1') {
+    tourVisible.value = true
+  } else {
+    const tourStatus = cache.local.get('stepby-layout-tour')
+    idleTour.value = useIdleTourTrigger({
+      alreadyDone: !!tourStatus,
+      onTrigger: () => {
+        tourVisible.value = true
+      }
+    })
   }
   // b321：forceLogout / sessionExpired 事件处理器已迁至 utils/wsSessionEvents（全局
   // 注册一次）——锁屏路由不渲染 layout，挂在组件上的监听会让强退帧在锁屏页失联。
 })
 
+/**
+ * b435：`?tour=1` 是「重看引导」的唯一入口（帮助中心 → 快速上手 的按钮指向它）。
+ *
+ * 只在这里读一次 `onMounted` 不够：从帮助中心点按钮是**同一次会话内的路由跳转**，
+ * 布局不会重新挂载 ⇒ 必须监听 query 变化，否则那个按钮点了没有任何反应（假功能）。
+ */
+watch(
+  () => route.query.tour,
+  (v) => {
+    if (v === '1') tourVisible.value = true
+  }
+)
+
+/**
+ * 引导结束/跳过后把 `?tour=1` 摘掉：参数留在地址栏里，用户刷新一下引导又弹一次，
+ * 而这正是本组件要避免的"打扰"。用 replace 不留历史记录（返回键不该回到引导态）。
+ */
+function clearTourQuery(): void {
+  if (route.query.tour !== '1') return
+  const rest = { ...route.query }
+  delete rest.tour
+  router.replace({ path: route.path, query: rest })
+}
+
 onBeforeUnmount(() => {
-  // P3-2：清理待执行的 setTimeout，避免对已卸载组件写入或重复跳转
-  if (tourTimer.value) {
-    clearTimeout(tourTimer.value)
-    tourTimer.value = null
+  // P3-2 / b435：清理待执行的兜底（引导的定时器与交互监听统一由 handle 释放）
+  if (idleTour.value) {
+    idleTour.value.dispose()
+    idleTour.value = null
   }
   if (logoutTimer.value) {
     clearTimeout(logoutTimer.value)

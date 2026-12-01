@@ -181,7 +181,8 @@ export default {
         step3Title: '3. Personalize',
         step3Desc: 'Adjust layout, theme color, dark mode and other preferences in the top-right Settings drawer.',
         step4Title: '4. Bookmark Frequently Used Features',
-        step4Desc: 'Right-click on sidebar menus to bookmark them for quick access.'
+        step4Desc: 'Right-click on sidebar menus to bookmark them for quick access.',
+        replayTour: 'Replay the interface tour'
       },
       permissions: {
         title: 'Permissions',

@@ -84,6 +84,11 @@
                       <span>{{ t(`help.sections.quickStart.step${i}Desc`) }}</span>
                     </li>
                   </ol>
+                  <!-- b435：引导自动弹出改成「静候且无交互才弹」（见 composables/idleTourTrigger），
+                       错过的人从这里重看——`?tour=1` 是布局层读的唯一入口，不放按钮等于做了个没人能找到的功能。 -->
+                  <el-button class="mt-3" size="small" type="primary" plain @click="replayTour">
+                    {{ t('help.sections.quickStart.replayTour') }}
+                  </el-button>
                 </div>
               </section>
 
@@ -242,6 +247,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { isExternal, isHttp } from '@/utils/validate'
 import { writeIf } from '@/utils/epModel'
+import cache from '@/plugins/cache'
 import {
   QuestionFilled,
   Search,
@@ -258,6 +264,7 @@ import {
 
 const { t } = useI18n()
 const router = useRouter()
+const route = useRoute()
 
 const scrollbarRef = ref<InstanceType<(typeof import('element-plus'))['ElScrollbar']> | null>(null)
 const searchKeyword = ref('')
@@ -316,6 +323,17 @@ function scrollToSection(id: string): void {
 
 function goTo(path: string): void {
   router.push(path).catch(() => {})
+}
+
+/**
+ * 重看界面引导（b435）：`?tour=1` 由布局层监听。
+ *
+ * 这里**同时**摘掉"已看过"标记：只加参数的话，`onMounted` 那条早退仍按标记决定，
+ * 而用户在别处（例如刷新后）再进来又看不到引导 —— 一个按钮两种结局，比没按钮更糟。
+ */
+function replayTour(): void {
+  cache.local.remove('stepby-layout-tour')
+  router.push({ path: route.path, query: { ...route.query, tour: '1' } }).catch(() => {})
 }
 
 function openContact(url: string): void {
