@@ -23030,11 +23030,11 @@ async function testModule87(page, consoleErrors, pageErrors) {
    *
    * 首访引导遮罩 `.stepby-tour-mask`（`fixed inset-0 z-[9998] pointer-events-auto`）会拦截
    * 页面上所有按钮的指针事件：Playwright 的 actionability 检查永远等不到"可点"，
-   * 而旧写法 `await btn.click().catch(() => {})` 把 TimeoutError 咽掉后照样 `return true`
+   * 而旧写法把点击的 TimeoutError 用 catch 咽掉后照样 `return true`
    * ——于是"点击=true + 什么都没发生 + 请求数=0"被记成 PASS。
    * **假绿比红更危险**：同 AGENTS《测试门禁全景》"回归锁必须变异证伪 + 对照组真受约束"。
    *
-   * 策略与既有 `clickButton()` 同源：普通点击（先收引导遮罩再重试）→ 元素自身 dispatch。
+   * 策略与既有点击助手同源：普通点击（先收引导遮罩再重试）→ 元素自身 dispatch。
    * **不使用 force**（b81 N-8）：返回 `'click' | 'evaluate' | false`，调用方据此把
    * "交互确实发生"与状态断言一起写进判据。
    */

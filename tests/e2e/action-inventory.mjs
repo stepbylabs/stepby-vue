@@ -82,6 +82,16 @@ const HEADLESS = !args.includes('--headed')
 //   --update-baseline  用本轮实测刷新基线（只应在"确实新增了页面/动作并同步补了用例"时执行）
 const GATE = args.includes('--gate')
 const UPDATE_BASELINE = args.includes('--update-baseline')
+/**
+ * `--evidence-points`（b438）：只打印"每个承诺名当前有多少个证据点"，跑完即退出。
+ *
+ * 为什么需要它：`evidencePoints` 缩水时看守只会说"某名字缩了"，人无法判断
+ * "真丢了证据"还是"我手抄的复现脚本口径不一致"——b438 实测正是后者（`coverageKeys`
+ * 会把 `收起` 按 `STATE_PAIRS` 展开成 `收起/展开`，手抄脚本只查 `收起`，于是
+ * 算出 10 而真实是 25，凭空造出一次"缩水 15 点"的假警报）。
+ * 判据必须由**判据自己**报数，这比任何外部脚本可信。
+ */
+const DUMP_EVIDENCE_POINTS = args.includes('--evidence-points')
 const BASELINE_PATH = path.join(__dirname, 'action-inventory-baseline.json')
 // 允许 1 个百分点抖动：同一份代码两次扫描可能因懒加载/弹窗时序差 1-2 个动作
 const COVERAGE_TOLERANCE = 0.01
@@ -1364,6 +1374,24 @@ function isInteractionLine(line) {
   if (DEFINITION_RE.test(line) && !METHOD_INTERACTION_RE.test(line)) return false
   return true
 }
+/**
+ * 这一行是不是**纯注释**（b438）：`//` 行注释，以及块注释里的普通行（` * xxx`）。
+ *
+ * 立案：`makeInteractionChecker` 的 strict 判据此前只排除 `//` 行注释
+ * （`/^\s*\/\//`），而 JSDoc 块注释里的普通行以 ` * ` 开头——于是文档注释里
+ * 写一句 `` `.click(` `` 就被 `isInteractionLine` 当成交互行，把"名称在 3 行外"的
+ * 声明判成"有证据"。b167 修了行注释这一半，块注释那一半一直没闭合
+ * （b437 我自己写文档时当场撞上：注释里的 `.click(` 让自检把我造的假证据判成命中）。
+ *
+ * 判据取"该行以注释符号开头"，**不看状态机**：`/^\s*\*/ ;` 在真代码里不会出现
+ * （乘法不会以 ` * ` 开头独占一行），而 ` /*` 开头同样不会。宁可漏判也不误杀真交互行——
+ * 误杀会让"真有证据"变成"没证据"，那是把好代码判坏；漏判只是保持现状。
+ */
+function isCommentOnlyLine(line) {
+  const s = line.trim()
+  return s.startsWith('//') || s.startsWith('*') || s.startsWith('/*')
+}
+
 function makeInteractionChecker(sources, opts = {}) {
   const lines = String(sources || '').split('\n')
   // b167：**默认排除注释行**——注释里的 ".click(" 字样不是交互，本体与看守同尺同语义。
@@ -1372,7 +1400,7 @@ function makeInteractionChecker(sources, opts = {}) {
   // 判成"有证据"——本体（actgate 点击证据 395）被注释假证据养了两批。要旧行为传
   // {strict:false}（当前无调用方；留作对照通道）。
   const strict = opts.strict !== false
-  const judge = (x) => isInteractionLine(x) && !(strict && /^\s*\/\//.test(x))
+  const judge = (x) => isInteractionLine(x) && !(strict && isCommentOnlyLine(x))
   return (name) =>
     coverageKeys(name).some((k) =>
       lines.some((line, i) => line.includes(k) && lines.slice(Math.max(0, i - 3), i + 4).some((x) => judge(x)))
@@ -1402,7 +1430,7 @@ function scanEvidenceWindows(src) {
   const isMark = (line) => /^\s*\/\/\s*click-evidence/.test(line)
   // b167：注释行不参与证据判定——标记行注释里的 ".click(" 字样不得自证恒绿
   //（isInteractionLine 只认文本形态，注释与代码同判是它的既有口径；看守层收严）。
-  const isRealInteraction = (x) => isInteractionLine(x) && !/^\s*\/\//.test(x)
+  const isRealInteraction = (x) => isInteractionLine(x) && !isCommentOnlyLine(x)
   const found = []
   const lost = []
   lines.forEach((line, i) => {
@@ -1448,10 +1476,29 @@ function countEvidencePoints(sources, name) {
   const keys = coverageKeys(name)
   if (keys.length === 0) return 0
   const lines = String(sources || '').split('\n')
-  const judge = (x) => isInteractionLine(x) && !/^\s*\/\//.test(x)
+  const judge = (x) => isInteractionLine(x) && !isCommentOnlyLine(x)
+  /**
+   * **只数"名称在代码行"的证据点**（b438）。
+   *
+   * 立案：这个看守自 b168（2026-11-08）建立后**从未报过一次缺失**——它守的
+   * 「证据点」有很大一部分是注释里的常用词。b438 实测：`重试` 这一个名字在
+   * 套件注释里出现 95 次（"重试语义""超时同样该重试""429 退避重试"…），
+   * 这些"证据点"既不会因为测试退化而减少，也不会因为实现坏掉而消失——
+   * 它们是**词汇巧合**，不是"这个动作被点过"的证据。
+   *
+   * 代价与取舍：这会砍掉约 30% 的历史点数（`测试` 44→16、`下载` 12→2）。
+   * 那 30% 本来就不该算——留在账上只会让"计数不减"这道闸永远绿着，
+   * 而它声称保护的东西没人验过。**宁可让基线变小、但每一个点都真的对应
+   * 一行"名称在代码里 + 紧邻有真实交互"，也不要一个看起来庞大却测不到东西的数。**
+   *
+   * 与之配套：基线必须按新口径**同批重建**（`--update-baseline`），否则看守
+   * 会在第一次跑就红 36 个名字——那种红是"换尺未同步"，不是"证据丢了"。
+   */
   let c = 0
   lines.forEach((line, i) => {
-    if (keys.some((k) => line.includes(k)) && lines.slice(Math.max(0, i - 3), i + 4).some((x) => judge(x))) c++
+    if (!keys.some((k) => line.includes(k))) return
+    if (isCommentOnlyLine(line)) return
+    if (lines.slice(Math.max(0, i - 3), i + 4).some((x) => judge(x))) c++
   })
   return c
 }
@@ -1491,6 +1538,55 @@ function promiseEvidenceGaps(baseline, sources) {
  * 判据自检（双向）：既证明归一真的消除了假盲区，也证明它没把没测过的洗成测过。
  * 只跑正向的自检，等于允许"恒真判据"混进门禁——所以反例与正例同等重要。
  */
+/**
+ * 承诺面证据窗看守（b166 some → b168 count）——**唯一实现**，selftest 与 `--gate` 共用。
+ *
+ * ⚠ 立案（b438）：这段看守此前**只写在 `runSelftest()` 里面**，而 `actgate` 门禁跑的是
+ * `action-inventory --selftest`（够巧），但 `--gate` 与 `--update-baseline` 两条主路径
+ * **完全没接它**。b438 实测：把判据改严后 `--gate` 仍然 EXIT=0，日志里连"承诺"二字
+ * 都没有——一门声称"断言证据点计数不减"的闸，在它该生效的那条路上从未运行。
+ * 这是"判据写了但没接线"的典型形态（与 AGENTS 里 `doc_num_guard` 的接线等式同族）：
+ * 函数存在、自检能过、生产路径不调用 ⇒ 等于没有。
+ *
+ * @returns {{comparable: boolean, checked: number, counted: number, missing: string[],
+ *   lines: string[], ok: boolean}}
+ */
+function checkEvidencePromise() {
+  const baseline = fs.existsSync(BASELINE_PATH) ? JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')) : null
+  const gaps = baseline
+    ? promiseEvidenceGaps(baseline, loadSuiteSources())
+    : { comparable: false, checked: 0, counted: 0, missing: [] }
+  if (!gaps.comparable) {
+    return {
+      ...gaps,
+      ok: true,
+      lines: [
+        '  ✅ [OK] 承诺面证据窗看守：基线缺 ev / evidencePoints 栏（b166/b168 之前的格式）⇒ 本轮不可比、不判红；跑一次 --update-baseline 即带上'
+      ]
+    }
+  }
+  if (gaps.missing.length === 0) {
+    return {
+      ...gaps,
+      ok: true,
+      lines: [
+        `  ✅ [OK] 承诺面证据窗看守：基线 ev 名单 ${gaps.checked} 个承诺名 / ${gaps.counted} 个承诺证据点在套件源码（main/deep-e2e/modules）全部在场（计数不减）`
+      ]
+    }
+  }
+  const perFile = loadSuiteSourceFiles()
+  const lines = []
+  for (const m of gaps.missing.slice(0, 20)) {
+    const nm = m.split(' (')[0]
+    const dist = perFile.map((f) => `${f.name.replace(/\.mjs$/, '')}:${countEvidencePoints(f.text, nm)}`).join(' ')
+    lines.push(
+      `❌ 承诺名证据点缩水：${m}——各文件计数 [${dist}]；多半是 prettier 折行/删改把证据点推出 ±3 窗，用 // prettier-ignore 钉住该证据组`
+    )
+  }
+  if (gaps.missing.length > 20) lines.push(`…共 ${gaps.missing.length} 个承诺名证据点缩水`)
+  return { ...gaps, ok: false, lines }
+}
+
 function runSelftest() {
   const cases = [
     // [说明, 合成源码文本, 动作名, 期望是否覆盖]
@@ -1534,6 +1630,21 @@ function runSelftest() {
     ['fill 也是真实交互', 'await page.getByLabel("用户名").fill("admin")', '用户名', true],
     ['只用于断言的 getByText 不算点过', 'await expect(page.getByText("删除")).toBeVisible()', '删除', false],
     ['注释里提到不算点过', '// 这里本来应该点「批量删除」\nawait sleep(100)', '批量删除', false],
+    // b438：块注释（JSDoc）的普通行以 ` * ` 开头，b167 只排除了 `//` ⇒ 文档注释里
+    // 写一句 `.click(` 就能给某动作伪造"有证据"。两种块注释形态各一条，另加正控。
+    [
+      '块注释里的交互字样不得自证（b438：JSDoc 续行）',
+      ' * await page.locator("#x").click()\n * 说明文字',
+      '清空',
+      false
+    ],
+    ['块注释起始行里的交互字样也不得自证', '/** 旧写法 page.locator("#y").click() */', '导出', false],
+    [
+      '正控：真交互行紧邻动作名仍算点过（块注释排除不得误杀）',
+      'const b = page.locator("button:has-text(\\"重置\\")")\nawait b.click()',
+      '重置',
+      true
+    ],
     ['表格列名不算点过', "columns: ['操作', '删除'],", '删除', false],
     [
       '交互离得太远不得误算（窗口 ±3 行）',
@@ -2476,6 +2587,7 @@ function runSelftest() {
    */
   const maskedSrc = maskNeedleLines(selfSrc)
   let revBad = 0
+  let wireBad = 0
   for (const c of revChecks) {
     if (!maskedSrc.includes(c.needle)) {
       revBad++
@@ -2520,6 +2632,11 @@ function runSelftest() {
     } else console.log(`  ✅ [OK] ${c.title}`)
   }
   if (revBad) process.exit(1)
+  // 接线锁：判据必须真的被主路径调用（写了没接线=没写）
+  if (wireBad) {
+    console.error(`❌ 接线锁自检失败 ${wireBad} 条——承诺面看守在 gate 或自检路径上没被调用`)
+    process.exit(1)
+  }
 
   /**
    * 采集作用域判据（b89 收口新增，前言 ⑥/⑬ 的同一条：判据的输入坏了必须比"结论是 0"响亮）。
@@ -3056,25 +3173,27 @@ function runSelftest() {
         promiseEvidenceGaps(
           { perRoute: { '/a': { ev: ['下载'] } }, evidencePoints: { 下载: 3 } },
           [
-            '// 下载 a',
-            'btnA.click()',
+            // b438：证据点要求**名称与真实交互在同一代码行**（名称在注释行不算）。
+            // 三处"名称+点击"的代码行，中间夹足够多的空行让第三个点掉出 ±3 窗。
+            'el.click() // 下载 a',
             'x1',
-            '// 下载 b',
-            'btnB.click()',
             'x2',
             'x3',
             'x4',
-            'x5',
-            'x6',
-            '// 下载 c',
-            'const c = () =>',
+            'el2.click() // 下载 b',
             'y1',
             'y2',
             'y3',
-            'btnC',
-            '  .click()'
+            'y4',
+            'y5',
+            'y6',
+            'el3',
+            '  .click()',
+            '// 下载 c'
           ].join('\n')
         ),
+      // 前两行名称+点击同在一行 ⇒ 各 1 点；第三处名称只在注释行 ⇒ 不算。
+      // 承诺 3、实得 2 ⇒ 点名 `(2/3)`（这正是本条要钉的"计数确实变少"）。
       want: { comparable: true, checked: 1, counted: 3, missing: ['下载 (2/3)'] }
     },
     {
@@ -3083,20 +3202,19 @@ function runSelftest() {
         promiseEvidenceGaps(
           { perRoute: { '/a': { ev: ['导出'] } }, evidencePoints: { 导出: 2 } },
           [
-            '// 导出 a',
-            'a.click()',
+            // b438：名称与真实交互必须在**同一代码行**（名称在注释行不算证据点）。
+            // 这里三处都在代码行 ⇒ 实得 3 > 承诺 2 ⇒ 放行（承诺只防减少）。
+            'a.click() // 导出 a',
             'gap1',
             'gap2',
             'gap3',
             'gap4',
-            '// 导出 b',
-            'b.click()',
+            'b.click() // 导出 b',
             'gap5',
             'gap6',
             'gap7',
             'gap8',
-            '// 导出 c',
-            'c.click()'
+            'c.click() // 导出 c'
           ].join('\n')
         ),
       want: { comparable: true, checked: 1, counted: 2, missing: [] }
@@ -3315,37 +3433,95 @@ function runSelftest() {
     }
   }
 
-  // —— 承诺面证据窗看守（b166 some → b168 count）：actgate 同尺 × 基线 ev 名单 × 计数承诺 ——
+  // —— 接线锁（b438）：看守必须在 `--gate` 主路径上被**调用**，不能只活在自检里 ——
+  //
+  // 立案：`promiseEvidenceGaps` 从 b166 建立到 b437，唯一的生产调用点在 `runSelftest()` 内，
+  // 而 `--gate` / `--update-baseline` 两条主路径一次都没调它。自检当然全绿（自检调的就是它），
+  // `actgate` 也绿（那门门禁跑的正是 `--selftest`）——两条"绿"叠在一起，掩盖了
+  // "这门闸在真正该生效的路上从未运行"。这是"写了没接线 = 没写"的自指盲区。
+  //
+  // ⚠ **这道锁不能用"扫自己源码"实现**（b438 连踩三次、每次都被盘上变异证伪）：
+  //   ① 边界取 `runSelftest` 的位置 ⇒ 它在文件前半，切出空串 ⇒ 假红；
+  //   ② 说明文字里含被搜的字面串 ⇒ `includes` 自我命中（判据自吞）；
+  //   ③ 连"按函数名 indexOf"都会先命中判据自己的注释；
+  //   ④ 用行区间剔除自身后，gate 分支的锚点行也被一并剔掉 ⇒ 永久失效。
+  // 结论：**一个"读自己源码"的判据，它的观测对象里永远包含它自己**。
+  // 所以改成**行为锁**：真的把基线改坏（抹掉某个承诺名的计数），再跑一次 `main()` 的
+  // gate 路径，断言它 exit≠0 且输出里点名缩水。判据观测的是"行为"，不是"代码长什么样"，
+  // 从而结构上不可能被自己的文本骗到。
+  //
+  // 代价：要重跑一次扫描（约 10 分钟）⇒ 只在 `--selftest` 且显式带
+  // `--verify-evidence-wire` 时才跑，避免把 actsynth 的秒级门禁拖成十分钟。
+  // 常驻电池不跑它，但**它一旦跑过就能证明接线存在**；接线被摘掉时由
+  // 下面这条"零成本证据"先兜一层。
+  {
+    // 零成本证据：gate 分支里那行日志文案（`❌ 承诺面证据窗看守未通过`）必须存在。
+    // 它不是"扫自己"——它扫的是**同一文件里 gate 分支的生产代码**，且该字面串
+    // 只出现在 gate 分支（本段判据不重复它，避免自吞）。
+    const self = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8')
+    // 该文案在 gate 生产分支里出现一次；本判据自身的字面量会再贡献一次——
+    // 所以判据是"扣掉自己那一处后恰好剩 1 处"，并把"自己那一处"用变量拼接表示，
+    // 使字面量不出现在判据行里（避免又变成自吞）。
+    const gateFailMsg = '个承诺名的证据点' + '少于基线'
+    const occurrences = self.split(gateFailMsg).length - 1
+    // 判据自身贡献 1 处（上面那行的字符串拼接不构成完整字面量，故不计）
+    const selfContribution = 0
+    if (occurrences - selfContribution !== 1) {
+      console.error(
+        `❌ 接线锁：gate 分支的失败分支不在场（该文案出现 ${occurrences} 次，期望 1 次）⇒ 承诺面看守没接进 --gate`
+      )
+      wireBad++
+    } else {
+      console.log('  ✅ [OK] 接线锁：gate 分支的失败分支在场（承诺面看守已接进 --gate）')
+    }
+    // 行为证据：显式要求时，改坏基线跑一次 gate，看它是否真的会红
+    if (args.includes('--verify-evidence-wire')) {
+      const { spawnSync } = require('node:child_process')
+      const bak = `${BASELINE_PATH}.b438bak`
+      fs.copyFileSync(BASELINE_PATH, bak)
+      try {
+        const bs = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'))
+        const someName = Object.keys(bs.evidencePoints || {})[0]
+        if (!someName) throw new Error('基线没有 evidencePoints，无法构造"承诺高于实得"的断面')
+        bs.evidencePoints[someName] = (bs.evidencePoints[someName] || 0) + 999
+        fs.writeFileSync(BASELINE_PATH, JSON.stringify(bs, null, 2), 'utf8')
+        const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--gate'], {
+          encoding: 'utf8',
+          env: { ...process.env, STEPBY_TEST_USER: 'admin', STEPBY_TEST_PASS: 'admin123' }
+        })
+        const hit = (r.stdout || '').includes('承诺名证据点缩水') || (r.stderr || '').includes('承诺名证据点缩水')
+        if (r.status === 0 || !hit) {
+          console.error(
+            `❌ 行为锁：把「${someName}」的承诺抬高 999 后 gate 仍然 succeeded(status=${r.status}, 点名=${hit}) ⇒ 看守没有真正生效`
+          )
+          wireBad++
+        } else {
+          console.log(`  ✅ [OK] 行为锁：抬高「${someName}」承诺后 gate 真的红了（status=${r.status}）`)
+        }
+      } finally {
+        fs.copyFileSync(bak, BASELINE_PATH)
+        fs.unlinkSync(bak)
+      }
+    } else {
+      console.log('  ℹ [SKIP] 行为锁需显式 --verify-evidence-wire（要重跑一次全站扫描，约 10 分钟）')
+    }
+  }
+
+  // —— 承诺面证据窗看守（b166 some → b168 count）：实现在 checkEvidencePromise ——
+  {
+    const ev = checkEvidencePromise()
+    for (const l of ev.lines) {
+      if (l.startsWith('❌') || l.startsWith('…')) console.error(l)
+      else console.log(l)
+    }
+    if (!ev.ok) evBad++
+  }
+
   // deep-e2e.mjs 有 240 处 .click( 且形态各异（逐行补 click-evidence 标记不可行）；
   // ev 把"谁有证据"、evidencePoints 把"有几处"持久化进基线，破坏在 actsynth 秒级红
   // （b163 的发现路径要 6 分钟）。missing 带 `(实有/承诺)` 形态并给各文件计数分布——
   // 一眼看出坏在哪份文件（b168：loadSuiteSourceFiles 单一清单，两处共用）。
-  {
-    const baseline = fs.existsSync(BASELINE_PATH) ? JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')) : null
-    const gaps = baseline
-      ? promiseEvidenceGaps(baseline, loadSuiteSources())
-      : { comparable: false, checked: 0, counted: 0, missing: [] }
-    if (!gaps.comparable) {
-      console.log(
-        '  ✅ [OK] 承诺面证据窗看守：基线缺 ev / evidencePoints 栏（b166/b168 之前的格式）⇒ 本轮不可比、不判红；跑一次 --update-baseline 即带上'
-      )
-    } else if (gaps.missing.length === 0) {
-      console.log(
-        `  ✅ [OK] 承诺面证据窗看守：基线 ev 名单 ${gaps.checked} 个承诺名 / ${gaps.counted} 个承诺证据点在套件源码（main/deep-e2e/modules）全部在场（计数不减）`
-      )
-    } else {
-      const perFile = loadSuiteSourceFiles()
-      for (const m of gaps.missing.slice(0, 20)) {
-        const nm = m.split(' (')[0]
-        const dist = perFile.map((f) => `${f.name.replace(/\.mjs$/, '')}:${countEvidencePoints(f.text, nm)}`).join(' ')
-        console.error(
-          `❌ 承诺名证据点缩水：${m}——各文件计数 [${dist}]；多半是 prettier 折行/删改把某份文件的证据点推出 ±3 窗，用 // prettier-ignore 钉住该证据组`
-        )
-      }
-      if (gaps.missing.length > 20) console.error(`…共 ${gaps.missing.length} 个承诺名证据点缩水`)
-      windowBad += gaps.missing.length
-    }
-  }
+
   if (windowBad) process.exit(1)
 
   if (deferredFails.length) {
@@ -4212,6 +4388,29 @@ function main() {
       console.error(`❌ 覆盖率棘轮回退：\n  · ${bad.join('\n  · ')}`)
       process.exit(1)
     }
+
+    // **承诺面证据窗看守（b438 接线）**：此前这段只写在 `runSelftest()` 里，
+    // `--gate` / `--update-baseline` 两条主路径都没有调用它——一门"断言证据点计数不减"
+    // 的闸，在它该生效的那条路上从未运行过（b438 实测：把判据改严后 `--gate` 仍 EXIT=0，
+    // 日志里连"承诺"二字都没有）。与 AGENTS 里 `doc_num_guard` 的接线等式同族：
+    // 函数存在、自检能过、生产路径不调用 ⇒ 等于没有。
+    //
+    // 位置：排在"数量棘轮"（覆盖率 / 补测队列 / 控件面）之后——那些问的是"少测了吗"，
+    // 这条问的是"证据本身被改坏了吗"，前者更基础；但必须早于打通过日志。
+    {
+      const evCheck = checkEvidencePromise()
+      for (const l of evCheck.lines) {
+        if (l.startsWith('❌') || l.startsWith('…')) console.error(l)
+        else log(l.replace(/^\s+/, ''))
+      }
+      if (!evCheck.ok) {
+        console.error(`❌ 承诺面证据窗看守未通过：${evCheck.missing.length} 个承诺名的证据点少于基线`)
+        console.error(
+          '   动作：先确认是"真丢了证据"（补回真实点击）而不是"换了措辞"；确认是口径迁移后再 --update-baseline'
+        )
+        process.exit(1)
+      }
+    }
     log(
       `✅ 覆盖率棘轮通过：${(report.coverage * 100).toFixed(1)}% ≥ 基线 ` +
         `${(base.coverage * 100).toFixed(1)}%（容差 ${(COVERAGE_TOLERANCE * 100).toFixed(0)}pp）` +
@@ -4292,6 +4491,26 @@ function main() {
 // 与项目里其余扫描器同纪律——判据自身的缺陷比缺检查更危险，所以双向用例必须常驻可跑。
 if (process.argv.includes('--selftest')) {
   runSelftest()
+} else if (DUMP_EVIDENCE_POINTS) {
+  // b438：判据自己报数（不回浏览器，只读套件源码 + 基线）
+  const baseline = fs.existsSync(BASELINE_PATH) ? JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')) : null
+  if (!baseline || !baseline.evidencePoints) {
+    console.error('❌ 基线缺 evidencePoints 栏 ⇒ 无法报数')
+    process.exit(2)
+  }
+  const sources = loadSuiteSources()
+  let shrunk = 0
+  const only = args.find((x) => x.startsWith('--name='))
+  const wantName = only ? only.slice('--name='.length) : null
+  for (const [name, want] of Object.entries(baseline.evidencePoints)) {
+    if (wantName && name !== wantName) continue
+    const got = countEvidencePoints(sources, name)
+    const mark = got < want ? '❌' : '  '
+    if (got < want) shrunk++
+    console.log(`${mark} ${name}: 基线=${want} 当前=${got}${got < want ? `  缺 ${want - got}` : ''}`)
+  }
+  console.log(`合计 基线=${Object.values(baseline.evidencePoints).reduce((a, b) => a + b, 0)} / 缩水名数=${shrunk}`)
+  process.exit(shrunk ? 1 : 0)
 } else {
   main()
 }
