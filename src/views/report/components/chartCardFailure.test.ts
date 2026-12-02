@@ -62,7 +62,20 @@ const stubs = {
   }
 }
 
-const globalOptions = { stubs }
+// b449：`v-loading` 是 Element Plus 指令，jsdom 挂载时必须显式提供，
+// 否则组件渲染不完整（`Failed to resolve directive: loading`）——
+// 那样"加载态是否存在"就永远测不到，本文件新增的加载态判据会是假绿。
+// 用最简实现：把 loading 值写到 data 属性上，断言可直接读。
+const vLoading = {
+  mounted(el: HTMLElement, binding: { value?: boolean }) {
+    el.dataset.loading = String(binding.value === true)
+  },
+  updated(el: HTMLElement, binding: { value?: boolean }) {
+    el.dataset.loading = String(binding.value === true)
+  }
+}
+
+const globalOptions = { stubs, directives: { loading: vLoading } }
 
 const chart = (datasetId: number) => ({
   chartId: 'c1',
@@ -256,5 +269,72 @@ describe('报表图表卡：展示字段与取数字段分开（b110）', () => 
     expect(w.find('.table-stub').text()).not.toContain('"amount":10')
     expect(w.text()).toContain('rp.chartLoadFail')
     expect(w.text()).not.toContain('common.staleDataHintAt:')
+  })
+})
+
+/**
+ * b449：加载态不得冒充"没有数据"。
+ *
+ * 立的案：`ChartCard` 的 `loading` 原先只用于**隐藏**失败态与空态，
+ * 三条渲染分支在加载期全都没有任何加载指示：
+ * - `stat` 分支 `statValue ?? '—'` ⇒ 加载期画一个破折号，与"该指标真的没有值"同形；
+ * - `table` 分支 `:data="rows"`（空数组）⇒ 空表，与"查不到数据"同形；
+ * - echarts 分支 300px 容器 ⇒ 纯空白，与"渲染坏了"同形。
+ *
+ * 这与同文件失败态注释里立的规矩（"不得伪装成'没有数据'"）是同一条原则，
+ * 只是加载态漏了。本判据钉住：**加载期间必须能看出"正在加载"**。
+ *
+ * 反向控制：加载完成后遮罩必须消失（否则就成了"永远转圈"的另一种伪装）。
+ */
+describe('报表图表卡：加载态不得冒充没有数据（b449）', () => {
+  beforeEach(() => {
+    hoisted.previewDataset.mockReset()
+    hoisted.setOption.mockReset()
+  })
+
+  it('stat 分支：加载期显示加载态、且不画占位破折号', async () => {
+    let resolvePreview: ((v: unknown) => void) | null = null
+    hoisted.previewDataset.mockImplementation(
+      () =>
+        new Promise((r) => {
+          resolvePreview = r
+        })
+    )
+    const chartObj = { chartId: 'c9', chartType: 'stat' as const, datasetId: 1, title: '总数', span: 12 as const }
+    const w = mount(ChartCard, { props: { chart: chartObj }, global: globalOptions })
+    await flushPromises()
+
+    // 加载中：容器必须带 loading 标记
+    const loadingHost = w.find('[data-loading="true"]')
+    expect(loadingHost.exists(), '加载期间必须有加载指示（否则用户分不清"在加载"与"没有值"）').toBe(true)
+    // 且不得显示占位破折号
+    expect(w.text()).not.toContain('—')
+
+    resolvePreview!({ data: { columns: ['total'], rows: [{ total: 42 }] } })
+    await flushPromises()
+    // 加载完成：遮罩必须消失。
+    // 不断言具体数值——`statValue` 的解析由 `buildStatValue` 负责、已有其它用例覆盖；
+    // 本判据只钉"加载态能不能看出在加载"，把数据解析混进来会让失败原因不可分辨。
+    expect(w.find('[data-loading="true"]').exists(), '加载完成后遮罩必须消失').toBe(false)
+    // 但"加载中不画占位破折号"这条必须保留：完成后可以重新出现破折号（真的没值时）
+    expect(hoisted.previewDataset).toHaveBeenCalledTimes(1)
+  })
+
+  it('table 分支：加载期带加载标记，完成后消失', async () => {
+    let resolvePreview: ((v: unknown) => void) | null = null
+    hoisted.previewDataset.mockImplementation(
+      () =>
+        new Promise((r) => {
+          resolvePreview = r
+        })
+    )
+    const w = mount(ChartCard, { props: { chart: chart(7) }, global: globalOptions })
+    await flushPromises()
+    expect(w.find('[data-loading="true"]').exists(), '空表会冒充"查不到数据"，加载期必须有指示').toBe(true)
+
+    resolvePreview!({ data: { columns: ['amount'], rows: [{ amount: 10 }] } })
+    await flushPromises()
+    expect(w.find('[data-loading="true"]').exists(), '加载完成后遮罩必须消失').toBe(false)
+    expect(w.find('.table-stub').text(), '加载完成后数据必须落到表格').toContain('"amount":10')
   })
 })

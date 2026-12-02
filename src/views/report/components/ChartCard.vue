@@ -12,20 +12,24 @@
       <el-button link type="primary" @click="load">{{ t('common.retry') }}</el-button>
     </el-alert>
 
-    <!-- stat：大数字自渲染 -->
-    <div v-if="chart.chartType === 'stat'" class="flex items-center justify-center py-8">
+    <!-- stat：大数字自渲染。
+         b449：加载中必须显示加载态——原实现 `statValue ?? '—'` 在加载期画一个破折号，
+         与"这个指标真的没有值"逐像素同形（同文件失败态注释里立的正是这条规矩，
+         加载态漏了）。`v-loading` 与全站其它 widget 同口径。 -->
+    <div v-if="chart.chartType === 'stat'" v-loading="loading" class="flex items-center justify-center py-8">
       <span class="text-4xl font-semibold text-[var(--el-color-primary)]">
-        {{ statValue ?? '—' }}
+        {{ loading ? '' : (statValue ?? '—') }}
       </span>
     </div>
 
     <!-- table：自渲染表格 -->
-    <el-table v-else-if="chart.chartType === 'table'" :data="rows" size="small" max-height="320">
+    <el-table v-else-if="chart.chartType === 'table'" v-loading="loading" :data="rows" size="small" max-height="320">
       <el-table-column v-for="col in columns" :key="col" :prop="col" :label="col" show-overflow-tooltip />
     </el-table>
 
-    <!-- echarts 四种 -->
-    <div v-else ref="chartRef" class="h-[300px] w-full" />
+    <!-- echarts 四种。b449：加载期原为 300px 纯空白（既非骨架也非加载圈），
+         用户无法区分"在加载"与"坏了"。v-loading 与 dashboard/widgets/* 同口径。 -->
+    <div v-else ref="chartRef" v-loading="loading" class="h-[300px] w-full" />
 
     <!-- 从未成功过就失败：失败态 + 重试（不得伪装成"没有数据"） -->
     <div
