@@ -566,6 +566,11 @@ export default {
       validTitle: 'Chain intact, not tampered',
       brokenTitle: 'Chain break detected',
       checkedCount: 'Verified {count} chain nodes',
+      verifiedOfChecked: 'Verified {verified} of {checked} chain nodes',
+      partialVerifyTip:
+        'Verification stopped at the first break (the conservative direction for tamper ' +
+        'detection: data after the break is no longer trustworthy), so the remaining ' +
+        '{rest} nodes were NOT verified and must not be read as passing.',
       brokenAt:
         'First broken node: operation log #{operId}. Data after this log may have been tampered with or deleted; investigate immediately',
       gapTip:

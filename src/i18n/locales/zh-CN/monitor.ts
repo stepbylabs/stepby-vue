@@ -562,6 +562,13 @@ export default {
       validTitle: '链完整，未被篡改',
       brokenTitle: '检测到链断裂',
       checkedCount: '共校验 {count} 条链节点',
+      // b454：validate 遇首个断点即短路，此时 `checked`（链上总数）与
+      // `verified`（实际比对通过数）会差出很远（真机 6201 vs 139）。
+      // 两者并列展示，用户才知道「这条链到底验了多少」。
+      verifiedOfChecked: '已校验 {verified} / 共 {checked} 条链节点',
+      partialVerifyTip:
+        '校验在首个断裂节点处停止（这是防篡改的保守方向：断点之后的数据已不可信），' +
+        '因此其后的 {rest} 条链节点未被校验，不代表它们已通过。',
       brokenAt: '首个断裂节点：操作日志 #{operId}，该日志之后的数据可能被篡改或删除，请立即排查',
       gapTip: '含 {count} 段保留期清理缺口（已由清理锚点续接校验，归档对象可由平台管理员下载）'
     },

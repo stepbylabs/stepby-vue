@@ -304,7 +304,14 @@
       <el-result v-if="verifyResult?.valid" icon="success" :title="t('operlog.verify.validTitle')">
         <template #sub-title>
           <div class="flex flex-col items-center gap-2">
-            <span>{{ t('operlog.verify.checkedCount', { count: verifyResult.checked }) }}</span>
+            <span>
+              {{
+                t('operlog.verify.verifiedOfChecked', {
+                  verified: verifyResult.verified,
+                  checked: verifyResult.checked
+                })
+              }}
+            </span>
             <!-- 批次十九链感知保留：gapCount > 0 = 存在保留期清理缺口（锚点续接校验通过） -->
             <el-alert
               v-if="verifyResult.gapCount != null && verifyResult.gapCount > 0"
@@ -319,11 +326,31 @@
       <el-result v-else-if="verifyResult" icon="error" :title="t('operlog.verify.brokenTitle')">
         <template #sub-title>
           <div class="flex flex-col items-center gap-2">
-            <span>{{ t('operlog.verify.checkedCount', { count: verifyResult.checked }) }}</span>
+            <!-- b454：「共校验 6201 条」在断链时是**错的**（实际只验到断点）。 -->
+            <span>
+              {{
+                t('operlog.verify.verifiedOfChecked', {
+                  verified: verifyResult.verified,
+                  checked: verifyResult.checked
+                })
+              }}
+            </span>
             <el-alert
               v-if="verifyResult.brokenAtOperId != null"
               :title="t('operlog.verify.brokenAt', { operId: verifyResult.brokenAtOperId })"
               type="error"
+              :closable="false"
+              show-icon
+            />
+            <!-- 未校验的那一段必须说出来：否则用户会以为"6400 条都验过了"。 -->
+            <el-alert
+              v-if="verifyResult.checked > verifyResult.verified"
+              :title="
+                t('operlog.verify.partialVerifyTip', {
+                  rest: verifyResult.checked - verifyResult.verified
+                })
+              "
+              type="warning"
               :closable="false"
               show-icon
             />

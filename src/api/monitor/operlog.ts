@@ -46,8 +46,16 @@ export function getAlarmStatus(params?: Record<string, unknown>): Promise<AjaxRe
 
 // 操作日志链完整性校验结果（GET /monitor/operlog/verify-chain）
 export interface ChainVerifyResult {
-  /** 参与校验的链节点数 */
+  /**
+   * 链上节点**总数**（`chain_hash` 非 NULL 的日志条数）。
+   *
+   * ⚠️ 这不是"校验了多少条"——校验遇首个断点即短路（b454 起由后端
+   * `verified` 如实回答"实际验了多少"）。此前注释写"参与校验的链节点数"，
+   * 真机 `valid=false` 时两者相差 6062 行（97.8%），界面因此误导。
+   */
   checked: number
+  /** **实际逐行比对通过**的节点数（b454）。valid=true 时等于 `checked` */
+  verified: number
   /** 首个校验失败节点的 oper_id（valid=true 时为 null） */
   brokenAtOperId: number | null
   /** 清理缺口段数（批次十九链感知保留：保留期清理的区间由锚点续接校验；0 = 无缺口） */
