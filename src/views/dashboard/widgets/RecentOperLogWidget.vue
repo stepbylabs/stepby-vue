@@ -24,8 +24,13 @@
         <el-table-column prop="operName" :label="t('common.column.operator')" width="100" />
         <el-table-column :label="t('common.column.status')" width="70" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === 0 ? 'success' : 'danger'" size="small">
-              {{ row.status === 0 ? t('dashboard.buttonSuccess') : t('dashboard.buttonFail') }}
+            <!-- b445：与操作日志列表（`monitor/operlog`）同尺——文案与色档都取
+                 `sys_common_status` 字典。此前这里手写 `status === 0 ? 成功 : 失败`
+                 的二元分支，且**先把字符串折成数字**（见 load 里的 map），于是：
+                 ① 字典里新增的档位（如「超时」）一律被渲染成「失败」；
+                 ② 数字比较还绕开了 statusDictSameRuler 的全站扫描（那把锁只认字符串字面量）。 -->
+            <el-tag :type="selectDictTagType(sys_common_status, row.status)" size="small">
+              {{ selectDictLabel(sys_common_status, row.status) || '-' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -45,6 +50,7 @@ import request from '@/utils/request'
 import { requireField } from '@/utils/apiField'
 import { formatClockTime } from '@/utils'
 import { formatModuleTitle } from '@/utils/operModuleTitle'
+import { selectDictLabel, selectDictTagType } from '@/utils/stepby'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useWidgetLoad } from '@/composables/useWidgetLoad'
 import WidgetCard from '../WidgetCard.vue'
@@ -53,12 +59,16 @@ import SkeletonTable from '@/components/SkeletonTable/index.vue'
 interface RecentOperLog {
   title: string
   operName: string
-  status: number | string
+  status: string
   costTime: number
 }
 
 const { t, te } = useI18n()
 const router = useRouter()
+// 后端 `RecentOperLog.status` 是 `String`（`i64` 列按展示域透传，`0 成功 / 1 失败`），
+// b445 起前端不再折成数字——折了之后字典查不到（`selectDictLabel` 按 `String(item.value)` 比对，
+// 数字 0 与字符串 '0' 虽能 `==` 命中，但**未知值会先被折成 1**，冒充「失败」）。
+const { sys_common_status } = useDict('sys_common_status')
 
 function moduleTitle(title: string): string {
   return formatModuleTitle(title, t, te)
@@ -75,7 +85,10 @@ const { data, loading, loaded, loadError, lastSuccessAt, load } = useWidgetLoad<
   return requireField(res.data?.recentOperLogs, 'recentOperLogs').map((r) => ({
     title: r.title,
     operName: r.operName,
-    status: typeof r.status === 'string' ? (r.status === '0' ? 0 : 1) : r.status,
+    // b445：原样保留后端给的值（`String`）。此前这里 `r.status === '0' ? 0 : 1`，
+    // 把未知值（如后端将来加的第 3 档）悄悄折成 1 —— 这正是 b444 在导出侧批过的
+    // "二元分支把未知值都说成失败"。折成数字还会让字典查表用不上。
+    status: r.status == null ? '' : String(r.status),
     costTime: r.costTime
   }))
 }, [])

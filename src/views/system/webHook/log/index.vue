@@ -272,7 +272,7 @@ import { listWebHookLog, delWebHookLog, cleanWebHookLog, retryWebHookLog, export
 import type { SysWebHookLog } from '@/types/api/system/webHook'
 import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
-import { addDateRange, selectDictLabel } from '@/utils/stepby'
+import { addDateRange, selectDictLabel, selectDictTagType, type ElTagType } from '@/utils/stepby'
 import type { WebHookLogQueryParams } from '@/types/api/system/webHook'
 import type { FormInstance } from 'element-plus'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
@@ -369,12 +369,13 @@ function statusLabel(status?: string): string {
  * `elTagType`（`DictTag` 组件即按它取色）。手写二元分支在管理员加第三档
  * （如「超时」）后会把它渲染成 danger，而字典里那一档可能标的是 warning。
  * 未命中（`elTagType` 缺失）返回 undefined ⇒ EP 用默认样式，与 `DictTag` 一致。
+ *
+ * b445：取色逻辑收敛到 `selectDictTagType`（`utils/stepby.ts`），与 `DictTag` 共用
+ * 同一份档位表。b444 当时在本页手写了一份 find + 五个字面量比较，而全站另有 6 处
+ * 同类页仍在手写二元色档 —— 一份实现才能"改一处等于改一类"。
  */
-function statusTagType(status?: string): 'success' | 'danger' | 'info' | 'warning' | 'primary' | undefined {
-  const hit = sys_common_status.value.find((d) => String(d.value) === String(status))
-  const t = hit?.elTagType
-  if (t === 'success' || t === 'danger' || t === 'info' || t === 'warning' || t === 'primary') return t
-  return undefined
+function statusTagType(status?: string): ElTagType | undefined {
+  return selectDictTagType(sys_common_status.value, status)
 }
 
 function formatPayload(payload: string | null | undefined): string {

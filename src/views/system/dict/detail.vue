@@ -100,8 +100,9 @@
                 <div class="dict-cell-val flex items-center text-[13px] break-all py-[9px] px-3.5">
                   <!-- b440：与全站其它列表同尺，取 `sys_normal_disable` 字典。
                        这里是字典数据自己的状态，用的正是同一套 0/1 域，
-                       却手写了第三份 `status === '0' ? 正常 : 停用` 文案。 -->
-                  <el-tag :type="item.status === '0' ? 'success' : 'danger'" size="small">
+                       却手写了第三份 `status === '0' ? 正常 : 停用` 文案。
+                       b445：色档同样走字典的 elTagType（此前手写二元）。 -->
+                  <el-tag :type="selectDictTagType(sys_normal_disable, item.status)" size="small">
                     {{ selectDictLabel(sys_normal_disable, item.status) || '-' }}
                   </el-tag>
                 </div>
@@ -120,7 +121,7 @@ import type { SysDictData, SysDictType } from '@/types/api/system/dict'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { fetchAllPages } from '@/utils/paging'
 import { useDict } from '@/utils/dict'
-import { selectDictLabel } from '@/utils/stepby'
+import { selectDictLabel, selectDictTagType } from '@/utils/stepby'
 
 const { t } = useI18n()
 // b440：状态列与全站其它列表同尺——统一取 `sys_normal_disable` 字典

@@ -155,6 +155,51 @@ export function selectDictLabel(
   return actions.join('')
 }
 
+/**
+ * 回显数据字典的**标签色档**（b445）。
+ *
+ * 为什么要有这个函数：`selectDictLabel` 只解决"文案从哪来"，色档长期是各页面手写的
+ * `status === '0' ? 'success' : 'danger'`。同一 `status` 字段于是有两套判据：
+ * 文案跟字典走、颜色不跟。管理员把「停用」改成语境更贴切的词、或加第三档（如「冻结」）后，
+ * 文案会跟随而颜色仍被硬渲染成二元色，且未知值一律落到 else 分支那一档。
+ *
+ * 与 `components/DictTag` 的 `tagTypeOf` **同一判据**：`el-tag` 的 `type` 只接受五个具名档位，
+ * 档位外的值（含空串、后端自由字符串）一律返回 `undefined`，交给 EP 用缺省样式
+ * ——与 `DictTag` 渲染出的视觉等价。
+ *
+ * ⚠ 档位表与 `DictTag` 必须一致：两处各写一份迟早漂移，故此处导出常量，
+ * `DictTag` 若新增档位，`dictTagSameRuler.guard.test.ts` 会要求同步。
+ *
+ * ⚠ **重复 `dict_value` 时取哪一行**（b445 真机实测踩到）：
+ * `sys_dict_data` 允许同 `(dict_type, dict_value)` 多行，存量库里确实存在
+ * （`sys_normal_disable` 的 `dict_code` 1 与 6 都是 `value='0'`，前者 `listClass` 为空、
+ * 后者是 `primary` —— 这正是 b444 记录的"旧编号行"）。
+ * 按"首个匹配"取会命中空 `listClass` 那行 ⇒ 返回 `undefined` ⇒ 页面上所有标签都变灰，
+ * 而管理员在字典页明明把该档设成了 `primary`。
+ * 因此**命中后优先取有合法档位的那一行**：同一 value 的多行里，只要有一行配了颜色就沿用它；
+ * 全都没配才返回 `undefined`。这与 `DictTag` 的视觉结果一致（它按 `v-for` 渲染所有匹配项，
+ * 其中带 `elTagType` 的那个会画出彩色标签）。
+ */
+export type ElTagType = 'primary' | 'success' | 'info' | 'warning' | 'danger'
+export const EL_TAG_TYPES: readonly ElTagType[] = ['primary', 'success', 'info', 'warning', 'danger']
+
+export function selectDictTagType(
+  datas: DictOption[] | Record<string, DictOption>,
+  value: string | number | undefined
+): ElTagType | undefined {
+  if (value === undefined || value === null) return undefined
+  const keys = Object.keys(datas)
+  for (const key of keys) {
+    const item = (datas as Record<string, DictOption>)[key]
+    if (item && item.value == '' + value) {
+      const hit = EL_TAG_TYPES.find((t) => t === item.elTagType)
+      // 空 listClass 的重复行不遮蔽后面配了颜色的同值行（见上方重复值说明）
+      if (hit) return hit
+    }
+  }
+  return undefined
+}
+
 // 回显数据字典（字符串、数组）
 export function selectDictLabels(
   datas: DictOption[] | Record<string, DictOption>,

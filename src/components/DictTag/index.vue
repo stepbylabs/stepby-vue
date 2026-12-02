@@ -21,6 +21,8 @@
 </template>
 
 <script setup lang="ts">
+import { EL_TAG_TYPES, type ElTagType } from '@/utils/stepby'
+
 interface DictOption {
   label: string
   value: string | number
@@ -31,8 +33,9 @@ interface DictOption {
 // 字典项的 `elTagType` 来自后端 `sys_dict_data` 的自由字符串（`utils/dict.ts` 原样透传），
 // 而 `el-tag` 的 `type` 只接受五个具名档位。收窄在渲染点做：档位外的值交给 EP 的缺省样式，
 // 与改造前"渲染出一个没有对应样式的 `el-tag--<未知>` 类"在视觉上等价（本仓模板只写这五档）。
-type ElTagType = 'primary' | 'success' | 'info' | 'warning' | 'danger'
-const EL_TAG_TYPES: readonly ElTagType[] = ['primary', 'success', 'info', 'warning', 'danger']
+//
+// b445：档位表与 `selectDictTagType` 共用同一份（`utils/stepby.ts`），不再各自维护。
+// 两处各写一份时，"某页新增一个档位、组件没跟"会让同一字典在同一屏出现两种颜色。
 function tagTypeOf(value: string | undefined): ElTagType | undefined {
   return EL_TAG_TYPES.find((t) => t === value)
 }

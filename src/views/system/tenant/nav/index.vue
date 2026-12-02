@@ -98,8 +98,10 @@
           <template #default="{ row }">
             <!-- b440：`sys_tenant_menu.status` 与 `sys_menu.status` 同为 0 正常 / 1 停用
                  （后端 `sys_tenant_nav_service::STATUS_DISABLED = "1"`），归
-                 `sys_normal_disable` 字典。此前手写二元分支，与全站其它列表两套判据。 -->
-            <el-tag size="small" :type="row.status === '1' ? 'danger' : 'success'">
+                 `sys_normal_disable` 字典。此前手写二元分支，与全站其它列表两套判据。
+                 b445：色档同样走字典的 elTagType。注意这里原来把判据写成
+                 `=== '1' ? danger : success`（反着写），字典驱动后不再有"方向"可写反。 -->
+            <el-tag size="small" :type="selectDictTagType(sys_normal_disable, row.status)">
               {{ selectDictLabel(sys_normal_disable, row.status) || '-' }}
             </el-tag>
           </template>
@@ -221,7 +223,7 @@ import useUserStore from '@/store/modules/user'
 import { writeReactiveField } from '@/utils/epModel'
 import { isPlatformTenant } from '@/constants/identity'
 import { useDict } from '@/utils/dict'
-import { selectDictLabel } from '@/utils/stepby'
+import { selectDictLabel, selectDictTagType } from '@/utils/stepby'
 
 /**
  * 租户自建导航 L3 页面（批次 3 / MT-1）

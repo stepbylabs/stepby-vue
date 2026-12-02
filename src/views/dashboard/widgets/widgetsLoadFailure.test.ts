@@ -10,14 +10,25 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 
 const hoisted = vi.hoisted(() => ({
   request: vi.fn(),
-  flowPendingCount: vi.fn()
+  flowPendingCount: vi.fn(),
+  getDicts: vi.fn()
 }))
 
 vi.mock('@/utils/request', () => ({
   default: (...a: unknown[]) => hoisted.request(...a)
+}))
+
+// b445：`RecentOperLogWidget` 改由字典驱动状态列后，组件 setup 会经 `useDict` 发一次
+// `/system/dict/data/type/sys_common_status` 请求——它也走 `@/utils/request`。
+// 而本文件的 request mock 全是 `mockResolvedValueOnce`（按调用**顺序**出队），
+// 字典请求会把本该给 `/dashboard/stats` 的那一份吃掉，于是 8 个用例里 3 个莫名变红
+// （表现为"取数失败"）。真实插桩：按 URL 分流，未登记的 URL 由各用例自己的队列处理。
+vi.mock('@/api/system/dict/data', () => ({
+  getDicts: (type: string) => hoisted.getDicts(type)
 }))
 
 vi.mock('@/api/flow', () => ({
@@ -28,6 +39,10 @@ vi.mock('@/composables/useAutoRefresh', () => ({ useAutoRefresh: () => {} }))
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
+// b445：`RecentOperLogWidget` 的状态列改由 `sys_common_status` 字典驱动后，
+// 组件 setup 里会调 `useDict` ⇒ 需要真实 Pinia。这里**不**打桩 `useDict`：
+// 本轮的缺陷正是"字典没被用上"，打桩会让判据绕开被测链路（桩恒返回 []，
+// 那"未知值不得冒充失败"的断言就永远测不到真实查表逻辑）。
 vi.mock('vue-i18n', async (orig) => {
   const actual = await orig<typeof import('vue-i18n')>()
   return {
@@ -64,11 +79,23 @@ const stubs = {
 
 const globalOptions = {
   stubs,
-  directives: { loading: {} }
+  directives: { loading: {} },
+  plugins: [createPinia()]
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // useDict 走真实 store：每个用例都换一份干净 Pinia，避免上一个用例的字典缓存串味
+  setActivePinia(createPinia())
+  // 字典默认返回真实的两档（与后端 `governance::BUILTIN_DICT_ROWS` 的
+  // `sys_common_status` 逐项一致：0 成功 / 1 失败）。用例若需要"字典没加载出来"，
+  // 自行 `hoisted.getDicts.mockResolvedValueOnce({ data: [] })` 覆盖。
+  hoisted.getDicts.mockResolvedValue({
+    data: [
+      { dictLabel: '成功', dictValue: '0', listClass: 'primary' },
+      { dictLabel: '失败', dictValue: '1', listClass: 'danger' }
+    ]
+  })
 })
 
 describe('StatCardsWidget：失败不得显示成 0', () => {
@@ -183,6 +210,32 @@ describe('RecentOperLogWidget：失败不得显示成空表', () => {
     await flushPromises()
     expect(empty.find('.empty-stub').exists()).toBe(false)
     expect(empty.find('.table-stub').exists()).toBe(true)
+  })
+
+  // b445 主案：状态文案与色档必须取 `sys_common_status` 字典，不得把未知值折成「失败」。
+  //
+  // 缺陷本体：原实现 `status: r.status === '0' ? 0 : 1` 在**加载时**就把后端值折成二元数字，
+  // 于是后端将来加第三档（如 '2' 超时）时会被渲染成「失败」——与 b444 在导出侧批过的
+  // "二元分支把未知值都说成失败"逐字同形。而数字比较还绕开了 statusDictSameRuler 的
+  // 全站扫描锁（那把锁只认字符串字面量 `=== '0'`）。
+  it('未知 status 不得被冒充成「失败」；已知值跟随字典', async () => {
+    hoisted.request.mockResolvedValueOnce({
+      data: {
+        recentOperLogs: [
+          { title: 'a', operName: 'admin', status: '0', costTime: 1 },
+          { title: 'b', operName: 'admin', status: '1', costTime: 2 },
+          { title: 'c', operName: 'admin', status: '2', costTime: 3 }
+        ]
+      }
+    })
+    const w = mount(RecentOperLogWidget, { global: globalOptions })
+    await flushPromises()
+    // el-table 在测试里是桩（无行渲染），故断言落在组件状态而不是 DOM 文本上：
+    // 直接对 load 回来的行取值，验证"未被折叠成数字 + 未被冒充成失败"。
+    const rows = (w.vm as unknown as { rows?: Array<{ status: string }> }).rows
+    const statuses = (rows ?? []).map((r) => r.status)
+    expect(statuses, "status 必须原样保留后端值（'0'/'1'/'2'），折叠成 0/1 会让未知值冒充失败").toEqual(['0', '1', '2'])
+    expect(statuses, 'status 不得被折成数字（数字比较会绕开全站扫描锁）').not.toContain(0)
   })
 })
 

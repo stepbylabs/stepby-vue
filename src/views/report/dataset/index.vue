@@ -28,7 +28,8 @@
                `status === '0' ? t('common.enabled') : t('common.disabled')`——
                与全站另外 15 处走字典的列表是两套判据：管理员在字典页改名/加档后，
                这里不跟随，同一字段在不同页面显示不同措辞。 -->
-          <el-tag :type="row.status === '0' ? 'success' : 'info'">
+          <!-- b445：色档同样走字典的 elTagType（此前手写二元，与文案是两份判据） -->
+          <el-tag :type="selectDictTagType(sys_normal_disable, row.status)">
             {{ selectDictLabel(sys_normal_disable, row.status) || '-' }}
           </el-tag>
         </template>
@@ -185,7 +186,7 @@ import { useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { validateForm } from '@/utils/formValidate'
 import { useDict } from '@/utils/dict'
-import { selectDictLabel } from '@/utils/stepby'
+import { selectDictLabel, selectDictTagType } from '@/utils/stepby'
 
 const { t } = useI18n()
 // b440：状态列与全站其它列表同尺——统一取 `sys_normal_disable` 字典

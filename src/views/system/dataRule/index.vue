@@ -38,7 +38,8 @@
         <el-table-column :label="t('dataRule.status')" width="90" align="center">
           <template #default="scope">
             <!-- b440：与全站其它列表同尺，取 `sys_normal_disable` 字典（见 report/dataset 同处注释） -->
-            <el-tag :type="scope.row.status === '0' ? 'success' : 'info'" size="small">
+            <!-- b445：色档同样走字典的 elTagType（此前手写二元，与文案是两份判据） -->
+            <el-tag :type="selectDictTagType(sys_normal_disable, scope.row.status)" size="small">
               {{ selectDictLabel(sys_normal_disable, scope.row.status) || '-' }}
             </el-tag>
           </template>
@@ -159,7 +160,7 @@ import {
   ruleValueRequired
 } from '@/utils/dataRuleRules'
 import { useDict } from '@/utils/dict'
-import { selectDictLabel } from '@/utils/stepby'
+import { selectDictLabel, selectDictTagType } from '@/utils/stepby'
 
 interface DataRuleRow {
   ruleId: number

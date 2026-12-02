@@ -58,8 +58,9 @@
               <label class="info-label">{{ t('userView.label.status') }}</label>
               <span class="info-value plaintext">
                 <!-- b440：与全站列表同尺，取 `sys_normal_disable` 字典（本页已在取
-                     `sys_user_sex`，却让 status 走手写二分支——同页两套判据） -->
-                <el-tag size="small" :type="info.status === '0' ? 'success' : 'danger'">
+                     `sys_user_sex`，却让 status 走手写二分支——同页两套判据）
+                     b445：色档同样走字典的 elTagType（此前手写二元）。 -->
+                <el-tag size="small" :type="selectDictTagType(sys_normal_disable, info.status)">
                   {{ selectDictLabel(sys_normal_disable, info.status) || '-' }}
                 </el-tag>
               </span>
@@ -151,7 +152,7 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import type { SysUser } from '@/types/api/system/user'
 import type { SysRole } from '@/types/api/system/role'
 import type { SysPost } from '@/types/api/system/post'
-import { selectDictLabel } from '@/utils/stepby'
+import { selectDictLabel, selectDictTagType } from '@/utils/stepby'
 
 const { t } = useI18n()
 
