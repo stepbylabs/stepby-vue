@@ -24,7 +24,11 @@ import { mount, flushPromises } from '@vue/test-utils'
 const hoisted = vi.hoisted(() => ({ getUser: vi.fn() }))
 
 vi.mock('@/api/system/user', () => ({ getUser: (...a: unknown[]) => hoisted.getUser(...a) }))
-vi.mock('@/utils/dict', () => ({ useDict: () => ({ sys_user_sex: computed(() => []) }) }))
+vi.mock('@/utils/dict', () => ({
+  // b440：状态列改用 `sys_normal_disable` 字典（与全站同尺），mock 必须同步给出该键，
+  // 否则页面取到 undefined ⇒ selectDictLabel 抛错。
+  useDict: () => ({ sys_user_sex: computed(() => []), sys_normal_disable: computed(() => []) })
+}))
 vi.mock('vue-i18n', async (orig) => {
   const actual = await orig<typeof import('vue-i18n')>()
   return { ...actual, useI18n: () => ({ t: (k: string) => k }) }

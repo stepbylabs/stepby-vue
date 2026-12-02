@@ -57,8 +57,10 @@
             <div class="info-item">
               <label class="info-label">{{ t('userView.label.status') }}</label>
               <span class="info-value plaintext">
+                <!-- b440：与全站列表同尺，取 `sys_normal_disable` 字典（本页已在取
+                     `sys_user_sex`，却让 status 走手写二分支——同页两套判据） -->
                 <el-tag size="small" :type="info.status === '0' ? 'success' : 'danger'">
-                  {{ info.status === '0' ? t('common.normal') : t('common.disabled') }}
+                  {{ selectDictLabel(sys_normal_disable, info.status) || '-' }}
                 </el-tag>
               </span>
             </div>
@@ -149,6 +151,7 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import type { SysUser } from '@/types/api/system/user'
 import type { SysRole } from '@/types/api/system/role'
 import type { SysPost } from '@/types/api/system/post'
+import { selectDictLabel } from '@/utils/stepby'
 
 const { t } = useI18n()
 
@@ -190,7 +193,7 @@ function resetSnapshot(): void {
   loadError.value = false
 }
 
-const { sys_user_sex } = useDict('sys_user_sex')
+const { sys_user_sex, sys_normal_disable } = useDict('sys_user_sex', 'sys_normal_disable')
 
 const sexLabel = computed(() => selectDictLabel(sys_user_sex.value, info.sex) || '-')
 

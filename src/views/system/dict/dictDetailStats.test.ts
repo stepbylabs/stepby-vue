@@ -12,6 +12,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { computed } from 'vue'
 
 const hoisted = vi.hoisted(() => ({
   listData: vi.fn()
@@ -21,6 +22,11 @@ vi.mock('@/api/system/dict/data', () => ({
   listData: (...a: unknown[]) => hoisted.listData(...a)
 }))
 
+// b440：详情页状态列改用 `sys_normal_disable` 字典 ⇒ 必须给出 mock，
+// 否则 useDict 走真实实现去发网络请求（本文件只 mock 了 dict/data 接口）。
+vi.mock('@/utils/dict', () => ({
+  useDict: () => ({ sys_normal_disable: computed(() => []) })
+}))
 vi.mock('vue-i18n', async (orig) => {
   const actual = await orig<typeof import('vue-i18n')>()
   return {

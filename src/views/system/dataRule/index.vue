@@ -37,8 +37,9 @@
         <el-table-column prop="ruleValue" :label="t('dataRule.value')" min-width="120" show-overflow-tooltip />
         <el-table-column :label="t('dataRule.status')" width="90" align="center">
           <template #default="scope">
+            <!-- b440：与全站其它列表同尺，取 `sys_normal_disable` 字典（见 report/dataset 同处注释） -->
             <el-tag :type="scope.row.status === '0' ? 'success' : 'info'" size="small">
-              {{ scope.row.status === '0' ? t('common.enabled') : t('common.disabled') }}
+              {{ selectDictLabel(sys_normal_disable, scope.row.status) || '-' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -157,6 +158,8 @@ import {
   buildDataRuleRules,
   ruleValueRequired
 } from '@/utils/dataRuleRules'
+import { useDict } from '@/utils/dict'
+import { selectDictLabel } from '@/utils/stepby'
 
 interface DataRuleRow {
   ruleId: number
@@ -177,6 +180,8 @@ interface RoleOption {
 }
 
 const { t } = useI18n()
+// b440：状态列与全站其它列表同尺——统一取 `sys_normal_disable` 字典
+const { sys_normal_disable } = useDict('sys_normal_disable')
 const rows = ref<DataRuleRow[]>([])
 const loading = ref(false)
 const saving = ref(false)

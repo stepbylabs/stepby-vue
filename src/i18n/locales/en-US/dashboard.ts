@@ -103,8 +103,6 @@ export default {
     unreadTitle: 'Unread Notices',
     noUnread: 'All notices have been read',
     viewAll: 'View All',
-    typeNotice: 'Notice',
-    typeAnnouncement: 'Announcement',
     shortcutTitle: 'Shortcuts',
     greetingNight: 'Good Night',
     greetingMorning: 'Good Morning',

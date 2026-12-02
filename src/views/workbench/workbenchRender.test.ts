@@ -9,6 +9,7 @@
  * ② 取数全失败时页面仍渲染失败态（statsPartialFail / unreadLoadFail），不炸页。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { computed } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import type { Component } from 'vue'
 
@@ -57,6 +58,18 @@ vi.mock('@/composables/useMenuTitle', () => ({
 }))
 
 vi.mock('@/api/system/notice', () => ({ listNoticeTop: () => hoisted.listNoticeTop() }))
+// b440：noticeType 标签改取 `sys_notice_type` 字典（与全站同尺）。
+// 这里给出**真值**而不是空数组：本文件的 b343 用例靠它钉住"1=通知、2=公告"的
+// 分支方向（空数组会让 selectDictLabel 回落到原始值，判据就失去意义）。
+vi.mock('@/utils/dict', () => ({
+  useDict: () => ({
+    sys_notice_type: computed(() => [
+      // `label` 是页面直接读的字段（`useDict` 被 mock，不会经过 resolveDictOptions）
+      { label: '通知', labelZh: '通知', labelEn: 'Notice', value: '1' },
+      { label: '公告', labelZh: '公告', labelEn: 'Announcement', value: '2' }
+    ])
+  })
+}))
 vi.mock('@/api/monitor/online', () => ({ list: () => hoisted.listOnline() }))
 vi.mock('@/utils/request', () => ({ default: () => hoisted.request() }))
 vi.mock('element-plus', () => ({
@@ -146,10 +159,12 @@ describe('Workbench：模板状态完整性与失败态', () => {
     expect(w.find('.alert-stub').exists()).toBe(false)
   })
 
-  it('b343：noticeType 标签分支与全库基准一致（1=通知，旧实现写反成公告）', async () => {
-    // i18n 被装成"返回键名"，单条 noticeType='1' 的数据即可钉住分支方向：
-    // 必须显示 typeNotice（通知），不得出现 typeAnnouncement（公告）——
-    // 与 notice-center/HeaderNotice 的语义基准对齐（变异：模板两支文案对调即红）。
+  it('b440：noticeType 标签取字典（1=通知、2=公告），不得对调', async () => {
+    // b440 起该标签改由 `sys_notice_type` 字典渲染（与 notice-center / HeaderNotice
+    // 语义基准对齐），所以判据从"i18n 键名"改成"字典标签"：
+    // 上方 mock 里 value='1' 的 labelZh 是"通知"、value='2' 是"公告"，
+    // 单条 noticeType='1' 的数据即可钉住分支方向。
+    // 变异靶心不变：把两支文案对调（或改成取 '2'）⇒ 立即红。
     hoisted.request.mockResolvedValue({ data: [] })
     hoisted.listNoticeTop.mockResolvedValue({
       data: [{ noticeId: 1, noticeType: '1', noticeTitle: 'n1' }]
@@ -158,8 +173,8 @@ describe('Workbench：模板状态完整性与失败态', () => {
     const w = mount(Workbench, { global: globalOptions })
     await flushPromises()
     const text = w.text()
-    expect(text).toContain('workbench.typeNotice')
-    expect(text).not.toContain('workbench.typeAnnouncement')
+    expect(text, 'noticeType=1 必须显示字典里 value=1 的标签（通知）').toContain('通知')
+    expect(text, 'noticeType=1 不得显示成"公告"（旧实现把两支写反过）').not.toContain('公告')
   })
 
   it('三项取数全失败：仍渲染失败态与重试，不崩溃', async () => {

@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { computed } from 'vue'
 
 const hoisted = vi.hoisted(() => ({
   request: vi.fn(),
@@ -17,6 +18,11 @@ const hoisted = vi.hoisted(() => ({
 vi.mock('@/utils/request', () => ({ default: (...a: unknown[]) => hoisted.request(...a) }))
 vi.mock('@/utils/confirm', () => ({ confirmAction: (...a: unknown[]) => hoisted.confirmAction(...a) }))
 vi.mock('element-plus', () => ({ ElMessage: { success: hoisted.success } }))
+// b440：页面状态列改用 `sys_normal_disable` 字典 ⇒ 必须给出 mock，
+// 否则 useDict 走真实实现去发网络请求（本文件没有 request 层 mock 给它兜）。
+vi.mock('@/utils/dict', () => ({
+  useDict: () => ({ sys_normal_disable: computed(() => []) })
+}))
 vi.mock('vue-i18n', async (orig) => {
   const actual = await orig<typeof import('vue-i18n')>()
   return { ...actual, useI18n: () => ({ t: (k: string) => k }) }

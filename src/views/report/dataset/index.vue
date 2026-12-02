@@ -23,8 +23,13 @@
       <el-table-column :label="t('rp.datasetName')" prop="datasetName" min-width="160" />
       <el-table-column :label="t('common.status')" width="90">
         <template #default="{ row }">
+          <!-- b440：状态语义归 `sys_normal_disable` 字典（后端写入侧就是
+               `ensure_yn_status`，域 = 0 正常 / 1 停用）。此前手写
+               `status === '0' ? t('common.enabled') : t('common.disabled')`——
+               与全站另外 15 处走字典的列表是两套判据：管理员在字典页改名/加档后，
+               这里不跟随，同一字段在不同页面显示不同措辞。 -->
           <el-tag :type="row.status === '0' ? 'success' : 'info'">
-            {{ row.status === '0' ? t('common.enabled') : t('common.disabled') }}
+            {{ selectDictLabel(sys_normal_disable, row.status) || '-' }}
           </el-tag>
         </template>
       </el-table-column>
@@ -179,8 +184,12 @@ import { checkPermi } from '@/utils/permission'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { validateForm } from '@/utils/formValidate'
+import { useDict } from '@/utils/dict'
+import { selectDictLabel } from '@/utils/stepby'
 
 const { t } = useI18n()
+// b440：状态列与全站其它列表同尺——统一取 `sys_normal_disable` 字典
+const { sys_normal_disable } = useDict('sys_normal_disable')
 
 /** sql_template 明文仅 report:dataset:edit 持有者可见（后端裁剪），无权限则只读
  *  批次十八：改用 checkPermi——裸 includes 不识别超管 *:*:*，超管在数据集页看不到任何操作按钮 */

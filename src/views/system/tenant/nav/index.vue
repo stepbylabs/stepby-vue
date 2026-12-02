@@ -96,8 +96,11 @@
         </el-table-column>
         <el-table-column :label="t('tenantNav.status')" width="100" align="center">
           <template #default="{ row }">
+            <!-- b440：`sys_tenant_menu.status` 与 `sys_menu.status` 同为 0 正常 / 1 停用
+                 （后端 `sys_tenant_nav_service::STATUS_DISABLED = "1"`），归
+                 `sys_normal_disable` 字典。此前手写二元分支，与全站其它列表两套判据。 -->
             <el-tag size="small" :type="row.status === '1' ? 'danger' : 'success'">
-              {{ row.status === '1' ? t('tenantNav.statusDisabled') : t('tenantNav.statusNormal') }}
+              {{ selectDictLabel(sys_normal_disable, row.status) || '-' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -217,6 +220,8 @@ import { httpStatusOf } from '@/utils/requestError'
 import useUserStore from '@/store/modules/user'
 import { writeReactiveField } from '@/utils/epModel'
 import { isPlatformTenant } from '@/constants/identity'
+import { useDict } from '@/utils/dict'
+import { selectDictLabel } from '@/utils/stepby'
 
 /**
  * 租户自建导航 L3 页面（批次 3 / MT-1）
@@ -230,6 +235,8 @@ import { isPlatformTenant } from '@/constants/identity'
  * 该租户的自建导航；未选租户时不发请求，避免"打开页面即弹警告"。
  */
 const { t } = useI18n()
+// b440：状态列与全站其它列表同尺——统一取 `sys_normal_disable` 字典
+const { sys_normal_disable } = useDict('sys_normal_disable')
 const { proxy } = getCurrentInstance() as ComponentInternalInstance
 const userStore = useUserStore()
 /** 页面查看权限（无此权限 ⇒ 多半是能力位未开启或角色未授权，展示提示而非空表） */

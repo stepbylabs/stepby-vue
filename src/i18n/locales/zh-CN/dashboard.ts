@@ -103,8 +103,6 @@ export default {
     unreadTitle: '未读通知',
     noUnread: '所有通知均已阅读',
     viewAll: '查看全部',
-    typeNotice: '通知',
-    typeAnnouncement: '公告',
     shortcutTitle: '快捷入口',
     greetingNight: '深夜好',
     greetingMorning: '早上好',

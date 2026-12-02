@@ -266,9 +266,10 @@
                 @keydown.space.prevent="goToNotice(notice.noticeId)"
               >
                 <el-tag :type="notice.noticeType === '1' ? 'warning' : 'success'" size="small" effect="plain">
-                  <!-- b343：文案分支与全库基准（notice-center/HeaderNotice）对齐——'1'=通知、'0'=公告。
-                       旧实现把两支文案写反：同一条通知在工作台显示"公告"、在通知中心显示"通知"。 -->
-                  {{ notice.noticeType === '1' ? t('workbench.typeNotice') : t('workbench.typeAnnouncement') }}
+                  <!-- b440：与全站同尺，取 `sys_notice_type` 字典。
+                       值域是后端 `NOTICE_TYPE_VALUES = ["1","2"]`（1 通知 / 2 公告），
+                       旧注释写的 `'0'=公告` 是过时表述（库里没有 '0' 这一档）。 -->
+                  {{ selectDictLabel(sys_notice_type, notice.noticeType) || '-' }}
                 </el-tag>
                 <span
                   class="notice-title flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[13px]"
@@ -405,6 +406,8 @@ import type { Component } from 'vue'
 // b328：图标记号是有限集合，走具名白名单（同 RecordingCommandMenu，单一事实源）。
 import { Loading } from '@element-plus/icons-vue'
 import { resolveCommandIcon } from '@/components/RecordingCommand/commandIcons'
+import { useDict } from '@/utils/dict'
+import { selectDictLabel } from '@/utils/stepby'
 import useUserStore from '@/store/modules/user'
 import useLockStore from '@/store/modules/lock'
 import useRecordingCommandStore from '@/store/modules/recordingCommand'
@@ -423,6 +426,8 @@ import defAva from '@/assets/images/profile.webp'
 import type { SysNotice } from '@/types'
 
 const { t } = useI18n()
+// b440：公告类型与全站同尺——取 `sys_notice_type` 字典（1 通知 / 2 公告）
+const { sys_notice_type } = useDict('sys_notice_type')
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()

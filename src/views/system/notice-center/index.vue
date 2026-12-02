@@ -149,7 +149,7 @@
         <el-table-column :label="t('noticeCenter.colType')" width="100">
           <template #default="{ row }">
             <el-tag :type="row.noticeType === '1' ? 'warning' : 'success'" size="small">
-              {{ row.noticeType === '1' ? t('noticeCenter.typeNotice') : t('noticeCenter.typeAnnouncement') }}
+              {{ selectDictLabel(sys_notice_type, row.noticeType) || '-' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -217,7 +217,7 @@
           <h2 class="notice-detail-title m-0 mb-4 text-xl text-text-primary">{{ currentNotice.noticeTitle }}</h2>
           <div class="notice-detail-meta flex items-center gap-4 text-[13px] text-text-secondary">
             <el-tag :type="currentNotice.noticeType === '1' ? 'warning' : 'success'" size="small">
-              {{ currentNotice.noticeType === '1' ? t('noticeCenter.typeNotice') : t('noticeCenter.typeAnnouncement') }}
+              {{ selectDictLabel(sys_notice_type, currentNotice.noticeType) || '-' }}
             </el-tag>
             <span class="meta-item inline-flex">{{ t('noticeCenter.colCreateBy') }}: {{ currentNotice.createBy }}</span>
             <span class="meta-item inline-flex">
@@ -254,6 +254,8 @@ import { listNotice, getNotice } from '@/api/system/notice'
 import useNoticeStore from '@/store/modules/notice'
 import { useMotionPresets } from '@/composables/useMotion'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { useDict } from '@/utils/dict'
+import { selectDictLabel } from '@/utils/stepby'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { sanitizeHtml } from '@/utils/index'
 import { toPositiveInt } from '@/utils/validate'
@@ -263,6 +265,8 @@ import type { NoticeQueryParams } from '@/types/api/system/notice'
 import type { FormInstance } from 'element-plus'
 
 const { t } = useI18n()
+// b440：公告类型与全站同尺——取 `sys_notice_type` 字典（1 通知 / 2 公告）
+const { sys_notice_type } = useDict('sys_notice_type')
 const { staggerChildren, slideInRight } = useMotionPresets()
 
 // P1 修复: 使用共享 notice store，readIds / unreadCount 与 HeaderNotice 联动
