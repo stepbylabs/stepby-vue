@@ -164,8 +164,11 @@
       </el-table-column>
       <el-table-column :label="t('myLogin.columnStatus')" align="center" width="90" sortable="custom" prop="status">
         <template #default="scope">
+          <!-- b439：与上方筛选下拉（第 106 行）同尺——两处都取 `sys_common_status` 字典。
+               此前这里走 `status === '0' ? 成功 : 失败` 的硬编码二分支：与字典是两份判据，
+               字典被管理员改名/加档后此列不跟随（同页两套文案）。 -->
           <el-tag :type="scope.row.status === '0' ? 'success' : 'danger'" size="small">
-            {{ scope.row.status === '0' ? t('myLogin.success') : t('myLogin.failed') }}
+            {{ selectDictLabel(sys_common_status, scope.row.status) || '-' }}
           </el-tag>
         </template>
       </el-table-column>
@@ -223,7 +226,7 @@ import { useI18n } from 'vue-i18n'
 import { listMyLogin as listLogininfor } from '@/api/monitor/logininfor'
 import type { SysLogininfor, TableDataInfo, LogininforQueryParams } from '@/types'
 import useUserStore from '@/store/modules/user'
-import { addDateRange } from '@/utils/stepby'
+import { addDateRange, selectDictLabel } from '@/utils/stepby'
 import modal from '@/plugins/modal'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { createLatestGuard } from '@/composables/latestRequest'

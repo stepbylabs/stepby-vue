@@ -1651,7 +1651,8 @@ export default {
     },
     sex: {
       male: '男',
-      female: '女'
+      female: '女',
+      unknown: '未知'
     },
     tip: {
       modifyPwdSuccess: '修改成功，请重新登录'

@@ -10,6 +10,8 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import ListEmpty from '@/components/ListEmpty/index.vue'
 
 const hoisted = vi.hoisted(() => ({
@@ -117,5 +119,33 @@ describe('MyLoginPanel 失败态与刷新提示', () => {
     hoisted.list.mockRejectedValueOnce(new Error('offline'))
     await vm.refreshAnalysis()
     expect(hoisted.msgSuccess, '失败回合不得再弹成功').toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('b439 状态列与筛选下拉同尺（同一页不得有两套字典判据）', () => {
+  // 为什么用源码判据而不是渲染断言：本文件的 `el-table-column` stub 是 `<div />`，
+  // 单元格内容根本不进 DOM ⇒ 渲染断言在这里恒真（观察不到东西的判据比没有更糟）。
+  // 这里要守的也正是"**不得回退成手写分支**"这件事本身，源码形态是直接观测对象。
+  const source = readFileSync(resolve(__dirname, 'MyLoginPanel.vue'), 'utf-8')
+  // 去掉注释再判：把说明文字里的 "status === '0' ? t(...)" 当证据是自吞
+  // （b438 实测过同类：判据读到自己的说明段）。
+  const code = source
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '')
+
+  it('状态列取字典，而不是硬编码成功/失败二分支', () => {
+    expect(
+      code,
+      '状态列必须走 selectDictLabel(sys_common_status, …)：与上方筛选下拉共用同一份字典，' +
+        '否则字典被改名/加档后此列不跟随（同页两套文案）'
+    ).toContain('selectDictLabel(sys_common_status')
+    expect(code, "不得再用 `status === '0' ? t('myLogin.success') : t('myLogin.failed')` 这类手写分支").not.toMatch(
+      /status\s*===\s*'0'\s*\?\s*t\(/
+    )
+  })
+
+  it('该页确实加载了 sys_common_status 字典（否则 selectDictLabel 拿不到数据）', () => {
+    expect(code).toMatch(/useDict\(\s*'sys_common_status'\s*\)/)
   })
 })

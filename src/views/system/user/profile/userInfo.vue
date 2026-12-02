@@ -25,9 +25,15 @@
       <el-input v-model.trim="form.email" maxlength="50" />
     </el-form-item>
     <el-form-item :label="t('user.form.sex')">
+      <!-- b439：三档与 `sys_user_sex` 字典值域一致（0 男 / 1 女 / 2 未知）。
+           此前只渲染男/女两档，而 `setSex` 的值域与后端 DTO 都接受 '2' ⇒
+           从用户管理页设为"未知"的账号，在这里看不到选中项、也无法再选回去
+           （一组单选框里没有任何一项命中 ⇒ 界面表现为"性别为空"，
+           提交时把空值发回去反而覆盖了原值）。 -->
       <el-radio-group :model-value="form.sex" @update:model-value="setSex">
         <el-radio value="0">{{ t('profile.sex.male') }}</el-radio>
         <el-radio value="1">{{ t('profile.sex.female') }}</el-radio>
+        <el-radio value="2">{{ t('profile.sex.unknown') }}</el-radio>
       </el-radio-group>
     </el-form-item>
     <el-form-item>

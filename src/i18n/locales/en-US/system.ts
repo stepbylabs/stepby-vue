@@ -1691,7 +1691,8 @@ export default {
     },
     sex: {
       male: 'Male',
-      female: 'Female'
+      female: 'Female',
+      unknown: 'Unknown'
     },
     tip: {
       modifyPwdSuccess: 'Password changed, please login again'
