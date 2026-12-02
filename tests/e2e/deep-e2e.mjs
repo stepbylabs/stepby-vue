@@ -1910,6 +1910,35 @@ async function waitForVisibleDialog(page, timeout = 15000) {
 }
 
 /**
+ * 表格行内「链接样式按钮 / 文字链接」的**唯一选择器**（b442）。
+ *
+ * ## 为什么不能再写 `.el-table__row .el-link`
+ *
+ * 本仓页面一律用 `<el-button link type="primary">` 渲染"点开详情"的行内入口
+ * （dict/notice/job/user 等 8 处调用点逐个核过：**没有任何一处用 `el-link`**）。
+ * `<el-button link>` 渲染成 `button.el-button.is-link`，**不含 `el-link` 类**，
+ * 所以 `.el-link` 在本仓永远匹配 0 个元素 ⇒ 这 8 条判据从写下那天起就没通过过，
+ * 而它们失败时只报"链接不可见"，看起来像页面坏了。
+ *
+ * 更糟的是它们**掩盖了真实覆盖缺口**：字典数据抽屉、公告详情抽屉这两条业务链路
+ * 其实一次都没被点开验证过（b442 之前 11 条"表格列"失败把它俩的失败一起盖住了）。
+ *
+ * 选择器取三种并集而不是只认 `el-button.is-link`：
+ * - `.el-button.is-link`：本仓现行写法（EP 2.x 的 link 按钮）
+ * - `.el-link`：EP 的文字链接组件，将来若有页面改用它
+ * - `a`：原生锚点
+ * 顺序即优先级（Playwright 的逗号选择器按 DOM 顺序返回，这里只是把它们并起来）。
+ */
+const ROW_ACTION_LINK_SELECTOR = '.el-table__row .el-button.is-link, .el-table__row .el-link, .el-table__row a'
+
+/** 取表格行内第一个动作链接（未命中返回 locator 本身，调用方用 waitFor 判在不在）。 */
+function rowLink(page, scope = '.el-table__row') {
+  const sel =
+    scope === '.el-table__row' ? ROW_ACTION_LINK_SELECTOR : `${scope} .el-button.is-link, ${scope} .el-link, ${scope} a`
+  return page.locator(sel).first()
+}
+
+/**
  * 验证表格列是否存在
  */
 async function checkTableColumns(page, expectedColumns, moduleName, pageName) {
@@ -2105,7 +2134,7 @@ async function testModule1(page, consoleErrors, pageErrors) {
     // 用户详情抽屉：点击用户名 el-link 打开抽屉
     // el-link 可能被 tooltip 包裹，使用 evaluate 触发点击更可靠
     const hasUserLink = await page
-      .locator('.el-table__row .el-link')
+      .locator(ROW_ACTION_LINK_SELECTOR)
       .first()
       .waitFor({ state: 'visible', timeout: 2000 })
       .then(() => true)
@@ -2113,7 +2142,7 @@ async function testModule1(page, consoleErrors, pageErrors) {
     if (hasUserLink) {
       // 直接使用 Playwright click（比 evaluate 更可靠地触发 Vue @click）
       await page
-        .locator('.el-table__row .el-link')
+        .locator(ROW_ACTION_LINK_SELECTOR)
         .first()
         .click({ timeout: 3000 })
         .catch(() => {})
@@ -2457,7 +2486,7 @@ async function testModule1(page, consoleErrors, pageErrors) {
     record(M, '字典管理: 刷新缓存按钮', hasRefreshCache)
 
     // 字典数据抽屉：点击字典类型列的 el-link，验证 .el-drawer 可见，然后关闭
-    const dictTypeLink = page.locator('.el-table__row .el-link').first()
+    const dictTypeLink = rowLink(page)
     if (
       await dictTypeLink
         .waitFor({ state: 'visible', timeout: 2000 })
@@ -2501,7 +2530,7 @@ async function testModule1(page, consoleErrors, pageErrors) {
     record(M, '通知公告按钮: 新增', hasAdd)
 
     // 公告详情抽屉：点击公告标题 el-link，验证 .el-drawer 可见，然后关闭
-    const noticeLink = page.locator('.el-table__row .el-link').first()
+    const noticeLink = rowLink(page)
     if (
       await noticeLink
         .waitFor({ state: 'visible', timeout: 2000 })
@@ -6089,7 +6118,7 @@ async function testModule15(page, consoleErrors, pageErrors) {
   if (await safeGoto(page, `${CONFIG.frontendUrl}/monitor/job`, { moduleName: M, waitMs: 2000 })) {
     await assertPageLoaded(page, M, '定时任务页加载（详情测试）')
     // 任务详情通过点击 jobName el-link 触发，而非"详细"按钮
-    const detailLink = page.locator('.el-table__row .el-link').first()
+    const detailLink = rowLink(page)
     const detailVisible = await detailLink
       .waitFor({ state: 'visible', timeout: 3000 })
       .then(() => true)
@@ -7123,7 +7152,7 @@ async function testModule21(page, consoleErrors, pageErrors, token) {
     record(M, '用户详情抽屉: 打开', false, '无可用用户 ID')
     record(M, '用户详情: 内容渲染', false, '无可用用户 ID')
   } else if (await safeGoto(page, `${CONFIG.frontendUrl}/system/user`, { moduleName: M, waitMs: 2000 })) {
-    const nameLink = page.locator('.el-table__body .el-table__row .el-link').first()
+    const nameLink = rowLink(page, '.el-table__body .el-table__row')
     const linkOk = await nameLink
       .click({ timeout: 3000 })
       .then(() => true)
@@ -7233,7 +7262,7 @@ async function testModule21(page, consoleErrors, pageErrors, token) {
       jobWatch.status = resp.status()
     }
     page.on('response', jobHandler)
-    const jobLink = page.locator('.el-table__body .el-table__row .el-link').first()
+    const jobLink = rowLink(page, '.el-table__body .el-table__row')
     const linkOk = await jobLink
       .click({ timeout: 3000 })
       .then(() => true)
@@ -17441,7 +17470,7 @@ async function testModule70(page, consoleErrors, pageErrors, token) {
     }
     page.on('response', detailHandler)
     const linkOk = await page
-      .locator('.el-table__body .el-table__row .el-link')
+      .locator(ROW_ACTION_LINK_SELECTOR.replace('.el-table__row', '.el-table__body .el-table__row'))
       .first()
       .click({ timeout: 3000 })
       .then(() => true)

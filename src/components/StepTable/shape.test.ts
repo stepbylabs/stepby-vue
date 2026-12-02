@@ -131,3 +131,67 @@ describe('StepTable 列宽持久化接线形状锁', () => {
     ).toBe(true)
   })
 })
+
+describe('b442 包装层必须补回 EP 的「默认 true」布尔 prop', () => {
+  const stepTableSrc = readFileSync(STEP_TABLE_PATH, 'utf8')
+
+  /**
+   * 缺陷本体（严重回归，b391 起存在、b442 发现）：
+   * `TableProps<T>` 是**类型**，不含运行时默认值；Vue 对 `type: Boolean` 且未传的
+   * prop 取 `false`。于是页面不写 `show-header` 时，包装层 `props.showHeader` 是
+   * `false`，经 `v-bind="{...props}"` 转发**覆盖**了 ElTable 的 `default: true`
+   * ⇒ ElTable 认为作者要隐藏表头，`header-wrapper` 整个不渲染。
+   * 症状：全站 67 个页面表格没有表头，数据行照常显示；`fit` 同理让列宽不自适应。
+   *
+   * 为什么这条判据必须存在：接线形状锁①–⑤ 全部只判"resolver 在不在、样式在不在、
+   * 事件转发有没有"，**没有一条观测过转发后的 props 值**。而 b391 台账自述
+   * "本仓无浏览器 e2e 基建"⇒ 这个回归全程无判据可红。
+   */
+  it('四个 default:true 的布尔 prop 都用 withDefaults 补了同值', () => {
+    for (const key of ['fit', 'showHeader', 'selectOnIndeterminate', 'allowDragLastColumn']) {
+      expect(
+        new RegExp(`\\b${key}:\\s*true`).test(stepTableSrc),
+        `包装层没有为 \`${key}\` 声明 default: true —— Vue 对未传的 Boolean prop 取 false，` +
+          `转发后会覆盖 EP 的运行时默认值。showHeader 坏掉 = 全站表格无表头（b442 实测）`
+      ).toBe(true)
+    }
+  })
+
+  it('defineProps 必须经 withDefaults（裸 defineProps 拿不到类型默认值）', () => {
+    expect(
+      stepTableSrc.includes('withDefaults('),
+      'defineProps<TableProps<T>>() 是纯类型声明，产出的运行时 props 不带 default ⇒ ' +
+        '必须用 withDefaults 补，否则所有 EP 声明了 default 的 prop 在包装后全部降级'
+    ).toBe(true)
+  })
+
+  it('反向控制组：默认值清单必须与 EP 产物里的实际清单一致', () => {
+    // 读 EP 源码里所有「type:Boolean, default:true」的项，逐个断言本组件也补了。
+    // 这样 EP 将来新增同类 prop 时，本判据会红并点名，而不是让新 prop 静默降级。
+    const defaultsPath = resolve(
+      VUE_ROOT,
+      'node_modules',
+      'element-plus',
+      'es',
+      'components',
+      'table',
+      'src',
+      'table',
+      'defaults.mjs'
+    )
+    const epSrc = readFileSync(defaultsPath, 'utf8')
+    const epTrueDefaults = [...epSrc.matchAll(/(\w+):\s*\{\s*type:\s*Boolean,\s*default:\s*true\s*\}/g)].map(
+      (m) => m[1]
+    )
+    expect(
+      epTrueDefaults.length,
+      '没从 EP 产物里解析到任何 default:true 的布尔 prop —— 采集面失效，判据不可信'
+    ).toBeGreaterThan(0)
+    for (const key of epTrueDefaults) {
+      expect(
+        new RegExp(`\\b${key}:\\s*true`).test(stepTableSrc),
+        `EP 声明了 ${key}: default true，但包装层没补 —— 该 prop 在包装后会被降级成 false`
+      ).toBe(true)
+    }
+  })
+})

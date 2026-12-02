@@ -115,7 +115,26 @@ const tableRef = ref<EpTableLike | null>(null)
 // generic="T"（与 EP DefaultRow 同约束）：泛型透传是页面逆变的关键——页面的
 // (row: SysAlertRule) => string 格式化器赋给 (row: DefaultRow) => string 会 TS2322，
 // 只有让 T 从 :data 具体类型推断才能保住页面既有类型面。
-const props = defineProps<TableProps<T>>()
+//
+// ⚠ b442（严重回归修复）：**必须用 `withDefaults` 补回 EP 那 4 个「默认 true」的
+// 布尔 prop**。`TableProps<T>` 只是**类型**——它不含运行时默认值，而 Vue 的
+// props 解析对 `type: Boolean` 且未传的项取 `false`（Boolean 类型转换规则）。
+// 于是页面不写 `show-header` 时，本组件 `props.showHeader` 是 `false`，
+// 经 `v-bind="{...props}"` 转发给 ElTable 后**覆盖**了 EP 自己的 `default: true`
+// ⇒ ElTable 认为"作者要求隐藏表头"，`header-wrapper` 整个不渲染：
+// 全站 67 个页面的表格都没有表头，而数据行照常显示（用户只看到一堆不知含义的列）。
+//
+// EP 里「Boolean 且 default: true」的恰好四项（`defaults.mjs` 实测）：
+// `fit`、`showHeader`、`selectOnIndeterminate`、`allowDragLastColumn`——
+// 前两项坏掉的表现是"无表头 / 列宽不自适应"，后两项是"全选半选不联动 / 末列不可拖"。
+// 结论：包装组件转发 props 时，**类型默认值不等于运行时默认值**；凡 EP 声明了
+// `default` 的 prop，包装层都必须显式补同值，否则一律被 Vue 的类型转换规则降级。
+const props = withDefaults(defineProps<TableProps<T>>(), {
+  fit: true,
+  showHeader: true,
+  selectOnIndeterminate: true,
+  allowDragLastColumn: true
+})
 
 // 声明 emits：模板 @select 等事件绑定的类型合法性由此而来；声明后这些监听器
 // 从 attrs 摘除，必须经模板里的逐事件转发到达 EP 表格（见模板区的 reemit）。
