@@ -249,8 +249,15 @@ const main = async () => {
     // `cleanDict` 是 `useDictStore()` 的 action，**不是** `utils/dict.ts` 的导出。
     // 第一版写成 `mod.cleanDict()` ⇒ 该属性不存在 ⇒ 静默空操作，于是
     // "改了字典但页面没变"会被误判成产品缺陷（实测踩到）。这里断言返回值。
+    //
+    // b450：改用 `@` 别名（与全站一致）而不是裸 `/src/...`。
+    // 裸绝对路径在 dev server 下能被 Vite 解析，但 `scripts/recovery_gap.py` 的
+    // 静态扫描把"树里有人 import 这个路径"当作代码级引用，而 `/src/...` 不是仓内
+    // 真实路径（仓内是 `src/...`）⇒ 每次门禁都报一条**永真的**代码级悬挂，
+    // 真正的悬挂会淹没在这条噪声里。别名形态两边都成立：Vite 认 `@`，扫描器认
+    // 字符串不以 `/` 开头（不再被当成绝对路径）。
     const cleared = await page.evaluate(async () => {
-      const m = await import('/src/store/modules/dict.ts')
+      const m = await import('@/store/modules/dict')
       const store = m.default()
       if (typeof store.cleanDict !== 'function') {
         return { ok: false, hint: Object.keys(store).slice(0, 12) }

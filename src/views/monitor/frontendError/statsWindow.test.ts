@@ -68,6 +68,25 @@ describe('frontendError/index.vue 接线锁', () => {
     if (!text.includes("t('frontendError.stats.range'")) {
       out.push('区间窗口的文案没有展示（用户看不出统计的是哪一段）')
     }
+    // b450：统计与列表必须**同一来源口径**。页面默认 excludeSource='vital' 让列表
+    // 只显示异常，统计若不转发该参数，同一屏上会出现「来源分布只有 vital 一柱、
+    // 列表 0 条」的自相矛盾（真机取证 bySource=[{vital:6920}] vs list total=0）。
+    //
+    // 判据用**词边界**而不是 `includes`：变异成 `excludeSourceX` 时 `includes` 仍为真，
+    // 锁就成了恒真的（本仓 b447 踩过同款：判据自身是误报源）。
+    if (!/\bexcludeSource\b/.test(text)) {
+      out.push('统计请求没有转发 excludeSource（与列表口径分裂）')
+    }
+    // b450：拨动「包含性能采样」走 handleQuery —— 若它只刷列表，统计会停在旧口径上。
+    if (!/function handleQueryAll\s*\(/.test(text)) {
+      out.push('缺少 handleQueryAll（筛选变化只刷列表、不刷统计）')
+    }
+    if (!/\bhandleQueryAll\(\)/.test(text.replace(/function handleQueryAll\s*\([^)]*\)\s*\{[\s\S]*?\n\}/, ''))) {
+      out.push('handleQueryAll 没有真正调用（空壳）')
+    }
+    if (/@(?:click|change|keyup\.enter|search)="handleQuery"/.test(text)) {
+      out.push('仍有筛选入口直接绑 handleQuery（只刷列表、不刷统计）')
+    }
     return out
   }
 
@@ -83,5 +102,21 @@ describe('frontendError/index.vue 接线锁', () => {
   it('变异：把区间参数去掉必须被抓', () => {
     const mutant = src.replaceAll('beginTime: window.beginTime', '').replaceAll('endTime: window.endTime', '')
     expect(wiringViolations(mutant).some((s) => s.includes('区间两端'))).toBe(true)
+  })
+
+  // b450：统计口径与列表分裂的两条变异（还原缺陷本身，锁必须红）
+  it('变异：统计请求丢掉 excludeSource 必须被抓', () => {
+    const mutant = src.replaceAll('excludeSource', 'excludeSourceX')
+    expect(wiringViolations(mutant).some((s) => s.includes('excludeSource'))).toBe(true)
+  })
+
+  it('变异：筛选入口退回裸 handleQuery 必须被抓', () => {
+    const mutant = src.replace('@click="handleQueryAll"', '@click="handleQuery"')
+    expect(wiringViolations(mutant).some((s) => s.includes('handleQuery'))).toBe(true)
+  })
+
+  it('变异：handleQueryAll 变成空壳必须被抓', () => {
+    const mutant = src.replace(/function handleQueryAll\(\)\s*\{[\s\S]*?\n\}/, 'function handleQueryAll() {}')
+    expect(wiringViolations(mutant).some((s) => s.includes('空壳'))).toBe(true)
   })
 })

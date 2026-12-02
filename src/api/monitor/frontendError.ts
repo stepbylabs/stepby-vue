@@ -37,6 +37,14 @@ export interface FrontendErrorStatsParams {
   days?: number
   beginTime?: string
   endTime?: string
+  /**
+   * 来源排除列表（逗号分隔，如 `vital`）——与列表 `FrontendErrorQueryParams.excludeSource`
+   * 同一字段、同一白名单。
+   *
+   * b450：不传它时统计的是**全表**（含 99.93% 的 Web Vitals 采样），而列表默认已排除采样
+   * ⇒ 同一屏上「来源分布」只有 vital 一柱、列表却是 0 条异常。统计必须跟随列表口径。
+   */
+  excludeSource?: string
 }
 export function getFrontendErrorStats(params: FrontendErrorStatsParams): Promise<AjaxResult<FrontendErrorStats>> {
   return request({

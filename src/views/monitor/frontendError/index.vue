@@ -107,7 +107,7 @@
             :maxlength="50"
             clearable
             class="w-[240px]"
-            @keyup.enter="handleQuery"
+            @keyup.enter="handleQueryAll"
           />
         </el-form-item>
         <el-form-item :label="t('frontendError.search.deviceType')" prop="deviceType">
@@ -126,7 +126,7 @@
             :model-value="includeVital"
             :aria-label="t('frontendError.search.includeVital')"
             @update:model-value="setIncludeVital"
-            @change="handleQuery"
+            @change="handleQueryAll"
           />
         </el-form-item>
         <el-form-item :label="t('frontendError.search.createTime')" class="w-[308px]">
@@ -141,10 +141,10 @@
           />
         </el-form-item>
         <el-form-item>
-          <TenantFilter v-model="queryParams.tenantId" @search="handleQuery" />
+          <TenantFilter v-model="queryParams.tenantId" @search="handleQueryAll" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" icon="Search" @click="handleQuery">{{ t('common.search') }}</el-button>
+          <el-button type="primary" icon="Search" @click="handleQueryAll">{{ t('common.search') }}</el-button>
           <el-button icon="Refresh" @click="resetQuery">{{ t('common.reset') }}</el-button>
         </el-form-item>
       </el-form>
@@ -451,6 +451,19 @@ const {
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
 
+/**
+ * 查询按钮 / 各筛选项（含「包含性能采样」开关）的统一下发口。
+ *
+ * b450：`handleQuery` 只刷列表，而统计卡片吃的是**同一份**筛选（b450 起
+ * `loadStats` 也带 `excludeSource`）——只刷列表会让列表与统计各停在不同口径上：
+ * 拨动开关后列表从 0 条变成 6920 条，上方「来源分布」却仍是上一次的那一份。
+ * 模板里所有筛选触发点统一绑 `handleQueryAll`，不再有"只刷列表"的入口。
+ */
+function handleQueryAll() {
+  handleQuery()
+  loadStats()
+}
+
 function resetQuery() {
   dateRange.value = []
   queryParams.value.tenantId = undefined
@@ -460,7 +473,7 @@ function resetQuery() {
   // 批六十四修复（F137⑤ 实证）：EP form-item initialValue 被「URL 同步 + fullPath 重挂载」
   // 污染为搜索值，resetFields 只会“重置回搜索值”——必须显式恢复页面定义的干净默认快照
   resetQueryDefaults(queryParams)
-  handleQuery()
+  handleQueryAll()
   tableRef.value?.clearSort()
 }
 
@@ -527,10 +540,15 @@ const {
 } = useWidgetLoad<FrontendErrorStats>(
   async () => {
     const window = statsWindow.value
+    // b450：统计必须与列表**同一来源口径**。页面默认 `excludeSource='vital'` 让列表
+    // 只显示异常，但统计请求此前不带这个参数 ⇒ 「来源分布」只画出 vital 一柱、
+    // 「每日异常趋势」全是 0，而同屏列表却是 0 条异常——两个数互相打脸。
+    // 这里把列表的 `excludeSource` 原样转发（含「包含性能采样」开关清空的场景）。
+    const excludeSource = queryParams.value.excludeSource
     const res = await getFrontendErrorStats(
       window.beginTime && window.endTime
-        ? { days: window.days, beginTime: window.beginTime, endTime: window.endTime }
-        : { days: window.days }
+        ? { days: window.days, beginTime: window.beginTime, endTime: window.endTime, excludeSource }
+        : { days: window.days, excludeSource }
     )
     return (res.data || { bySource: [], daily: [] }) as FrontendErrorStats
   },
