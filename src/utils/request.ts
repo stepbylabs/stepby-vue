@@ -683,7 +683,20 @@ service.interceptors.response.use(
       if (retryAfterSeconds !== undefined) {
         ;(error as AxiosError & { retryAfterSeconds?: number }).retryAfterSeconds = retryAfterSeconds
       }
-      errorHub.report('warning', 'api', backendMsg || t('common.tooManyRequests'), traceId)
+      // b452：秒数必须**出现在用户看到的提示里**，不能只挂在 error 对象上。
+      //
+      // 立案：后端 `with_write_guard` / 限流器一直发 `Retry-After: N`（b452 起写闸也发了），
+      // 而这里只把解析值挂到 error 供"UI 消费"——但**没有任何一处 UI 在消费它**：
+      // `errorHub.report` 发的是 `backendMsg` 原文，`useRetryAfterLock` 只在登录/TOTP
+      // 两个页面挂了。于是"稍后重试"仍是全站唯一可见的说法，用户不知道是 1 秒还是 30 秒。
+      // 与 `blobRequest::failureText` 同一口径（那里早就拼进去了）：两处必须同样拼，
+      // 否则同一状态在下载通道和普通通道给两种信息量。
+      const visibleMsg = backendMsg || t('common.tooManyRequests')
+      const withSeconds =
+        retryAfterSeconds !== undefined
+          ? `${visibleMsg}（${t('common.retryAfterSeconds', { seconds: retryAfterSeconds })}）`
+          : visibleMsg
+      errorHub.report('warning', 'api', withSeconds, traceId)
       return Promise.reject(attachTraceId(error, traceId))
     }
     if (httpStatus === 503) {
