@@ -355,6 +355,13 @@ interface TypeStatsVo {
   insert: number
   update: number
   delete: number
+  // b437：后端按 sys_oper_type 字典逐项展开（此前 5~9 全折进 other，
+  // "谁在导出数据"这类审计核心问题在饼图上点不出来）
+  export?: number
+  import?: number
+  forceLogout?: number
+  genCode?: number
+  clean?: number
   other: number
 }
 
@@ -386,7 +393,10 @@ async function loadStats(): Promise<void> {
       }),
       request({
         url: '/monitor/operlog/stats-by-type',
-        method: 'get'
+        method: 'get',
+        // b437：与上面那张图共用同一个窗口。不传 days 时后端按"全历史"聚合，
+        // 而大屏其余五张都是近 N 天——并排读会得出相反结论。
+        params: { days: days.value }
       })
     ])) as [Partial<StatsVo> & { data?: StatsVo }, Partial<{ data?: TypeStatsVo }> & Partial<TypeStatsVo>]
     // 后发先回：旧请求的结局一律丢弃（既不覆盖数据，也不改错误态与时刻）
@@ -419,6 +429,11 @@ async function loadStats(): Promise<void> {
       insert: typeVo.insert || 0,
       update: typeVo.update || 0,
       delete: typeVo.delete || 0,
+      export: typeVo.export || 0,
+      import: typeVo.import || 0,
+      forceLogout: typeVo.forceLogout || 0,
+      genCode: typeVo.genCode || 0,
+      clean: typeVo.clean || 0,
       other: typeVo.other || 0
     }
     await nextTick()

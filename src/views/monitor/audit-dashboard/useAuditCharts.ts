@@ -84,7 +84,21 @@ export function useAuditCharts(options: UseAuditChartsOptions) {
   const lastTopUsersData = ref<TopUsersData[]>([])
   const lastTopModulesData = ref<TopModulesData[]>([])
   // §5.36：操作类型分布（insert/update/delete/other 四元组）
-  const lastTypeStats = ref<{ insert: number; update: number; delete: number; other: number } | null>(null)
+  /**
+   * 操作类型分布（b437 扩面）：键与 `sys_oper_type` 字典逐项对应。
+   * 老版本后端只回四桶时，缺的键按 0 处理（`|| 0`）——升级顺序不同也不会崩。
+   */
+  const lastTypeStats = ref<{
+    insert: number
+    update: number
+    delete: number
+    export?: number
+    import?: number
+    forceLogout?: number
+    genCode?: number
+    clean?: number
+    other: number
+  } | null>(null)
 
   /**
    * 业务类型 code → 中文名称映射
@@ -188,13 +202,19 @@ export function useAuditCharts(options: UseAuditChartsOptions) {
     )
   }
 
-  // §5.36：操作类型分布环形图（后端 /monitor/operlog/stats-by-type，
-  // 四元组 insert/update/delete/other → 环形图；样式对齐 renderPieChart）
+  // §5.36：操作类型分布环形图（后端 /monitor/operlog/stats-by-type）。
+  // b437：由四元组扩到 sys_oper_type 全档（导出/导入/强退/生成代码/清空各自成扇区），
+  // 老后端缺键时按 0 处理，样式对齐 renderPieChart。
   async function renderTypeStatsChart(
     vo: {
       insert: number
       update: number
       delete: number
+      export?: number
+      import?: number
+      forceLogout?: number
+      genCode?: number
+      clean?: number
       other: number
     } | null
   ) {
@@ -206,12 +226,20 @@ export function useAuditCharts(options: UseAuditChartsOptions) {
       { name: formatBusinessType(1), value: vo.insert },
       { name: formatBusinessType(2), value: vo.update },
       { name: formatBusinessType(3), value: vo.delete },
+      // b437：5~9 不再并进"其他"——导出在审计里是最该被单独看见的一类。
+      // 老后端不回这些键时它们是 undefined，`|| 0` 让它们自然消失（filter > 0）。
+      { name: formatBusinessType(5), value: vo.export || 0 },
+      { name: formatBusinessType(6), value: vo.import || 0 },
+      { name: formatBusinessType(7), value: vo.forceLogout || 0 },
+      { name: formatBusinessType(8), value: vo.genCode || 0 },
+      { name: formatBusinessType(9), value: vo.clean || 0 },
       { name: formatBusinessType(0), value: vo.other }
     ].filter((d) => d.value > 0)
     const palette = [
       cssVar('--el-color-success', '#67c23a'),
       cssVar('--el-color-primary', '#409eff'),
       cssVar('--el-color-danger', '#f56c6c'),
+      cssVar('--el-color-warning', '#e6a23c'),
       cssVar('--el-color-info', '#909399')
     ]
     chart.setOption(

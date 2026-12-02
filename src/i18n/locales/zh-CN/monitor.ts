@@ -597,6 +597,8 @@ export default {
       costTime: '消耗时间(ms)'
     },
     // T-11：oper_log.title 存 i18n key（module.*），与后端 infer_module_title 对应
+    // b437：后端 104 个写端点此前全落"其他"；补齐后两侧由
+    // `src/utils/operModuleCatalog.guard.test.ts` 逐键对账（缺一个就红）。
     module: {
       user: '用户管理',
       profile: '个人中心',
@@ -615,6 +617,36 @@ export default {
       gen: '代码生成',
       common: '通用接口',
       auth: '认证管理',
+      auditChange: '变更留痕',
+      ai: 'AI 助手',
+      task: '任务管理',
+      rateLimit: '限流配置',
+      cache: '缓存监控',
+      server: '服务器监控',
+      auditDashboard: '审计仪表盘',
+      webHook: 'WebHook 订阅',
+      flow: '审批中心',
+      oauthClient: 'SSO 客户端管理',
+      ssoConsent: 'SSO 授权同意',
+      recycle: '回收站',
+      tenant: '租户管理',
+      msg: '消息中心',
+      report: '报表管理',
+      dataset: '数据集',
+      reportBoard: '数据大屏',
+      dataRule: '数据权限',
+      scim: 'SCIM 同步',
+      ipLocation: 'IP 归属地',
+      uploadConfig: '上传配置',
+      pat: '访问令牌',
+      file: '文件管理',
+      oauth: 'OAuth 客户端',
+      alert: '告警规则',
+      frontendError: '前端错误',
+      observability: '可观测性',
+      recording: '操作录制',
+      httpDebug: 'HTTP 调试',
+      sso: 'SSO 协议端点',
       other: '其他'
     },
     pdfFilename: '操作日志'

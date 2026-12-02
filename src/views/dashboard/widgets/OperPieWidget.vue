@@ -50,7 +50,27 @@ interface TypeCount {
   insert: number
   update: number
   delete: number
+  // b437：后端按 sys_oper_type 全档返回（导出/导入/强退/生成代码/清空各自独立），
+  // 老后端只回四桶时这些键是 undefined ⇒ `hasData` / 渲染都要按缺省 0 处理。
+  export?: number
+  import?: number
+  forceLogout?: number
+  genCode?: number
+  clean?: number
   other: number
+}
+
+/** 后端字段名 → sys_oper_type code（与 `useAuditCharts.formatBusinessType` 同一份字典口径）。 */
+const TYPE_CODE: Record<keyof TypeCount, number> = {
+  insert: 1,
+  update: 2,
+  delete: 3,
+  export: 5,
+  import: 6,
+  forceLogout: 7,
+  genCode: 8,
+  clean: 9,
+  other: 0
 }
 
 const { t } = useI18n()
@@ -64,17 +84,25 @@ const { el, loading, error, empty, loaded, lastSuccessAt, refresh, download } = 
       delete: 0,
       other: 0
     },
-  hasData: (d) => Object.values(d).some((v) => v > 0),
+  hasData: (d) => Object.values(d).some((v) => (v || 0) > 0),
   buildOption: (d) => {
+    // b437：按 `sys_oper_type` 全档渲染。缺键（老后端）由 `|| 0` + `> 0` 过滤自然消失，
+    // 不再把导出/导入/强退/清空并成一块"其他"——那样饼图看不出"谁在导出数据"。
     const keyMap: Record<string, string> = {
-      insert: t('common.add'),
-      update: t('common.edit'),
-      delete: t('common.delete'),
-      other: t('common.other')
+      insert: t('auditDashboard.businessType.insert'),
+      update: t('auditDashboard.businessType.update'),
+      delete: t('auditDashboard.businessType.delete'),
+      export: t('auditDashboard.businessType.export'),
+      import: t('auditDashboard.businessType.import'),
+      forceLogout: t('auditDashboard.businessType.forceLogout'),
+      genCode: t('auditDashboard.businessType.genCode'),
+      clean: t('auditDashboard.businessType.clean'),
+      other: t('auditDashboard.businessType.other')
     }
-    const data = Object.entries(d)
-      .filter(([, v]) => v > 0)
-      .map(([name, value]) => ({ name: keyMap[name] || name, value }))
+    // 固定按字典顺序输出，保证同一份数据每次渲染的扇区顺序与配色稳定
+    const data = (Object.keys(TYPE_CODE) as (keyof TypeCount)[])
+      .map((key) => ({ name: keyMap[key] || key, value: d[key] || 0 }))
+      .filter((item) => item.value > 0)
     return {
       tooltip: { trigger: 'item', formatter: '{a}<br/>{b}: {c} ({d}%)' },
       legend: { orient: 'vertical', left: 'left' },
@@ -87,9 +115,10 @@ const { el, loading, error, empty, loaded, lastSuccessAt, refresh, download } = 
           label: { show: true, formatter: '{b}: {c}' },
           data,
           color: [
+            readCssVar('--el-color-success', '#67c23a'),
             readCssVar('--el-color-primary', '#409eff'),
-            readCssVar('--el-color-warning', '#e6a23c'),
             readCssVar('--el-color-danger', '#f56c6c'),
+            readCssVar('--el-color-warning', '#e6a23c'),
             readCssVar('--el-color-info', '#909399')
           ]
         }

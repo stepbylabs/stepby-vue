@@ -109,7 +109,7 @@
       v-model:page="queryParams.pageNum"
       v-model:limit="queryParams.pageSize"
       :total="total"
-      @pagination="getList"
+      @pagination="handleQuery"
     />
 
     <!-- 恢复结果：成功数 + 逐条跳过原因 + 被改写的唯一键 -->
@@ -293,11 +293,22 @@ function handleCategoryChange() {
 }
 
 function handleQuery() {
+  // 搜/重置也要清空选择（b437）：`reserve-selection` 会在筛选后**保留看不见的行**的选择，
+  // 于是「已选 3 条」里混着本轮根本不在列表上的行；此时点「彻底删除」，删掉的是
+  // 用户当前看不到的那几条——不可逆动作 + 看不见的目标，是这一页最危险的状态。
+  // `handleCategoryChange` 早就这么做了（换分类），搜索路径漏掉了同一件事；
+  // 两个入口必须同尺，否则"换个方式筛选就不会误删"只是巧合。
+  tableRef.value?.clearSelection()
+  selectedIds.value = []
   queryParams.pageNum = 1
   getList()
 }
 
 function resetQuery() {
+  // 同上（b437）：重置也是筛选，同样必须清空 `reserve-selection` 留下的不可见选择。
+  // 三个筛选入口（换分类 / 搜索 / 重置）现在同尺，见 handleQuery 的注释。
+  tableRef.value?.clearSelection()
+  selectedIds.value = []
   queryParams.keyword = ''
   queryParams.pageNum = 1
   getList()
