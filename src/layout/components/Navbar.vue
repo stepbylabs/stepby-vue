@@ -163,13 +163,7 @@
           @keydown.enter.prevent="activateDecorativeByKeyboard"
           @keydown.space.prevent="activateDecorativeByKeyboard"
         >
-          <img
-            :src="userStore.avatar || defAva"
-            class="user-avatar"
-            :alt="safeT('layout.navbar.avatarAlt', { name: userStore.nickName })"
-            @error="onAvatarError"
-            loading="lazy"
-          />
+          <img :src="userStore.avatar || defAva" class="user-avatar" alt="" @error="onAvatarError" loading="lazy" />
           <span class="user-nickname">{{ userStore.nickName }}</span>
         </div>
         <template #dropdown>
@@ -221,6 +215,7 @@ import { useRecentViews } from '@/composables/useRecentViews'
 import { translateTitle } from '@/composables/useMenuTitle'
 import { activateDecorativeByKeyboard } from '@/utils/keyboard'
 import defAva from '@/assets/images/profile.webp'
+import { createAvatarErrorHandler } from '@/utils/avatarFallback'
 import useAppStore from '@/store/modules/app'
 import useUserStore from '@/store/modules/user'
 import { goLogin } from '@/utils/navigation'
@@ -276,13 +271,15 @@ function toggleSideBar(): void {
   appStore.toggleSideBar()
 }
 
-/** 头像加载失败时回退到默认头像，避免显示破裂图标（与 lock.vue 行为对齐） */
-function onAvatarError(e: Event): void {
-  const img = e.target as HTMLImageElement
-  if (img.src !== defAva) {
-    img.src = defAva
-  }
-}
+/**
+ * 头像加载失败时回退到默认头像，避免显示破裂图标。
+ *
+ * b448：原实现 `if (img.src !== defAva) img.src = defAva` 的守卫**永真**——
+ * `img.src` 是绝对 URL、`defAva` 是站内路径，两者永不相等 ⇒ 每次 error 重设同一失效
+ * 地址 ⇒ 自激循环（实测单条错误累积 64218 行）。改走 `utils/avatarFallback` 的
+ * 单一实现（显式标记 + 归一比较 + 二次失败摘除 src）。
+ */
+const onAvatarError = createAvatarErrorHandler(defAva)
 
 function handleCommand(command: string): void {
   switch (command) {
@@ -562,6 +559,12 @@ onBeforeUnmount(() => {
           margin-right: 8px;
           border-radius: 50%;
           flex-shrink: 0;
+          /* b448：图片加载失败时浏览器会把 alt 文本画进这个 30px 圆框并被裁成
+             "超纟" 这类碎片（真机取证）。alt 已置空消除可读性噪音，这里再兜一层
+             ——任何回退文案都不得溢出头像位。 */
+          overflow: hidden;
+          object-fit: cover;
+          background: var(--el-fill-color-light);
         }
 
         .user-nickname {

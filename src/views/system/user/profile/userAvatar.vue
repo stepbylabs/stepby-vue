@@ -114,6 +114,7 @@ import modal from '@/plugins/modal'
 import { verifyImageMagicBytes } from '@/utils/validate'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import defAva from '@/assets/images/profile.webp'
+import { createAvatarErrorHandler } from '@/utils/avatarFallback'
 
 const { t } = useI18n()
 const userStore = useUserStore()
@@ -175,12 +176,9 @@ watch(
 const { beforeClose } = useDialogDirtyGuard(open, () => options.img)
 
 // 头像加载失败时回退到默认头像
-function onAvatarError(e: Event): void {
-  const img = e.target as HTMLImageElement
-  if (img.src !== defAva) {
-    img.src = defAva
-  }
-}
+// b448：原守卫 `img.src !== defAva` 永真（绝对 URL vs 站内路径）⇒ 自激循环，
+// 改走站内单一实现（显式标记 + 归一比较 + 二次失败摘除 src）。
+const onAvatarError = createAvatarErrorHandler(defAva)
 
 /** 编辑头像 */
 function editCropper() {

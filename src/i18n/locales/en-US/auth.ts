@@ -314,12 +314,17 @@ export default {
   },
   // TierA-6: Table print
   cookieConsent: {
-    ariaLabel: 'Cookie Consent Notice',
-    title: 'Cookie Privacy Preferences',
-    text: 'This website uses cookies to improve your experience. By continuing to use this website, you agree to our cookie policy.',
+    ariaLabel: 'Cookie Privacy Preferences',
+    title: 'Cookie & Privacy Preferences',
+    text: 'This site only uses cookies and local storage where strictly necessary (sign-in state, language and theme preferences). These necessary items need no consent and cannot be turned off.',
     learnMore: 'Learn More',
-    accept: 'Accept All',
-    reject: 'Necessary Only'
+    accept: 'Allow Analytics',
+    reject: 'Necessary Only',
+    necessary: 'Necessary (always on)',
+    necessaryDesc:
+      'Sign-in state, session security, and preferences you explicitly chose such as language and theme. The system cannot work without them.',
+    alwaysOn: 'Always on',
+    lastUpdated: 'Last updated: {time}'
   },
   session: {
     timeoutWarning:

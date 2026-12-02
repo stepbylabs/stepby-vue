@@ -24,7 +24,7 @@ const hoisted = vi.hoisted(() => ({
   locale: 'zh-CN',
   push: vi.fn(),
   // 数据级搜索三个接口
-  listUser: vi.fn(() => Promise.resolve({ rows: [] as unknown[] })),
+  listUser: vi.fn((_args?: { userName?: string }) => Promise.resolve({ rows: [] as unknown[] })),
   listRole: vi.fn(() => Promise.resolve({ rows: [] as unknown[] })),
   listType: vi.fn(() => Promise.resolve({ rows: [] as unknown[] })),
   fuseSearch: [] as unknown[]
@@ -539,7 +539,7 @@ describe('components/HeaderSearch', () => {
     // 拿到的一定是"那次 querySearch 真正发出的请求"。
     const pending = new Map<string, Array<{ resolve: (v: UserRows) => void }>>()
     const pendOf = (q: string) => pending.get(q) ?? []
-    hoisted.listUser.mockImplementation((args: { userName?: string }) => {
+    hoisted.listUser.mockImplementation((args?: { userName?: string }) => {
       const q = String(args?.userName ?? '')
       return new Promise<UserRows>((resolve) => {
         const list = pending.get(q) ?? []

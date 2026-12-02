@@ -17,7 +17,7 @@
         <img
           :src="userStore.avatar || defAva"
           class="lock-avatar w-20 h-20 rounded-full object-cover block"
-          :alt="t('layout.navbar.avatarAlt', { name: userStore.nickName })"
+          alt=""
           @error="onAvatarError"
           loading="lazy"
         />
@@ -83,6 +83,7 @@ import useUserStore from '@/store/modules/user'
 import useLockStore from '@/store/modules/lock'
 import { unlockScreen } from '@/api/login'
 import defAva from '@/assets/images/profile.webp'
+import { createAvatarErrorHandler } from '@/utils/avatarFallback'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -113,9 +114,13 @@ let resizeHandler: (() => void) | null = null
 // P1 修复: 标签页后台时暂停 setInterval/requestAnimationFrame，节省 CPU
 let visibilityHandler: (() => void) | null = null
 
-const onAvatarError = (e: Event) => {
-  ;(e.target as HTMLImageElement).src = defAva
-}
+/**
+ * 头像加载失败回退。
+ *
+ * b448：原实现 `(e.target as HTMLImageElement).src = defAva` **无任何守卫**——
+ * 回退图自己也失败时会无限重设同一地址（自激循环）。改走站内单一实现。
+ */
+const onAvatarError = createAvatarErrorHandler(defAva)
 
 const startClock = () => {
   const weekdayKeys = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const

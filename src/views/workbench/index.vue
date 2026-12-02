@@ -4,7 +4,7 @@
     <el-card class="welcome-card mb-4" shadow="hover">
       <div class="welcome-content flex justify-between items-center flex-wrap gap-4">
         <div class="welcome-left flex items-center gap-4">
-          <el-avatar :size="64" :src="userStore.avatar || defaultAvatar" :alt="avatarAlt" @error="onAvatarError">
+          <el-avatar :size="64" :src="userStore.avatar || defaultAvatar" alt="" @error="onAvatarError">
             <img :src="defaultAvatar" loading="lazy" :alt="avatarAlt" />
           </el-avatar>
           <div class="welcome-text">
@@ -423,6 +423,7 @@ import { list as listOnline } from '@/api/monitor/online'
 import request from '@/utils/request'
 import { formatClockTime } from '@/utils'
 import defAva from '@/assets/images/profile.webp'
+import { createAvatarErrorHandler } from '@/utils/avatarFallback'
 import type { SysNotice } from '@/types'
 
 const { t } = useI18n()
@@ -588,10 +589,13 @@ function goToNotice(noticeId: number | undefined): void {
   router.push({ path: '/system/notice-center', query: { id: String(noticeId) } }).catch(() => {})
 }
 
-function onAvatarError(e: Event): void {
-  const img = e.target as HTMLImageElement
-  if (img.src !== defAva) img.src = defAva
-}
+/**
+ * 头像加载失败回退。
+ *
+ * b448：原实现 `if (img.src !== defAva)` 的守卫永真（绝对 URL vs 站内路径），
+ * 会自激循环。改走站内单一实现。
+ */
+const onAvatarError = createAvatarErrorHandler(defaultAvatar)
 
 function updateCurrentDate(): void {
   const now = new Date()

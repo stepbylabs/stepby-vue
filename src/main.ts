@@ -165,10 +165,19 @@ window.addEventListener(
       const target = event.target as HTMLElement | null
       const tagName = target?.tagName
       const src = (target as HTMLImageElement | HTMLScriptElement)?.src || (target as HTMLLinkElement)?.href
-      // 静默忽略非关键资源加载失败（避免控制台噪音）
+      // 静默忽略非关键资源加载失败（避免控制台噪音 + 观测表被刷爆）
       // - favicon.ico：浏览器自动请求，经常 404
-      // - /uploads/：用户上传的文件（头像等），加载失败已由组件 onerror 回退到默认图，无需重复报错
-      if (src && (/favicon\.ico$/.test(src) || /\/uploads\//.test(src))) {
+      // - /uploads/：用户上传的文件（头像等），加载失败已由组件 onerror 回退到默认图
+      // - 站内打包产物（/static/**）：这类是构建产物，缺失=部署问题，但会**每帧**重试
+      //   （b448 实测同一条 /static/webp/profile-*.webp 累积 64218 行），故与 uploads 同待
+      if (
+        src &&
+        (/favicon\.ico$/.test(src) ||
+          /\/uploads\//.test(src) ||
+          /\/static\//.test(src) ||
+          /^data:/.test(src) ||
+          /^blob:/.test(src))
+      ) {
         return
       }
       errorReporter.report(`Resource load failed: ${tagName} ${src || '(unknown)'}`, {

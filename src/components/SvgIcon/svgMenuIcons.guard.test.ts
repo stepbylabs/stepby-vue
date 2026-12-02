@@ -94,11 +94,27 @@ export interface MenuIconUpdateSite {
   source: 'literal' | 'array'
 }
 
+/**
+ * 判断匹配到的是否为 `format!` 的**插值占位符**而不是真实图标名（b448）。
+ *
+ * ## 为什么必须显式识别
+ *
+ * `format!("UPDATE sys_menu SET icon = '{good}' WHERE icon = '{bad}'", …)` 这类
+ * 参数化修正语句，正则 `SET icon = '([^']+)'` 会把 `{good}` 当成图标名捕获。
+ * 于是"修正数据"的代码被自己的守卫判成"写入了非法图标名"——判据把**解药当病灶**。
+ *
+ * 旧实现的 `m[1] === '{}'` 只挡住空占位符（`{}`），`{good}` / `{name}` 全部漏过。
+ * 这里改为识别任意 `{identifier}` / `{0}` / `{:.2}` 形态的 Rust 格式化占位符。
+ */
+function isFormatPlaceholder(token: string): boolean {
+  return /^\{[\w.:[\]()]*\}$/.test(token.trim())
+}
+
 export function scanMenuIconUpdates(src: string, file = '<synthetic>'): MenuIconUpdateSite[] {
   const out: MenuIconUpdateSite[] = []
   // ① 字面量 UPDATE
   for (const m of src.matchAll(UPDATE_ICON_LITERAL_RE)) {
-    if (!m[1] || m[1] === '{}' || m[1] === '#') continue
+    if (!m[1] || m[1] === '#' || isFormatPlaceholder(m[1])) continue
     out.push({ file, icon: m[1], source: 'literal' })
   }
   // ② 参数化数组：先定位声明，再截取到数组闭合 `]`，在其中取元组第二列
@@ -108,7 +124,7 @@ export function scanMenuIconUpdates(src: string, file = '<synthetic>'): MenuIcon
     if (open < 0) continue
     const block = tail.slice(open + 1, tail.indexOf(']', open) < 0 ? undefined : tail.indexOf(']', open))
     for (const m of block.matchAll(ICON_TUPLE_RE)) {
-      if (!m[1] || m[1] === '#') continue
+      if (!m[1] || m[1] === '#' || isFormatPlaceholder(m[1])) continue
       out.push({ file, icon: m[1], source: 'array' })
     }
   }
@@ -235,6 +251,29 @@ describe('后端菜单种子的页面图标必须在精灵图里存在', () => {
     expect(scan.map((s) => s.source)).toEqual(['literal', 'array', 'array', 'array'])
     const missing = scan.filter((s) => !sprites.has(s.icon)).map((s) => s.icon)
     expect(missing).toEqual(['definitely-missing-update'])
+  })
+
+  /**
+   * b448：`format!` 命名占位符不得被当成图标名。
+   *
+   * 立的案：新增的拼写修正迁移写成
+   * `format!("UPDATE sys_menu SET icon = '{good}' WHERE icon = '{bad}'", …)`，
+   * 旧扫描器只挡 `'{}'`，于是 `{good}` 被收集成"图标名"并在"真实树"用例里报红
+   * ——**判据把解药当病灶**。这里锁定该形态必须被忽略，同时不放过真实错名。
+   */
+  it('UPDATE 扫描器忽略 format 命名占位符（{good} / {name} / {0}）', () => {
+    const src = `
+      conn.execute_unprepared(&format!("UPDATE sys_menu SET icon = '{good}' WHERE icon = '{bad}'"))?;
+      conn.execute_unprepared("UPDATE sys_menu SET icon = '{name}' WHERE menu_id = 1");
+      conn.execute_unprepared("UPDATE sys_menu SET icon = '{0}' WHERE menu_id = 1");
+      conn.execute_unprepared("UPDATE sys_menu SET icon = 'bell' WHERE menu_id = 1");
+      conn.execute_unprepared("UPDATE sys_menu SET icon = 'histroy' WHERE menu_id = 1");
+    `
+    const scan = scanMenuIconUpdates(src)
+    expect(
+      scan.map((s) => s.icon),
+      '占位符必须被忽略，真实名必须保留'
+    ).toEqual(['bell', 'histroy'])
   })
 
   // ---- b180 / N-177-B 余项：后端启动期对账快照 ↔ svg 目录双向对账 ----

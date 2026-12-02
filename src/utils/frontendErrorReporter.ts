@@ -149,6 +149,57 @@ function flush(): void {
   }
 }
 
+/**
+ * 资源加载失败的去重表（b448）。
+ *
+ * ## 立的案（真机取证）
+ *
+ * 同名资源在一个会话里失败一次，浏览器可能反复重试（尤其 src 被反复重设时）。
+ * 实测本机 `sys_frontend_error` 表里同一条
+ * `Resource load failed: IMG http://host/static/webp/profile-*.webp` 累积 **64218 行**，
+ * 单秒峰值 350 行，一分钟一万三千行——把观测表撑成噪音库，真正的错误被彻底淹没。
+ *
+ * 判据：**同一资源在一小时内只持久化一条**。这与 errorHub 的会话内聚合是两层：
+ * errorHub 管"界面上别刷屏"，本表管"落库别刷爆"，两层都不能省。
+ *
+ * 为什么按"资源 URL"而不是按 message 去重：message 里已经含 URL，等价；但用 URL 作键
+ * 能让"同一 URL 的不同描述形态"（大写 IMG / 不同 query）也被合并，而 `normalizeAssetUrl`
+ * 会剥掉 query 与 origin 前缀，正好对上"同一资源"的语义。
+ */
+const ASSET_DEDUPE_MS = 60 * 60 * 1000
+const reportedAssets = new Map<string, number>()
+
+function normalizeAssetUrl(raw: string): string {
+  if (!raw) return ''
+  try {
+    const u = new URL(raw, location.origin)
+    return u.origin === location.origin ? u.pathname : u.href
+  } catch {
+    return raw
+  }
+}
+
+/** 资源失败是否应当持久化（同一资源一小时内只报一条） */
+function shouldReportAsset(src: string, now = Date.now()): boolean {
+  const key = normalizeAssetUrl(src)
+  if (!key) return true
+  const last = reportedAssets.get(key)
+  if (last !== undefined && now - last < ASSET_DEDUPE_MS) return false
+  reportedAssets.set(key, now)
+  // 防止长跑页面里 Map 无限增长（资源种类通常很少，这里的上界只是兜底）
+  if (reportedAssets.size > 500) {
+    for (const [k, t] of reportedAssets) {
+      if (now - t >= ASSET_DEDUPE_MS) reportedAssets.delete(k)
+    }
+  }
+  return true
+}
+
+/** 仅供测试：清空资源去重表 */
+export function __resetAssetDedupe(): void {
+  reportedAssets.clear()
+}
+
 /** errorReporter transport：把错误项标准化后入队（此处 console/角标已由 errorHub 负责，本处只做持久化） */
 function transport(err: unknown, context?: Record<string, unknown>): void {
   const level = (context?.level as ErrorLevel) ?? 'error'
@@ -158,6 +209,11 @@ function transport(err: unknown, context?: Record<string, unknown>): void {
     typeof context?.message === 'string' ? context.message : isErr ? err.message : String(err ?? 'Unknown error')
   // 良性错误过滤：不持久化（本地 errorHub 展示行为不变）
   if (isBenignError(message)) return
+  // 资源类失败按 URL 去重（b448）：同一资源一小时只落一条，避免自激/重试把表刷爆
+  if (source === 'resource') {
+    const assetSrc = typeof context?.src === 'string' ? context.src : message
+    if (!shouldReportAsset(assetSrc)) return
+  }
   enqueue({
     level,
     source,

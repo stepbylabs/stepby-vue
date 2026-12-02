@@ -71,7 +71,7 @@
         />
       </Transition>
       <Transition name="expand-fade">
-        <el-form-item prop="code" v-if="captchaEnabled">
+        <el-form-item prop="code" v-if="captchaEnabled === true">
           <!-- 成熟后台标准布局：验证码输入框与图片同行 flex，图片等高输入框贴右侧（点击刷新） -->
           <div class="flex w-full items-center gap-2.5">
             <el-input
@@ -283,9 +283,11 @@ const loginRules = computed(() => ({
   password: [
     { required: true, trigger: 'blur', message: t('common.form.inputRequired', { field: t('login.password') }) }
   ],
-  code: captchaEnabled.value
-    ? [{ required: true, trigger: 'change', message: t('common.form.inputRequired', { field: t('login.code') }) }]
-    : [],
+  // b448：captchaEnabled 为 null（尚未确定）时输入框不渲染，规则也不能要求必填
+  code:
+    captchaEnabled.value === true
+      ? [{ required: true, trigger: 'change', message: t('common.form.inputRequired', { field: t('login.code') }) }]
+      : [],
   // P0-4：TOTP 输入步骤中必填 6 位动态码
   totpCode: totpRequired.value
     ? [{ required: true, trigger: 'change', message: t('common.form.inputRequired', { field: t('login.totpCode') }) }]
@@ -300,8 +302,18 @@ const passwordVisible = ref(false)
 const capsLockOn = ref(false)
 // 验证码刷新 loading
 const codeLoading = ref(false)
-// 验证码开关
-const captchaEnabled = ref(true)
+/**
+ * 验证码开关。
+ *
+ * b448：初值原为 `true`，而 `/captchaImage` 回来才知道真实值 ⇒ 后端关闭验证码时，
+ * 登录页会**先渲染出验证码输入框与图片位，几百毫秒后又消失**（用户报的"密码框下面
+ * 有个东西闪一下就消失"）。这既不是加载态也不是错误态，纯粹是"猜错了再撤回"。
+ *
+ * 改成三态：`null` = 尚未确定（此时整个验证码区域不渲染，不占位、不闪烁）。
+ * 只认后端下发的值；请求失败时按 `true` 处理（保守：宁可要求填码，也不能在没有
+ * 验证码框的情况下提交——见下方 catch 的既有注释）。
+ */
+const captchaEnabled = ref<boolean | null>(null)
 /** 验证码读取失败（与「后端关闭验证码」是两个事实，不得互相冒充） */
 const captchaLoadFailed = ref(false)
 // 注册开关
@@ -419,7 +431,7 @@ function handleLogin(): void {
     if (valid) {
       // 验证码未取到（加载失败 / 尚未成功）时后端必然拒绝：先给可重试的提示，
       // 而不是把一次注定失败的登录请求打出去（还会累加后端失败计数）。
-      if (captchaEnabled.value && !loginForm.value.uuid) {
+      if (captchaEnabled.value === true && !loginForm.value.uuid) {
         ElMessage.warning(t('login.captchaLoadFailed'))
         getCode()
         loading.value = false
@@ -452,7 +464,7 @@ function handleLogin(): void {
             return
           }
           // 重新获取验证码
-          if (captchaEnabled.value) {
+          if (captchaEnabled.value === true) {
             getCode()
           }
         })
@@ -517,10 +529,10 @@ function getCode(): void {
       webauthnEnabled.value = res.webauthnEnabled === true
       // 仅在 captchaEnabled 且 res.img 非空时设置验证码图片
       // 防止 res.img 为 undefined/空字符串时生成 data:image/gif;base64,undefined 的无效 URL
-      if (captchaEnabled.value && res.img) {
+      if (captchaEnabled.value === true && res.img) {
         codeUrl.value = 'data:image/gif;base64,' + res.img
         loginForm.value.uuid = res.uuid
-      } else if (captchaEnabled.value) {
+      } else if (captchaEnabled.value === true) {
         // P1 修复：后端声明启用验证码但图片为空时，不再静默关闭验证码（会绕过防爆破），
         // 而是保留开启状态并提示用户重试刷新。
         captchaEnabled.value = true

@@ -308,12 +308,16 @@ export default {
   },
   // TierA-6: 表格打印
   cookieConsent: {
-    ariaLabel: 'Cookie 同意提示',
-    title: 'Cookie 隐私偏好',
-    text: '本网站使用 Cookie 以提升您的使用体验。继续使用本网站即表示您同意我们的 Cookie 政策。',
+    ariaLabel: 'Cookie 隐私偏好',
+    title: 'Cookie 与隐私偏好',
+    text: '本站仅在必要范围内使用 Cookie 与本地存储（登录状态、语言与主题偏好）。这类必要项无需征得同意，也无法关闭。',
     learnMore: '了解详情',
-    accept: '全部接受',
-    reject: '仅必要'
+    accept: '允许分析',
+    reject: '仅必要',
+    necessary: '必要项（始终开启）',
+    necessaryDesc: '登录状态、会话安全、语言与主题等由您主动选择的偏好。关闭后系统无法正常使用。',
+    alwaysOn: '始终开启',
+    lastUpdated: '上次更新：{time}'
   },
   session: {
     timeoutWarning: '您已长时间未操作，系统将在 {seconds} 秒后自动退出，是否继续操作？',
