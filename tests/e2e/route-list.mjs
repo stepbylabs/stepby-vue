@@ -43,6 +43,10 @@ export const ROUTES = [
   '/system/report/sub',
   '/system/webHook/index',
   '/system/webHook/log',
+  // 回收站（b437 补捕）：sys_menu 4210 是正式菜单页（component `system/recycle/index`，
+  // perms `system:recycle:list` 发给 common），但清单里从来没登记 ⇒ a11y / 动作清单 /
+  // 告警采集三套面都没扫过它。对账面报的是"缺口"，说明它是**真实页面而不是 404**。
+  '/system/recycle',
   // 系统监控
   '/monitor/online',
   '/monitor/job',

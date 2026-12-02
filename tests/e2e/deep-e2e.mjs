@@ -28,7 +28,7 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { ensureTourWalked } from './tour.mjs'
+import { dismissTour, ensureTourWalked } from './tour.mjs'
 import { createRequire } from 'module'
 // §10 N-3 的收口：`--plan` 只是**读注册表**（分片口径由 `testFns` 派生），过去却被凭据挡住——
 // `test-config.mjs` 的 fail-fast 在模块导入期就抛，而静态 import 无法"先看 argv 再决定要不要载它"。
@@ -127,6 +127,8 @@ import { makeErrorBoundarySurvivalTest } from './modules/errorBoundarySurvival.m
 import { makeSwCacheBoundaryTest } from './modules/swCacheBoundary.mjs'
 import { makeNoticeDetailFailureTest } from './modules/noticeDetailFailure.mjs'
 import { makeEditDetailFailureTest } from './modules/editDetailFailure.mjs'
+import { makeRecycleRestoreTest } from './modules/recycleRestore.mjs'
+import { makeNewCapabilityClicksTest } from './modules/newCapabilityClicks.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -22620,6 +22622,33 @@ const testModule98 = makeEditDetailFailureTest({
   getApiToken
 })
 
+// 模块 99（b437）：回收站的「恢复」与「彻底删除」——全系统唯一不可逆的动作面。
+// 它此前**完全不在采集面里**：`/system/recycle` 是 sys_menu 4210 的正式页面（b433 建），
+// 但 route-list.mjs 从来没登记过它，于是 a11y / 动作清单 / 告警采集三套面都没扫过。
+// 补进清单后动作清单当场报出两个从未被点过的按钮，本模块是它们的真实点击闭环。
+const testModule99 = makeRecycleRestoreTest({
+  record,
+  log,
+  safeGoto,
+  assertPageLoaded,
+  checkConsoleErrors,
+  CONFIG,
+  sleep,
+  getApiToken
+})
+
+// 模块 100（b437）：b435 新增能力缺点击证据的收口（引导重看 / 快捷任务管理）。
+// actgate 的逐页补测队列点名了四条从没被点过的动作，本模块补真实点击 + 结果闭环。
+const testModule100 = makeNewCapabilityClicksTest({
+  record,
+  log,
+  safeGoto,
+  assertPageLoaded,
+  checkConsoleErrors,
+  CONFIG,
+  sleep
+})
+
 // 构建 testFns 映射表（id → 测试函数）
 // 测试函数本体仍在本文件中定义（第三阶段将迁移到 e2e/modules/*/）
 const testFns = {
@@ -22720,7 +22749,9 @@ const testFns = {
   95: testModule95,
   96: testModule96,
   97: testModule97,
-  98: testModule98
+  98: testModule98,
+  99: testModule99,
+  100: testModule100
 }
 
 // 传递可变状态的 getter（runner 通过 getter 读取最新计数，避免 ESM live-binding 陷阱）

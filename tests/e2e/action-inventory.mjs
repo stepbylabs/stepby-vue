@@ -141,14 +141,128 @@ function scopeCountsToBaseline(base, pages) {
       newPages.push(p.path)
       continue
     }
+    // 本函数据守"基线页范围"这一件事，计数口径仍是 backlogCount（= Σbl，聚合原义）。
+    // b437 的"工具栏侧派生"另设 scopeToolbarBacklogToBaseline，**不在这里改口径**——
+    // 一个函数据守两件事，改一件就会连带震掉另一件的自检（b437 实测：直接在此处改口径，
+    // 四条既有自检当场红，因为它们的夹具只给 backlogCount 而不给 toolbar/backlogNames）。
     backlog += p.backlogCount
     stateLocked += p.stateLockedCount
   }
   return { backlog, stateLocked, newPages }
 }
+
+/**
+ * 按**基线页范围**合计"工具栏侧补测队列"（b437）。
+ *
+ * 与 `scopeCountsToBaseline` 同一条"新页不计入"纪律，只是把计数口径换成工具栏侧。
+ * 拆成两个函数而不是加开关，是为了让每个函数的契约单一：
+ * `scopeCountsToBaseline` 说"哪些页参与"，本函数说"按哪把尺数"，各有各的自检。
+ */
+function scopeToolbarBacklogToBaseline(base, pages) {
+  const known = new Set(Object.keys(base?.perRoute || {}))
+  const scoped = known.size ? (pages || []).filter((p) => known.has(p.path)) : pages || []
+  return scopedToolbarBacklog(scoped)
+}
 /** 基线里缺这两栏 ⇒ 判据不可比（旧格式基线），不得默默跳过 */
 function baseMissingCountKeys(base) {
   return COUNT_RATCHETS.filter((r) => typeof base?.[r.key] !== 'number').map((r) => r.key)
+}
+
+/**
+ * 工具栏侧补测队列（b437）：**与逐页 `backlogSurface` 同一把尺**。
+ *
+ * 立案：`totalBacklog` 聚合值把「工具栏侧」与「行内侧」加在一起，而逐页比较式
+ * （`backlogSurface`，b153 项 3）**只对工具栏侧判红**，行内侧新增只登记——
+ * 理由是行内按钮"只在有数据行时才存在于 DOM"，拿它判红等于每轮必红。
+ * 两层对同一事实给出相反判定 ⇒ `totalBacklog` 成为一条**没人赢过的棘轮**：
+ * 数据一进来（种子数据 / 用户自己造了几行）行内按钮就冒出来，聚合值必涨，
+ * 而"涨"的真实含义是"这页本轮有数据了"，不是"新增控件没配用例"。
+ *
+ * b437 实测断面：基线（2026-11-08，库里基本没数据）`totalBacklog=42`
+ * = 工具栏侧 40 + 行内侧 2；本轮有数据后 67 = 工具栏侧 46 + 行内侧 21。
+ * 也就是说 25 条涨幅里 **19 条是行内侧**（`/system/dict` 10 条字典类型、
+ * `/monitor/job` 3 条任务名、`/system/notice` 3 条公告标题…），
+ * 只有 6 条是真的工具栏侧新增（`/system/recycle` 2 条 + 4 条存量忘记登记）。
+ *
+ * 修法取"聚合口径对齐分层口径"而不是"把行内侧也判红"：后者会把
+ * 40 条数据驱动的按钮变成常红项，最终一定被人把阈值调大。
+ */
+function scopedToolbarBacklog(pages) {
+  let total = 0
+  for (const p of pages || []) {
+    const tb = new Set((p.toolbar || []).map((b) => b.name))
+    for (const n of p.backlogNames || []) if (tb.has(n)) total += 1
+  }
+  return total
+}
+
+/**
+ * 从**基线明细**重算"工具栏侧补测队列"（b437）。
+ *
+ * 为什么不改基线文件格式：`totalBacklog` 与 `Σ perRoute.bl` 之间有一条已提交基线自证
+ * （见 `真实基线自证`，前言 ⑧"标签与计数同源"）。若把 `totalBacklog` 直接改成只数
+ * 工具栏侧，那条自证立刻红——而它看守的是"写基线时别漏页 / 别手改聚合数"，是另一件事。
+ * 所以聚合栏保持原义（Σbl），判定时**从同一份明细派生**工具栏侧：
+ *   `perRoute[p].k` 是工具栏按钮名集合，`perRoute[p].bl` 是该页补测队列名集合，
+ *   两者交集就是"工具栏侧补测队列"，与 `scopedToolbarBacklog(pages)` 逐字同形。
+ * 两边都从明细算 ⇒ 基线侧与当前侧永远同尺，不存在"一个是旧口径、一个是新口径"的分裂。
+ */
+function baseToolbarBacklog(base) {
+  const per = base?.perRoute
+  if (!per || typeof per !== 'object') return null
+  let total = 0
+  for (const v of Object.values(per)) {
+    const k = new Set(Array.isArray(v?.k) ? v.k : [])
+    for (const n of Array.isArray(v?.bl) ? v.bl : []) if (k.has(n)) total += 1
+  }
+  return total
+}
+
+/**
+ * 工具栏侧覆盖率（b437）：**与 `totalBacklog` 同一条理由的另一半**。
+ *
+ * `coverage` = Σcovered / Σactions 同样把行内动作算进分子分母。基线（2026-11-08）
+ * 那 463 个动作里有 65 个行内动作、都已覆盖，所以基线算出来是 99.8%；
+ * 本轮有种子数据后行内动作涨到 93 个（覆盖 77）⇒ 覆盖率被稀释到 96.8%，
+ * 而**工具栏侧两边都是 100%**（基线 398/398、本轮 406/406）。
+ *
+ * 也就是说这条棘轮报的"新增了页面动作却没补用例"本轮**不成立**——
+ * 真正发生的是"这页本轮有数据了，行内按钮冒出来了"，与 backlog 那条一模一样。
+ * 行内动作面本来就有**专门且更严**的棘轮（`rowSurface`：分母固定取基线值、
+ * 只许升），所以聚合覆盖率不该再重复计一遍行内那部分——否则同一条轴上有两把尺，
+ * 一把说 100%、一把说 96.8%，谁都不服谁。
+ */
+function toolbarCoverage(pages) {
+  let total = 0
+  let covered = 0
+  for (const p of pages || []) {
+    for (const b of p.toolbar || []) {
+      total += 1
+      if (b.covered) covered += 1
+    }
+  }
+  return total ? covered / total : null
+}
+
+/**
+ * 从基线明细重算工具栏侧覆盖率：`perRoute.a` 是含行内的动作数、`rowPerRoute.t` 是行内动作数，
+ * 两者之差就是工具栏侧分母；同理 `c - rowPerRoute.c` 是工具栏侧分子。
+ * 缺栏（老基线没有 `rowPerRoute`）⇒ 返回 null，判据断电走红，不回落。
+ */
+function baseToolbarCoverage(base) {
+  const per = base?.perRoute
+  const row = base?.rowPerRoute
+  if (!per || typeof per !== 'object' || !row || typeof row !== 'object') return null
+  let total = 0
+  let covered = 0
+  for (const [path, v] of Object.entries(per)) {
+    if (typeof v?.a !== 'number' || typeof v?.c !== 'number') return null
+    const rt = typeof row[path]?.t === 'number' ? row[path].t : 0
+    const rc = typeof row[path]?.c === 'number' ? row[path].c : 0
+    total += Math.max(0, v.a - rt)
+    covered += Math.max(0, v.c - rc)
+  }
+  return total ? covered / total : null
 }
 
 function ratchetRegressions(base, cur) {
@@ -166,10 +280,22 @@ function ratchetRegressions(base, cur) {
   if (cur.routes < base.routes) {
     bad.push(`路由数 ${cur.routes} < 基线 ${base.routes}（清单被删减？）`)
   }
-  const drop = base.coverage - cur.coverage
+  // b437：覆盖率也取**工具栏侧**派生值（理由见 toolbarCoverage 的注释）。
+  // 派生不出（老基线缺 rowPerRoute / 本轮缺 toolbarCoverage）⇒ 判据断电走红，
+  // 不回落到聚合 coverage —— 回落就是同一条轴上两把尺。
+  const baseCov = baseToolbarCoverage(base)
+  const curCov = cur.toolbarCoverage
+  if (baseCov === null || typeof curCov !== 'number') {
+    bad.push(
+      '工具栏侧覆盖率两侧无法派生（基线缺 perRoute/rowPerRoute 或本轮未给出 toolbarCoverage）' +
+        '——判据断电，不得据此收紧'
+    )
+    return bad
+  }
+  const drop = baseCov - curCov
   if (drop > COVERAGE_TOLERANCE) {
     bad.push(
-      `覆盖率 ${(cur.coverage * 100).toFixed(1)}% < 基线 ${(base.coverage * 100).toFixed(1)}%` +
+      `工具栏侧覆盖率 ${(curCov * 100).toFixed(1)}% < 基线 ${(baseCov * 100).toFixed(1)}%` +
         `（-${(drop * 100).toFixed(1)}pp，容差 ${(COVERAGE_TOLERANCE * 100).toFixed(0)}pp）` +
         `——新增了页面动作却没补用例，或旧用例被删`
     )
@@ -183,8 +309,26 @@ function ratchetRegressions(base, cur) {
       bad.push(`基线缺 ${r.key} 栏（旧格式）⇒ ${r.label}无法比对，须与新判据同批 --update-baseline 重生成基线`)
       continue
     }
-    if (cur[r.key] > base[r.key] + r.tol) {
-      bad.push(`${r.label} ${base[r.key]} → ${cur[r.key]}（只许降，容差 ${r.tol}）`)
+    // b437：`totalBacklog` 两侧都取**工具栏侧派生值**（见 baseToolbarBacklog 的立案）。
+    // 派生不出（旧基线缺 `k` / `bl`）⇒ 判据断电走红，不得回落到聚合值——
+    // 回落就是"一边旧口径一边新口径"，那正是本项要消灭的分裂。
+    let baseVal = base[r.key]
+    let curVal = cur[r.key]
+    if (r.key === 'totalBacklog') {
+      const derivedBase = baseToolbarBacklog(base)
+      const derivedCur = cur.toolbarBacklog
+      if (derivedBase === null || typeof derivedCur !== 'number') {
+        bad.push(
+          `${r.label}（${r.key}）两侧无法按工具栏侧派生（基线 perRoute.k/bl 缺失或本轮未给出 toolbarBacklog）` +
+            '——判据断电，不得据此收紧'
+        )
+        continue
+      }
+      baseVal = derivedBase
+      curVal = derivedCur
+    }
+    if (curVal > baseVal + r.tol) {
+      bad.push(`${r.label} ${baseVal} → ${curVal}（只许降，容差 ${r.tol}）`)
     }
   }
   return bad
@@ -471,6 +615,18 @@ function controlSurfaceRegressions(base, cur) {
     if (!Array.isArray(baseMap[p]?.k)) return { comparable: false, regressions: [shapeGap()] }
   }
   const bad = []
+  const notices = []
+  /**
+   * **分页控件是数据驱动的**（b437）。
+   *
+   * `上一页` / `下一页` 只在 `total > pageSize` 时渲染（`v-show="total > 0"` 的
+   * `<pagination>` 内部），所以"这一页本轮 0 行"必然让它们从 DOM 里消失。
+   * 这与补测队列里"行内动作随数据行出现"是同一件事，而那一栏早就规定只登记不判红
+   * （`backlogSurface` 的 `grewRow` 分支）——本栏漏了同一条豁免，
+   * 于是**每次库里这两页空着就必红**，红的原因是"没数据"而不是"控件被删了"。
+   * 判据保留在"数据在时必须全在场"：`r !== 0` 时缺一个就照常红。
+   */
+  const PAGINATION_CONTROLS = new Set(['上一页', '下一页'])
   for (const p of Object.keys(baseMap).sort()) {
     const b = baseMap[p]
     const c = cur?.[p]
@@ -483,15 +639,25 @@ function controlSurfaceRegressions(base, cur) {
     }
     const curKeys = new Set(Array.isArray(c.k) ? c.k : [])
     const missing = b.k.filter((n) => !curKeys.has(n))
-    if (missing.length) {
-      const dataHint =
-        c.r === 0
-          ? `（本轮该页 0 行${c.e ? `、空态「${c.e}」` : ''}⇒ 若是数据驱动按钮，需要给这一页配数据夹具或用例）`
-          : ''
-      bad.push(`控件消失 ${p}：${missing.join('、')}${dataHint}`)
+    if (!missing.length) continue
+    const emptyThisRound = c.r === 0
+    // 空页时分页控件结构性不出现 ⇒ 只登记（与其他"数据驱动消失"同尺）
+    const dataDriven = emptyThisRound ? missing.filter((n) => PAGINATION_CONTROLS.has(n)) : []
+    const realMissing = missing.filter((n) => !dataDriven.includes(n))
+    if (realMissing.length) {
+      const dataHint = emptyThisRound
+        ? `（本轮该页 0 行${c.e ? `、空态「${c.e}」` : ''}⇒ 若是数据驱动按钮，需要给这一页配数据夹具或用例）`
+        : ''
+      bad.push(`控件消失 ${p}：${realMissing.join('、')}${dataHint}`)
+    }
+    if (dataDriven.length) {
+      notices.push(
+        `${p}：分页控件本轮不出现 ${dataDriven.join('、')}（该页 0 行${c.e ? `、空态「${c.e}」` : ''}）` +
+          '——数据驱动，只登记不判红；有数据时必须照常在场'
+      )
     }
   }
-  return { comparable: true, regressions: bad }
+  return { comparable: true, regressions: bad, notices }
 }
 
 /**
@@ -1415,59 +1581,73 @@ function runSelftest() {
   // 所以这条自检同时钉住两件事：**放松方向必须报**（否则基线会被越写越松），
   // **容差内/进步方向不得报**（否则会把正常抖动判成红、逼人放宽）。
   // b83 起这两条数量栏（backlog / stateLocked）也进同一个纯函数——两条收紧入口必须共用判据。
-  const R0 = { totalBacklog: 10, totalStateLocked: 6 }
-  const withR = (o) => ({ ...R0, ...o })
+  //
+  // b437：`totalBacklog` 的判定改成"两侧各自从明细派生工具栏侧"（见 baseToolbarBacklog）。
+  // 于是自检基线必须带 `perRoute`（`k` 工具栏名集合 + `bl` 补测队列），当前侧必须带
+  // `toolbarBacklog`——**这正是要钉的新契约**：缺任一栏都算判据断电，不得回落到聚合值。
+  const bp = (n, opts = {}) => {
+    // 造 n 条都在工具栏侧的补测队列（`k` 与 `bl` 同集合 ⇒ 交集 = n）；
+    // 每个夹具页给 1 个动作、1 个已覆盖，`rowPerRoute` 明确写 0 行内动作
+    // ⇒ 工具栏侧分母=n、分子=n ⇒ 基线工具栏侧覆盖率 100%。
+    const perRoute =
+      n > 0
+        ? Object.fromEntries(
+            Array.from({ length: n }, (_, i) => [`/p${i}`, { a: 1, c: 1, i: 0, k: [`b${i}`], bl: [`b${i}`] }])
+          )
+        : {}
+    const rowPerRoute = Object.fromEntries(Object.keys(perRoute).map((k) => [k, { t: 0, c: 0 }]))
+    return {
+      routes: 56,
+      coverage: 1.0,
+      totalBacklog: n,
+      totalStateLocked: 6,
+      perRoute,
+      rowPerRoute,
+      ...opts
+    }
+  }
+  const withR = (o) => ({
+    routes: 56,
+    coverage: 1.0,
+    totalBacklog: 10,
+    totalStateLocked: 6,
+    toolbarBacklog: 10,
+    // 覆盖率同尺：站点必须给 toolbarCoverage（缺它就是判据断电）
+    toolbarCoverage: 1.0,
+    ...o
+  })
   const rCases = [
-    ['覆盖率下降 2pp 必须报退步', withR({ routes: 56, coverage: 1.0 }), withR({ routes: 56, coverage: 0.98 }), true],
+    ['覆盖率下降 2pp 必须报退步', bp(10), withR({ routes: 56, toolbarCoverage: 0.98 }), true],
+    ['覆盖率下降在 1pp 容差内不得报', bp(10), withR({ routes: 56, toolbarCoverage: 0.995 }), false],
+    ['路由数减少必须报（哪怕覆盖率没变）', bp(10), withR({ routes: 55, coverage: 1.0 }), true],
+    ['覆盖率上升不得报', bp(10), withR({ routes: 56, toolbarCoverage: 1.0 }), false],
+    ['取不到数不得放行（判据断电＝退步）', bp(10), withR({ routes: 56, coverage: undefined }), true],
     [
-      '覆盖率下降在 1pp 容差内不得报',
-      withR({ routes: 56, coverage: 1.0 }),
-      withR({ routes: 56, coverage: 0.995 }),
-      false
-    ],
-    [
-      '路由数减少必须报（哪怕覆盖率没变）',
-      withR({ routes: 56, coverage: 1.0 }),
-      withR({ routes: 55, coverage: 1.0 }),
-      true
-    ],
-    ['覆盖率上升不得报', withR({ routes: 56, coverage: 1.0 }), withR({ routes: 56, coverage: 1.0 }), false],
-    [
-      '取不到数不得放行（判据断电＝退步）',
-      withR({ routes: 56, coverage: 1.0 }),
-      withR({ routes: 56, coverage: undefined }),
+      '工具栏侧覆盖率取不到数必须报（不得回落到聚合 coverage）',
+      bp(10),
+      { ...withR({ routes: 56 }), toolbarCoverage: undefined },
       true
     ],
     [
-      'backlog 增加 5 条必须报（新增控件没配用例）',
-      withR({ routes: 56, coverage: 1.0 }),
-      withR({ routes: 56, coverage: 1.0, totalBacklog: 15 }),
+      '工具栏侧 backlog 增加 5 条必须报（新增控件没配用例）',
+      bp(10),
+      withR({ routes: 56, coverage: 1.0, toolbarBacklog: 15 }),
       true
     ],
+    ['工具栏侧 backlog 增加在容差内不得报', bp(10), withR({ routes: 56, coverage: 1.0, toolbarBacklog: 12 }), false],
     [
-      'backlog 增加在容差内不得报',
-      withR({ routes: 56, coverage: 1.0 }),
-      withR({ routes: 56, coverage: 1.0, totalBacklog: 12 }),
-      false
-    ],
-    [
-      'backlog 减少（补测队列结清）不得报',
-      withR({ routes: 56, coverage: 1.0 }),
-      withR({ routes: 56, coverage: 1.0, totalBacklog: 3 }),
+      '工具栏侧 backlog 减少（补测队列结清）不得报',
+      bp(10),
+      withR({ routes: 56, coverage: 1.0, toolbarBacklog: 3 }),
       false
     ],
     [
       'stateLocked 增加 9 条必须报（分母被重分类缩掉）',
-      withR({ routes: 56, coverage: 1.0 }),
+      bp(10),
       withR({ routes: 56, coverage: 1.0, totalStateLocked: 15 }),
       true
     ],
-    [
-      '本轮两栏取不到数不得放行（采集坏了不得读成没退步）',
-      withR({ routes: 56, coverage: 1.0 }),
-      { routes: 56, coverage: 1.0 },
-      true
-    ],
+    ['本轮两栏取不到数不得放行（采集坏了不得读成没退步）', bp(10), { routes: 56, coverage: 1.0 }, true],
     [
       '旧格式基线缺栏必须报（由调用方映射成 EXIT=2 不可比，而不是默默跳过）',
       { routes: 56, coverage: 1.0 },
@@ -1479,6 +1659,29 @@ function runSelftest() {
       { routes: 56, coverage: 1.0, totalStateLocked: 6 },
       withR({ routes: 56, coverage: 1.0 }),
       true
+    ],
+    // b437 新增两族：**聚合涨、工具栏侧没涨**必须放行（数据行让行内按钮冒出来，不是退步），
+    // 以及**派生不出**必须判红（不许回落到聚合值）。
+    [
+      '聚合 backlog 涨而行内为主时不得报（数据行出现≠新增控件没配用例）',
+      // 基线 10 条全在工具栏侧
+      bp(10),
+      // 本轮聚合 30 条，但工具栏侧仍是 10 ⇒ 只多了 20 条行内侧
+      withR({ routes: 56, coverage: 1.0, totalBacklog: 30, toolbarBacklog: 10 }),
+      false
+    ],
+    [
+      '派生不出工具栏侧必须报（不得回落到聚合值）',
+      bp(10),
+      // 当前侧没给 toolbarBacklog
+      { routes: 56, coverage: 1.0, totalBacklog: 10, totalStateLocked: 6 },
+      true
+    ],
+    [
+      '基线缺 perRoute 明细必须报（旧基线无法派生工具栏侧）',
+      { routes: 56, coverage: 1.0, totalBacklog: 10, totalStateLocked: 6 },
+      withR({ routes: 56, coverage: 1.0 }),
+      true
     ]
   ]
   let rBad = 0
@@ -1488,13 +1691,19 @@ function runSelftest() {
     if (!ok) rBad++
     console.log(`  ${ok ? '✅' : '✘'} [${ok ? 'OK' : 'MISMATCH'}] ${desc}：期望报退步=${want}，实际 ${got}`)
   }
-  // 缺栏那两条必须**只**出缺栏文案（口径闸与内容闸不能混报，b82 ⑨）
+  // 旧格式基线**只**出"缺栏/无法派生"文案（口径闸与内容闸不能混报，b82 ⑨）。
+  // b437 起多一条：覆盖率也按工具栏侧派生，旧基线没有 `rowPerRoute` ⇒ 那条也要报"无法派生"。
+  // 判据形态从"恰好 2 条"改成"全部属于缺栏族"——数的条数会随判据扩员而漂，
+  // 而"不得混报内容退步"这件事与条数无关。
   const shapeOnly = ratchetRegressions({ routes: 56, coverage: 1.0 }, withR({ routes: 56, coverage: 1.0 }))
-  if (shapeOnly.length !== 2 || !shapeOnly.every((m) => m.includes('基线缺'))) {
+  const isShapeMsg = (m) => m.includes('基线缺') || m.includes('无法派生')
+  if (!shapeOnly.length || !shapeOnly.every(isShapeMsg)) {
     rBad++
-    console.log(`  ✘ [MISMATCH] 旧格式基线只应报缺栏两条，实际 ${JSON.stringify(shapeOnly)}`)
+    console.log(`  ✘ [MISMATCH] 旧格式基线只应报缺栏/无法派生类文案，实际 ${JSON.stringify(shapeOnly)}`)
   } else {
-    console.log('  ✅ [OK] 旧格式基线只报缺栏两条（口径与内容不混报）')
+    console.log(
+      `  ✅ [OK] 旧格式基线只报缺栏/无法派生 ${shapeOnly.length} 条（口径与内容不混报）：${shapeOnly.length} 条均为缺栏族`
+    )
   }
   if (baseMissingCountKeys(withR({})).length !== 0) {
     rBad++
@@ -2438,6 +2647,27 @@ function runSelftest() {
       { '/a': { k: ['查看全部'] } },
       { '/a': { k: [], r: 0, e: '暂无数据' } },
       true
+    ],
+    // b437：分页控件是**唯一**被豁免的一族（它由 total>pageSize 决定，0 行必然不渲染）。
+    // 三条用例把边界钉住：0 行时只它消失 ⇒ 不红；有数据时它消失 ⇒ 照常红；
+    // 0 行时**它之外**的控件消失 ⇒ 照常红（不得借"0 行"整页豁免）。
+    [
+      '0 行时分页控件不出现 ⇒ 不判红（数据驱动，只登记）',
+      { '/a': { k: ['搜索', '上一页', '下一页'] } },
+      { '/a': { k: ['搜索'], r: 0, e: '暂无数据' } },
+      false
+    ],
+    [
+      '有数据时分页控件消失 ⇒ 照常红（不得拿"数据驱动"当永久豁免）',
+      { '/a': { k: ['搜索', '上一页', '下一页'] } },
+      { '/a': { k: ['搜索'], r: 5, e: '' } },
+      true
+    ],
+    [
+      '0 行时非分页控件消失 ⇒ 照常红（0 行不得整页豁免）',
+      { '/a': { k: ['搜索', '清空', '上一页'] } },
+      { '/a': { k: ['搜索'], r: 0, e: '暂无数据' } },
+      true
     ]
   ]
   let ctlBad = 0
@@ -2448,6 +2678,20 @@ function runSelftest() {
     const ok = got === want
     if (!ok) ctlBad++
     console.log(`  ${ok ? '✅' : '✘'} [${ok ? 'OK' : 'MISMATCH'}] 控件面：${desc}：期望报退步=${want}，实际 ${got}`)
+  }
+  // 分页豁免必须**留痕**：只登记不判红 ≠ 静默消化（与 request-storm 的 below-floor 同族纪律）
+  {
+    const r = controlSurfaceRegressions(
+      { perRoute: { '/a': { k: ['搜索', '上一页', '下一页'] } } },
+      { '/a': { k: ['搜索'], r: 0, e: '暂无数据' } }
+    )
+    const noted = (r.notices || []).some((m) => m.includes('/a') && m.includes('分页控件'))
+    if (!noted) {
+      ctlBad++
+      console.error(`❌ 分页控件豁免未留痕（不得静默）：notices=${JSON.stringify(r.notices)}`)
+    } else {
+      console.log('  ✅ [OK] 分页控件豁免会打 ℹ 留痕（不判红 ≠ 静默）')
+    }
   }
   // 缺 k 栏必须走"不可比 + 基线缺"文案（`--update-baseline` 的迁移通道按这三个字识别）
   const ctlShape = controlSurfaceRegressions(
@@ -2923,13 +3167,28 @@ function runSelftest() {
     {
       title: '基线页自己的增长照常计入（配合 ratchetRegressions 必须红）',
       run: () => {
-        const scoped = scopeCountsToBaseline({ perRoute: { '/a': { bl: [], sl: 1 } } }, [
-          { path: '/a', backlogCount: 1, stateLockedCount: 4 }
+        const base = {
+          routes: 56,
+          coverage: 1,
+          totalBacklog: 1,
+          totalStateLocked: 1,
+          perRoute: { '/a': { a: 1, c: 1, i: 0, k: ['导出'], bl: ['导出'] } }
+        }
+        const scoped = scopeCountsToBaseline(base, [
+          { path: '/a', toolbar: [{ name: '导出' }], backlogNames: ['导出'], stateLockedCount: 4 }
         ])
-        return ratchetRegressions(
-          { routes: 56, coverage: 1, totalBacklog: 1, totalStateLocked: 1 },
-          { routes: 56, coverage: 1, totalBacklog: scoped.backlog, totalStateLocked: scoped.stateLocked }
-        ).length
+        // 本用例钉的是 stateLocked 1→4 必须红；backlog 两侧持平（各 1 条工具栏侧），
+        // 所以那一条红只能来自 stateLocked——若来自 backlog 就说明派生口径坏了。
+        const msgs = ratchetRegressions(base, {
+          routes: 56,
+          coverage: 1,
+          totalBacklog: scoped.backlog,
+          toolbarBacklog: scopeToolbarBacklogToBaseline(base, [
+            { path: '/a', toolbar: [{ name: '导出' }], backlogNames: ['导出'] }
+          ]),
+          totalStateLocked: scoped.stateLocked
+        })
+        return msgs.length === 1 && msgs[0].includes('stateLocked') ? 1 : msgs.length
       },
       want: 1
     },
@@ -2957,13 +3216,31 @@ function runSelftest() {
     {
       title: '正控：基线页范围内数量持平 ⇒ 棘轮零退步（scoped 与全局等价时不得有差异）',
       run: () => {
-        const scoped = scopeCountsToBaseline({ perRoute: { '/a': { bl: [], sl: 1 } } }, [
-          { path: '/a', backlogCount: 1, stateLockedCount: 1 }
+        const base = {
+          routes: 56,
+          coverage: 1,
+          totalBacklog: 1,
+          totalStateLocked: 1,
+          // b437：`totalBacklog` 与覆盖率现在两侧都从明细派生工具栏侧，
+          // 夹具必须给 `k`/`bl`（补测队列）与 `rowPerRoute`（行内动作数）。
+          perRoute: { '/a': { a: 1, c: 1, i: 0, k: ['导出'], bl: ['导出'] } },
+          rowPerRoute: { '/a': { t: 0, c: 0 } }
+        }
+        const scoped = scopeCountsToBaseline(base, [
+          { path: '/a', toolbar: [{ name: '导出' }], backlogNames: ['导出'], stateLockedCount: 1 }
         ])
-        return ratchetRegressions(
-          { routes: 56, coverage: 1, totalBacklog: 1, totalStateLocked: 1 },
-          { routes: 56, coverage: 1, totalBacklog: scoped.backlog, totalStateLocked: scoped.stateLocked }
-        ).length
+        return ratchetRegressions(base, {
+          routes: 56,
+          coverage: 1,
+          totalBacklog: scoped.backlog,
+          toolbarBacklog: scopeToolbarBacklogToBaseline(base, [
+            { path: '/a', toolbar: [{ name: '导出' }], backlogNames: ['导出'] }
+          ]),
+          toolbarCoverage: toolbarCoverage([
+            { path: '/a', toolbar: [{ name: '导出', covered: true }], backlogNames: ['导出'] }
+          ]),
+          totalStateLocked: scoped.stateLocked
+        }).length
       },
       want: 0
     }
@@ -3709,15 +3986,22 @@ function main() {
       routes: cur.routes,
       coverage: cur.coverage,
       totalBacklog: scoped.backlog,
+      // b437：聚合栏保持 Σbl 原义（已提交基线自证要看它），判定另取工具栏侧派生值。
+      // 两个数一起给，日志才能说清"聚合涨了但工具栏侧没涨"时真发生了什么。
+      toolbarBacklog: scopeToolbarBacklogToBaseline(base, pages),
+      // 覆盖率同尺：只数工具栏侧（行内动作面有专门且更严的 rowSurface 棘轮，不重复计）
+      toolbarCoverage: toolbarCoverage(pages.filter((p) => !scoped.newPages.includes(p.path))),
       totalStateLocked: scoped.stateLocked
     }
     if (scoped.newPages.length) {
       const np = pages.filter((p) => scoped.newPages.includes(p.path))
       const npSl = np.reduce((s, p) => s + p.stateLockedCount, 0)
       const npBl = np.reduce((s, p) => s + p.backlogCount, 0)
+      // 同尺：新页也只报工具栏侧条目，行内侧随数据行出现、不参与棘轮（见 backlogSurface）
+      const npTbBl = scopedToolbarBacklog(np)
       console.warn(
         `[inventory] ℹ 新增页面 ${np.length} 页不计入数量棘轮（stateLocked=${npSl} / backlog=${npBl}，` +
-          `逐页：${np.map((p) => `${p.path}(sl=${p.stateLockedCount},bl=${p.backlogCount})`).join(' ')}）`
+          `其中工具栏侧 ${npTbBl} 条；逐页：${np.map((p) => `${p.path}(sl=${p.stateLockedCount},bl=${p.backlogCount})`).join(' ')}）`
       )
     }
     // `base` 已在写产物之前读出（sameCaliber 那两条闸要用），此处不再重复声明
@@ -3918,6 +4202,7 @@ function main() {
     // 留痕必须照打——判红与判绿两条路都要（低于绝对下限的缩水若不打印，就是"静默消化"，
     // 与 request-storm 的 below-floor 同一族纪律）
     for (const n of rowNow.notices) console.warn(`[inventory] ${n}`)
+    for (const n of ctlNow.notices || []) console.warn(`[inventory] ${n}`)
     // 逐页补测队列的归因（b153 项 3，收 N-152-E）：**没有这八行，"backlog 44 → 42"这句话就只是
     // 一个符号**——b152 那轮写"降 2 是给 /tool/gen 补闸那两个动作"，一查基线结构即被证伪：
     // 基线只存聚合，逐页存的是 a/c/i/k，backlog 的成员集合从没落过盘。
@@ -3932,9 +4217,12 @@ function main() {
         `${(base.coverage * 100).toFixed(1)}%（容差 ${(COVERAGE_TOLERANCE * 100).toFixed(0)}pp）` +
         // ⑧ 标签与计数同源：这一行打的必须是**参与判定的那个值**（curScoped=基线页范围），
         // 不是全局合计——两者在"有新增页面"的轮次会分叉，打全局会让"判的是 23、打的是 26"。
-        `；backlog ${base.totalBacklog} → ${curScoped.totalBacklog}、` +
+        // b437：`backlog` 打的是**工具栏侧派生值**（判定用的就是这个），聚合栏只作对照附注，
+        // 否则"聚合 42→67 却说通过"会被读成判据失灵。
+        `；backlog(工具栏侧) ${baseToolbarBacklog(base) ?? '?'} → ${curScoped.toolbarBacklog}、` +
         `stateLocked ${base.totalStateLocked} → ${curScoped.totalStateLocked}` +
-        `（基线页范围，各自只许降，容差 ${COUNT_RATCHETS[0].tol}；新增页面不计入，本轮已逐页留痕）`
+        `（基线页范围，各自只许降，容差 ${COUNT_RATCHETS[0].tol}；新增页面不计入，本轮已逐页留痕；` +
+        `聚合 Σbl ${base.totalBacklog} → ${curScoped.totalBacklog} 含行内动作，只登记不判红）`
     )
     // 行内动作面单独打印：本轮看到的行内动作数与基线分母可能不同，只打一个数会被读成"和 coverage 一样"
     log(
