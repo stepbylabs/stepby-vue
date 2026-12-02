@@ -124,7 +124,11 @@
         :sort-orders="['descending', 'ascending']"
       >
         <template #default="scope">
-          <dict-tag :options="channelTypeOptions" :value="scope.row.channelCode" />
+          <!-- b447：与 `message/template` 同因——`channelCode` 是渠道标识不是类型枚举。
+               本页数据源 `SysMsgSendLogModel` 同样只有 `channelCode`（无 `channelType`），
+               用枚举字典渲染自定义编码（如 `dbg_sms`）只会回落成裸码。 -->
+          <el-tag v-if="scope.row.channelCode" type="info" effect="plain">{{ scope.row.channelCode }}</el-tag>
+          <span v-else>-</span>
         </template>
       </el-table-column>
       <el-table-column
@@ -289,13 +293,9 @@ const {
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
 
-// 渠道类型选项（email/sms/site）
-// b208：computed 随 locale 重算 label（setup 期静态 t() 快照切语言后不更新）
-const channelTypeOptions = computed(() => [
-  { value: 'email', label: t('msg.channel.type.email') },
-  { value: 'sms', label: t('msg.channel.type.sms') },
-  { value: 'site', label: t('msg.channel.type.site') }
-])
+// b447：删掉本页的 `channelTypeOptions`（后端 `CHANNEL_TYPES` 的第三份手写副本，
+// 且只抄了首三项、漏了 wecom_robot/dingtalk_robot）。本页数据源 `SysMsgSendLogModel`
+// 不含 `channelType`，这组选项从未被正确使用（此前被误用于渲染 `channelCode`）。
 
 // 发送状态选项
 const logStatusOptions = computed(() => [

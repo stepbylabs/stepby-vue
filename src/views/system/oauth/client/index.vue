@@ -32,7 +32,7 @@
             clearable
             class="w-[140px]"
           >
-            <el-option v-for="dict in sys_yes_no" :key="dict.value" :label="dict.label" :value="dict.value" />
+            <el-option v-for="dict in sys_normal_disable" :key="dict.value" :label="dict.label" :value="dict.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -110,7 +110,7 @@
       </el-table-column>
       <el-table-column :label="t('sso.consentRequired')" align="center" width="110">
         <template #default="scope">
-          <dict-tag :options="sys_yes_no" :value="scope.row.consentRequired" />
+          <dict-tag :options="yesNo01" :value="scope.row.consentRequired" />
         </template>
       </el-table-column>
       <el-table-column :label="t('sso.enabled')" align="center" width="90" v-hasPermi="['system:oauth:client:toggle']">
@@ -303,14 +303,16 @@
           <el-col :span="12">
             <el-form-item :label="t('sso.consentRequired')" prop="consentRequired">
               <el-radio-group :model-value="form.consentRequired" @update:model-value="setConsentRequired">
-                <el-radio v-for="dict in sys_yes_no" :key="dict.value" :value="dict.value">{{ dict.label }}</el-radio>
+                <el-radio v-for="o in yesNo01" :key="o.value" :value="o.value">{{ o.label }}</el-radio>
               </el-radio-group>
             </el-form-item>
           </el-col>
           <el-col :span="12">
             <el-form-item :label="t('sso.enabled')" prop="enabled">
               <el-radio-group :model-value="form.enabled" @update:model-value="setEnabled">
-                <el-radio v-for="dict in sys_yes_no" :key="dict.value" :value="dict.value">{{ dict.label }}</el-radio>
+                <el-radio v-for="dict in sys_normal_disable" :key="dict.value" :value="dict.value">
+                  {{ dict.label }}
+                </el-radio>
               </el-radio-group>
             </el-form-item>
           </el-col>
@@ -403,7 +405,15 @@ import modal from '@/plugins/modal'
 import { writeRefField } from '@/utils/epModel'
 
 const { t } = useI18n()
-const { sys_yes_no } = useDict('sys_yes_no')
+const { sys_normal_disable } = useDict('sys_normal_disable')
+
+// b447: `consentRequired` 的值域是 0/1, 语义是「是/否」(`'1'=需要用户同意`), 不是「正常/停用」.
+// 与 `oauth/provider` 的 `yesNo01` 同一取舍: 值域 0/1 + 文案取既有 `common.yes`/`common.no`,
+// 不新增 i18n 键、不改后端注册表. `enabled` 仍用 `sys_normal_disable`(它是真的「启用/停用」).
+const yesNo01 = computed(() => [
+  { value: '1', label: t('common.yes'), elTagType: 'primary' },
+  { value: '0', label: t('common.no'), elTagType: 'info' }
+])
 const formRef = useTemplateRef<FormInstance>('formRef')
 const queryRef = useTemplateRef<FormInstance>('queryRef')
 
@@ -422,11 +432,22 @@ const data = reactive({
 })
 const { queryParams, form } = toRefs(data)
 
-// EP radio-group 写回是宽联合（sys_yes_no 的 'Y'/'N'），表单字段是字符串：
-// 只接受字典的两档，越界值丢弃
-const isYesNo = (v: unknown): v is string => v === 'Y' || v === 'N'
-const setConsentRequired = writeRefField(form, 'consentRequired', isYesNo)
-const setEnabled = writeRefField(form, 'enabled', isYesNo)
+// b447：`enabled` 与 `consentRequired` 在后端都是 **yn 语义 `'0'`/`'1'`**，不是 `'Y'`/`'N'`。
+//
+// 真机取证：`sys_oauth_client.consent_required` 实体注释写 `'1'=需要 '0'=直接签发`；
+// `sys_oauth_provider.auto_create_user` 注释同样 `'1'`/`'0'`，且服务层用
+// `ensure_yn_status`（只放行 `"0"|"1"`，`sys_oauth_service.rs:563`）。
+//
+// 原实现把前端值域写成 `Y`/`N`（照抄 `sys_yes_no` 字典），造成两条静默故障：
+//   ① 列表用 `sys_yes_no` 渲染 `'0'`/`'1'` ⇒ 字典里没有这两档 ⇒ 整列显示裸 `0`/`1`；
+//   ② 编辑弹窗回填走 `writeRefField(..., isYesNo)`，`'0'`/`'1'` 被判为值域外
+//      而**静默丢弃**（`utils/epModel.ts:72-80`）⇒ 两个开关打开时永远是空的，
+//      管理员看不到当前值，一提交还可能写回空串。
+//
+// 修法：值域改 0/1（与后端逐字一致），渲染改 `sys_normal_disable`（它就是 0/1 字典）。
+const isYn01 = (v: unknown): v is string => v === '0' || v === '1'
+const setConsentRequired = writeRefField(form, 'consentRequired', isYn01)
+const setEnabled = writeRefField(form, 'enabled', isYn01)
 
 const isEdit = ref(false)
 

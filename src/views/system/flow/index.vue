@@ -392,6 +392,7 @@ import { useAliveGuard } from '@/composables/useAliveGuard'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useDict } from '@/utils/dict'
+import { selectDictLabel } from '@/utils/stepby'
 import { validateForm } from '@/utils/formValidate'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useRemoteOptions } from '@/composables/useRemoteOptions'
@@ -424,7 +425,7 @@ import {
   type FlowPageQuery
 } from '@/api/flow'
 import { listUser } from '@/api/system/user'
-import type { DictOption, SysUser } from '@/types'
+import type { SysUser } from '@/types'
 import type { FlowActionForm } from '@/api/flow'
 import type { TabPaneName } from 'element-plus'
 import { writeRefField } from '@/utils/epModel'
@@ -497,8 +498,18 @@ const allStale = computed(() => allLoadError.value && allRows.value.length > 0)
 // 审批状态/请假类型走字典中心（sys_flow_task_status / sys_flow_leave_type，迁移 70 段双语种子；
 // useDict 按 locale 自动选 dict_label / dict_label_en，字典中心改动即时生效——与 notice/task 页面同惯例）
 const { sys_flow_task_status, sys_flow_leave_type } = useDict('sys_flow_task_status', 'sys_flow_leave_type')
-const leaveTypeLabel = (value: string) =>
-  sys_flow_leave_type.value.find((o: DictOption) => o.value === value)?.label ?? value
+// b447：请假类型文案走 `selectDictLabel`，不再手写 `.find(...)?.label ?? value`。
+//
+// 缺陷本体是**同页两套判据**：`status` 列走 `<dict-tag>`（组件内部按 `pickDictRow`
+// 选行，b446 已收敛），`leaveType` 却手写 `find` 取**首个匹配**。`sys_dict_data` 允许
+// 同 `(dict_type, dict_value)` 多行（真机 `sys_normal_disable/0` 就有两行），一旦
+// `sys_flow_leave_type` 也出现重复值，两列会在同一张表里按不同规则选行——文案取首行、
+// 标签取信息更全的那行，拼出字典里不存在的组合（与 b446 主案 C 逐字同形）。
+// 「现在库里没有重复值」不是理由：那正是"碰巧没坏"而非"结构上不能坏"。
+//
+// 未命中回落到**原值**而非空串（`selectDictLabel` 的既有语义，与服务端
+// `dict_label_or_code` 一致），未知 code 至少可诊断。
+const leaveTypeLabel = (value: string) => selectDictLabel(sys_flow_leave_type.value, value)
 
 // 引擎四模式标签：待办行的 taskType 与单据的 flowMode 同源（NodeSpec::task_type）
 const flowTypeLabel = (value: string) =>

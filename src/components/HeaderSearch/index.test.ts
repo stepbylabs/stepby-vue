@@ -526,13 +526,27 @@ describe('components/HeaderSearch', () => {
     hoisted.listRole.mockImplementation(() => Promise.resolve({ rows: [] }))
     hoisted.listType.mockImplementation(() => Promise.resolve({ rows: [] }))
     type UserRows = { rows: unknown[] }
-    const pending: Array<{ resolve: (v: UserRows) => void }> = []
-    hoisted.listUser.mockImplementation(
-      () =>
-        new Promise<UserRows>((resolve) => {
-          pending.push({ resolve })
-        })
-    )
+    // b447：`pending` 从「位置数组」改成「按 query 分组」。
+    //
+    // 原实现用 `pending[0]` / `pending[1]` 按**调用次序**取在途请求。全量并行下
+    // 假定时器与微任务交错，`listUser` 的实际调用次序 may 与"第几次 querySearch"
+    // 不对应（偶发 3 次调用、或首次回调晚于断言），于是一条**结果面**断言
+    // （`freshHits.length === 1`）会拿到 `+0` 而红 —— 但推进结束后它无法自证
+    // 「红的到底是产品丢了结果，还是用例取错了 promise」。
+    //
+    // 改为按关键字分组：`listUser` 的入参 `userName` 就是 query，正是"哪一次搜索"
+    // 的语义键（与 b446 的教训同源：**别拿分配次序当语义键**）。这样无论调度怎么交错，
+    // 拿到的一定是"那次 querySearch 真正发出的请求"。
+    const pending = new Map<string, Array<{ resolve: (v: UserRows) => void }>>()
+    const pendOf = (q: string) => pending.get(q) ?? []
+    hoisted.listUser.mockImplementation((args: { userName?: string }) => {
+      const q = String(args?.userName ?? '')
+      return new Promise<UserRows>((resolve) => {
+        const list = pending.get(q) ?? []
+        list.push({ resolve })
+        pending.set(q, list)
+      })
+    })
     hoisted.setDefaultRoutes?.([])
     const vm = factory()
     await nextTick()
@@ -550,7 +564,7 @@ describe('components/HeaderSearch', () => {
     // 那两条才是"用户会不会看到重复项"的真正判据，且不依赖调度运气。
     await vi.advanceTimersByTimeAsync(260)
     await flushPromises()
-    expect(pending.length).toBeGreaterThanOrEqual(1)
+    expect(pendOf('ab').length).toBeGreaterThanOrEqual(1)
 
     // 删空 → 重输 "ab" → 触发第 2 个在途请求；旧票据在两次 querySearch 中已失效
     // 但此时 search.value 回到 "ab"，正是文本判废（search.value === query）失效的场景
@@ -560,10 +574,10 @@ describe('components/HeaderSearch', () => {
     api(vm).querySearch('ab')
     await vi.advanceTimersByTimeAsync(260)
     await flushPromises()
-    expect(pending.length).toBeGreaterThanOrEqual(2)
+    expect(pendOf('ab').length).toBeGreaterThanOrEqual(2)
 
-    // 旧请求（第 1 个）先返回：票据已失效，不得落地
-    pending[0].resolve({ rows: [{ userName: 'stale' }] })
+    // 旧请求（该关键字的第一条）先返回：票据已失效，不得落地
+    pendOf('ab')[0].resolve({ rows: [{ userName: 'stale' }] })
     await vi.waitFor(() => expect(vm.vm).toBeDefined())
     await flushPromises()
     const optsAfterStale = (api(vm).options as Array<{ query?: string }>).filter(
@@ -571,8 +585,8 @@ describe('components/HeaderSearch', () => {
     )
     expect(optsAfterStale.length).toBe(0)
 
-    // 新请求（第 2 个）返回：票据有效，落地一次
-    pending[1].resolve({ rows: [{ userName: 'fresh' }] })
+    // 新请求（该关键字的最后一条）返回：票据有效，落地一次
+    pendOf('ab')[pendOf('ab').length - 1].resolve({ rows: [{ userName: 'fresh' }] })
     await flushPromises()
     const freshHits = (api(vm).options as Array<{ query?: string }>).filter((o) => o.query && o.query.includes('fresh'))
     expect(freshHits.length).toBe(1)

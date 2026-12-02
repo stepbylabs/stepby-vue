@@ -287,7 +287,14 @@ const clearConfig = ref(false)
 const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
 
-// 渠道类型选项（email/sms/site + 批次十八 IM 群机器人：wecom_robot/dingtalk_robot）
+// 渠道类型选项——**唯一一份**（b447）
+//
+// 值域必须与后端 `CHANNEL_TYPES`（`sys_msg_service.rs:59`）逐项对应：
+//   email / sms / site / wecom_robot / dingtalk_robot
+// 此前 `message/log` 与 `message/template` 各抄了一份且只抄前三项（现已删）：
+// 三份副本必然漂移，而漂移的后果是那两页把 `wecom_robot` 渲染成裸码。
+// 本页是**唯一**合法使用点（列的是 `channelType`，不是 `channelCode`）。
+//
 // b208：computed 让 label 随 locale 重算——setup 期静态数组的 t() 是快照，切语言后
 // DictTag/el-option 会停在旧语言（同类见 useTableColumns 的 P2a bindLabels 修复）。
 const channelTypeOptions = computed(() => [

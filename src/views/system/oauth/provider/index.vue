@@ -30,7 +30,7 @@
             clearable
             class="w-[140px]"
           >
-            <el-option v-for="dict in sys_yes_no" :key="dict.value" :label="dict.label" :value="dict.value" />
+            <el-option v-for="dict in sys_normal_disable" :key="dict.value" :label="dict.label" :value="dict.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -120,7 +120,7 @@
       <el-table-column :label="t('oauth.displayOrder')" align="center" prop="displayOrder" width="90" />
       <el-table-column :label="t('oauth.autoCreateUser')" align="center" prop="autoCreateUser" width="130">
         <template #default="scope">
-          <dict-tag :options="sys_yes_no" :value="scope.row.autoCreateUser" />
+          <dict-tag :options="yesNo01" :value="scope.row.autoCreateUser" />
         </template>
       </el-table-column>
       <el-table-column
@@ -310,14 +310,16 @@
           <el-col :span="24">
             <el-form-item :label="t('oauth.autoCreateUser')" prop="autoCreateUser">
               <el-radio-group :model-value="form.autoCreateUser" @update:model-value="setAutoCreateUser">
-                <el-radio v-for="dict in sys_yes_no" :key="dict.value" :value="dict.value">{{ dict.label }}</el-radio>
+                <el-radio v-for="o in yesNo01" :key="o.value" :value="o.value">{{ o.label }}</el-radio>
               </el-radio-group>
             </el-form-item>
           </el-col>
           <el-col :span="24">
             <el-form-item :label="t('oauth.enabled')" prop="enabled">
               <el-radio-group :model-value="form.enabled" @update:model-value="setEnabled">
-                <el-radio v-for="dict in sys_yes_no" :key="dict.value" :value="dict.value">{{ dict.label }}</el-radio>
+                <el-radio v-for="dict in sys_normal_disable" :key="dict.value" :value="dict.value">
+                  {{ dict.label }}
+                </el-radio>
               </el-radio-group>
               <div class="el-form-item__tip">{{ t('oauth.status.enabledTip') }}</div>
             </el-form-item>
@@ -367,7 +369,22 @@ import { PLATFORM_TENANT_ID } from '@/constants/identity'
 
 const { t } = useI18n()
 const userStore = useUserStore()
-const { sys_yes_no } = useDict('sys_yes_no')
+const { sys_normal_disable } = useDict('sys_normal_disable')
+
+// b447: `autoCreateUser` 的值域是 0/1, 但语义是「是/否」而不是「正常/停用」.
+//
+// 三种候选的取舍:
+//   (1) `sys_yes_no` (Y/N) -- 值域不符, `'1'` 不在其中, 正是本缺陷的成因;
+//   (2) `sys_normal_disable` (0 正常 / 1 停用) -- 值域对, 但把「自动创建账号」读成
+//       「停用」在语义上是错的 (`enabled` 用它是恰当的, 本字段不是);
+//   (3) 本页构造 0/1 的是/否 -- 值域与语义都对, 文案取既有 `common.yes` / `common.no`
+//       (中英均已存在), 不新增 i18n 键, 不改后端注册表.
+// 选 (3). 它是**本页专用**而非通用字典: `0/1 + 是/否` 目前只有这两个 OAuth 开关用,
+// 等第三处需要时再提升为内置字典 (届时按 `(dict_type,value)` 判缺失补种子).
+const yesNo01 = computed(() => [
+  { value: '1', label: t('common.yes'), elTagType: 'primary' },
+  { value: '0', label: t('common.no'), elTagType: 'info' }
+])
 const formRef = useTemplateRef<FormInstance>('formRef')
 const queryRef = useTemplateRef<FormInstance>('queryRef')
 
@@ -395,11 +412,19 @@ const data = reactive({
 })
 const { queryParams, form } = toRefs(data)
 
-// EP radio-group 写回是宽联合（sys_yes_no 的 'Y'/'N'），表单字段是字符串：
-// 只接受字典的两档，越界值丢弃
-const isYesNo = (v: unknown): v is string => v === 'Y' || v === 'N'
-const setAutoCreateUser = writeRefField(form, 'autoCreateUser', isYesNo)
-const setEnabled = writeRefField(form, 'enabled', isYesNo)
+// b447：`autoCreateUser` 与 `enabled` 在后端都是 **yn 语义 `'0'`/`'1'`**，不是 `'Y'`/`'N'`。
+//
+// 真机取证：`sys_oauth_provider` 现有 4 行 `auto_create_user` 全是 `'1'`；
+// 实体注释 `'1'=首次登录自动创建本地账号 '0'=仅允许绑定既有账号`，
+// 服务层用 `ensure_yn_status`（只放行 `"0"|"1"`，`sys_oauth_service.rs:563`）。
+//
+// 原实现照抄 `sys_yes_no` 的 `Y`/`N`，导致：
+//   ① 列表用 `sys_yes_no` 渲染 `'1'` ⇒ 字典无此档 ⇒ 整列显示裸 `1`；
+//   ② 编辑回填 `'1'` 被 `writeRefField` 判为值域外而**静默丢弃**
+//      （`utils/epModel.ts:72-80`）⇒ 开关恒空，管理员看不到当前值。
+const isYn01 = (v: unknown): v is string => v === '0' || v === '1'
+const setAutoCreateUser = writeRefField(form, 'autoCreateUser', isYn01)
+const setEnabled = writeRefField(form, 'enabled', isYn01)
 
 const isEdit = ref(false)
 

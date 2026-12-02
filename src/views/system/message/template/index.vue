@@ -96,7 +96,15 @@
       />
       <el-table-column :label="t('msg.template.column.channelCode')" align="center" prop="channelCode" width="110">
         <template #default="scope">
-          <dict-tag :options="channelTypeOptions" :value="scope.row.channelCode" />
+          <!-- b447：`channelCode` 是**渠道标识**（用户可自定义，如真机的 `dbg_sms`），
+               不是 `channelType` 那个受 `CHANNEL_TYPES` 白名单约束的枚举。
+               原实现拿 `channelTypeOptions`（email/sms/site/…）去匹配它：
+               任何自定义编码都不在枚举里 ⇒ 由 `DictTag` 的 `showValue` 回落成裸码。
+               而本页数据源 `SysMsgTemplateModel` 只有 `channelCode`、**没有** `channelType`
+               （`entity/sys_msg_template.rs`），拿不到类型就无法二选一 ⇒ 直接显示标识本身，
+               这才是该列的真实语义，也与 `channel/index.vue` 的同名列一致。 -->
+          <el-tag v-if="scope.row.channelCode" type="info" effect="plain">{{ scope.row.channelCode }}</el-tag>
+          <span v-else>-</span>
         </template>
       </el-table-column>
       <el-table-column
@@ -344,11 +352,10 @@ const { sys_normal_disable } = useDict('sys_normal_disable')
 
 // 渠道类型 → 标签（列表列用；编码是用户自定的，命中不了类型时 DictTag 回显原值）
 // b208：computed 随 locale 重算 label（setup 期静态 t() 快照切语言后不更新）
-const channelTypeOptions = computed(() => [
-  { value: 'email', label: t('msg.channel.type.email') },
-  { value: 'sms', label: t('msg.channel.type.sms') },
-  { value: 'site', label: t('msg.channel.type.site') }
-])
+// b447：删掉本页的 `channelTypeOptions`。它是后端 `CHANNEL_TYPES`
+// （`sys_msg_service.rs:59` 五项）的第三份手写副本，且只抄了前三项；
+// 而本页数据源根本不含 `channelType`（见上方 `channelCode` 列的说明），
+// 留着它就是"一份永远用不上、又必然会漂移的判据"。
 
 // 渠道候选按真实渠道取（上限/截断/失败可见/后发先回四条义务由 useRemoteOptions 提供，b134）
 const {
