@@ -131,6 +131,60 @@ export function cleanupRangeParams(dateRange: string[] | undefined): Record<stri
   return addDateRange({}, [begin, end]) as Record<string, unknown>
 }
 
+/**
+ * 从字典里挑出与 `value` 对应的**那一个**选项行（b446）。
+ *
+ * ## 为什么需要这个"选行"步骤单独存在
+ *
+ * `sys_dict_data` 允许同 `(dict_type, dict_value)` 多行（真机确实存在：
+ * `sys_normal_disable` 的 `dict_code` 1 与 6 都是 `value='0'`——b444 记录的旧编号行）。
+ * 而 `selectDictLabel`（文案）与 `selectDictTagType`（色档）是**两个独立函数**。
+ * 只要各自遍历的规则有一点不同，就会出现
+ * 「**同一个单元格里文案来自 A 行、颜色来自 B 行**」：
+ *
+ * ```js
+ * datas = [ {value:'0', label:'正常(旧行)', elTagType:''},
+ *           {value:'0', label:'正常',      elTagType:'primary'} ]
+ * // 修前：label 取首行 → '正常(旧行)'；tagType 跳过空档位 → 'primary'
+ * //       两者来自不同行，拼在一起是任何人都没在字典里配过的组合
+ * ```
+ *
+ * 所以**选行规则只有一份**，两个 API 都调它、且用**同一个偏好**——
+ * 偏好不同等于规则有两份，只是把缺陷挪了个位置。
+ *
+ * ## 规则：优先"信息更全"的行
+ *
+ * 记分 = label 非空 + 档位合法，取**得分最高**的那行；同分取**最先出现**的。
+ * 这样：
+ * - 单行场景（绝大多数）行为与改造前逐字一致；
+ * - 多行场景下文案与颜色必然来自**同一行**，不会拼出没人配过的组合；
+ * - 与 `DictTag` 的视觉也一致：它 `v-for` 渲染所有匹配项，信息最全的那行最显眼。
+ */
+function dictRowScore(item: DictOption): number {
+  let score = 0
+  if (item.label) score += 1
+  if (EL_TAG_TYPES.includes(item.elTagType as ElTagType)) score += 1
+  return score
+}
+
+function pickDictRow(datas: DictOption[] | Record<string, DictOption>, value: string | number): DictOption | undefined {
+  const keys = Object.keys(datas)
+  let best: DictOption | undefined
+  let bestScore = -1
+  for (const key of keys) {
+    const item = (datas as Record<string, DictOption>)[key]
+    if (!item || item.value != '' + value) continue
+    const score = dictRowScore(item)
+    // 严格大于：同分保留**先出现**的那行（与改造前的"首个匹配"一致）
+    if (score > bestScore) {
+      best = item
+      bestScore = score
+    }
+    if (bestScore === 2) break // 已经满分，后面的不可能更好
+  }
+  return best
+}
+
 // 回显数据字典
 export function selectDictLabel(
   datas: DictOption[] | Record<string, DictOption>,
@@ -139,20 +193,10 @@ export function selectDictLabel(
   if (value === undefined) {
     return ''
   }
-  const actions: string[] = []
-  const keys = Object.keys(datas)
-  keys.some((key) => {
-    const item = (datas as Record<string, DictOption>)[key]
-    if (item && item.value == '' + value) {
-      actions.push(item.label)
-      return true
-    }
-    return false
-  })
-  if (actions.length === 0) {
-    actions.push('' + value)
-  }
-  return actions.join('')
+  const hit = pickDictRow(datas, value)
+  // 未命中 ⇒ 返回**原值**（不是空串）：与服务端 `dict_label_or_code` 逐字一致，
+  // 未知 code 至少可诊断，不会被渲染成空白单元格。
+  return hit ? hit.label : '' + value
 }
 
 /**
@@ -188,16 +232,10 @@ export function selectDictTagType(
   value: string | number | undefined
 ): ElTagType | undefined {
   if (value === undefined || value === null) return undefined
-  const keys = Object.keys(datas)
-  for (const key of keys) {
-    const item = (datas as Record<string, DictOption>)[key]
-    if (item && item.value == '' + value) {
-      const hit = EL_TAG_TYPES.find((t) => t === item.elTagType)
-      // 空 listClass 的重复行不遮蔽后面配了颜色的同值行（见上方重复值说明）
-      if (hit) return hit
-    }
-  }
-  return undefined
+  // 与 `selectDictLabel` 共用**同一套选行**（`pickDictRow`、同一个偏好）。
+  // 偏好若不同，文案与颜色会来自不同的字典行——那等于没修，只是把缺陷挪了位置。
+  const hit = pickDictRow(datas, value)
+  return EL_TAG_TYPES.find((t) => t === hit?.elTagType)
 }
 
 // 回显数据字典（字符串、数组）

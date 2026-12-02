@@ -108,4 +108,47 @@ describe('selectDictTagType', () => {
     ]
     expect(selectDictTagType(dup, '0'), '首行已配档位时应取首行，不得跳到后面').toBe('success')
   })
+
+  // b446：文案与色档必须来自**同一行**。
+  //
+  // 修前两个函数各自遍历、规则微差：label 取首行、tagType 跳过空档位取次行 ⇒
+  // 单元格拼出「首行的文案 + 次行的颜色」，那是**任何人在字典里都没配过的组合**。
+  // 真机数据恰好两行文案相同（所以看不出来），这是"碰巧没坏"而不是"结构上不会坏"。
+  it('文案与色档必须来自同一行（不得拼出没人配过的组合）', () => {
+    // 这一形态是**唯一能暴露"两个函数各自遍历"的数据**（实测筛过 3 种组合）：
+    //   首行 label 有值、档位空；次行 label 空、档位有值。
+    // 变异回"各自遍历"时：label 取首行 'A'、tagType 跳过空档位取次行 'primary'
+    // ⇒ 拼出「文案 A + 颜色 primary」，而这行组合在字典里根本不存在。
+    const dup = [
+      { value: '0', label: 'A', elTagType: '' },
+      { value: '0', label: '', elTagType: 'primary' }
+    ]
+    const label = selectDictLabel(dup, '0')
+    const tagType = selectDictTagType(dup, '0')
+    const rowOfLabel = dup.find((d) => d.label === label)
+    expect(rowOfLabel, `文案 ${label} 不在任何字典行里`).toBeDefined()
+    expect(
+      tagType,
+      `文案取自「${JSON.stringify(rowOfLabel!.label)}」那行（档位 ${JSON.stringify(rowOfLabel!.elTagType)}）` +
+        `但颜色是 ${tagType} —— 两者来自不同行，拼出了字典里不存在的组合`
+    ).toBe(rowOfLabel!.elTagType || undefined)
+  })
+
+  it('信息更全的行优先（文案与色档都取它）', () => {
+    const dup = [
+      { value: '0', label: '', elTagType: '' },
+      { value: '0', label: '启用', elTagType: 'primary' }
+    ]
+    expect(selectDictLabel(dup, '0')).toBe('启用')
+    expect(selectDictTagType(dup, '0')).toBe('primary')
+  })
+
+  it('单行场景行为与改造前逐字一致（不得因选行规则变化而回归）', () => {
+    const single = [{ value: '0', label: '正常', elTagType: 'primary' }]
+    expect(selectDictLabel(single, '0')).toBe('正常')
+    expect(selectDictTagType(single, '0')).toBe('primary')
+    // 未命中仍返回原值（不是空串）
+    expect(selectDictLabel(single, '9')).toBe('9')
+    expect(selectDictTagType(single, '9')).toBeUndefined()
+  })
 })
