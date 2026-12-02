@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { columnId, columnPersistKey, mergeColumnWidth, sanitizeColumnWidths } from './tableColumnPersist'
+import {
+  columnId,
+  columnPersistKey,
+  mergeColumnWidth,
+  migrateWidths,
+  pageStorageKey,
+  sanitizeColumnWidths,
+  siblingKeys,
+  tableSubKey
+} from './tableColumnPersist'
 
 describe('columnPersistKey（页键生成）', () => {
   it('路由 path 原样作键（与列显隐偏好的手写常量同族形状）', () => {
@@ -77,5 +86,110 @@ describe('mergeColumnWidth（合并纯函数）', () => {
     expect(once).toEqual({ userName: 220 })
     expect(base).toEqual({ userName: 180 })
     expect(mergeColumnWidth(once, 'userName', 240)).toEqual({ userName: 240 })
+  })
+})
+
+describe('tableSubKey（b443：单页多表格的子键）', () => {
+  it('单列表/空列返回空串 ⇒ 键形态与 b391 完全一致（既有存档无缝继续可用）', () => {
+    expect(tableSubKey([])).toBe('')
+    expect(tableSubKey(['title'])).toBe('')
+    expect(tableSubKey([null])).toBe('')
+  })
+
+  it('多列表给出稳定的非空签名', () => {
+    const k = tableSubKey(['title', 'applicantName', 'nodeName'])
+    expect(k.length).toBeGreaterThan(0)
+    // 稳定性：同一列集合每次都得到同一签名（跨会话、跨挂载、跨用户都必须一致）
+    expect(tableSubKey(['title', 'applicantName', 'nodeName'])).toBe(k)
+  })
+
+  it('列顺序不影响签名（EP 列顺序可能随 v-if 变动，但「是哪张表」不变）', () => {
+    expect(tableSubKey(['a', 'b', 'c'])).toBe(tableSubKey(['c', 'a', 'b']))
+    expect(tableSubKey(['b', 'c', 'a'])).toBe(tableSubKey(['a', 'b', 'c']))
+  })
+
+  it('system/flow 的 4 张真实表签名互不相同（本案的靶心）', () => {
+    // 实测列集合（views/system/flow/index.vue，b443 采集）
+    const pending = tableSubKey(['title', 'applicantName', 'nodeName'])
+    const mine = tableSubKey(['title', 'days', 'currentRound'])
+    const done = tableSubKey(['bizId', 'roundNo', 'comment', 'actedAt'])
+    const all = tableSubKey(['title', 'applicantName', 'days', 'currentRound'])
+    const keys = [pending, mine, done, all]
+    expect(new Set(keys).size, `4 张表必须拿到 4 个不同子键，实际 ${keys.join('/')}`).toBe(4)
+  })
+
+  it('tool/recording 的 3 张含 seq+method 的表签名互不相同', () => {
+    // 表2/表4/表5 都含 seq+method，靠其余列区分
+    const steps = tableSubKey(['seq', 'method', 'path'])
+    const runs = tableSubKey(['seq', 'method', 'url'])
+    const logs = tableSubKey(['seq', 'method', 'path', 'status'])
+    expect(new Set([steps, runs, logs]).size).toBe(3)
+  })
+
+  it('重复列名去重（同一列集合写成重复不影响签名）', () => {
+    expect(tableSubKey(['a', 'a', 'b'])).toBe(tableSubKey(['a', 'b']))
+  })
+
+  it('null 项被忽略（无 property 且无 label 的列不参与签名）', () => {
+    expect(tableSubKey(['a', 'b', null])).toBe(tableSubKey(['a', 'b']))
+  })
+})
+
+describe('pageStorageKey（b443：页键 + 子键）', () => {
+  it('无签名时与原形态一字节不差（b391 既有存档不迁移、用户已拖的宽度不丢）', () => {
+    expect(pageStorageKey('/system/user', '')).toBe('/system/user')
+    expect(pageStorageKey('/monitor/job/log', '')).toBe('/monitor/job/log')
+  })
+
+  it('有签名时拼成 path#sig', () => {
+    expect(pageStorageKey('/system/flow', 'abc')).toBe('/system/flow#abc')
+  })
+
+  it('签名里不出现路径分隔符混淆（子键是 base36，不含 /）', () => {
+    const key = pageStorageKey('/system/flow', tableSubKey(['title', 'days', 'currentRound']))
+    expect(key.startsWith('/system/flow#')).toBe(true)
+    expect(key.slice('/system/flow#'.length)).toMatch(/^[0-9a-z]+$/)
+  })
+})
+
+describe('siblingKeys（b443：只在本页候选键里迁移，绝不跨页）', () => {
+  it('命中本页裸键与全部 path#… 子键', () => {
+    const all = ['/system/flow', '/system/flow#a', '/system/flow#b', '/system/other', '/system/flowx']
+    expect(siblingKeys(all, '/system/flow').sort()).toEqual(['/system/flow', '/system/flow#a', '/system/flow#b'].sort())
+  })
+
+  it('前缀相近的其它页不得被吃进来（/system/flowx 不是本页）', () => {
+    expect(siblingKeys(['/system/flowx', '/system/flowx#a'], '/system/flow')).toEqual([])
+  })
+
+  it('无候选时返回空数组（首访页面，无迁移可做）', () => {
+    expect(siblingKeys([], '/system/user')).toEqual([])
+  })
+})
+
+describe('migrateWidths（b443：键漂移时把宽度搬过来）', () => {
+  it('目标键为空、源键有值 ⇒ 搬过来并要求删源键', () => {
+    expect(migrateWidths({ title: 300 }, undefined)).toEqual({ widths: { title: 300 }, deleteFrom: true })
+    expect(migrateWidths({ title: 300 }, {})).toEqual({ widths: { title: 300 }, deleteFrom: true })
+  })
+
+  it('目标键已有值 ⇒ 不动（用新键的），也不删源键之外的东西', () => {
+    expect(migrateWidths({ title: 300 }, { title: 180 })).toEqual({
+      widths: { title: 180 },
+      deleteFrom: false
+    })
+  })
+
+  it('源键为空/缺失 ⇒ 无迁移（不删键、不写空对象）', () => {
+    expect(migrateWidths(undefined, { a: 1 })).toEqual({ widths: { a: 1 }, deleteFrom: false })
+    expect(migrateWidths({}, { a: 1 })).toEqual({ widths: { a: 1 }, deleteFrom: false })
+    expect(migrateWidths({}, undefined)).toEqual({ widths: undefined, deleteFrom: false })
+  })
+
+  it('返回的是新对象，不改动传入的源（纯函数，调用方拿去写 store）', () => {
+    const from = { title: 300 }
+    const r = migrateWidths(from, undefined)
+    expect(r.widths).not.toBe(from)
+    expect(from).toEqual({ title: 300 })
   })
 })

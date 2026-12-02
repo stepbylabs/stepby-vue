@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick, ref } from 'vue'
+import { defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 
 // —— 真实加载 element-plus 会让 vitest worker 超时（与项目既有测试一致：mock 重依赖）。
@@ -13,8 +13,14 @@ vi.mock('vue-router', () => ({
 }))
 
 // settingsStore 的桩：StepTable 的存储面 = userPrefs.tableColumnWidths。
-// 普通对象即可（vi.hoisted 里不能引用 reactive 等 Vue 导出——hoisted 先于 import 执行）；
-// 恢复触发靠内部 store.columns 的 watch，不依赖偏好对象的响应式。
+//
+// ⚠ b443：`userPrefs` 必须是**响应式**的（`reactive`），否则「迁移自激循环」这类
+// 缺陷在单测里**根本复现不出来**——初版用普通对象，`updateUserPrefs` 改它不触发
+// 任何 watch，而真机上 store 是 Pinia reactive 的：`migrateIfNeeded` 里
+// `updateUserPrefs({tableColumnWidths: {...all}})` 每次换一个新对象引用 ⇒ 其它
+// 实例的迁移条件重新成立 ⇒ 无限往返，真机把 `system/flow` 页面卡死 2 分半、
+// 一条 `th` 都没渲染。桩不同构 = 判据测的是另一套语义。
+// `reactive` 可在 hoisted 之外创建后赋进去（hoisted 只承载容器）。
 const prefsState = vi.hoisted(() => {
   return {
     userPrefs: { tableColumnWidths: {} as Record<string, Record<string, number>> },
@@ -31,6 +37,20 @@ vi.mock('@/store/modules/settings', () => ({
     }
   })
 }))
+
+// b443：`userPrefs` 必须**真响应式**，否则「迁移自激循环」在单测里复现不出来。
+// 事故机理：`migrateIfNeeded` 里 `updateUserPrefs({tableColumnWidths:{...all}})`
+// 每次换一个**新对象引用** ⇒ 其它实例（读 `settings.userPrefs.tableColumnWidths`
+// 的那些）依赖变化 ⇒ 再次迁移 ⇒ 无限往返。真机把 `system/flow` 卡死 2 分半，
+// 一条 `th` 都没渲染。初版桩用普通对象，`Object.assign` 不触发任何 watch ——
+// 判据测的是另一套语义，变异（删掉收敛刹车片）实测**照样绿**。
+// `reactive` 只能在 hoisted 之后创建，所以用「初始化时把普通对象换成 reactive 代理」
+// 的方式接线：mock 工厂每次调用都返回**当前**的 `prefsState.userPrefs`。
+function makeReactivePrefs(): void {
+  prefsState.userPrefs = reactive({
+    tableColumnWidths: {} as Record<string, Record<string, number>>
+  }) as unknown as typeof prefsState.userPrefs
+}
 
 // store 容器必须 hoisted（vi.mock 工厂提升后引用外部变量受限）；
 // columns 本体在 beforeEach 里换成 Vue ref——真实 EP 的 states.columns 是响应式 ref
@@ -73,9 +93,25 @@ const stubSort = vi.hoisted(() => vi.fn())
 vi.mock('element-plus/es/components/table/style/css', () => ({}))
 
 import StepTable from './index.vue'
-import { columnPersistKey } from '@/utils/tableColumnPersist'
+import { columnPersistKey, pageStorageKey, tableSubKey } from '@/utils/tableColumnPersist'
 
-const KEY = columnPersistKey('/system/user') as string
+/**
+ * 存档键 = `route.path` + 列集合签名（b443）。
+ *
+ * 用例里必须**按同一规则**算出期望键，不能写死裸 path：改动前这些用例 mock 的是
+ * `tableColumnWidths['/system/user']`，实现改签名后全部红——这是"判据跟着实现变"，
+ * 正确做法是把键的推导拉到用例侧复用同一份纯函数（`pageStorageKey`/`tableSubKey`），
+ * 而不是把实现的签名逻辑放宽或从断言里删掉。
+ *
+ * 注意：签名由**列集合**决定，所以每条用例的键取决于它 seed 了哪些列。
+ */
+function keyFor(...columns: [string | undefined, string?][]): string {
+  const ids = columns.map(([prop, label]) => prop ?? label ?? null)
+  return pageStorageKey(columnPersistKey('/system/user') as string, tableSubKey(ids))
+}
+
+/** 本文件绝大多数用例 seed 的两列（property + 纯 label 操作列）。 */
+const KEY_TWO_COLS = keyFor(['userName', '用户名称'], [undefined, '操作'])
 
 /** 当前桩 store 的响应式列列表（beforeEach 重建）。 */
 let columnsRef: { value: Array<Record<string, unknown>> }
@@ -96,14 +132,16 @@ beforeEach(() => {
   stubState.lastAttrs = {}
   stubClearSelection.mockClear()
   stubSort.mockClear()
-  prefsState.userPrefs.tableColumnWidths = {}
+  // 每个用例都换一份**全新的 reactive** 偏好对象：普通对象恢复不了真机的
+  // 响应式语义（b443 事故：迁移换对象引用触发其它实例重跑，只有 reactive 才复现）
+  makeReactivePrefs()
   prefsState.updateUserPrefsCalls = 0
   routeState.path = '/system/user'
 })
 
 describe('StepTable（列宽持久化包装）', () => {
   it('进页恢复：userPrefs 已存宽度写回 store 列定义并触发布局', async () => {
-    prefsState.userPrefs.tableColumnWidths[KEY] = { userName: 180, 操作: 120 }
+    prefsState.userPrefs.tableColumnWidths[KEY_TWO_COLS] = { userName: 180, 操作: 120 }
     seedColumn('userName', '用户名称')
     seedColumn(undefined, '操作')
     const wrapper = mount(StepTable, { props: { data: [] } })
@@ -112,6 +150,17 @@ describe('StepTable（列宽持久化包装）', () => {
     expect(cols[0].width).toBe(180)
     expect(cols[0].realWidth).toBe(180)
     expect(cols[1].width).toBe(120)
+    // doLayout 至少一次（恢复真的生效了）。
+    //
+    // ⚠ b443 的**判据失败记录**（留着，防止下次有人以为这条在守死循环）：
+    // 本想把这条改成「调用次数上界 <=3」来抓"恢复函数改写自己的触发源"那个真机死循环，
+    // 但**变异实测三次全部假绿**——把实现改回无条件写 + 去掉 guard（= 完全还原缺陷），
+    // 本文件照样 13 passed。原因：桩里的列对象经 `tableRef.value.store.states.columns.value`
+    // 这条**穿过组件 expose getter** 的路径访问，deep watch 的依赖收集与 EP 内部写法不同构，
+    // 写 `col.width` 不产生真机那样的同步重入。**桩复现不了 = 这条断言没有观测力**，
+    // 写成上界只会给出"有判据保护"的错觉。
+    // 该缺陷的判据落在真机探针（probe-b443-colwidth-isolation.mjs，属 gitignore 的 probe-* 惯例）
+    // 断言"给定时间内页面能渲染出表头"（死循环时 2 分半一条 th 都没有）。
     expect(stubState.doLayoutCalls).toBeGreaterThanOrEqual(1)
     wrapper.unmount()
   })
@@ -135,7 +184,7 @@ describe('StepTable（列宽持久化包装）', () => {
     expect(typeof handler).toBe('function')
     handler?.(220, 180, { property: 'userName', label: '用户名称' })
     handler?.(130, 110, { property: undefined, label: '操作' })
-    expect(prefsState.userPrefs.tableColumnWidths[KEY]).toEqual({ userName: 220, 操作: 130 })
+    expect(prefsState.userPrefs.tableColumnWidths[KEY_TWO_COLS]).toEqual({ userName: 220, 操作: 130 })
     wrapper.unmount()
   })
 
@@ -170,7 +219,7 @@ describe('StepTable（列宽持久化包装）', () => {
   })
 
   it('动态列晚注册：store 列表变化后 watch 幂等重放恢复', async () => {
-    prefsState.userPrefs.tableColumnWidths[KEY] = { lateCol: 240 }
+    prefsState.userPrefs.tableColumnWidths[keyFor(['early'], ['lateCol', '晚注册列'])] = { lateCol: 240 }
     seedColumn('early')
     const wrapper = mount(StepTable)
     await nextTick()
@@ -222,19 +271,116 @@ describe('StepTable（列宽持久化包装）', () => {
   })
 
   it('恢复是幂等重放：列变化重放读最新存档，不覆盖用户拖宽', async () => {
-    prefsState.userPrefs.tableColumnWidths[KEY] = { userName: 180 }
+    // 列集合**从开始就固定成两列**——本条判的是"重放读最新存档"，不是"列增减迁移"
+    // （后者有专门用例）。b443 加签名后若此处只 seed 一列再补第二列，会连带触发
+    // 键迁移，把"重放"与"迁移"两件事混在一条断言里，红的时候分不清是哪条坏了。
+    const KEY2 = keyFor(['userName', '用户名称'], ['another'])
+    prefsState.userPrefs.tableColumnWidths[KEY2] = { userName: 180 }
     seedColumn('userName', '用户名称')
+    seedColumn('another')
     const wrapper = mount(StepTable)
     await nextTick()
     // 用户拖宽 → 存档 220（EP 内存宽度也同步为 220；桩里由 handler 写存储代表该事实）
     const handler = stubState.lastAttrs.onHeaderDragend as ((w: number, o: number, col: unknown) => void) | undefined
     handler?.(220, 180, { property: 'userName', label: '用户名称' })
-    expect(prefsState.userPrefs.tableColumnWidths[KEY]).toEqual({ userName: 220 })
+    expect(prefsState.userPrefs.tableColumnWidths[KEY2]).toEqual({ userName: 220 })
     // 再次触发 store 变化（如数据刷新导致的列重排）→ 重放写入的是**最新存档 220**（不是旧的 180）
-    seedColumn('another')
+    columnsRef.value.push({ property: 'third', label: '第三列' })
+    columnsRef.value.pop()
     await nextTick()
     await nextTick()
     expect(columnsRef.value.find((c) => c.property === 'userName')?.width).toBe(220)
+    wrapper.unmount()
+  })
+
+  it('b443 键漂移迁移：列集合变化后旧键的宽度搬到新键，旧键删除', async () => {
+    // 场景：上次会话只有 userName 一列（签名空 ⇒ 键是裸 path），
+    // 本次会话加了 another 列（签名非空 ⇒ 键变 path#sig）。
+    // 不迁移 = 用户换权限/条件列后"拖好的宽度丢了"（比多表污染更糟）。
+    const BARE = columnPersistKey('/system/user') as string
+    prefsState.userPrefs.tableColumnWidths[BARE] = { userName: 300 }
+    seedColumn('userName', '用户名称')
+    seedColumn('another')
+    const wrapper = mount(StepTable)
+    await nextTick()
+    await nextTick()
+    const NEW_KEY = keyFor(['userName', '用户名称'], ['another'])
+    // 宽度跟到了新键
+    expect(prefsState.userPrefs.tableColumnWidths[NEW_KEY]).toEqual({ userName: 300 })
+    // 旧键已删（不留孤儿键）
+    expect(prefsState.userPrefs.tableColumnWidths[BARE]).toBeUndefined()
+    // 并且真的恢复到了列上
+    expect(columnsRef.value.find((c) => c.property === 'userName')?.width).toBe(300)
+    wrapper.unmount()
+  })
+
+  it('b443 迁移不覆盖：新键已有值时不搬旧键（避免谁赢取决于搬的顺序）', async () => {
+    const BARE = columnPersistKey('/system/user') as string
+    const NEW_KEY = keyFor(['userName', '用户名称'], ['another'])
+    prefsState.userPrefs.tableColumnWidths[BARE] = { userName: 300 }
+    prefsState.userPrefs.tableColumnWidths[NEW_KEY] = { userName: 180 }
+    seedColumn('userName', '用户名称')
+    seedColumn('another')
+    const wrapper = mount(StepTable)
+    await nextTick()
+    await nextTick()
+    // 新键的值赢，旧键原样保留（不删——它可能属于另一张表）
+    expect(prefsState.userPrefs.tableColumnWidths[NEW_KEY]).toEqual({ userName: 180 })
+    expect(prefsState.userPrefs.tableColumnWidths[BARE]).toEqual({ userName: 300 })
+    expect(columnsRef.value.find((c) => c.property === 'userName')?.width).toBe(180)
+    wrapper.unmount()
+  })
+})
+
+/** b443：迁移必须收敛（真机卡死 2 分半的那个自激循环）。 */
+describe('StepTable 迁移收敛（b443 真机事故的回归锁）', () => {
+  it('同页多个表格实例并存：迁移不会无限往返（写盘次数封顶）', async () => {
+    // 事故现场：system/flow 一页 4 个 StepTable。裸 path 有旧存档、每个实例的
+    // 签名键都空着 ⇒ 每个实例都"有得搬"，而每次搬都换一个全新的
+    // `tableColumnWidths` 对象引用 ⇒ 其它实例的迁移条件重新成立 ⇒ 无限往返。
+    // 真机表现：页面卡死、2 分半内一条 th 都没渲染出来（探针超时被杀）。
+    //
+    // 判据选"写盘次数"而不是"页面没卡"：次数是**可数的事实**，能直接证明收敛；
+    // "页面没卡"要靠超时去猜，而超时既可能是收敛了、也可能只是慢。
+    const BARE = columnPersistKey('/system/user') as string
+    prefsState.userPrefs.tableColumnWidths[BARE] = { userName: 300 }
+    seedColumn('userName', '用户名称')
+    seedColumn('another')
+
+    const a = mount(StepTable)
+    const b = mount(StepTable)
+    await nextTick()
+    await nextTick()
+    await nextTick()
+    await nextTick()
+
+    // 上界说明：4 次 nextTick 里，收敛实现只会写 1 次（首个实例搬完、目标非空后无人再命中）；
+    // 不收敛实现会每拍都写，4 拍就 ≥4 次。取 2 做阈值（容忍首拍之外的零星重复）。
+    expect(
+      prefsState.updateUserPrefsCalls,
+      `迁移没有收敛：4 次 tick 内写了 ${prefsState.updateUserPrefsCalls} 次 —— ` +
+        `每次换新对象引用会让其它实例的迁移条件重新成立（真机表现为页面卡死）`
+    ).toBeLessThanOrEqual(2)
+
+    a.unmount()
+    b.unmount()
+  })
+
+  it('签名变化后仍要能迁移（封顶不能变成"永久只搬一次"）', async () => {
+    // 自激循环的刹车片不能错杀真实需求：动态列晚注册会让签名从空变成非空，
+    // 那一次迁移是**必须发生**的（否则"晚注册的列"永远拿不到旧存档）。
+    // b443 单测当场抓出：用模块级 `migratedOnce` 永久封顶时这条红。
+    const BARE = columnPersistKey('/system/user') as string
+    prefsState.userPrefs.tableColumnWidths[BARE] = { lateCol: 240 }
+    seedColumn('early')
+    const wrapper = mount(StepTable)
+    await nextTick()
+    // 晚注册列 → 签名从 '' 变成非空
+    seedColumn('lateCol', '晚注册列')
+    await nextTick()
+    await nextTick()
+    const late = columnsRef.value.find((c) => c.property === 'lateCol')
+    expect(late?.width, '签名变化后的迁移没发生 ⇒ 晚注册的列拿不到旧存档').toBe(240)
     wrapper.unmount()
   })
 })

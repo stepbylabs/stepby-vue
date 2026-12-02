@@ -74,7 +74,16 @@ import type { TableInstance, TableProps } from 'element-plus'
 // 表格样式由本文件接管——见 shape.test.ts 第 3 条纪律。
 import 'element-plus/es/components/table/style/css'
 import useSettingsStore from '@/store/modules/settings'
-import { columnId, columnPersistKey, mergeColumnWidth, sanitizeColumnWidths } from '@/utils/tableColumnPersist'
+import {
+  columnId,
+  columnPersistKey,
+  mergeColumnWidth,
+  migrateWidths,
+  pageStorageKey,
+  sanitizeColumnWidths,
+  siblingKeys,
+  tableSubKey
+} from '@/utils/tableColumnPersist'
 
 /** header-dragend 事件里的列对象——EP 未公开导出 TableColumnCtx，按结构收窄。 */
 interface DraggedColumn {
@@ -166,6 +175,35 @@ const emit = defineEmits([
 const persistKey = columnPersistKey(route.path)
 
 /**
+ * 本表格的存档键（b443）= `route.path` + 列集合签名。
+ *
+ * 单表格页面签名为空串 ⇒ 键与原形态**一字节不差**，b391 起的既有存档无缝继续
+ * 可用（不迁移、不丢用户已拖的宽度）。多表格页面（`system/flow` 4 个、
+ * `tool/recording` 5 个）落成 `path#sig`，各表独立——修掉「在待办表拖宽 title，
+ * 我发起/已办/全部三张表的 title 一起变宽」（一页里 title 重名 4 次、days 3 次）。
+ *
+ * 签名来自**列列表**，是响应式的：列是动态注册的（v-if/权限/字典驱动），
+ * 初次算出来可能是空、列注册完后变成真签名。故 storageKey 用 computed，
+ * 读写都取当前值——列注册完后的拖宽与恢复都落在正确子键上。
+ */
+const columnIds = computed<string[]>(() => {
+  const cols = tableRef.value?.store?.states?.columns?.value
+  if (!Array.isArray(cols)) return []
+  return cols
+    .map((col) => {
+      if (!col || typeof col !== 'object') return null
+      const c = col as { property?: string; label?: string }
+      return columnId(c.property, c.label)
+    })
+    .filter((x): x is string => typeof x === 'string')
+})
+
+const storageKey = computed(() => {
+  if (!persistKey) return null
+  return pageStorageKey(persistKey, tableSubKey(columnIds.value))
+})
+
+/**
  * 存储面 = settingsStore.userPrefs.tableColumnWidths（与列显隐 tableColumns 同族同面）：
  * 登出复位（b326）/存储失败口径（b141 reportPersistWrite）/单键容量管理自动继承。
  * 读：sanitizeColumnWidths 消毒（值域外/坏形状按"没存过"处理）。
@@ -173,17 +211,68 @@ const persistKey = columnPersistKey(route.path)
  */
 const settings = useSettingsStore()
 
+/**
+ * 键漂移迁移（b443）：列集合变化 ⇒ 签名变化 ⇒ 旧键的宽度必须跟过来。
+ *
+ * 这是签名方案的**必配对策**，不是锦上添花：本仓 11 个页面含 `v-if` 列
+ * （权限列、租户列、条件列），签名一变键就变，不迁移等于用户"拖好的宽度
+ * 因为换了权限就丢了"——比修复前的多表污染更糟。
+ *
+ * 只在**本表自己**的候选键里找（`siblingKeys`）：`path` 与 `path#…` 同族，
+ * 绝不跨页搬。旧键搬完即删（防止孤儿键无声堆积）。
+ *
+ * ⚠ b443 真机抓到的**自激循环**（本函数初版把页面卡死 2 分半，一条 th 都没渲染）：
+ * 初版在 `watch(storageKey)` 与 `onMounted` 里都无条件调用，而本函数会
+ * `settings.updateUserPrefs(...)` —— 它**整体替换** `tableColumnWidths` 对象。
+ * 同页若有 N 个 StepTable（`system/flow` 4 个、`tool/recording` 5 个），
+ * 每个实例的 `migrateIfNeeded` 都读到"裸 path 有数据、我的键空着"，
+ * 于是**依次**搬 + 删、每搬一次就换一次对象引用 ⇒ 其它实例的迁移条件重新成立
+ * ⇒ 无限往返。这不是"多跑几次也无害"的幂等操作，它**改写自己的输入**。
+ *
+ * 两条对策缺一不可：
+ * 1. **同一签名下只迁移一次**（`migratedFor` 记住上次迁移对应的 `storageKey`）：
+ *    签名变了（列增减/晚注册）要重新迁移——那是真实需求，永久封顶会让
+ *    "动态列晚注册"这一整类场景永远拿不到旧存档（b443 单测当场抓出）。
+ * 2. **写入前先判"真的会变"**：`migrateWidths` 只在目标为空时才搬，
+ *    搬完目标非空 ⇒ 同一 `from` 下一轮不再命中，天然收敛。这一条让 N 个实例
+ *    里只有**第一个**真正写盘，其余直接 no-op。
+ */
+let migratedFor: string | null = null
+
+function migrateIfNeeded(): void {
+  const key = storageKey.value
+  if (!key || !persistKey) return
+  // 同一签名下不重复迁移（自激循环的刹车片）；签名变了才放行
+  if (migratedFor === key) return
+  migratedFor = key
+  const all = settings.userPrefs.tableColumnWidths ?? {}
+  const siblings = siblingKeys(Object.keys(all), persistKey).filter((k) => k !== key)
+  if (siblings.length === 0) return
+  // 只搬"有数据且目标键还空着"的那一个；多个候选时取第一个非空的
+  // （正常只会有一个：从 path 迁到 path#sig，或从旧 sig 迁到新 sig）
+  for (const from of siblings) {
+    const migrated = migrateWidths(all[from], all[key])
+    if (!migrated.deleteFrom || !migrated.widths) continue
+    const next = { ...all, [key]: migrated.widths }
+    delete next[from]
+    settings.updateUserPrefs({ tableColumnWidths: next })
+    return
+  }
+}
+
 function loadPageWidths(): ReturnType<typeof sanitizeColumnWidths> {
-  if (!persistKey) return {}
-  return sanitizeColumnWidths(settings.userPrefs.tableColumnWidths?.[persistKey])
+  const key = storageKey.value
+  if (!key) return {}
+  return sanitizeColumnWidths(settings.userPrefs.tableColumnWidths?.[key])
 }
 
 function savePageWidth(id: string, width: number): void {
-  if (!persistKey) return
+  const key = storageKey.value
+  if (!key) return
   settings.updateUserPrefs({
     tableColumnWidths: {
       ...settings.userPrefs.tableColumnWidths,
-      [persistKey]: mergeColumnWidth(settings.userPrefs.tableColumnWidths?.[persistKey], id, width)
+      [key]: mergeColumnWidth(settings.userPrefs.tableColumnWidths?.[key], id, width)
     }
   })
 }
@@ -229,19 +318,61 @@ const passthroughAttrs = computed(() => {
 function inner(): TableInstance | null {
   return tableRef.value as unknown as TableInstance | null
 }
+
+/**
+ * 带参数的转发：**不得**写成 `(inner()?.m as F)(...args)`（b443 实证）。
+ *
+ * 那个写法把「可选链」与「取方法引用」拆开了：`inner()` 为 null 时可选链返回
+ * `undefined`，随后 `undefined(...args)` —— 抛 `TypeError: (intermediate value)
+ * is not a function`。而 `inner()?.m(...)` 是**可选调用**（`?.` 紧跟调用括号），
+ * null 时整条表达式短路成 `undefined`，是 no-op。
+ *
+ * 这不是理论风险：页面表格普遍 `v-if/v-else` 挂在骨架屏上（如
+ * `views/monitor/job/log.vue:95` `SkeletonTable v-if="loading"` / `<el-table v-else>`），
+ * 加载期间组件已渲染但内部 EP 表格还没挂载 ⇒ `inner()` 为 null。
+ * 此时用户点「重置」触发页面 `resetQuery()` 里的 `tableRef.value?.sort(...)`：
+ * 外层 `?.` 只挡住了「页面 ref 为 null」，挡不住「包装层内部 ref 为 null」，
+ * 于是 12 个方法里只有这 2 个会抛错、其余 10 个静默 no-op ——
+ * 同一份 defineExpose 里两种失败语义，页面侧无法区分。
+ *
+ * 统一走本 helper：`inner()?.[m]` 取到才是函数，再以可选调用兜住 null。
+ */
+function forward<K extends keyof TableInstance>(method: K, args: unknown[]): void {
+  const target = inner() as Record<string, unknown> | null
+  const fn = target?.[method as string]
+  if (typeof fn === 'function') {
+    ;(fn as (...p: unknown[]) => void).apply(target, args)
+  }
+}
+
+/**
+ * 实例方法转发面 = EP `TableInstance` 的**全部公开方法**（b443 补齐）。
+ *
+ * 补齐前只转了 12 个，EP 实际 expose 17 个公开方法（`table.vue.d.ts` 的 expose 块，
+ * 剔除 onScroll/onSelect/handleHeaderFooterMousewheel/handleMouseLeave/setDragVisible
+ * 这类模板内部绑定）：`getSelectionRows` / `getHalfSelectionRows` / `updateKeyChildren`
+ * 三个公开 API 当时没有转发。本仓暂未调用，但包装是"隐身"的——任何页面按 EP 文档
+ * 写 `tableRef.value?.getSelectionRows()` 都会拿到 `undefined` 而不是方法，
+ * 调用点抛 `TypeError` 或静默失效，且**类型上完全合法**（`ref<TableInstance>` 断言）。
+ * 判据 `shape.test.ts` ⑥ 从产物里解析公开方法清单逐个断言已转发，EP 升级新增时红。
+ */
 defineExpose({
-  clearSelection: () => inner()?.clearSelection(),
-  toggleRowSelection: (row: unknown, selected?: boolean) => inner()?.toggleRowSelection(row as never, selected),
-  toggleAllSelection: () => inner()?.toggleAllSelection(),
-  toggleRowExpansion: (row: unknown, expanded?: boolean) => inner()?.toggleRowExpansion(row as never, expanded),
-  setCurrentRow: (row?: unknown) => inner()?.setCurrentRow(row as never),
-  clearSort: () => inner()?.clearSort(),
-  clearFilter: (columnKeys?: unknown) => inner()?.clearFilter(columnKeys as never),
-  doLayout: () => inner()?.doLayout(),
-  sort: (...a: Parameters<TableInstance['sort']>) => (inner()?.sort as (...p: unknown[]) => void)(...a),
-  scrollTo: (...a: Parameters<TableInstance['scrollTo']>) => (inner()?.scrollTo as (...p: unknown[]) => void)(...a),
-  setScrollTop: (top?: number) => inner()?.setScrollTop(top),
-  setScrollLeft: (left?: number) => inner()?.setScrollLeft(left)
+  clearSelection: () => forward('clearSelection', []),
+  toggleRowSelection: (row: unknown, selected?: boolean) => forward('toggleRowSelection', [row, selected]),
+  toggleAllSelection: () => forward('toggleAllSelection', []),
+  toggleRowExpansion: (row: unknown, expanded?: boolean) => forward('toggleRowExpansion', [row, expanded]),
+  setCurrentRow: (row?: unknown) => forward('setCurrentRow', [row]),
+  clearSort: () => forward('clearSort', []),
+  clearFilter: (columnKeys?: unknown) => forward('clearFilter', [columnKeys]),
+  doLayout: () => forward('doLayout', []),
+  sort: (...a: Parameters<TableInstance['sort']>) => forward('sort', a),
+  scrollTo: (...a: Parameters<TableInstance['scrollTo']>) => forward('scrollTo', a),
+  setScrollTop: (top?: number) => forward('setScrollTop', [top]),
+  setScrollLeft: (left?: number) => forward('setScrollLeft', [left]),
+  // b443 补齐：EP 公开但此前未转发的三个
+  getSelectionRows: () => (inner()?.getSelectionRows() ?? []) as never,
+  getHalfSelectionRows: () => (inner()?.getHalfSelectionRows() ?? []) as never,
+  updateKeyChildren: (key: string, data: unknown[]) => forward('updateKeyChildren', [key, data])
 } as unknown as TableInstance)
 
 /** 从 EP 内部 store 取列列表；形状变了返回 undefined（恢复静默降级）。 */
@@ -253,26 +384,55 @@ function getColumns(): unknown[] | undefined {
 /**
  * 把持久化的宽度写进列定义。**每次调用都从存储重读最新存档**——重放可能发生在
  * 用户本次拖宽之后（EP 内部改列宽会触发下面的 watch），用 mount 时闭包里的旧值
- * 会把用户刚拖的新宽度覆盖回去；重读后写回的是最新存档（= 用户拖的新值），幂等无害。
+ * 会把用户刚拖的新宽度覆盖回去；重读后写回的是最新存档（= 用户拖的新值）。
+ *
+ * ⚠ b443 真机抓到的**同步死循环**（页面主线程被占满，永不恢复；CDP `Profiler.stop`
+ * 都超时，`system/flow` 2 分半内一条 `th` 都没渲染）：
+ *
+ * 本函数写 `c.width` / `c.realWidth`，而它自己挂在 `watch(columns, {deep:true})` 上
+ * ——**改写自己的触发源**。初版还无条件写（值相同也写一次）+ 无条件 `doLayout()`，
+ * 于是：
+ *   写 width → deep watch 触发 → applySavedWidths → 写 width → …（无限）
+ *   `doLayout()` 让 EP 重新布局、回写 `realWidth` → 又触发 → …
+ *
+ * 「写值幂等，重放无害」这句话当时只对**最终状态**成立（值确实不变），
+ * 对**事件流**完全不成立。两条修法缺一不可：
+ * 1. **只在值真的变化时才写**（比较后写）——值没变就不产生任何响应式触发；
+ * 2. **`doLayout` 只在真的写过值时调**（`changed` 而非 `touched`），
+ *    且用 `layoutGuard` 挡住 doLayout 引起的再入。
  */
+let layoutGuard = false
+
 function applySavedWidths(): void {
+  if (layoutGuard) return
   const saved = loadPageWidths()
   if (Object.keys(saved).length === 0) return
   const cols = getColumns()
   if (!cols) return
-  let touched = false
+  let changed = false
   for (const col of cols) {
     if (!col || typeof col !== 'object') continue
     const c = col as { property?: string; label?: string; width?: number; realWidth?: number }
     const id = columnId(c.property, c.label)
     const w = id ? saved[id] : undefined
-    if (typeof w === 'number' && w > 0) {
+    if (typeof w === 'number' && w > 0 && (c.width !== w || c.realWidth !== w)) {
       c.width = w
       c.realWidth = w
-      touched = true
+      changed = true
     }
   }
-  if (touched) tableRef.value?.doLayout?.()
+  if (changed) {
+    // doLayout 会让 EP 回写 realWidth/布局，可能再次触发上面的 deep watch；
+    // 这一次重放**没有新信息**（宽度刚写完），直接挡掉，否则仍是死循环。
+    layoutGuard = true
+    try {
+      tableRef.value?.doLayout?.()
+    } finally {
+      // 同步释放：doLayout 的后续回写会走下一拍的 watch，那时 guard 已撤，
+      // 但值已相等 ⇒ 首条判据（值没变不写）保证不会再改，收敛。
+      layoutGuard = false
+    }
+  }
 }
 
 // 恢复 + 动态列兜底：动态列（v-if 翻转、权限/字典驱动的列）晚于 mounted 才注册进
@@ -285,7 +445,19 @@ watch(
   { deep: true }
 )
 
+// b443：签名变化本身也要触发一次「迁移 + 恢复」。列是动态注册的——初次挂载时列集合
+// 可能还不全（v-if/权限/字典驱动），storageKey 从 `path` 变成 `path#sig` 后：
+// ① 先把旧键的宽度搬到新键（migrateIfNeeded，否则换权限即丢宽度）；
+// ② 再按新键读一次（多表格页面的后续表格在列注册完成时才拿得到自己的存档）。
+// 只随**签名**变化触发（deep watch 已覆盖列宽本身的变更）。
+watch(storageKey, () => {
+  migrateIfNeeded()
+  applySavedWidths()
+})
+
 onMounted(() => {
+  // 挂载时列可能已注册完（同步列）——也走一次迁移，覆盖"上次会话末尾才加列"的场景
+  migrateIfNeeded()
   applySavedWidths()
 })
 </script>
