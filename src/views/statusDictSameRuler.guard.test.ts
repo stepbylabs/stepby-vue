@@ -46,6 +46,28 @@ const FORMER_OFFENDERS = [
   'views/system/tenant/nav/index.vue'
 ]
 
+// 白名单：这些是**动作语义**（"将设为启用/停用"的确认对话框文案），不是字段渲染。
+// 两者概念不同：字典可被改名为任意词，而"启用/停用"描述的是开关动作本身。
+const ACTION_TEXT_FILES = new Set([
+  'views/monitor/job/index.vue',
+  'views/system/role/index.vue',
+  'views/system/user/index.vue',
+  'views/system/webHook/index.vue',
+  'views/system/report/index.vue',
+  'views/system/report/sub/index.vue',
+  'views/system/report/SubReportSection.vue',
+  'views/system/tenant/index.vue',
+  'views/system/tenant/TenantDomainPanel.vue',
+  'views/system/rateLimit/index.vue'
+  // b444 移出：`views/system/webHook/log/index.vue` 曾被登记为"动作语义"，
+  // 但该页**没有任何启停动作**（无 `handleStatusChange`、无 `changeStatus` 调用），
+  // 它的 `statusLabel()` 是纯粹的**列渲染**。误收录导致它的手写二元分支
+  // 躲过了 b440 的扫描：筛选下拉（第 23 行）用 `sys_common_status` 字典，
+  // 列与详情却手写 `status === '0' ? 成功 : 失败`——同一屏两套措辞。
+  // 白名单的代价是"进名单即免检"，所以收录时必须核对该页真有动作语义；
+  // 下方 `webHook/log` 的正向判据就是这次误收录的防线。
+])
+
 describe('b440 status 字段渲染判据同尺', () => {
   it.each(FORMER_OFFENDERS)('%s 取字典而不是手写二元分支', (rel) => {
     const code = stripComments(readFileSync(resolve(SRC, rel), 'utf-8'))
@@ -70,23 +92,6 @@ describe('b440 status 字段渲染判据同尺', () => {
 })
 
 describe('b440 全站不得新增手写 status 二元文案', () => {
-  // 白名单：这些是**动作语义**（"将设为启用/停用"的确认对话框文案），不是字段渲染。
-  // 两者概念不同：字典可被改名为任意词，而"启用/停用"描述的是开关动作本身。
-  const ACTION_TEXT_FILES = new Set([
-    'views/monitor/job/index.vue',
-    'views/monitor/alert/index.vue',
-    'views/system/role/index.vue',
-    'views/system/user/index.vue',
-    'views/system/webHook/index.vue',
-    'views/system/report/index.vue',
-    'views/system/report/sub/index.vue',
-    'views/system/report/SubReportSection.vue',
-    'views/system/tenant/index.vue',
-    'views/system/tenant/TenantDomainPanel.vue',
-    'views/system/rateLimit/index.vue',
-    'views/system/webHook/log/index.vue'
-  ])
-
   /** 递归收集 src/ 下全部 .vue（跳过测试与 node_modules）。 */
   function collectVueFiles(dir: string, out: string[] = []): string[] {
     // 用 fs 同步遍历，避免引入额外依赖
@@ -161,5 +166,60 @@ describe('b440 noticeType 渲染判据同尺', () => {
     // 而这两处的 `typeMessage` 兜底与图标就是专门为此存在的。
     expect(detail, 'DetailView 的三档分支（含 unknown 兜底）不得被删').toContain("detail.noticeType === '2'")
     expect(index, 'index.vue 的 noticeTagLabel 三档兜底不得被删').toContain("noticeType === '2'")
+  })
+})
+
+describe('b444 回放日志页：状态列必须取字典而非手写二元分支', () => {
+  // 缺陷本体：`views/system/webHook/log/index.vue` 的同一屏里，
+  //   筛选下拉（第 23 行）  `<el-option v-for="dict in sys_common_status">`
+  //   列渲染（第 173 行）    `statusLabel(scope.row.status)`
+  //   详情（第 228 行）      `statusLabel(currentLog?.status || '1')`
+  // 而 `statusLabel` 原先是 `status === '0' ? t('webHook.log.status.success') : t(...fail)`。
+  // 这正是 b439 `MyLoginPanel` 的逐字同形（同页筛选走字典、列渲染手写）。
+  //
+  // 它为什么躲过了 b440：该文件当时被登记进 `ACTION_TEXT_FILES`（动作语义白名单），
+  // 但本页**没有任何启停动作**（无 `handleStatusChange` / `changeStatus`）。
+  // 白名单的代价是"进名单即免检"，收录时没核对"真有动作语义"。
+  const REL = 'views/system/webHook/log/index.vue'
+
+  it('statusLabel 走 selectDictLabel(sys_common_status, …)', () => {
+    const code = stripComments(readFileSync(resolve(SRC, REL), 'utf-8'))
+    expect(code, `${REL} 的 statusLabel 必须用 selectDictLabel(sys_common_status, …)`).toContain(
+      'selectDictLabel(sys_common_status.value'
+    )
+    expect(
+      code,
+      `${REL} 仍存在 statusLabel 的手写二元分支（未知值会被冒充成「失败」；字典改名后下拉变、列不变）`
+    ).not.toMatch(/status\s*===\s*'0'\s*\?\s*t\(/)
+  })
+
+  it('tag 颜色也由字典 elTagType 驱动，不写死二元色档', () => {
+    const code = stripComments(readFileSync(resolve(SRC, REL), 'utf-8'))
+    expect(code, `${REL} 必须定义 statusTagType（从字典 elTagType 取色）`).toContain('function statusTagType(')
+    expect(
+      code,
+      `${REL} 的 el-tag :type 仍写死 status === '0' ? 'success' : 'danger' —— ` +
+        `管理员加第三档时会被渲染成 danger，而字典里那一档可能是 warning`
+    ).not.toMatch(/:type="[^"]*status\s*===\s*'0'/)
+  })
+
+  it('该页确实 load 了 sys_common_status 字典（否则 selectDictLabel 拿不到数据）', () => {
+    const code = stripComments(readFileSync(resolve(SRC, REL), 'utf-8'))
+    expect(code, `${REL} 未 useDict('sys_common_status')`).toMatch(/useDict\([^)]*'sys_common_status'/)
+  })
+
+  it('反向控制组：误收录进白名单页必须真有动作语义', () => {
+    // 白名单里的页面应至少出现一次启停动作（handleStatusChange / changeStatus）。
+    // 这条防的是"把纯渲染页登记成动作语义"从而绕过全站扫描（b444 的成因）。
+    const offenders: string[] = []
+    for (const rel of ACTION_TEXT_FILES) {
+      const code = stripComments(readFileSync(resolve(SRC, rel), 'utf-8'))
+      if (!/StatusChange|changeStatus/.test(code)) offenders.push(rel)
+    }
+    expect(
+      offenders,
+      '这些文件登记为「动作语义」但页面里没有启停动作 —— 请核对后移出白名单' +
+        '（进名单即免检，误收录会让该页的手写二元分支永远查不到）'
+    ).toEqual([])
   })
 })

@@ -169,7 +169,7 @@
           :sort-orders="['descending', 'ascending']"
         >
           <template #default="scope">
-            <el-tag :type="scope.row.status === '0' ? 'success' : 'danger'" size="small">
+            <el-tag :type="statusTagType(scope.row.status)" size="small">
               {{ statusLabel(scope.row.status) }}
             </el-tag>
           </template>
@@ -224,7 +224,7 @@
           {{ currentLog ? formatEventType(currentLog.eventType) : '' }}
         </el-descriptions-item>
         <el-descriptions-item :label="t('webHook.log.column.status')">
-          <el-tag :type="currentLog?.status === '0' ? 'success' : 'danger'" size="small">
+          <el-tag :type="statusTagType(currentLog?.status)" size="small">
             {{ statusLabel(currentLog?.status || '1') }}
           </el-tag>
         </el-descriptions-item>
@@ -272,7 +272,7 @@ import { listWebHookLog, delWebHookLog, cleanWebHookLog, retryWebHookLog, export
 import type { SysWebHookLog } from '@/types/api/system/webHook'
 import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
-import { addDateRange } from '@/utils/stepby'
+import { addDateRange, selectDictLabel } from '@/utils/stepby'
 import type { WebHookLogQueryParams } from '@/types/api/system/webHook'
 import type { FormInstance } from 'element-plus'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
@@ -346,8 +346,35 @@ const cleanLoading = ref(false)
 const detailOpen = ref(false)
 const currentLog = ref<SysWebHookLog | null>(null)
 
+// b444：状态文案必须取 `sys_common_status` 字典，不能手写二元分支。
+//
+// 缺陷本体与 b439 的 `MyLoginPanel` 逐字同形：**同一页**里筛选下拉（第 23 行）
+// 用 `<el-option v-for="dict in sys_common_status">`，而列渲染（第 173 行）与
+// 详情（第 228 行）走这个手写函数 `status === '0' ? 成功 : 失败`——
+// ① 二元分支把**未知值**都说成「失败」（字典版未命中显示原 code，至少可诊断）；
+// ② 管理员在字典页把词改成语境更贴切的（如「投递成功/投递失败」）后，
+//    下拉变了、表格列与详情不变 —— 同一字段在同一屏内出现两套措辞。
+//
+// 用 `selectDictLabel`：未命中时返回**原值**（不是空串），与
+// `common::excel::dict_label_or_code` 的服务端语义逐字一致。
 function statusLabel(status?: string): string {
-  return status === '0' ? t('webHook.log.status.success') : t('webHook.log.status.fail')
+  if (status === undefined || status === '') return ''
+  return selectDictLabel(sys_common_status.value, status)
+}
+
+/**
+ * b444：标签颜色也走字典的 `elTagType`，不再写 `status === '0' ? 'success' : 'danger'`。
+ *
+ * 与 `statusLabel` 同一理由：字典是唯一事实源，`sys_common_status` 的每一档都带
+ * `elTagType`（`DictTag` 组件即按它取色）。手写二元分支在管理员加第三档
+ * （如「超时」）后会把它渲染成 danger，而字典里那一档可能标的是 warning。
+ * 未命中（`elTagType` 缺失）返回 undefined ⇒ EP 用默认样式，与 `DictTag` 一致。
+ */
+function statusTagType(status?: string): 'success' | 'danger' | 'info' | 'warning' | 'primary' | undefined {
+  const hit = sys_common_status.value.find((d) => String(d.value) === String(status))
+  const t = hit?.elTagType
+  if (t === 'success' || t === 'danger' || t === 'info' || t === 'warning' || t === 'primary') return t
+  return undefined
 }
 
 function formatPayload(payload: string | null | undefined): string {
