@@ -248,7 +248,11 @@ export function makeRecycleRestoreTest(ctx) {
       record(M, '回收站夹具：造角色 B', false, '造角色失败（彻底删除往返无法进行）')
       return
     }
-    record(M, '回收站夹具：造角色 B', true, `id=${idB}`)
+    // 这里的"造成功"必须是**可证伪**的判据：前面已经 `if (idB === null) return`，
+    // 但 `return` 之前的失败分支已经 record 过一次；走到这里说明 idB 是真 id。
+    // 仍写成比较式而不是字面 true —— `e2e_assertion_scan` 的 literal-true 判据
+    // 见一次真字面量就红一次，那是它该做的事（字面 true 无法区分"验过"与"没验"）。
+    record(M, '回收站夹具：造角色 B', typeof idB === 'number' && idB > 0, `id=${idB}`)
     const delOkB = await deleteRole(idB)
     record(M, '回收站夹具：删除角色 B（软删进回收站）', delOkB, delOkB ? '' : 'DELETE 未回 200')
 

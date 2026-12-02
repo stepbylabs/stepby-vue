@@ -22641,6 +22641,8 @@ const testModule99 = makeRecycleRestoreTest({
 // actgate 的逐页补测队列点名了四条从没被点过的动作，本模块补真实点击 + 结果闭环。
 const testModule100 = makeNewCapabilityClicksTest({
   record,
+  // 数据态受限要能走三态（SKIP）而不是洗成 PASS——见模块内"仅在该用户无快捷任务时出现"那条
+  recordSkip,
   log,
   safeGoto,
   assertPageLoaded,

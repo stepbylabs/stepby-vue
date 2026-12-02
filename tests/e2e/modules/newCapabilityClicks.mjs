@@ -24,7 +24,7 @@
  * @param {object} ctx 共享 helpers（由 deep-e2e 注入）
  */
 export function makeNewCapabilityClicksTest(ctx) {
-  const { record, log, safeGoto, assertPageLoaded, checkConsoleErrors, CONFIG, sleep } = ctx
+  const { record, recordSkip, log, safeGoto, assertPageLoaded, checkConsoleErrors, CONFIG, sleep } = ctx
 
   return async function testModule100(page, consoleErrors, pageErrors) {
     const M = 100
@@ -241,12 +241,14 @@ export function makeNewCapabilityClicksTest(ctx) {
           await sleep(400)
         }
       } else {
-        record(
-          M,
-          '工作台: 空态「新增快捷任务」仅在该用户无快捷任务时出现（数据态受限，非缺陷）',
-          true,
-          '本次未渲染：该账号已配过快捷任务，空态入口结构性不出现（动作清单只登记，不判红）'
-        )
+        /**
+         * **数据态受限 ≠ 通过**（b437）：这一条此前写成 `record(..., true, ...)`——
+         * 那是恒真断言，`e2e_assertion_scan --strict` 当场抓到（literal-true）。
+         * 正确语义是"本轮没测到"：走 `recordSkip`（三态里的 SKIP），
+         * 而不是把自己洗成一个 PASS。空态入口只在**该用户没有任何快捷任务**时渲染，
+         * 这是产品的数据依赖，不是缺陷，也不能冒充已验证。
+         */
+        recordSkip(M, '工作台: 空态「新增快捷任务」（该账号已配过快捷任务 ⇒ 结构性不渲染，本轮不可测）')
       }
     }
 
