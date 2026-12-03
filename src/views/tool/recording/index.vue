@@ -95,7 +95,7 @@
             <el-tooltip
               v-if="scope.row.lastRunStatus"
               :disabled="!scope.row.lastRunTime"
-              :content="scope.row.lastRunTime ? parseTime(scope.row.lastRunTime) : ''"
+              :content="scope.row.lastRunTime ? (parseTime(scope.row.lastRunTime) ?? '') : ''"
               placement="top"
             >
               <el-tag :type="runTagType(scope.row.lastRunStatus)" size="small">

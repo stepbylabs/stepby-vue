@@ -374,7 +374,7 @@
           v-for="log in detail.timeline"
           :key="log.logId"
           :type="timelineType(log.action)"
-          :timestamp="log.actedAt ? parseTime(log.actedAt) : ''"
+          :timestamp="log.actedAt ? (parseTime(log.actedAt) ?? '') : ''"
         >
           <b>{{ t(`flow.action.${log.action}`) }}</b>
           <span v-if="log.nodeSeq" class="ml-2">#{{ log.nodeSeq }}</span>
