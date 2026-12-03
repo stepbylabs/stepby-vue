@@ -215,6 +215,7 @@ export default {
     name: 'Name',
     id: 'Primary key',
     deletedAt: 'Deleted at',
+    deletedAtUnknown: 'Unknown (legacy row without a deletion timestamp)',
     empty: 'No deleted records in this category',
     noCategory: 'This account has no available recycle bin category',
     restore: 'Restore',

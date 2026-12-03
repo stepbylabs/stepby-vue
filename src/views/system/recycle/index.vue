@@ -77,8 +77,15 @@
       <el-table-column prop="id" :label="t('recycle.id')" width="120" />
       <el-table-column :label="t('recycle.deletedAt')" width="200">
         <template #default="{ row }">
-          <!-- 后端发 UTC ISO；时间列必须走 parseTime（裸插值会显示 T 与 Z） -->
-          {{ row.deletedAt ? parseTime(row.deletedAt) : '—' }}
+          <!-- 后端发 UTC ISO；时间列必须走 parseTime（裸插值会显示 T 与 Z）。
+               b456：`deletedAt` 为 null 时**必须**如实说"未知"而不是画一个破折号——
+               破折号在别的页面上是"没有这个字段"，而这里它是一个真事实：该行的删除时刻
+               从未被记录（全仓 25 处软删链此前都不写 update_time）。这类行**不参与**自动
+               清理，使用者据此判断"要不要手动彻底删除"。 -->
+          <span v-if="row.deletedAt">{{ parseTime(row.deletedAt) }}</span>
+          <el-tooltip v-else :content="t('recycle.deletedAtUnknown')" placement="top">
+            <span class="ts-unknown">{{ t('recycle.deletedAtUnknown') }}</span>
+          </el-tooltip>
         </template>
       </el-table-column>
       <el-table-column :label="t('common.column.operation')" width="160" fixed="right">
@@ -390,6 +397,11 @@ onMounted(async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 「删除时刻未知」：弱化但可见（它是事实陈述，不是占位符） */
+.ts-unknown {
+  color: var(--el-text-color-placeholder);
+  font-size: 12px;
 }
 .list-error {
   padding: 16px 0;

@@ -210,6 +210,7 @@ export default {
     name: '名称',
     id: '主键',
     deletedAt: '删除时间',
+    deletedAtUnknown: '未知（历史数据无删除时刻）',
     empty: '该分类下没有已删除的数据',
     noCategory: '当前账号没有可用的回收站分类',
     restore: '恢复',
