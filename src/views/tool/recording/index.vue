@@ -85,11 +85,17 @@
         <el-table-column :label="t('recording.lastRun')" width="150" align="center">
           <template #default="scope">
             <!-- b171：结论旁挂出最近回放时间（接口本来就有 lastRunTime，此前没接线）——
-               "上次是什么时候跑的"不点开抽屉也答得上来 -->
+               "上次是什么时候跑的"不点开抽屉也答得上来。
+               b458：`:content` 必须走 `parseTime` —— 后端发的是 `…T…Z` 的 UTC 串
+               （`common/datetime.rs::serialize_opt`），裸绑定会让 tooltip 里显示
+               `2026-12-03T06:42:06.289686Z`：既不可读、又比本地时区少 8 小时。
+               同一张表的 createTime 列早就走了 parseTime，只有这条 tooltip 漏网
+               （b339/b341 的守卫只扫 `<el-table-column prop>` 与 `{{ }}` 插值，
+               **`:content` 这类绑定属性是第三层盲区**）。 -->
             <el-tooltip
               v-if="scope.row.lastRunStatus"
               :disabled="!scope.row.lastRunTime"
-              :content="scope.row.lastRunTime || ''"
+              :content="scope.row.lastRunTime ? parseTime(scope.row.lastRunTime) : ''"
               placement="top"
             >
               <el-tag :type="runTagType(scope.row.lastRunStatus)" size="small">

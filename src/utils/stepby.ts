@@ -55,6 +55,95 @@ export function parseTime(
     }
     date = new Date(time)
   }
+  return formatDateValue(date, format, tz)
+}
+
+/**
+ * 把**指定 IANA 时区的墙钟串**渲染成同一面墙钟的展示串（b458）。
+ *
+ * 为什么需要它：`parseTime` 对不带 `T`/`Z` 的空格串一律按**浏览器本地时区**解释
+ * （那是给"日期选择器产出的本地串"用的）。但后端有些字段是**别的时区的墙钟**：
+ * `JobVo.nextValidTime` 由 `format_tz_wallclock` 按 `[scheduler].timezone` 产出
+ * （b335 订正 croner 契约后引入），格式是 `2026-12-04 03:00:00`、不带任何时区标记。
+ *
+ * 用 `parseTime` 渲染它会走"按本地解释"分支 ⇒ 调度时区 `Asia/Shanghai`、
+ * 浏览器 `UTC+0` 时显示 03:00 而真实本地时刻是前一天 19:00（差 8 小时）。
+ * 时区名与浏览器不同就**必然错**，且错得静默（数字看起来完全正常）。
+ *
+ * 实现口径：把墙钟串按 `tz` 解释成绝对时刻，再按**该时区**取分量渲染。
+ * 刻意**不转成浏览器时区**——用户要看的是"任务会在调度时区的几点跑"，
+ * 把它换算到本地反而对不上 cron 表达式的字面值（管理员写 `0 0 3 * * *`
+ * 期望看到"03:00"，不是"19:00"）。
+ *
+ * `tz` 解析失败（非法 IANA 名 / 运行时无该时区数据）⇒ 回退 `parseTime`，
+ * 并保留原值语义：宁可显示一个未标注时区的串，也不要显示空。
+ */
+export function formatZonedWallclock(
+  time: string | null | undefined,
+  tzName: string | null | undefined,
+  pattern?: string
+): string | null {
+  if (!time) return null
+  if (!tzName) return parseTime(time)
+  const format = pattern || '{y}-{m}-{d} {h}:{i}:{s}'
+  // 已是带时区标记的串 ⇒ 交给 parseTime（它按 UTC 转本地，语义明确）
+  if (time.includes('T') || /[+-]\d{2}:?\d{2}$/.test(time)) {
+    return parseTime(time, pattern)
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(time)
+  if (!m) return parseTime(time)
+  try {
+    // 用 Intl 求"该墙钟在 tzName 下的绝对时刻"：先按 UTC 造一个 Date，
+    // 再用该时区下的格式化结果反解偏移。比手写时区表可靠（含 DST）。
+    const asUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: tzName,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    })
+    // 反解：把 (墙钟 - 时区在该时刻的偏移) 作为绝对时刻。
+    // 两轮迭代足以覆盖 DST 边界（第一轮用 UTC 近似求偏移，第二轮用真时刻复核）。
+    let guess = asUtc
+    for (let i = 0; i < 2; i += 1) {
+      const parts = dtf.formatToParts(new Date(guess))
+      const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0)
+      const wallAsUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'))
+      guess = asUtc - (wallAsUtc - guess)
+    }
+    // 按 tzName 取分量渲染（不转本地）
+    const parts = dtf.formatToParts(new Date(guess))
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0)
+    const formatObj: Record<string, number> = {
+      y: get('year'),
+      m: get('month'),
+      d: get('day'),
+      h: get('hour'),
+      i: get('minute'),
+      s: get('second'),
+      a: new Date(guess).getDay()
+    }
+    return format.replace(/{(y|m|d|h|i|s|a)+}/g, (result, key: string) => {
+      const value = formatObj[key]
+      if (key === 'a') {
+        const weekdayKeys = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+        return i18n.global.t(`time.weekdays.${weekdayKeys[value]}`)
+      }
+      if (result.length > 0 && value < 10) return '0' + value
+      return String(value || 0)
+    })
+  } catch {
+    // 非法时区名 / 运行时不支持 ⇒ 退回原语义（不显示空白）
+    return parseTime(time)
+  }
+}
+
+/** `parseTime` 的渲染内核（抽出供 `formatZonedWallclock` 复用同一套占位符与补零） */
+function formatDateValue(date: Date, format: string, tz: boolean): string {
   const formatObj: Record<string, number> = {
     y: date.getFullYear(),
     m: date.getMonth() + 1,

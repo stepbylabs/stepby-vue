@@ -6,8 +6,29 @@
 export type JobVo = { 
 /**
  * 下次执行时间（根据 cron_expression 计算，cron 非法时为 None）
+ *
+ * **时区语义与同行的 `createTime` / `updateTime` 不同**（b458）：
+ * - `createTime`/`updateTime` 来自 DB naive（UTC），经 `datetime::serialize_opt`
+ *   输出 `…T…Z`；
+ * - 本字段是 **`scheduler.timezone` 的墙钟串**（`2026-12-04 03:00:00`，无时区标记），
+ *   由 `format_tz_wallclock` 产出（b335 订正 croner 契约后引入）。
+ *
+ * 两种形态共存 ⇒ 前端 `parseTime` 会走**不同分支**（`T` 按 UTC 转本地；空格按本地
+ * 直接取用）。`scheduler.timezone != 浏览器时区` 时，本字段的显示必然偏移
+ * （实测 `Asia/Shanghai` 墙钟在 `UTC+0` 浏览器上差 8 小时）。
+ *
+ * 所以本字段**必须**与 `schedulerTimezone` 一起消费：前端据它决定按哪个时区解释，
+ * 而不是让 `parseTime` 猜。
  */
 nextValidTime?: string, 
+/**
+ * `nextValidTime` 所属时区（IANA 名，如 `Asia/Shanghai` / `UTC`）。
+ *
+ * 与 [`Self::next_valid_time`] **成对出现**：只有墙钟串而没有时区名，消费者只能
+ * 猜（猜测的结果在跨时区部署上必然错一边）。`nextValidTime` 为 `None` 时本字段
+ * 仍会下发——前端据此可以提示"当前调度时区"，不必再单独查配置。
+ */
+schedulerTimezone: string, 
 /**
  * 多租户归属（Phase 2 立项铺开，迁移 m20260925_000001；0=平台租户）
  */

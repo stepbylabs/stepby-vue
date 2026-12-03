@@ -155,7 +155,19 @@
               <el-col :span="12">
                 <div class="detail-item">
                   <span class="detail-label w-20">{{ t('job.column.nextTime') }}</span>
-                  <span class="detail-value">{{ parseTime(jobForm.nextValidTime) }}</span>
+                  <!-- b458：`nextValidTime` 是**调度时区墙钟**，不是 UTC 时刻。
+                       `parseTime` 会把空格串按浏览器本地时区解释 ⇒ 调度时区与浏览器不同时
+                       静默差 8 小时（`Asia/Shanghai` 的 03:00 在 UTC+0 上仍显示 03:00）。
+                       必须连同时区名一起消费，并**标注**时区（否则用户会以为那是本地时间）。 -->
+                  <span class="detail-value">
+                    {{ formatZonedWallclock(jobForm.nextValidTime, jobForm.schedulerTimezone) }}
+                    <span
+                      v-if="jobForm.nextValidTime && jobForm.schedulerTimezone"
+                      class="text-text-placeholder text-xs"
+                    >
+                      ({{ jobForm.schedulerTimezone }})
+                    </span>
+                  </span>
                 </div>
               </el-col>
             </el-row>

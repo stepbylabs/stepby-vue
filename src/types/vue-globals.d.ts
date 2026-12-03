@@ -23,7 +23,7 @@ export {}
 
 import type { Directive } from 'vue'
 import type modal from '@/plugins/modal'
-import type { parseTime } from '@/utils/stepby'
+import type { formatZonedWallclock, parseTime } from '@/utils/stepby'
 
 declare module 'vue' {
   /** `src/directive/index.ts` 的五个自定义指令 + `@vueuse/motion` 的 `v-motion` */
@@ -40,6 +40,14 @@ declare module 'vue' {
   interface ComponentCustomProperties {
     $modal: typeof modal
     parseTime: typeof parseTime
+    /**
+     * 时区感知的墙钟过滤器（b458）。
+     *
+     * 后端合法存在「别的时区的墙钟串」（`JobVo.nextValidTime` 按 `[scheduler].timezone`
+     * 产出），而 `parseTime` 对空格串一律按**浏览器本地时区**解释 ⇒ 跨时区部署时
+     * 静默偏 8 小时。模板必须能拿到按时区名解释的那一支。
+     */
+    formatZonedWallclock: typeof formatZonedWallclock
   }
 
   /**

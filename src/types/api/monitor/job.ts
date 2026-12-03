@@ -22,8 +22,21 @@ export interface SysJob extends BaseEntity {
   invokeTarget?: string
   /** 执行表达式 */
   cronExpression?: string
-  /** 下次执行时间 */
+  /**
+   * 下次执行时间——**这是调度时区的墙钟串**（`2026-12-04 03:00:00`），
+   * 不是 UTC 时刻（b458）。
+   *
+   * 与同对象的 `createTime` / `updateTime`（`…T…Z`）形态不同：那两个走
+   * `parseTime`（按 UTC 转本地），本字段必须走 `formatZonedWallclock(值, schedulerTimezone)`
+   * ——`parseTime` 会把空格串按**浏览器本地时区**解释，跨时区部署时静默差 8 小时。
+   */
   nextValidTime?: string
+  /**
+   * `nextValidTime` 所属时区（IANA 名，如 `Asia/Shanghai` / `UTC`）。
+   *
+   * 与 `nextValidTime` 成对下发（b458）：只有墙钟串没有时区名时，前端只能猜。
+   */
+  schedulerTimezone?: string
   /** 计划策略 */
   misfirePolicy?: '1' | '2' | '3'
   /** 并发执行（0允许 1禁止） */

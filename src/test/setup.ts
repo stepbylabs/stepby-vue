@@ -8,11 +8,12 @@
  * **同一份**实现（`utils/templateGlobals.ts`），不在测试里重写第二份时区口径（㉘）。
  */
 import { config } from '@vue/test-utils'
-import { templateParseTime } from '@/utils/templateGlobals'
+import { templateFormatZonedWallclock, templateParseTime } from '@/utils/templateGlobals'
 
 config.global.mocks = {
   ...config.global.mocks,
-  parseTime: templateParseTime
+  parseTime: templateParseTime,
+  formatZonedWallclock: templateFormatZonedWallclock
 }
 
 function createStorageMock(): Storage {

@@ -208,3 +208,105 @@ describe('模板内联插值的时间渲染守卫（b341）', () => {
     expect(auditInterpolationsIn('x.vue', code)).toEqual([])
   })
 })
+
+// ------------------------------------------------- b458：绑定属性盲区（第三层）
+//
+// b339 扫 `<el-table-column prop>`、b341 扫 `{{ }}` 插值，但**两者都不覆盖
+// 绑定属性**——而这些属性是把时间串交给第三方组件渲染的常见通道：
+//
+//   - `tool/recording/index.vue`  `<el-tooltip :content="scope.row.lastRunTime">`
+//   - `system/flow/index.vue`     `<el-timeline-item :timestamp="log.actedAt">`
+//
+// 两处真机取证：后端 `common/datetime.rs::serialize_opt` 输出带 `Z` 的 ISO 串，
+// 裸绑定 ⇒ 屏幕上/tooltip 里就是 `2026-12-03T06:42:06.289686Z`，比本地时区少 8 小时。
+// 同页的 `createTime` 列早都走了 `parseTime`，只有这些绑定属性漏网——
+// 这不是"某处忘了"，而是**判据的采集面按"标签名"枚举，而渲染通道有三种**。
+//
+// 采集口径（刻意只收"显示型"属性，避免误报）：
+// - `:content` / `:timestamp` / `:title` / `:label` / `:description` / `:placeholder`
+//   这些**最终原样显示给用户**的属性；
+// - 排除 `:disabled` / `:class` / `:type` / `:key` / `v-if` 等判定与结构属性
+//   （它们消费的是时间值本身，不是它的字符串形态——如 `isExpired(row.expireTime)`）。
+const DISPLAY_ATTRS = new Set(['content', 'timestamp', 'title', 'label', 'description', 'placeholder'])
+
+/**
+ * 判一条绑定属性是否裸渲染时间字段。返回 null = 合规。
+ *
+ * 与 [`auditInterpolation`] 同一收敛口径：只抓"整体就是这个时间字段"的形状
+ * （含 `|| ''` / `?? '-'` 兜底与"只截断不转时区"），不抓比较/传参路径。
+ */
+export function auditBindingAttr(attr: string, expr: string): string | null {
+  if (!DISPLAY_ATTRS.has(attr)) return null
+  const e = expr.trim()
+  if (!e) return null
+  if (/parseTime\s*\(|formatDateTime\s*\(/.test(e)) return null
+  // 去掉三元/兜底后取"取值主体"
+  const head = e.split(/\|\||\?\?|\?/)[0].trim()
+  const m = /\.([A-Za-z0-9_]+)\s*(?:\?\.\s*(?:substring|slice|replace|split)\s*\([^)]*\))?$/.exec(head)
+  if (!m) return null
+  if (!TIME_PROPS.has(m[1])) return null
+  return `:${attr}="${e}" 直接渲染 UTC 裸串（应走 parseTime）`
+}
+
+function auditBindingAttrsIn(rel: string, code: string): string[] {
+  const tpl = templateRegion(code)
+  if (!tpl) return []
+  const base = code.indexOf(tpl)
+  const out: string[] = []
+  // `:attr="expr"`；expr 内不含双引号（Vue 模板的常规写法）
+  const re = /:([a-zA-Z][a-zA-Z0-9-]*)="([^"]*)"/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(tpl))) {
+    const bad = auditBindingAttr(m[1], m[2])
+    if (bad) {
+      const line = code.slice(0, base + m.index).split('\n').length
+      out.push(`${rel}:${line} ${bad}`)
+    }
+  }
+  return out
+}
+
+describe('绑定属性的时间渲染守卫（b458）', () => {
+  it('全仓显示型绑定属性不得裸渲染时间字段', () => {
+    const files = [...collectVue(path.join(SRC, 'views')), ...collectVue(path.join(SRC, 'components'))]
+    expect(files.length).toBeGreaterThan(150)
+    const bad: string[] = []
+    for (const f of files) {
+      const rel = path.relative(SRC, f).replace(/\\/g, '/')
+      bad.push(...auditBindingAttrsIn(rel, fs.readFileSync(f, 'utf8')))
+    }
+    expect(bad, `以下绑定属性直接渲染 UTC 裸串：\n${bad.join('\n')}`).toEqual([])
+  })
+
+  it('判据双向自证：裸绑定判红、parseTime 与判定属性放行', () => {
+    // b458 真机抓到的两处原形
+    expect(auditBindingAttr('content', "scope.row.lastRunTime || ''")).not.toBeNull()
+    expect(auditBindingAttr('timestamp', "log.actedAt || ''")).not.toBeNull()
+    // 修复后的形状必须放行
+    expect(auditBindingAttr('content', "scope.row.lastRunTime ? parseTime(scope.row.lastRunTime) : ''")).toBeNull()
+    expect(auditBindingAttr('timestamp', "log.actedAt ? parseTime(log.actedAt) : ''")).toBeNull()
+    // 只截断不转时区仍要判红
+    expect(auditBindingAttr('content', 'row.createTime?.slice(0, 10)')).not.toBeNull()
+    // 判定/结构属性消费的是值本身，不是显示串 ⇒ 不得误报
+    expect(auditBindingAttr('disabled', '!row.expireTime')).toBeNull()
+    expect(auditBindingAttr('class', "{ 'text-danger': isExpired(row.expireTime) }")).toBeNull()
+    // 非时间字段不得误报
+    expect(auditBindingAttr('content', 'row.status')).toBeNull()
+  })
+
+  it('采集面自检：真实树里确实有显示型时间绑定（否则判据恒绿）', () => {
+    const files = collectVue(path.join(SRC, 'views'))
+    let timeBindings = 0
+    for (const f of files) {
+      const tpl = templateRegion(fs.readFileSync(f, 'utf8'))
+      const re = /:([a-zA-Z][a-zA-Z0-9-]*)="([^"]*)"/g
+      let m: RegExpExecArray | null
+      while ((m = re.exec(tpl))) {
+        if (!DISPLAY_ATTRS.has(m[1])) continue
+        if (TIME_PROPS.size && new RegExp([...TIME_PROPS].join('|')).test(m[2])) timeBindings += 1
+      }
+    }
+    // 当前真机有 2 处（都已修成 parseTime）；采集面必须至少扫到它们
+    expect(timeBindings, '显示型时间绑定只扫到 0 处 ⇒ 采集面坏了（不是「没有违规」）').toBeGreaterThanOrEqual(1)
+  })
+})

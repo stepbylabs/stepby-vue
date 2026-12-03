@@ -39,7 +39,7 @@ import { registerWsSessionEvents } from '@/utils/wsSessionEvents'
 
 // 动效库：@vueuse/motion 提供 v-motion 指令（声明式入场动画）
 import { MotionPlugin } from '@vueuse/motion'
-import { templateParseTime } from '@/utils/templateGlobals'
+import { templateFormatZonedWallclock, templateParseTime } from '@/utils/templateGlobals'
 
 // 分页组件
 import Pagination from '@/components/Pagination/index.vue'
@@ -79,6 +79,10 @@ const app = createApp(App)
 // "GMT+8"，标注展示时间所属时区，消除跨区域协作/排障的时区歧义；纯日期格式不加后缀）。
 // 组件级单测经 `src/test/setup.ts` 复用**同一份**实现，不在测试里重写时区口径。
 app.config.globalProperties.parseTime = templateParseTime
+// b458：时区感知的墙钟过滤器。后端合法存在"别的时区的墙钟串"（`JobVo.nextValidTime`
+// 按 `[scheduler].timezone` 产出），`parseTime` 会把空格串按浏览器本地时区解释 ⇒
+// 调度时区与浏览器不同时静默差 8 小时。模板必须能拿到"按时区解释"的那一支。
+app.config.globalProperties.formatZonedWallclock = templateFormatZonedWallclock
 
 // 全局组件挂载
 app.component('DictTag', DictTag)

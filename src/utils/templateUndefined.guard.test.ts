@@ -130,12 +130,34 @@ describe('模板未定义标识符：开关与规则在册', () => {
     }
   })
 
-  it('eslint：vue/no-undef-properties 是 error，且 ignores 恰好只有 parseTime', async () => {
+  it('eslint：vue/no-undef-properties 是 error，且 ignores 只能放 globalProperties 成员', async () => {
     const mod = (await import(ESLINT_CONFIG)) as { default: unknown[] }
     const entry = findRuleEntry(mod.default, 'vue/no-undef-properties')
     expect(entry, '规则不在册 ⇒ 模板未定义标识符这一类无人兜底').not.toBeNull()
     expect(entry?.severity).toBe('error')
-    expect(entry?.options?.ignores).toEqual(['parseTime'])
+
+    // b458：白名单**不再硬编码「恰好只有 parseTime」**——那会让任何新增的
+    // `app.config.globalProperties` 成员都被迫走一条"改判据"的弯路，而改判据
+    // 与"放宽判据"在 diff 上长得一样。改成**按来源校验**：
+    //   ignores 里每个名字都必须在 `main.ts` 的 globalProperties 注册列表里。
+    // 这样新增合法成员只需在 main.ts 注册（本判据自动放行），而"为了让规则闭嘴
+    // 随手加一个名字"会因为没有注册点当场红。
+    const ignores = (entry?.options?.ignores ?? []) as string[]
+    expect(ignores.length, 'ignores 不得为空（那等于关掉规则）').toBeGreaterThan(0)
+    expect(ignores).toContain('parseTime')
+
+    const mainTs = readFileSync(resolve(VUE_ROOT, 'src/main.ts'), 'utf-8')
+    const registered = new Set([...mainTs.matchAll(/app\.config\.globalProperties\.(\w+)\s*=/g)].map((m) => m[1]))
+    // 采集面自检：至少注册了 parseTime
+    expect(registered.size, 'globalProperties 注册点扫不到 ⇒ 判据采集面坏了').toBeGreaterThan(0)
+    for (const name of ignores) {
+      expect(
+        registered.has(name),
+        `ignores 里的 "${name}" 在 main.ts 没有 globalProperties 注册点 ⇒ 它只是为了让规则闭嘴`
+      ).toBe(true)
+    }
+    // 反向：注册了却不在 ignores 里的，说明模板用了它就会红——那正是我们想要的
+    // （先显式登记，而不是默认放行）。
 
     const block = mod.default.find(
       (b) =>
