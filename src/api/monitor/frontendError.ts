@@ -45,6 +45,14 @@ export interface FrontendErrorStatsParams {
    * ⇒ 同一屏上「来源分布」只有 vital 一柱、列表却是 0 条异常。统计必须跟随列表口径。
    */
   excludeSource?: string
+  /**
+   * 来源**包含**筛选（单值）——与列表 `FrontendErrorQueryParams.source` 同一字段、同一白名单。
+   *
+   * b457：b450 只转了 `excludeSource`，漏了 `source` ⇒ 选了来源之后列表被收窄、
+   * 分布图仍画全量（同屏两套口径）。两者同时给时后端按**包含优先**裁决
+   * （显式选择胜过默认排除），因此不会相与成空集。
+   */
+  source?: string
 }
 export function getFrontendErrorStats(params: FrontendErrorStatsParams): Promise<AjaxResult<FrontendErrorStats>> {
   return request({

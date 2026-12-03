@@ -95,6 +95,7 @@
             :placeholder="t('frontendError.search.phSource')"
             clearable
             class="w-[180px]"
+            @change="handleSourceChange"
           >
             <el-option v-for="v in sourceOptions" :key="v" :label="sourceLabel(v)" :value="v" />
           </el-select>
@@ -410,11 +411,37 @@ const { queryParams, form } = toRefs(data)
  * 开关开 = 清空 excludeSource，采样与异常一起看。
  * 单独存一个布尔而不是直接绑 `excludeSource`：后者是字符串，开关是布尔，
  * 直接绑会出现"undefined 既不是 true 也不是 false"的三态歧义。
+ *
+ * b457：**选中 `vital` 时本开关显示为「已开」**。
+ *
+ * 立案（真机取证）：页面默认 `excludeSource='vital'`，而来源下拉框里也有 `vital`。
+ * 用户选中 `vital` 后请求变成 `source=vital&excludeSource=vital`，两个谓词相与
+ * ⇒ 恒空集 ⇒ 界面"暂无数据"，而库里明明有 6920 条 vital。这是**两个控件打架
+ * 且没人告诉用户**，不是"筛选生效了"。
+ *
+ * 后端已定为「包含优先」（`SourceScope::resolve`）：`source` 有值时忽略排除列表。
+ * 前端这一侧要跟上两件事，否则界面会**说反话**：
+ * 1. `includeVital` 的 getter 必须把"选了 vital"也算作"包含"——否则用户在
+ *    「已排除采样」的开关态下看着 vital 的数据，读不出为什么开关显示关；
+ * 2. 拨动开关时若当前正选中 `vital`，要么清掉来源选择、要么不改 excludeSource
+ *    ——这里选**清掉来源选择**：用户拨的是"包含采样"，语义上等于"别再按来源收窄"。
  */
 const includeVital = computed({
-  get: () => !queryParams.value.excludeSource,
+  get: () => !queryParams.value.excludeSource || queryParams.value.source === 'vital',
   set: (v: boolean) => {
-    queryParams.value.excludeSource = v ? undefined : 'vital'
+    if (v) {
+      // 打开 = 要看到采样。若当前正按 `vital` 收窄，同时清掉收窄（否则开关看着开了、
+      // 列表仍只有 vital 一个来源，用户无法理解"为什么开了还是只有采样"）。
+      queryParams.value.source = undefined
+      queryParams.value.excludeSource = undefined
+      return
+    }
+    // 关闭 = 排除采样。此时若正选中 vital，那个选择本身已无意义（会被排除列表压掉），
+    // 一并清掉，避免留下一个"永远查不出数据"的隐藏筛选。
+    if (queryParams.value.source === 'vital') {
+      queryParams.value.source = undefined
+    }
+    queryParams.value.excludeSource = 'vital'
   }
 })
 // EP switch 的写回是宽域 string|number|boolean，收窄成 boolean（越界丢弃；实测 switch 会回弹）
@@ -462,6 +489,24 @@ void isMobileFilter
 function handleQueryAll() {
   handleQuery()
   loadStats()
+}
+
+/**
+ * 来源下拉变化时的**联动清理**（b457）。
+ *
+ * 为什么必须在这里做，而不是只靠后端的"包含优先"：
+ * 后端忽略排除列表是**兜底**，但界面状态会自相矛盾——下拉里选着 `vital`、
+ * 「包含性能采样」开关却显示为关（因为 `excludeSource` 仍是 `'vital'`）。
+ * 用户看到的是："我明明选了 vital，开关却说在排除 vital"。
+ *
+ * 所以选中 `vital` 时同步清掉 `excludeSource`，让两个控件的显示与请求一致。
+ * 后端仍有兜底（老客户端/手写 URL 直接传两个参数时不会得到空集）。
+ */
+function handleSourceChange() {
+  if (queryParams.value.source === 'vital') {
+    queryParams.value.excludeSource = undefined
+  }
+  handleQueryAll()
 }
 
 function resetQuery() {
@@ -544,11 +589,22 @@ const {
     // 只显示异常，但统计请求此前不带这个参数 ⇒ 「来源分布」只画出 vital 一柱、
     // 「每日异常趋势」全是 0，而同屏列表却是 0 条异常——两个数互相打脸。
     // 这里把列表的 `excludeSource` 原样转发（含「包含性能采样」开关清空的场景）。
+    //
+    // b457：b450 只转发了 `excludeSource`，**漏了 `source`**——于是"选了来源"之后
+    // 列表被收窄、分布图仍画全量（同屏两套口径，与 b450 修的是同一族的另一半）。
+    // 现在两个参数都转发，后端用同一份 `SourceScope` 裁决（包含优先）。
     const excludeSource = queryParams.value.excludeSource
+    const source = queryParams.value.source
     const res = await getFrontendErrorStats(
       window.beginTime && window.endTime
-        ? { days: window.days, beginTime: window.beginTime, endTime: window.endTime, excludeSource }
-        : { days: window.days, excludeSource }
+        ? {
+            days: window.days,
+            beginTime: window.beginTime,
+            endTime: window.endTime,
+            excludeSource,
+            source
+          }
+        : { days: window.days, excludeSource, source }
     )
     return (res.data || { bySource: [], daily: [] }) as FrontendErrorStats
   },

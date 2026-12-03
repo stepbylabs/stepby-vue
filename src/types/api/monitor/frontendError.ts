@@ -12,6 +12,9 @@ export interface FrontendErrorQueryParams extends PageDomain {
    * 本表是"异常 + 性能埋点"统一表，实测 99.93% 是 Web Vitals 采样（`source=vital`）。
    * `source` 只能等值命中 ⇒ 首屏全是 `LCP=…`，想只看异常得逐个来源查。
    * 页面默认传 `vital`（"包含性能采样"开关打开时清空）。
+   *
+   * b457：与 `source` **同时给**时后端按「包含优先」裁决（显式选择胜过默认排除），
+   * 不会相与成空集；页面在选中 `vital` 时也会主动清掉本字段，让两个控件显示一致。
    */
   excludeSource?: string
   /** 错误名/指标名（模糊） */

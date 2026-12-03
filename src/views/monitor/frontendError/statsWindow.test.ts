@@ -77,12 +77,63 @@ describe('frontendError/index.vue 接线锁', () => {
     if (!/\bexcludeSource\b/.test(text)) {
       out.push('统计请求没有转发 excludeSource（与列表口径分裂）')
     }
+    // b457：b450 只修了 excludeSource，**漏了 source**。选了来源之后列表被收窄、
+    // 分布图仍画全量 ⇒ 同屏两套口径（与 b450 同一族的另一半）。
+    //
+    // 判据必须落在**统计取数表达式**里，不能只 `/\bsource\b/` 全文件搜——那会被
+    // `excludeSource` 里的 `source` 满足，判据恒绿（本轮首版就是这个错，变异当场抓到）。
+    // 这里截出 `getFrontendErrorStats(` 到下一个 `)` 的实参区间，要求其中出现独立的
+    // `source,` 或 `source:`。
+    const statsCallAt = text.indexOf('getFrontendErrorStats(')
+    if (statsCallAt < 0) {
+      out.push('找不到统计取数调用（getFrontendErrorStats）')
+    } else {
+      const callArgs = text.slice(statsCallAt, statsCallAt + 600)
+      // 独立标识符 `source`（前面不是 `exclude`，后面是 `,` / `:` / `}` 之一——
+      // 末项省略逗号时是 `source }`，这是对象字面量的常见写法）
+      if (!/(?<!exclude)\bsource\s*[,:}]/.test(callArgs)) {
+        out.push('统计请求没有转发 source（选了来源后分布图仍是全量）')
+      }
+    }
+    // b457：来源下拉必须有联动处理——选 `vital` 时清掉 `excludeSource`，
+    // 否则下拉里选着 vital、开关却显示"排除采样"，界面自相矛盾。
+    if (!/function handleSourceChange\s*\(/.test(text)) {
+      out.push('缺少 handleSourceChange（选 vital 时不会清掉 excludeSource，界面状态自相矛盾）')
+    }
+    if (!/@change="handleSourceChange"/.test(text)) {
+      out.push('来源下拉没有绑定 handleSourceChange（联动不会触发）')
+    }
+    // b457：`includeVital` 的 getter 必须把"选了 vital"也算作包含，
+    // 否则用户在小鹿 vital 的数据时看到开关是"关"的，读不出原因。
+    if (!/includeVital[\s\S]{0,400}?source === 'vital'/.test(text)) {
+      out.push("includeVital 的 getter 未把 source==='vital' 计入（开关显示与实际筛选相反）")
+    }
     // b450：拨动「包含性能采样」走 handleQuery —— 若它只刷列表，统计会停在旧口径上。
     if (!/function handleQueryAll\s*\(/.test(text)) {
       out.push('缺少 handleQueryAll（筛选变化只刷列表、不刷统计）')
     }
-    if (!/\bhandleQueryAll\(\)/.test(text.replace(/function handleQueryAll\s*\([^)]*\)\s*\{[\s\S]*?\n\}/, ''))) {
-      out.push('handleQueryAll 没有真正调用（空壳）')
+    // 「空壳」判据：`handleQueryAll` 的**函数体**里必须真的同时调了列表与统计两路。
+    //
+    // 改造前是"剥掉函数体后看别处还有没有 `handleQueryAll()`"——那只要**任何一处**
+    // （模板、其它函数、注释）提到它就算通过，把函数体清空也照样绿（b457 实测：
+    // 新增 `handleSourceChange` 里调用它之后，这条变异就再也变不红了）。
+    // 现在直接检查函数体内容：两个调用缺一不可。
+    //
+    // 正则必须能匹配**空函数体** `{}`（变异后就是它）：`\s*\{([\s\S]*?)\}` 里的
+    // `[\s\S]*?` 惰性但可以为空，配合"取最近一个 `}`"——用 `[^}]*` 更精确，
+    // 因为函数体里没有嵌套块。改造前用 `\n\}` 要求换行（空体没有），会一路跨到
+    // 后面某个函数的结束括号，把别的代码当成本体（b457 实测：变异后判据恒绿）。
+    const bodyMatch = text.match(/function handleQueryAll\s*\([^)]*\)\s*\{([^}]*)\}/)
+    if (!bodyMatch) {
+      out.push('handleQueryAll 没有可识别的函数体（空壳或写法变了）')
+    } else {
+      const body = bodyMatch[1]
+      if (!/\bhandleQuery\(\)/.test(body)) {
+        out.push('handleQueryAll 没有调用 handleQuery（列表不刷新）')
+      }
+      if (!/\bloadStats\(\)/.test(body)) {
+        out.push('handleQueryAll 没有调用 loadStats（统计不刷新）')
+      }
     }
     if (/@(?:click|change|keyup\.enter|search)="handleQuery"/.test(text)) {
       out.push('仍有筛选入口直接绑 handleQuery（只刷列表、不刷统计）')
@@ -110,6 +161,29 @@ describe('frontendError/index.vue 接线锁', () => {
     expect(wiringViolations(mutant).some((s) => s.includes('excludeSource'))).toBe(true)
   })
 
+  // b457：source 转发、联动、getter 三处各一条变异（还原缺陷本身，锁必须红）
+  it('变异：统计请求丢掉 source 必须被抓', () => {
+    // 模拟"只转发 excludeSource"的旧写法：删掉 `const source = ...` 与两处 `source` 实参
+    const mutant = src
+      .replace(/const source = queryParams\.value\.source\s*\n/, '')
+      .replace(/,\n\s*source\n\s*\}/, '\n          }')
+      .replace(/,\s*source\s*\}/, ' }')
+    expect(wiringViolations(mutant).some((s) => s.includes('统计请求没有转发 source'))).toBe(true)
+  })
+
+  it('变异：删掉 handleSourceChange 必须被抓', () => {
+    const mutant = src.replace(/@change="handleSourceChange"/, '')
+    expect(wiringViolations(mutant).some((s) => s.includes('handleSourceChange'))).toBe(true)
+  })
+
+  it('变异：includeVital getter 退回只看 excludeSource 必须被抓', () => {
+    const mutant = src.replace(
+      /get: \(\) => !queryParams\.value\.excludeSource \|\| queryParams\.value\.source === 'vital'/,
+      'get: () => !queryParams.value.excludeSource'
+    )
+    expect(wiringViolations(mutant).some((s) => s.includes('开关显示与实际筛选相反'))).toBe(true)
+  })
+
   it('变异：筛选入口退回裸 handleQuery 必须被抓', () => {
     const mutant = src.replace('@click="handleQueryAll"', '@click="handleQuery"')
     expect(wiringViolations(mutant).some((s) => s.includes('handleQuery'))).toBe(true)
@@ -117,6 +191,11 @@ describe('frontendError/index.vue 接线锁', () => {
 
   it('变异：handleQueryAll 变成空壳必须被抓', () => {
     const mutant = src.replace(/function handleQueryAll\(\)\s*\{[\s\S]*?\n\}/, 'function handleQueryAll() {}')
-    expect(wiringViolations(mutant).some((s) => s.includes('空壳'))).toBe(true)
+    // 空体 ⇒ 两个调用都缺，应同时点名"列表不刷新"与"统计不刷新"
+    // （只断言"被判定有问题"就够——具体文案由上面那两条正向断言各自守）
+    const violations = wiringViolations(mutant)
+    expect(violations.some((s) => s.includes('列表不刷新') || s.includes('统计不刷新') || s.includes('空壳'))).toBe(
+      true
+    )
   })
 })
