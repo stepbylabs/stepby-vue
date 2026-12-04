@@ -213,6 +213,7 @@ export default {
     deletedAtUnknown: '未知（历史数据无删除时刻）',
     empty: '该分类下没有已删除的数据',
     noCategory: '当前账号没有可用的回收站分类',
+    categoryLoadFailed: '回收站分类加载失败，请重试',
     restore: '恢复',
     restoreSelected: '恢复所选（{n}）',
     purgeSelected: '彻底删除（{n}）',
@@ -1383,7 +1384,8 @@ export default {
       title: '报表预览',
       generatedAt: '生成时间',
       data: '快照数据',
-      summary: '统计摘要'
+      summary: '统计摘要',
+      loadFailed: '预览快照加载失败，请重试'
     },
     sub: {
       title: '报表订阅',

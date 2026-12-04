@@ -218,6 +218,7 @@ export default {
     deletedAtUnknown: 'Unknown (legacy row without a deletion timestamp)',
     empty: 'No deleted records in this category',
     noCategory: 'This account has no available recycle bin category',
+    categoryLoadFailed: 'Failed to load recycle bin categories, please retry',
     restore: 'Restore',
     restoreSelected: 'Restore selected ({n})',
     purgeSelected: 'Purge ({n})',
@@ -1422,7 +1423,8 @@ export default {
       title: 'Report Preview',
       generatedAt: 'Generated At',
       data: 'Snapshot Data',
-      summary: 'Summary'
+      summary: 'Summary',
+      loadFailed: 'Failed to load the preview snapshot, please retry'
     },
     sub: {
       title: 'Report Subscription',

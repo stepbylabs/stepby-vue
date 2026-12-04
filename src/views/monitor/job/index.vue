@@ -267,7 +267,11 @@
                 <span>{{ t('job.cronPreview.none') }}</span>
               </div>
               <div v-else-if="cronPreviewTimes.length" class="cron-preview">
-                <div class="cron-preview-title">{{ t('job.cronPreview.title') }}</div>
+                <div class="cron-preview-title">
+                  {{ t('job.cronPreview.title') }}
+                  <!-- b473：必须标注时区名——只改数字不标时区，用户仍以为是本地时间 -->
+                  <span v-if="schedulerTimezone" class="cron-preview-tz">({{ schedulerTimezone }})</span>
+                </div>
                 <div v-for="(time, idx) in cronPreviewTimes" :key="time" class="cron-preview-row">
                   <span class="cron-preview-idx">{{ Number(idx) + 1 }}</span>
                   <span>{{ time }}</span>
@@ -543,6 +547,49 @@ const cronPreviewInvalid = ref(false)
 const cronPreviewNone = ref(false)
 let cronPreviewTimer: ReturnType<typeof setTimeout> | null = null
 
+// b473：预览必须按**调度时区**推演并标注时区名，不能用浏览器本地时区。
+// 立案：`nextFireTimes` 基于 `new Date(y, mo-1, ...)`（本地墙钟）推演，而后端 croner
+// 按 `[scheduler].timezone` 触发。调度时区 Asia/Shanghai、浏览器 UTC 时，预览与真实
+// 触发时刻差 8 小时，且数字看起来完全正常（与 b458 的 nextValidTime 同源缺陷）。
+const schedulerTimezone = computed<string | undefined>(
+  () => form.value.schedulerTimezone || dataList.value.find((r) => r.schedulerTimezone)?.schedulerTimezone
+)
+
+/**
+ * 取"调度时区当前的墙钟"：返回一个本地 Date，其**本地分量**等于调度时区的墙钟分量。
+ * `nextFireTimes` 只读本地分量，因此以它为起点推演出的结果天然就是调度时区的墙钟串。
+ * 时区名缺失/非法 ⇒ 退回浏览器本地（行为与改造前一致，不伪造时区）。
+ */
+function schedulerWallClockNow(tzName?: string): Date {
+  if (!tzName) return new Date()
+  try {
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: tzName,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    })
+    const parts = dtf.formatToParts(new Date())
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0)
+    // 部分引擎 hour12:false 在午夜输出 24 ⇒ 取模归一到 0..23
+    return new Date(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'))
+  } catch {
+    return new Date()
+  }
+}
+
+function refreshCronPreview(expr: string): void {
+  const from = schedulerWallClockNow(schedulerTimezone.value)
+  const times = nextFireTimes(expr, 5, from)
+  cronPreviewInvalid.value = times === null
+  cronPreviewNone.value = times !== null && times.length === 0
+  cronPreviewTimes.value = (times ?? []).map((d) => dayjs(d).format('YYYY-MM-DD HH:mm:ss'))
+}
+
 watch(
   () => form.value.cronExpression,
   (expr?: string) => {
@@ -554,15 +601,17 @@ watch(
       cronPreviewNone.value = false
       return
     }
-    cronPreviewTimer = setTimeout(() => {
-      const times = nextFireTimes(val, 5)
-      cronPreviewInvalid.value = times === null
-      cronPreviewNone.value = times !== null && times.length === 0
-      cronPreviewTimes.value = (times ?? []).map((d) => dayjs(d).format('YYYY-MM-DD HH:mm:ss'))
-    }, 400)
+    cronPreviewTimer = setTimeout(() => refreshCronPreview(val), 400)
   },
   { immediate: true }
 )
+
+// 时区来源变化（列表首个响应到达 / 切换到另一任务）时重算，避免沿用旧时区的预览。
+watch(schedulerTimezone, (tz) => {
+  const val = (form.value.cronExpression || '').trim()
+  if (val) refreshCronPreview(val)
+  void tz
+})
 
 onBeforeUnmount(() => {
   if (cronPreviewTimer) {
@@ -698,6 +747,13 @@ getList()
     margin-bottom: 4px;
     font-weight: 600;
     color: var(--el-text-color-secondary);
+  }
+
+  .cron-preview-tz {
+    margin-left: 4px;
+    font-weight: 400;
+    font-size: 12px;
+    color: var(--el-text-color-placeholder);
   }
 
   .cron-preview-row {

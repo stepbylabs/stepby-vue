@@ -619,6 +619,12 @@ async function load(): Promise<void> {
       flowCode: query.value.flowCode || undefined
     })
     if (!listGuard.isCurrent(ticket)) return
+    // b473：手写分页不经全局 <pagination>，必须自己消费 x-page-num-clamped（同 dataRule）。
+    // 纠正不重发：rows 本来就是边界页数据。
+    const clamped = (res as unknown as { __pageNumClamped?: number }).__pageNumClamped
+    if (typeof clamped === 'number' && clamped > 0 && clamped !== pageNum.value) {
+      pageNum.value = clamped
+    }
     rows.value = res.rows ?? []
     total.value = res.total ?? 0
     loadError.value = false

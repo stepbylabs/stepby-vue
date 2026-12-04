@@ -917,7 +917,11 @@ function handleExport() {
   download(
     '/system/user/export',
     {
-      ...queryParams.value
+      // b473：导出参数必须与列表**同源**——列表走 addDateRange(queryParams, dateRange)，
+      // 导出此前只发 queryParams ⇒ 按创建时间筛出的 3 行，导出的却是全量（屏幕与文件行数
+      // 对不上且无任何提示）。手写页直调 download，导出参数闭合守卫只认 exportUrl 配置形态，
+      // 结构性隐身。
+      ...addDateRange({ ...queryParams.value }, dateRange.value)
     },
     `user_${new Date().getTime()}.xlsx`
   ).finally(() => {

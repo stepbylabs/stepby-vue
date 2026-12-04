@@ -141,7 +141,7 @@
           icon="Document"
           :loading="complianceLoading"
           @click="handleComplianceReport"
-          v-hasPermi="['monitor:operlog:query']"
+          v-hasPermi="['monitor:audit:list']"
         >
           {{ t('operlog.btn.complianceReport') }}
         </el-button>
@@ -154,7 +154,7 @@
           icon="FolderOpened"
           :loading="archiveLoading"
           @click="handleArchiveList"
-          v-hasPermi="['monitor:operlogArchive:download']"
+          v-hasPermi="['monitor:operlogArchive:verify']"
         >
           {{ t('operlog.btn.archiveList') }}
         </el-button>
@@ -883,6 +883,11 @@ function loadArchiveList() {
     .then((res) => {
       // 旧响应后到不得覆盖新页数据、也不得重新打开/改写弹窗
       if (!archiveGuard.isCurrent(ticket)) return
+      // b473：手写分页不经全局 <pagination>，须自己消费 x-page-num-clamped（纠正不重发）。
+      const clamped = (res as unknown as { __pageNumClamped?: number }).__pageNumClamped
+      if (typeof clamped === 'number' && clamped > 0 && clamped !== archivePage.value) {
+        archivePage.value = clamped
+      }
       archiveRows.value = res.rows ?? []
       archiveTotal.value = res.total ?? 0
       archiveVisible.value = true

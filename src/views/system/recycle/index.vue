@@ -52,7 +52,16 @@
     <el-alert v-if="policyText" class="mb8" :title="policyText" :type="policyAlertType" :closable="false" show-icon />
 
     <el-alert
-      v-if="!categories.length && !loading"
+      v-if="categoryLoadError && !loading"
+      :title="t('recycle.categoryLoadFailed')"
+      type="error"
+      :closable="false"
+      show-icon
+    >
+      <el-button size="small" class="mt8" @click="loadCategories">{{ t('common.retry') }}</el-button>
+    </el-alert>
+    <el-alert
+      v-else-if="!categories.length && !loading"
       :title="t('recycle.noCategory')"
       type="info"
       :closable="false"
@@ -180,6 +189,8 @@ const restoring = ref(false)
 const purging = ref(false)
 const loadError = ref(false)
 const categories = ref<RecycleCategory[]>([])
+// b473：分类读取失败（与"没有可用分类"分开——失败不得被说成权限/数据事实）
+const categoryLoadError = ref(false)
 const rows = ref<RecycleRow[]>([])
 const total = ref(0)
 const selectedIds = ref<number[]>([])
@@ -231,6 +242,7 @@ async function loadCategories() {
   try {
     const res = await listRecycleTables()
     categories.value = res.data || []
+    categoryLoadError.value = false
     if (!queryParams.table && categories.value.length) {
       queryParams.table = categories.value[0].table
     }
@@ -238,6 +250,9 @@ async function loadCategories() {
     // request 层已 toast，页面只留 DEV 现场
     if (import.meta.env.DEV) console.warn('[recycle] 分类加载失败', e)
     categories.value = []
+    // b473：失败与"当前账号没有可用分类"必须可区分——此前两者同形，
+    // 一次 500/超时会被说成权限/数据事实。
+    categoryLoadError.value = true
   }
 }
 

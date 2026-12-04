@@ -341,6 +341,13 @@
             <pre class="snapshot-json">{{ snapshotRaw }}</pre>
           </template>
         </template>
+        <!-- b473：失败三态。此前 .catch(() => {}) 吞掉错误、snapshot 保持 null ⇒ 用户看到
+             一个**空白弹窗**，与「这份报表确实没有数据」逐像素同形（仓内明令禁止）。 -->
+        <div v-else-if="previewError" class="preview-error">
+          <el-empty :description="t('report.preview.loadFailed')">
+            <el-button type="primary" @click="retryPreview">{{ t('common.retry') }}</el-button>
+          </el-empty>
+        </div>
       </div>
     </el-dialog>
 
@@ -500,6 +507,9 @@ async function handleStatusChange(row: SysReport): Promise<void> {
 const previewOpen = ref(false)
 const previewLoading = ref(false)
 const snapshot = ref<ReportSnapshot | null>(null)
+// b473：失败态（与"确实没数据"可区分）
+const previewError = ref(false)
+const previewRow = ref<SysReport | null>(null)
 
 const snapshotIsArray = computed(() => Array.isArray(snapshot.value?.data))
 const snapshotIsObject = computed(
@@ -549,14 +559,33 @@ const snapshotTableFields = computed(() => {
 const snapshotRaw = computed(() => JSON.stringify(snapshot.value?.data ?? {}, null, 2))
 
 function handlePreview(row: SysReport) {
+  previewRow.value = row
+  loadPreview()
+}
+
+function retryPreview() {
+  if (previewRow.value) loadPreview()
+}
+
+function loadPreview() {
+  const row = previewRow.value
+  if (!row) return
   snapshot.value = null
+  previewError.value = false
   previewOpen.value = true
   previewLoading.value = true
   previewReport(row.reportId!)
     .then((res) => {
-      snapshot.value = res.data ?? null
+      // 200 但 data 缺失同样按失败处理：空白弹窗是假"无数据"。
+      if (res.data) {
+        snapshot.value = res.data
+      } else {
+        previewError.value = true
+      }
     })
-    .catch(() => {})
+    .catch(() => {
+      previewError.value = true
+    })
     .finally(() => {
       previewLoading.value = false
     })

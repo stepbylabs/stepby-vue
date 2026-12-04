@@ -230,9 +230,17 @@ async function load(p?: number) {
       url: '/system/dataRule/list',
       method: 'get',
       params: { page: page.value, size }
-    })) as unknown as { rows?: DataRuleRow[]; total?: number }
+    })) as unknown as { rows?: DataRuleRow[]; total?: number; __pageNumClamped?: number }
     // 旧响应后到不得覆盖新页数据（票在第一个 await 之前取，落地处逐一判）
     if (!loadGuard.isCurrent(ticket)) return
+    // b473：手写分页不经过全局 <pagination> 组件，必须自己消费 x-page-num-clamped
+    // （后端把 pageNum 钳到上限时回该头）。不纠的话界面写"第 3000 页"而表格是第 1000
+    // 页的数据，用户再点"下一页"仍是同一页（b432 立案形态）。
+    // 纠正**不重发**：本次响应的 rows 本来就是边界页数据。
+    const clamped = res.__pageNumClamped
+    if (typeof clamped === 'number' && clamped > 0 && clamped !== page.value) {
+      page.value = clamped
+    }
     rows.value = res.rows ?? []
     total.value = res.total ?? 0
     // 删掉末页最后一条后回到上一页（与 useCrudTable 页面同口径）：只有"有数据但本页为空"才回退。
