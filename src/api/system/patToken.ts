@@ -8,6 +8,7 @@ import type {
   CreatePatResult,
   RotateAkResult
 } from '@/types'
+import type { PatPolicyVo } from '@/types/api/generated/PatPolicyVo'
 
 // ==================== 个人访问令牌：自助接口（仅登录，恒操作本人） ====================
 
@@ -24,6 +25,14 @@ export function listMyTokens(query: PageDomain): Promise<TableDataInfo<SysPat>> 
 export function getScopeOptions(): Promise<AjaxResult<string[]>> {
   return request({
     url: '/system/user/profile/tokens/scopes',
+    method: 'get'
+  })
+}
+
+// 令牌策略快照（有效期上限/默认值；b473：上限必须与服务端同源，不得前端写死）
+export function getPatPolicy(): Promise<AjaxResult<PatPolicyVo>> {
+  return request({
+    url: '/system/user/profile/tokens/policy',
     method: 'get'
   })
 }

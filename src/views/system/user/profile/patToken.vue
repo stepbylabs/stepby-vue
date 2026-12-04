@@ -165,9 +165,9 @@
           <el-input-number
             :model-value="form.expireDays"
             :min="0"
-            :max="3650"
+            :max="maxExpireDays"
             controls-position="right"
-            @update:model-value="form.expireDays = $event ?? 90"
+            @update:model-value="form.expireDays = $event ?? patPolicy.defaultExpireDays"
           />
           <span class="form-tip">{{ t('pat.form.expireDaysTip') }}</span>
         </el-form-item>
@@ -237,7 +237,15 @@
 
 <script setup lang="ts" name="PatToken">
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
-import { listMyTokens, getScopeOptions, createToken, revokeMyToken, rotateAk, revokeAk } from '@/api/system/patToken'
+import {
+  listMyTokens,
+  getScopeOptions,
+  getPatPolicy,
+  createToken,
+  revokeMyToken,
+  rotateAk,
+  revokeAk
+} from '@/api/system/patToken'
 import type { SysPat } from '@/types/api/monitor/pat'
 import { isRevoked, computeExpiryInfo, expiryTagType, summarizeScopes, type ExpiryStatus } from '@/utils/patUtils'
 import { ALL_PERMISSION } from '@/constants/identity'
@@ -276,6 +284,13 @@ const scopesReady = ref(false)
 const createVisible = ref(false)
 const creating = ref(false)
 const formRef = useTemplateRef<FormInstance>('formRef')
+// b473：上限/默认值从服务端读（与创建时的裁剪同一份启动期配置）。
+// `maxExpireDays = 0` 表示后端允许永不过期 ⇒ 前端放开上限（用一个大到不构成实际限制的值）。
+const patPolicy = reactive<{ maxExpireDays: number; defaultExpireDays: number }>({
+  maxExpireDays: 365,
+  defaultExpireDays: 90
+})
+const maxExpireDays = computed(() => (patPolicy.maxExpireDays > 0 ? patPolicy.maxExpireDays : 100000))
 const form = reactive<{ name: string; scopes: string[]; expireDays: number; withAk: boolean }>({
   name: '',
   scopes: [],
@@ -325,6 +340,21 @@ async function getList(): Promise<void> {
   }
 }
 
+function loadPatPolicy(): void {
+  getPatPolicy()
+    .then((res) => {
+      const p = res.data
+      if (!p) return
+      patPolicy.maxExpireDays = p.maxExpireDays
+      patPolicy.defaultExpireDays = p.defaultExpireDays
+      // 打开创建弹窗时默认值也要跟着策略走（服务端 default_expire_days 可能不是 90）
+      if (form.expireDays === 90) form.expireDays = p.defaultExpireDays
+    })
+    // 读不到策略不阻断创建：退回代码里的保守缺省（与后端缺省一致），
+    // 且后端仍会按真实 max 裁剪——这里只影响输入框上限的可选范围。
+    .catch(() => {})
+}
+
 function loadScopes(): void {
   const ticket = scopeGuard.begin()
   scopesLoading.value = true
@@ -369,10 +399,11 @@ function expiryText(row: SysPat): string {
 function openCreate(): void {
   form.name = ''
   form.scopes = []
-  form.expireDays = 90
+  form.expireDays = patPolicy.defaultExpireDays
   form.withAk = false
   formRef.value?.clearValidate()
   loadScopes()
+  loadPatPolicy()
   createVisible.value = true
 }
 
