@@ -1060,8 +1060,11 @@ async function handleAnonymize(row: SysUser): Promise<void> {
         sso: report.ssoBindingCount ?? 0,
         sessions: report.onlineSessionCount ?? 0
       })
+      // b475：计数读取失败时后端返回 countsIncomplete=true——此时上面的数字可能是低估，
+      // 必须在确认框里明示，否则"0 个 PAT"会让操作员误以为影响面很小
+      const detailWithWarning = report.countsIncomplete ? detail + t('user.erasure.countsIncomplete') : detail
       // 用户取消 ⇒ ElMessageBox 拒绝 ⇒ guarded 不执行动作段（既定语义）
-      await ElMessageBox.confirm(detail, t('user.erasure.title'), {
+      await ElMessageBox.confirm(detailWithWarning, t('user.erasure.title'), {
         confirmButtonText: t('user.erasure.confirmBtn'),
         cancelButtonText: t('common.cancel'),
         type: 'warning',

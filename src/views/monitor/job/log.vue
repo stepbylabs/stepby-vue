@@ -348,6 +348,10 @@ function handleDelete() {
     async () => {
       await delJobLog(ids.value)
       getList()
+      // b475：删除后必须清选择集——否则 `ids` 仍持已删行 id，「批量删除」保持可用
+      // 且再点一次会拿已删 ID 再发一次 DELETE（404），`multiple` 也停在"有选中"态
+      ids.value = []
+      multiple.value = true
       modal.msgSuccess(t('common.deleteSuccess'))
     }
   )

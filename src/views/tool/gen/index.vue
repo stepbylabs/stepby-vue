@@ -306,6 +306,8 @@ onActivated(() => {
 
 /** 重置按钮操作（保留手写：需恢复表格默认排序） */
 function resetQuery() {
+  const sortWasDefault =
+    queryParams.value.orderByColumn === defaultSort.value.prop && queryParams.value.isAsc === defaultSort.value.order
   dateRange.value = []
   queryRef.value?.resetFields()
   // 批六十四修复（F137⑤ 实证）：EP form-item initialValue 被「URL 同步 + fullPath 重挂载」
@@ -313,6 +315,10 @@ function resetQuery() {
   resetQueryDefaults(queryParams)
   queryParams.value.pageNum = 1
   genRef.value?.sort(defaultSort.value.prop, defaultSort.value.order)
+  // b475：`sort(...)` 只在排序**真的变化时**才 emit sort-change（进而 getList）；用户本就
+  // 在默认排序下点「重置」时不会 emit ⇒ 筛选框清空而列表停在旧结果（看起来像"重置没生效"）。
+  // 故仅在"排序未变化"时补一次取数——排序变化时已由 handleSortChange 取过，避免双请求。
+  if (sortWasDefault) getList()
 }
 
 /** 预览按钮：打开代码预览弹窗（Prism 高亮） */

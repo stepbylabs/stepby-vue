@@ -48,6 +48,23 @@ describe('utils/theme handleThemeStyle', () => {
     expect(first).not.toBe(second)
     expect(second.toLowerCase()).toContain('#')
   })
+
+  // b475：handleThemeStyle 是 public 出口，必须自己对脏入参设防——3 位简写与
+  // 任意脏串都不得产出 NaN 色阶（原实现直传进 getLightColor ⇒ #NaNNaNNaN）。
+  it('3 位简写与脏值入参：永不产出 NaN 色阶（函数自归一）', () => {
+    handleThemeStyle('#abc')
+    expect(cssVar('--el-color-primary')).toBe('#aabbcc')
+    for (let i = 1; i <= 9; i++) {
+      expect(cssVar(`--el-color-primary-light-${i}`)).not.toContain('NaN')
+      expect(cssVar(`--el-color-primary-dark-${i}`)).not.toContain('NaN')
+    }
+    document.documentElement.style.cssText = ''
+    handleThemeStyle('not-a-color')
+    expect(cssVar('--el-color-primary')).toBe(DEFAULT_PRIMARY_COLOR)
+    for (let i = 1; i <= 9; i++) {
+      expect(cssVar(`--el-color-primary-light-${i}`)).not.toContain('NaN')
+    }
+  })
 })
 
 describe('utils/theme normalizeThemeColor（色板「清空」）', () => {

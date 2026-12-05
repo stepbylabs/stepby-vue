@@ -451,7 +451,9 @@ export default {
         '· all credentials are revoked immediately: {pat} PAT(s), {sso} third-party binding(s), {sessions} online session(s);\n' +
         '· audit trails (operation / login logs) are RETAINED.\n\nContinue?',
       confirmBtn: 'Anonymize',
-      done: 'User "{user}" has been anonymized (irreversible)'
+      done: 'User "{user}" has been anonymized (irreversible)',
+      countsIncomplete:
+        '\n\n⚠ Impact counts could not be fully read; credential counts above may be underestimated. Please verify before proceeding.'
     },
     initialPasswordWarning: 'Your password is still the initial password. Please change it!',
     forcePasswordChangeWarning:

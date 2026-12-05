@@ -442,7 +442,8 @@ export default {
         '· 即时吊销全部凭据：PAT {pat} 个、第三方登录绑定 {sso} 个、在线会话 {sessions} 个；\n' +
         '· 审计留痕（操作日志 / 登录日志）保留。\n\n是否继续？',
       confirmBtn: '确认匿名化',
-      done: '用户「{user}」已匿名化（不可逆）'
+      done: '用户「{user}」已匿名化（不可逆）',
+      countsIncomplete: '\n\n⚠ 部分影响面计数读取失败，上方凭据数量可能被低估，请核实后再决定是否继续。'
     },
     initialPasswordWarning: '您的密码还是初始密码，请修改密码！',
     passwordExpiredWarning: '您的密码已过期，请尽快修改密码！',

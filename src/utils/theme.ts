@@ -25,8 +25,13 @@ export function normalizeThemeColor(value: string | null | undefined): string {
 }
 
 export function handleThemeStyle(theme: string): void {
+  // b475：本函数是"把主题色铺到 CSS 变量"的**最后一道出口**，必须自己对入参设防。
+  // 各 store 入口虽已走 `normalizeThemeColor`，但本函数是 public 导出（测试与未来
+  // 调用点可直接传值）；`getLightColor` 对 3 位简写/脏串会按两位切分组出 NaN，
+  // 于是 `--el-color-primary-light-*` 整族变成 `#NaNNaNNaN`。这里再归一一次成本为 0。
+  const normalized = normalizeThemeColor(theme)
   const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
-  const primary = isDark ? softenPrimaryForDark(theme) : theme
+  const primary = isDark ? softenPrimaryForDark(normalized) : normalized
   document.documentElement.style.setProperty('--el-color-primary', primary)
   for (let i = 1; i <= 9; i++) {
     document.documentElement.style.setProperty(`--el-color-primary-light-${i}`, `${getLightColor(primary, i / 10)}`)

@@ -712,6 +712,11 @@ function handleDelete(row?: SysJob) {
     async () => {
       await delJob(jobIds)
       getList()
+      // b475：删除后清选择集——单行删除时 `row?.jobId` 走的是行内 id，但批量删除走后
+      // `ids`；不清会让「批量删除」按钮带着已删 ID 保持可用，再点即 404，且 single/multiple 态失真
+      ids.value = []
+      single.value = true
+      multiple.value = true
       modal.msgSuccess(t('common.deleteSuccess'))
     }
   )

@@ -147,7 +147,7 @@
               {{ serverData.freeMem || '-' }}
             </el-descriptions-item>
             <el-descriptions-item :label="t('health.column.memoryUsage')">
-              <el-progress :percentage="Number(serverData.memUsage || 0)" :color="progressColor" />
+              <el-progress :percentage="clampPercent(serverData.memUsage)" :color="progressColor" />
             </el-descriptions-item>
           </el-descriptions>
         </el-card>
@@ -202,7 +202,7 @@
             <el-table-column prop="free" :label="t('health.column.free')" width="100" />
             <el-table-column :label="t('health.column.usage')" width="180">
               <template #default="{ row }">
-                <el-progress :percentage="Number(row.usage)" :color="progressColor" :stroke-width="14" />
+                <el-progress :percentage="clampPercent(row.usage)" :color="progressColor" :stroke-width="14" />
               </template>
             </el-table-column>
           </el-table>
@@ -521,6 +521,18 @@ const progressColor = computed(() => {
     { color: 'var(--el-color-danger)', percentage: 100 }
   ]
 })
+
+/**
+ * b475：把外部数值来源（后端 `memUsage` / 磁盘 `usage`）钳到 Element Plus 进度条的
+ * 合法区间 `[0, 100]`。EP 的 `el-progress` 对 `percentage > 100` 会画出越界条、
+ * 对负数/NaN 会渲染异常宽度——而这两个值都直接来自后端（浮点四舍五入、跨平台
+ * 磁盘统计都可能给出 100.4 或 -1）。钳制是"展示层不得把越界值直接喂给组件"的最后一道。
+ */
+function clampPercent(value: unknown): number {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return 0
+  return Math.min(100, Math.max(0, Math.round(n)))
+}
 
 const formattedUptime = computed(() => {
   // 占位只能由「有没有取到过采样」决定，不能由 `uptimeSeconds <= 0` 决定：
