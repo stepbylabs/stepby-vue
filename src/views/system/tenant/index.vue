@@ -435,6 +435,13 @@ const listGuard = createLatestGuard()
  * 两个问题的"最后一次"不是同一次（b119 的实例独立语义）。
  */
 const detailGuard = createLatestGuard()
+/**
+ * 套餐能力位取数守卫（b476）：`openCapabilities` 换套餐身份后，在飞的 A 套餐响应若晚到，
+ * 会把 A 的能力位写进 B 的表单与勾选，随后 `saveCapabilities` 以 B 的 packageId 提交 A 的值
+ * ⇒ 把一个套餐的能力开关写进另一个套餐（同套餐全部租户的菜单授权被错误收敛），
+ * 而标题显示的是 B。与列表/详情一样单独一个实例：换套餐 = 换了问题（b119 语义）。
+ */
+const capabilityGuard = createLatestGuard()
 // 列表加载失败标记：失败置真（空态显示"加载失败 + 重试"），成功置假
 const loadError = ref(false)
 const saving = ref(false)
@@ -578,6 +585,8 @@ async function openCapabilities(row: TenantVo) {
     proxy?.$modal.msgWarning(t('tenant.capabilityNoPackage'))
     return
   }
+  // b476：换套餐身份 ⇒ 立即作废在飞的旧能力位请求，避免 A 的响应晚到写进 B
+  capabilityGuard.invalidate()
   capabilityPackageId.value = row.packageId
   capabilityPackageName.value = row.packageName || String(row.packageId)
   capabilityVisible.value = true
@@ -587,6 +596,8 @@ async function openCapabilities(row: TenantVo) {
 /** 拉取套餐能力位（注册表 + 当前模式 + 平台天花板） */
 async function loadCapabilities() {
   if (!capabilityPackageId.value) return
+  // b476：本次请求票据——落地三处（数据/失败态/loading）都判票，旧套餐响应一律不写
+  const ticket = capabilityGuard.begin()
   capabilityLoading.value = true
   capabilityLoadFailed.value = false
   // 换套餐身份 ⇒ 先丢上一个套餐的表单与勾选，失败时不留下"另一个套餐的值"
@@ -595,6 +606,7 @@ async function loadCapabilities() {
   capabilityForm.value = {}
   try {
     const res = await getPackageFeatures(capabilityPackageId.value)
+    if (!capabilityGuard.isCurrent(ticket)) return
     const data = res.data
     capabilityItems.value = data?.items ?? []
     capabilityPlatformEnabled.value = data?.platformEnabled ?? []
@@ -606,11 +618,12 @@ async function loadCapabilities() {
     capabilityForm.value = next
     snapshotCapabilities()
   } catch (e) {
+    if (!capabilityGuard.isCurrent(ticket)) return
     // 读失败必须可见且可重试；空表不得冒充"该套餐没有能力位"（b141，b133 同族）
     capabilityLoadFailed.value = true
     if (import.meta.env.DEV) console.error('[tenant] loadCapabilities:', e)
   } finally {
-    capabilityLoading.value = false
+    if (capabilityGuard.isCurrent(ticket)) capabilityLoading.value = false
   }
 }
 

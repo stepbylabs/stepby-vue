@@ -267,6 +267,12 @@ const saving = ref(false)
 const paramsSchemaText = ref('')
 /** 详情时间线（b144）：列表由组合子的 `listGuard` 管，编辑表单的两次取详情另算一条线 */
 const detailGuard = createLatestGuard()
+/**
+ * 预览取数守卫（b476）：先点 A 再点 B 时，A 的响应若晚到会落进 B 的预览框——
+ * 用户拿 B 的数据集标题核对 A 的结果（SQL/参数全错位）。换预览目标 = 换了问题，
+ * 与 detailGuard 分开一个实例（两件事的"最后一次"不是同一次，b119 语义）。
+ */
+const previewGuard = createLatestGuard()
 
 const previewOpen = ref(false)
 const previewing = ref(false)
@@ -379,6 +385,8 @@ async function openPreview(row: ReportDataset) {
 
 async function runPreview() {
   if (!previewTarget.value) return
+  // b476：换预览目标时本次票据让旧请求作废；三处落地（结果/失败态/loading）都判票
+  const ticket = previewGuard.begin()
   previewing.value = true
   previewError.value = false
   try {
@@ -391,14 +399,16 @@ async function runPreview() {
       params[p.name] = v
     }
     const res = await previewDataset({ datasetId: previewTarget.value.datasetId, params })
+    if (!previewGuard.isCurrent(ticket)) return
     previewResult.value = res.data
   } catch (e) {
+    if (!previewGuard.isCurrent(ticket)) return
     // 失败提示由拦截器统一弹出；此处标记失败态并吞掉拒绝——否则 AxiosError 逸出事件处理器，
     // ErrorBoundary 会把预览对话框连同整页一起卸载（b141，同 b95/r44 实证形态）
     previewError.value = true
     if (import.meta.env.DEV) console.error('[reportDataset] runPreview:', e)
   } finally {
-    previewing.value = false
+    if (previewGuard.isCurrent(ticket)) previewing.value = false
   }
 }
 
