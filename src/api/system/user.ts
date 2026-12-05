@@ -50,8 +50,8 @@ export function updateUser(data: SysUser): Promise<AjaxResult> {
   })
 }
 
-// 删除用户
-export function delUser(userId: number | number[]): Promise<AjaxResult> {
+// 删除用户（b474：签名与宽签名 delete API 对齐）
+export function delUser(userId: number | string | Array<number | string>): Promise<AjaxResult> {
   return request({
     url: '/system/user/' + userId,
     method: 'delete'

@@ -10,8 +10,8 @@ export function listFrontendError(query: FrontendErrorQueryParams): Promise<Tabl
   })
 }
 
-// 删除前端异常
-export function delFrontendError(id: number | number[]): Promise<AjaxResult> {
+// 删除前端异常（b474：签名与 delAlert 等宽签名对齐，消掉页面侧 `as unknown as` 断言）
+export function delFrontendError(id: number | string | Array<number | string>): Promise<AjaxResult> {
   return request({
     url: '/monitor/frontendError/' + id,
     method: 'delete'

@@ -382,7 +382,7 @@ const {
   handleDelete
 } = useCrudTable<SysLogininfor, LogininforQueryParams>({
   listApi: (params) => list(addDateRange(params as Record<string, unknown>, dateRange.value) as LogininforQueryParams),
-  deleteApi: (ids) => delLogininfor(ids as unknown as number | number[]),
+  deleteApi: delLogininfor,
   idField: 'infoId',
   defaultForm: () => ({}) as SysLogininfor,
   titleKey: 'logininfor.title',

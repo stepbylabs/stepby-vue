@@ -268,7 +268,7 @@ const {
   handleDelete
 } = useCrudTable<GenTable, GenQueryParams>({
   listApi: (params) => listTable(addDateRange({ ...params }, dateRange.value) as GenQueryParams),
-  deleteApi: (targetIds) => delTable(targetIds as number | number[]),
+  deleteApi: delTable,
   idField: 'tableId',
   defaultForm: () => ({}) as GenTable,
   titleKey: 'gen.title',

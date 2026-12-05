@@ -272,6 +272,7 @@ import { useSortArrow } from '@/composables/useSortArrow'
 import { listTask, delTask, getTaskReplayRef } from '@/api/system/task'
 import type { SysTask, TaskQueryParams } from '@/api/system/task'
 import { addDateRange } from '@/utils/stepby'
+import modal from '@/plugins/modal'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import EmptyState from '@/components/EmptyState/index.vue'
 import useSettingsStore from '@/store/modules/settings'
@@ -403,7 +404,7 @@ const {
 } = useCrudTable<SysTask, TaskQueryParams>({
   listApi: (params) =>
     listTask(addDateRange({ ...params } as Record<string, unknown>, dateRange.value) as TaskQueryParams),
-  deleteApi: (targetIds) => delTask(Array.isArray(targetIds) ? (targetIds.map(Number) as number[]) : Number(targetIds)),
+  deleteApi: delTask,
   deleteTipParams: (targetIds) => ({ count: targetIds.length }),
   idField: 'taskId',
   defaultForm: () => ({}) as SysTask,
@@ -422,7 +423,10 @@ useMobileFilter(showSearch)
 
 const hasQueryFilter = computed(() => {
   const q = queryParams.value
-  return !!(q.taskType || q.status || q.operator)
+  // b474：必须把独立的 `dateRange` 算进来。原实现只看 taskType/status/operator，
+  // 于是"只按创建时间筛选且结果为空"时，空态给出的是"新建"CTA 而非"重置筛选"，
+  // 用户在筛选状态下被引导去建新任务。
+  return !!(q.taskType || q.status || q.operator) || dateRange.value.length > 0
 })
 
 /** 任务类型 → 人话（后端 `TASK_TYPES` 白名单的镜像；未知值原样显示，不假装认识它） */
@@ -564,6 +568,14 @@ const runningPoller = useVisiblePolling(
 // 列表更新（含 useCrudTable 的 getList/删除刷新）后同步轮询启停
 watch(taskList, () => syncRunningPoll())
 
+/**
+ * 静默刷新的防骚扰失败提示（b474）：轮询每 5s 一次、刻意不闪 loading——连续失败若
+ * 不提示，用户看到的是"进度条永远不动"（与卡死同形）。连续 3 次（约 15s）才弹一次
+ * warning，之后不再重复；任何一次成功即复位计数（网络抖动一两次不打扰用户）。
+ */
+const SILENT_REFRESH_FAIL_ALERT_THRESHOLD = 3
+let silentRefreshFailCount = 0
+
 /** 静默刷新：仅更新数据，不触发全页 loading（避免轮询闪烁）。返回 Promise 让轮询器的在途闸真正生效 */
 function silentRefresh(): Promise<void> {
   // 与列表**共用同一枚守卫**（b144）：这一条链绕过 getList 自己取数，若另拿一枚，
@@ -577,10 +589,18 @@ function silentRefresh(): Promise<void> {
       taskList.value = res.rows
       total.value = res.total
       syncRunningPoll()
+      // 成功即复位：连续失败序列中断，下次失败重新计数
+      silentRefreshFailCount = 0
     })
     .catch((e) => {
       // 后台静默刷新失败保留屏上旧数据，但不得把拒绝吞成"什么都没发生"
       if (import.meta.env.DEV) console.error('[TaskList] silent refresh failed:', e)
+      silentRefreshFailCount += 1
+      if (silentRefreshFailCount === SILENT_REFRESH_FAIL_ALERT_THRESHOLD) {
+        // 只在第 3 次整（阈值时刻）弹一次；之后递增但不等于阈值，不再重复打扰。
+        // 手动刷新走 getList（全页 loading），失败由全局拦截器提示，与本计数无关。
+        modal.msgWarning(t('task.tip.autoRefreshFailed'))
+      }
     })
 }
 

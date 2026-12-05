@@ -81,8 +81,8 @@ export function updateMenuSort(data: MenuSortParams): Promise<AjaxResult> {
   })
 }
 
-// 删除菜单
-export function delMenu(menuId: number): Promise<AjaxResult> {
+// 删除菜单（b474：签名与宽签名 delete API 对齐；同时消除 Number(Array)=NaN 隐患）
+export function delMenu(menuId: number | string | Array<number | string>): Promise<AjaxResult> {
   return request({
     url: '/system/menu/' + menuId,
     method: 'delete'

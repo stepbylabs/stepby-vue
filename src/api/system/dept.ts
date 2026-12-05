@@ -53,8 +53,8 @@ export function updateDeptSort(data: DeptSortParams): Promise<AjaxResult> {
   })
 }
 
-// 删除部门
-export function delDept(deptId: number): Promise<AjaxResult> {
+// 删除部门（b474：签名与宽签名 delete API 对齐，树形页单删路径不变）
+export function delDept(deptId: number | string | Array<number | string>): Promise<AjaxResult> {
   return request({
     url: '/system/dept/' + deptId,
     method: 'delete'

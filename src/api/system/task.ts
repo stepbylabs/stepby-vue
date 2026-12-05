@@ -14,8 +14,8 @@ export function listTask(query: TaskQueryParams): Promise<TableDataInfo<SysTask>
   })
 }
 
-// 删除任务
-export function delTask(taskId: number | number[]): Promise<AjaxResult> {
+// 删除任务（b474：签名与宽签名 delete API 对齐）
+export function delTask(taskId: number | string | Array<number | string>): Promise<AjaxResult> {
   return request({
     url: '/system/task/' + taskId,
     method: 'delete'

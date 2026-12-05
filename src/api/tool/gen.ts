@@ -108,8 +108,8 @@ export function previewTable(tableId: number): Promise<AjaxResult<unknown>> {
   })
 }
 
-// 删除表数据
-export function delTable(tableId: number | number[]): Promise<AjaxResult> {
+// 删除表数据（b474：签名与宽签名 delete API 对齐，消掉页面侧断言）
+export function delTable(tableId: number | string | Array<number | string>): Promise<AjaxResult> {
   return request({
     url: '/tool/gen/' + tableId,
     method: 'delete'

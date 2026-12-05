@@ -255,8 +255,7 @@ const {
 } = useCrudTable<SysBackupLog, BackupLogQueryParams>({
   listApi: (params) =>
     listBackup(addDateRange({ ...params } as Record<string, unknown>, dateRange.value) as BackupLogQueryParams),
-  deleteApi: (deleteIds) =>
-    delBackup(String(Array.isArray(deleteIds) ? deleteIds.join(',') : deleteIds) as unknown as number),
+  deleteApi: delBackup,
   idField: 'backupId',
   defaultForm: () => ({}) as SysBackupLog,
   titleKey: 'backup.column.fileName',
@@ -419,7 +418,7 @@ function handleDelete(row?: SysBackupLog) {
     `del:${deleteIds.join(',')}`,
     () => modal.confirm(t('backup.tip.confirmDelete', { count: deleteIds.length })),
     async () => {
-      await delBackup(deleteIds.join(',') as unknown as number)
+      await delBackup(deleteIds.join(','))
       modal.msgSuccess(t('common.deleteSuccess'))
       getList()
     }

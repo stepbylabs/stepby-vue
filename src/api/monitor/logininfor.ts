@@ -25,8 +25,8 @@ export function listMyLogin(query: LogininforQueryParams): Promise<TableDataInfo
   })
 }
 
-// 删除登录日志
-export function delLogininfor(infoId: number | number[]): Promise<AjaxResult> {
+// 删除登录日志（b474：签名与宽签名 delete API 对齐）
+export function delLogininfor(infoId: number | string | Array<number | string>): Promise<AjaxResult> {
   return request({
     url: '/monitor/logininfor/' + infoId,
     method: 'delete'

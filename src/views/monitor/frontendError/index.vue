@@ -463,7 +463,7 @@ const {
 } = useCrudTable<SysFrontendError, FrontendErrorQueryParams>({
   listApi: (params) =>
     listFrontendError(addDateRange(params as Record<string, unknown>, dateRange.value) as FrontendErrorQueryParams),
-  deleteApi: (ids) => delFrontendError(ids as unknown as number | number[]),
+  deleteApi: delFrontendError,
   idField: 'id',
   defaultForm: () => ({}) as SysFrontendError,
   titleKey: 'frontendError.title',

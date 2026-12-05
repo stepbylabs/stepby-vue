@@ -678,7 +678,7 @@ const {
   handleDelete
 } = useCrudTable<SysOperLog, OperlogQueryParams>({
   listApi: (params) => list(addDateRange(params as Record<string, unknown>, dateRange.value) as OperlogQueryParams),
-  deleteApi: (ids) => delOperlog(ids as unknown as number | number[]),
+  deleteApi: delOperlog,
   idField: 'operId',
   defaultForm: () => ({}) as SysOperLog,
   titleKey: 'operlog.title',

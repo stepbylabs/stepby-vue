@@ -285,7 +285,7 @@ const {
   getApi: (id) => getDept(id as number),
   addApi: addDept,
   updateApi: updateDept,
-  deleteApi: (ids) => delDept(ids as number),
+  deleteApi: delDept,
   idField: 'deptId',
   defaultForm: () => ({
     deptId: undefined,

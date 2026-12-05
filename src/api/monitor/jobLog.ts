@@ -10,8 +10,8 @@ export function listJobLog(query: JobLogQueryParams): Promise<TableDataInfo<SysJ
   })
 }
 
-// 删除调度日志
-export function delJobLog(jobLogId: number | number[]): Promise<AjaxResult> {
+// 删除调度日志（b474：签名与宽签名 delete API 对齐）
+export function delJobLog(jobLogId: number | string | Array<number | string>): Promise<AjaxResult> {
   return request({
     url: '/monitor/jobLog/' + jobLogId,
     method: 'delete'

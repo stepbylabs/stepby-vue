@@ -45,8 +45,8 @@ export function updateData(data: SysDictData): Promise<AjaxResult> {
   })
 }
 
-// 删除字典数据
-export function delData(dictCode: number | number[]): Promise<AjaxResult> {
+// 删除字典数据（b474：签名与宽签名 delete API 对齐）
+export function delData(dictCode: number | string | Array<number | string>): Promise<AjaxResult> {
   return request({
     url: '/system/dict/data/' + dictCode,
     method: 'delete'

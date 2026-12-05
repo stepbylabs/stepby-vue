@@ -46,8 +46,8 @@ export function restoreBackup(backupId: number): Promise<AjaxResult> {
   })
 }
 
-// 删除备份
-export function delBackup(backupId: number | number[]): Promise<AjaxResult> {
+// 删除备份（b474：签名与宽签名 delete API 对齐）
+export function delBackup(backupId: number | string | Array<number | string>): Promise<AjaxResult> {
   return request({
     url: '/system/backup/' + backupId,
     method: 'delete'

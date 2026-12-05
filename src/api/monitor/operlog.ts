@@ -10,8 +10,8 @@ export function list(query: OperlogQueryParams): Promise<TableDataInfo<SysOperLo
   })
 }
 
-// 删除操作日志
-export function delOperlog(operId: number | number[]): Promise<AjaxResult> {
+// 删除操作日志（b474：签名与宽签名 delete API 对齐，消掉页面侧断言）
+export function delOperlog(operId: number | string | Array<number | string>): Promise<AjaxResult> {
   return request({
     url: '/monitor/operlog/' + operId,
     method: 'delete'

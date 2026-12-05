@@ -508,7 +508,7 @@ const {
   getApi: (id) => getMenu(Number(id)),
   addApi: addMenu,
   updateApi: updateMenu,
-  deleteApi: (ids) => delMenu(Number(ids)),
+  deleteApi: delMenu,
   idField: 'menuId',
   defaultForm: () => ({
     menuId: undefined,
