@@ -139,6 +139,7 @@
             :start-placeholder="t('common.form.startDate')"
             :end-placeholder="t('common.form.endDate')"
             :default-time="[new Date(2000, 1, 1, 0, 0, 0), new Date(2000, 1, 1, 23, 59, 59)]"
+            @update:model-value="handleQueryAll"
           />
         </el-form-item>
         <el-form-item>
@@ -668,9 +669,11 @@ function refreshAll() {
 // dailyRef 已挂载——setup 期发起的取数可能在 mounted 之前就 resolve。
 watch(stats, () => void renderDailyChart(), { flush: 'post' })
 
-// b338：日期筛选变化时统计必须重取（`@change` 已让列表同步刷新，这里补统计侧）。
-// 与自动刷新共用同一实现——不新增第二套取数路径。
-watch(dateRange, () => void loadStats())
+// b475：日期筛选的**唯一**触发点是模板上的 `@change="handleQueryAll"`（列表与统计同刷）。
+// 原实现只靠监听 dateRange 变化去调 loadStats：用户改日期后**列表不刷新**（只有统计变了），
+// 界面上下两半各停在不同口径。该监听现由 @change 取代并删除——若同时保留，
+// 一次改日期会 loadStats 两次（@change 一次 + 监听一次）。
+// 所有写 dateRange 的路径（用户选择 / resetQuery）都紧接调用 handleQueryAll，无旁路。
 
 getList()
 loadStats()

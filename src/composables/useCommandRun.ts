@@ -141,6 +141,10 @@ export function useCommandRun() {
   ): Promise<CommandRunResult> {
     const ticket = guard.begin()
     const started = await store.execute(cmd.commandId)
+    // b475：作废（invalidate）不是任务失败。原实现返回 outcome='error' ⇒ 用户切走页面/
+    // 关掉工作台后仍弹一条"执行出错"的 ElNotification（整卡可点跳录制页），把
+    // "自己走了"报成"任务挂了"，且这提示与在飞请求的实际结局无关。作废一律返回
+    // 无终态（outcome 缺省），runAndWatch 不会 notifyOutcome。
     if (!guard.isCurrent(ticket)) return { started: false }
     if (!started) {
       ElMessage.error(t('recordingCommand.startFailed'))
@@ -152,9 +156,10 @@ export function useCommandRun() {
     // 与录制页 pollRun 同款容错，避免一次网络抖动就把"仍在跑"误报成失败。
     let consecutiveErrors = 0
     for (let i = 0; i < MAX_POLLS; i += 1) {
-      if (!guard.isCurrent(ticket)) return { started: true, outcome: 'error' }
+      // 作废：任务已在跑（started=true），但本组件不再关心结局 ⇒ 无 outcome 静默收场
+      if (!guard.isCurrent(ticket)) return { started: true }
       await sleep(POLL_INTERVAL_MS)
-      if (!guard.isCurrent(ticket)) return { started: true, outcome: 'error' }
+      if (!guard.isCurrent(ticket)) return { started: true }
       try {
         const res = await getRun(cmd.recordingId, started.runId)
         consecutiveErrors = 0

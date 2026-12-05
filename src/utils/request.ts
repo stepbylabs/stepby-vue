@@ -635,12 +635,14 @@ service.interceptors.response.use(
     // API-005~007：HTTP 层错误码差异化提示
     if (httpStatus === 400) {
       // 显示后端返回的具体错误信息（如"验证码错误"），而非固定的"请求参数错误"
-      errorHub.report('warning', 'api', backendMsg || t('common.requestParamError'), traceId)
-      return Promise.reject(attachTraceId(error, traceId))
+      const visible = backendMsg || t('common.requestParamError')
+      errorHub.report('warning', 'api', visible, traceId)
+      return Promise.reject(attachTraceId(withVisibleMessage(error, visible), traceId))
     }
     if (httpStatus === 403) {
-      errorHub.report('warning', 'api', backendMsg || t('common.noPermission'), traceId)
-      return Promise.reject(attachTraceId(error, traceId))
+      const visible = backendMsg || t('common.noPermission')
+      errorHub.report('warning', 'api', visible, traceId)
+      return Promise.reject(attachTraceId(withVisibleMessage(error, visible), traceId))
     }
     if (httpStatus === 409) {
       // b229 D3：409（冲突）此前没有专门分支，掉到 statusText 兜底 ⇒ 后端精心构造的
@@ -650,28 +652,32 @@ service.interceptors.response.use(
       // b231 修正：原回落用的是 error 命名空间下的 409 键——i18n 里 409 只登记在
       // errorCode 命名空间，原写法那个键不存在 ⇒ 缺后端 msg 时渲染裸键（i18n-keys 守卫实测红）。
       // 改用单一解析出口：它与成功拦截器同源、后端 msg 优先、映射码兜底，杜绝手写键漂移。
-      errorHub.report('warning', 'api', resolveApiErrorMessage(409, backendMsg), traceId)
-      return Promise.reject(attachTraceId(error, traceId))
+      const visible = resolveApiErrorMessage(409, backendMsg)
+      errorHub.report('warning', 'api', visible, traceId)
+      return Promise.reject(attachTraceId(withVisibleMessage(error, visible), traceId))
     }
     if (httpStatus === 422) {
       // b231：restful 档下 422（请求体不可处理：extractor 反序列化失败 / 参数校验不过）
       // 走真实 HTTP 状态，此前无专门分支 ⇒ 掉 statusText 兜底，后端 msg 被吞成
       // "系统接口422异常 + axios 原文"。在 success 分支里 resolveApiErrorMessage 已登记 422
       // （"请求数据格式错误，请检查输入"），错误分支必须同源，否则同一码随部署档位两种文案。
-      errorHub.report('warning', 'api', resolveApiErrorMessage(422, backendMsg), traceId)
-      return Promise.reject(attachTraceId(error, traceId))
+      const visible = resolveApiErrorMessage(422, backendMsg)
+      errorHub.report('warning', 'api', visible, traceId)
+      return Promise.reject(attachTraceId(withVisibleMessage(error, visible), traceId))
     }
     if (httpStatus === 500) {
       // b231：与 503 同构。HTTP 层 500（边界层 AppError / 网关错误）此前无专门分支，
       // 掉 statusText 兜底丢后端 msg；映射码 500 已登记，统一走单一解析出口。
-      errorHub.report('error', 'api', resolveApiErrorMessage(500, backendMsg), traceId)
-      return Promise.reject(attachTraceId(error, traceId))
+      const visible = resolveApiErrorMessage(500, backendMsg)
+      errorHub.report('error', 'api', visible, traceId)
+      return Promise.reject(attachTraceId(withVisibleMessage(error, visible), traceId))
     }
     if (httpStatus === 404) {
       // 端点不存在 / 能力位关闭（如 WebAuthn 关闭态端点表现"不存在"）：
       // 优先展示后端 msg（后端已做不泄漏存在性的统一文案），缺失时回落通用提示
-      errorHub.report('warning', 'api', backendMsg || t('common.requestError', { code: '404' }), traceId)
-      return Promise.reject(attachTraceId(error, traceId))
+      const visible = backendMsg || t('common.requestError', { code: '404' })
+      errorHub.report('warning', 'api', visible, traceId)
+      return Promise.reject(attachTraceId(withVisibleMessage(error, visible), traceId))
     }
     if (httpStatus === 429) {
       // 登录频率限制（IP/用户失败次数超限）/ TOTP 与密码锁定，显示具体提示。
@@ -697,11 +703,12 @@ service.interceptors.response.use(
           ? `${visibleMsg}（${t('common.retryAfterSeconds', { seconds: retryAfterSeconds })}）`
           : visibleMsg
       errorHub.report('warning', 'api', withSeconds, traceId)
-      return Promise.reject(attachTraceId(error, traceId))
+      return Promise.reject(attachTraceId(withVisibleMessage(error, withSeconds), traceId))
     }
     if (httpStatus === 503) {
-      errorHub.report('error', 'api', backendMsg || t('common.serviceUnavailable'), traceId)
-      return Promise.reject(attachTraceId(error, traceId))
+      const visible = backendMsg || t('common.serviceUnavailable')
+      errorHub.report('error', 'api', visible, traceId)
+      return Promise.reject(attachTraceId(withVisibleMessage(error, visible), traceId))
     }
     // b151 #22：分族读事实（见 `classifyTransportFailure` 的立案说明），文案匹配只作兜底。
     // `canRetry` 现在判的是"这一族失败能不能重来"，不再判"翻译出来的句子长得对不对"。
@@ -750,9 +757,26 @@ service.interceptors.response.use(
       // 统一走聚合弹窗，避免同页面并发失败时弹出"一大串"提示
       errorHub.report('error', 'api', message, traceId)
     }
-    return Promise.reject(attachTraceId(error, traceId))
+    // b475：兜底分支同样回写可见文案——此处 `message` 已被上面 transportKind 分支
+    // 翻译/替换成用户可读的句子（网络错误/超时/状态码兜底），不回写则组件层仍读 axios 原文
+    return Promise.reject(attachTraceId(withVisibleMessage(error, message), traceId))
   }
 )
+
+/**
+ * 把**用户可见文案**回写到 axios 错误的 `message` 上，再原样 reject。
+ *
+ * 立案（b475）：上面各 HTTP 状态分支 reject 的是**原始 `error`**（保留 `response` /
+ * `httpStatus` / `retryAfterSeconds` 等结构化字段给上层判定），但 `error.message` 仍是
+ * axios 的 `"Request failed with status code 400"`。而组件层（手写 `err.message` 展示、
+ * `useWidgetLoad` 的失败原因、各页 catch 里的提示）读的正是 `err.message`——于是界面上
+ * 出现"后端 msg 已在聚合弹窗里说清楚，行内提示却是英文 axios 原文"的两套口径。
+ * 回写只改 message 这一处文本，不让上层丢失任何结构化字段。
+ */
+function withVisibleMessage<T extends { message?: string }>(error: T, message: string): T {
+  error.message = message
+  return error
+}
 
 /**
  * 请求层拒绝的统一标记（批一百零三，判定谓词在 `utils/requestError.ts`）。

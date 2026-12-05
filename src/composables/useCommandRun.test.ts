@@ -174,7 +174,7 @@ describe('composables/useCommandRun', () => {
     expect(mockGetRun).toHaveBeenCalledTimes(3)
   })
 
-  it('invalidate 后迟到轮询不再落地（返回 error 且不再发起新轮询）', async () => {
+  it('invalidate 后迟到轮询不再落地（返回 started=true 且无 outcome，不误报失败）', async () => {
     mockExecute.mockResolvedValueOnce({ data: { runId: 5, taskId: 7, total: 3 } } as never)
     mockGetRun.mockResolvedValue({ data: { status: 'running', succeeded: 0, failed: 0 } } as never)
     const { runAndWatch, invalidate } = useCommandRun()
@@ -184,7 +184,9 @@ describe('composables/useCommandRun', () => {
     await vi.runAllTimersAsync()
     const result = await p
     expect(result.started).toBe(true)
-    expect(result.outcome).toBe('error')
+    // b475：作废 ≠ 失败。任务已在跑但本组件不再关心结局 ⇒ 不得产出 outcome
+    // （否则会弹一条"执行出错"通知，把"用户自己走了"报成"任务挂了"）
+    expect(result.outcome).toBeUndefined()
   })
 
   it('在途互斥：同一命令执行中再点返回 duplicate（跨实例共享），完成后解除', async () => {

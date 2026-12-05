@@ -62,8 +62,26 @@ describe('frontendError/index.vue 接线锁', () => {
     if (!text.includes('beginTime: window.beginTime') || !text.includes('endTime: window.endTime')) {
       out.push('取数没有把区间两端传给后端（统计仍会退化成"最近 N 天"）')
     }
-    if (!/watch\(\s*dateRange\s*,/.test(text)) {
-      out.push('日期筛选变化没有触发统计重取（watch(dateRange, ...) 缺失）')
+    // b475：日期筛选的唯一触发点是 el-date-picker 上的 `@update:model-value="handleQueryAll"`
+    // （Element Plus 的 date-picker **没有** `change` 事件——类型定义里只有 `update:modelValue`，
+    // 写成 @change 会 vue-tsc 报 TS2353；这正是原实现只能靠 watch 兜统计、列表却漏刷的成因）。
+    // 原实现只靠 `watch(dateRange, loadStats)`：改日期后列表不刷新（只有统计变了），
+    // 同屏上下两半各停在不同口径。判据因此落在"日期控件自己绑了全刷入口"，
+    // 并禁止再留 `watch(dateRange, ...)`（它会让一次改日期 loadStats 两次）。
+    const datePickerAt = text.indexOf('type="daterange"')
+    if (datePickerAt < 0) {
+      out.push('找不到日期范围控件（type="daterange"）')
+    } else {
+      // 控件标签区间：从该属性向前找 `<el-date-picker`、向后找 `/>` 或 `</el-date-picker>`
+      const tagStart = text.lastIndexOf('<el-date-picker', datePickerAt)
+      const tagEnd = text.indexOf('/>', datePickerAt)
+      const tag = tagStart >= 0 && tagEnd > tagStart ? text.slice(tagStart, tagEnd + 2) : ''
+      if (!tag.includes('@update:model-value="handleQueryAll"')) {
+        out.push('日期筛选变化没有触发全刷（date-picker 缺 @update:model-value="handleQueryAll"，列表会停在旧口径）')
+      }
+    }
+    if (/watch\(\s*dateRange\s*,/.test(text)) {
+      out.push('日期筛选仍挂 watch(dateRange)：会与 @change 重复取数（统计被请求两次）')
     }
     if (!text.includes("t('frontendError.stats.range'")) {
       out.push('区间窗口的文案没有展示（用户看不出统计的是哪一段）')
@@ -145,9 +163,18 @@ describe('frontendError/index.vue 接线锁', () => {
     expect(wiringViolations(src)).toEqual([])
   })
 
-  it('变异：删掉 watch(dateRange) 必须被抓（锁不是恒真）', () => {
-    const mutant = src.replace(/watch\(\s*dateRange\s*,[^)]*\)\s*/g, '')
-    expect(wiringViolations(mutant)).toContain('日期筛选变化没有触发统计重取（watch(dateRange, ...) 缺失）')
+  it('变异：删掉 date-picker 的 @update:model-value 必须被抓（锁不是恒真）', () => {
+    // 只删日期控件那一处：把 date-picker 标签内的更新事件去掉（其它筛选触发点保留）
+    const mutant = src.replace(/(<el-date-picker[\s\S]*?)\n\s*@update:model-value="handleQueryAll"/, '$1')
+    expect(wiringViolations(mutant).some((s) => s.includes('日期筛选变化没有触发全刷'))).toBe(true)
+  })
+
+  it('变异：日期筛选退回 watch(dateRange) 必须被抓（重复取数）', () => {
+    const mutant = src.replace(
+      'const dateRange = ref<string[]>([])',
+      'const dateRange = ref<string[]>([])\nwatch(dateRange, () => void loadStats())'
+    )
+    expect(wiringViolations(mutant).some((s) => s.includes('重复取数'))).toBe(true)
   })
 
   it('变异：把区间参数去掉必须被抓', () => {
