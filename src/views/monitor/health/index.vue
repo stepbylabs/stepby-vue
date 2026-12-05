@@ -608,7 +608,15 @@ async function loadHealth(): Promise<void> {
     ])) as unknown as [AjaxResult<HealthStatus>, AjaxResult<ServerRawData>]
     // 陈旧轮询响应不得覆盖新的手动刷新（第一个 await 之后的同步落地段之前判一次）
     if (!healthGuard.isCurrent(ticket)) return
-    healthData.value = (healthRes.data ?? (healthRes as unknown as HealthStatus)) as HealthStatus
+    // b476：载荷缺失（后端契约漂移 / 网关吞包）不得把**整个响应体**当成 HealthStatus——
+    // 原 `healthRes.data ?? (healthRes as unknown as HealthStatus)` 会让 status/db/redis
+    // 全为 undefined 却**不置 loadError**，页面呈现"服务状态全空但不报错"，运维读成未知/正常。
+    // 缺失按失败处理（置 loadError 并保留上一次的成功快照，不覆盖）。
+    if (!healthRes.data) {
+      loadError.value = true
+      throw new Error('health payload missing')
+    }
+    healthData.value = healthRes.data as HealthStatus
     if (serverRes.data) {
       const cpu = serverRes.data.cpu || {}
       const mem = serverRes.data.mem || {}

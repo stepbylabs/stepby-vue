@@ -22,7 +22,9 @@ const hoisted = vi.hoisted(() => ({
   listChannel: vi.fn(),
   listTemplate: vi.fn(),
   listAlert: vi.fn(),
-  msgError: vi.fn()
+  msgError: vi.fn(),
+  // b476：列表行需要可注入（展示用渠道名映射只在有行且缺映射时才加载）
+  dataList: null as unknown as import('vue').Ref<{ id: number; notifyChannelId: number | null }[]>
 }))
 
 vi.mock('@/api/system/msg', () => ({
@@ -53,33 +55,37 @@ vi.mock('@/composables/useMobileFilter', () => ({
 }))
 
 // 页面只把组合子接在列表 CRUD 上；本用例只判下拉行为，故以最小契约替身挂载（不是替身产品逻辑）
-vi.mock('@/composables/useCrudTable', () => ({
-  useCrudTable: () => ({
-    dataList: ref([]),
-    open: ref(true),
-    loading: ref(false),
-    submitLoading: ref(false),
-    showSearch: ref(true),
-    single: ref(true),
-    multiple: ref(true),
-    total: ref(0),
-    title: ref('alert.title'),
-    getList: vi.fn(),
-    loadError: ref(false),
-    retryLoad: vi.fn(),
-    beforeDialogClose: vi.fn(),
-    cancel: vi.fn(),
-    handleQuery: vi.fn(),
-    resetQuery: vi.fn(),
-    handleSelectionChange: vi.fn(),
-    handleAdd: vi.fn(),
-    handleUpdate: vi.fn(),
-    submitForm: vi.fn(),
-    handleDelete: vi.fn(),
-    handleExport: vi.fn(),
-    handleSortChange: vi.fn()
-  })
-}))
+vi.mock('@/composables/useCrudTable', () => {
+  const dataList = ref<{ id: number; notifyChannelId: number | null }[]>([])
+  hoisted.dataList = dataList
+  return {
+    useCrudTable: () => ({
+      dataList,
+      open: ref(true),
+      loading: ref(false),
+      submitLoading: ref(false),
+      showSearch: ref(true),
+      single: ref(true),
+      multiple: ref(true),
+      total: ref(0),
+      title: ref('alert.title'),
+      getList: vi.fn(),
+      loadError: ref(false),
+      retryLoad: vi.fn(),
+      beforeDialogClose: vi.fn(),
+      cancel: vi.fn(),
+      handleQuery: vi.fn(),
+      resetQuery: vi.fn(),
+      handleSelectionChange: vi.fn(),
+      handleAdd: vi.fn(),
+      handleUpdate: vi.fn(),
+      submitForm: vi.fn(),
+      handleDelete: vi.fn(),
+      handleExport: vi.fn(),
+      handleSortChange: vi.fn()
+    })
+  }
+})
 
 vi.mock('vue-i18n', async (orig) => {
   const actual = await orig<typeof import('vue-i18n')>()
@@ -161,6 +167,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   hoisted.listChannel.mockResolvedValue({ rows: [{ channelId: 1, channelName: '邮件渠道' }] })
   hoisted.listTemplate.mockResolvedValue({ rows: [{ templateId: 2, templateName: '告警模板' }] })
+  hoisted.dataList.value = []
 })
 
 describe('告警表单参考数据下拉（b133-D）', () => {
@@ -259,5 +266,23 @@ describe('告警表单参考数据下拉（b133-D）', () => {
     expect(hoisted.listChannel).toHaveBeenCalledTimes(2)
     expect(hoisted.listTemplate).toHaveBeenCalledTimes(1)
     expect(w.find('.alert-stub').exists()).toBe(false)
+  })
+
+  it('展示用渠道名映射读失败必须可见并可重试（b476）', async () => {
+    // 有行且带 notifyChannelId ⇒ 触发展示用渠道全集加载；首调失败（列表显示 #id 的来源）
+    hoisted.dataList.value = [{ id: 1, notifyChannelId: 5 }]
+    hoisted.listChannel.mockRejectedValueOnce(new Error('boom'))
+    const w = mountPage()
+    await flushPromises()
+
+    const banner = w.find('[data-test="display-channels-failed"]')
+    expect(banner.exists()).toBe(true)
+    expect(banner.find('.alert-title').text()).toBe('alert.channelNameLoadFailed')
+
+    // 重试成功 ⇒ 提示消失（映射恢复，列不再退化为裸编号）
+    hoisted.listChannel.mockResolvedValue({ rows: [{ channelId: 5, channelName: '钉钉群' }] })
+    await banner.find('.btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="display-channels-failed"]').exists()).toBe(false)
   })
 })

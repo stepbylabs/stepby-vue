@@ -900,6 +900,7 @@ export default {
       minutes: '分钟'
     },
     notifyNone: '仅记录',
+    channelNameLoadFailed: '通知渠道名称加载失败，列表中的渠道可能显示为编号',
     form: {
       name: '规则名称',
       phName: '请输入规则名称',

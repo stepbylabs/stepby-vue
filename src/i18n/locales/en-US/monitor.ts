@@ -905,6 +905,7 @@ export default {
       minutes: 'min'
     },
     notifyNone: 'Record only',
+    channelNameLoadFailed: 'Failed to load notify channel names; channels may show as IDs in the list',
     form: {
       name: 'Rule Name',
       phName: 'Enter rule name',

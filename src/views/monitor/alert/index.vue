@@ -81,6 +81,21 @@
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
+    <!-- b476：渠道名映射读失败时，通知渠道列会显示 `#id` 回退，必须给出可见提示与重试 -->
+    <el-alert
+      v-if="displayChannelsFailed"
+      type="warning"
+      :closable="false"
+      show-icon
+      class="mb-2"
+      data-test="display-channels-failed"
+      :title="t('alert.channelNameLoadFailed')"
+    >
+      <el-button link type="primary" size="small" @click="loadDisplayChannels">
+        {{ t('common.retry') }}
+      </el-button>
+    </el-alert>
+
     <el-table
       v-loading="loading"
       :data="dataList"
@@ -579,12 +594,17 @@ function loadTemplates(): void {
  * （keyword='' 一页；超出服务端单页上限的渠道由 `#id` 回退兜底，不再静默吞名）。
  */
 const displayChannels = ref<SysMsgChannel[]>([])
+// b476：渠道名映射读失败必须可见且可重试——原 catch 只在 DEV 留痕，生产环境里
+// 有 notifyChannelId 的行会静默退化成裸 `#id`，用户无法区分"渠道已删除"与"查询故障"。
+const displayChannelsFailed = ref(false)
 async function loadDisplayChannels(): Promise<void> {
+  displayChannelsFailed.value = false
   try {
     const res = await listChannel({ pageNum: 1, pageSize: 100, status: '0' })
     displayChannels.value = res.rows ?? []
   } catch (e) {
     // request 层失败已统一 toast；此处只保底不重复弹错（DEV 留痕）
+    displayChannelsFailed.value = true
     if (import.meta.env.DEV) console.error('加载展示用渠道列表失败:', e)
   }
 }
