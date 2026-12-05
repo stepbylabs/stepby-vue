@@ -18,7 +18,7 @@
             filterable
             :placeholder="t('tenantNav.targetTenantPlaceholder')"
             class="w-[280px]"
-            @change="loadAll"
+            @change="onTenantSwitch"
           >
             <el-option
               v-for="tnt in tenantOptions"
@@ -289,10 +289,31 @@ const rules = {
   refMenuId: [{ required: true, message: () => t('common.inputText'), trigger: 'change' }]
 }
 
-/** 可选父级：排除自身（编辑时不允许把自己挂到自己之下） */
-const parentCandidates = computed(() =>
-  rows.value.filter((r: SysTenantMenuVo) => !isEdit.value || r.l3Id !== form.l3Id)
-)
+/** 可选父级：编辑时必须排除**自身及其整棵子树**（否则可以把节点挂到自己的子孙下成环）。
+ *
+ * b474：原实现只排除 `r.l3Id !== form.l3Id`——自身被排除了，但**后代没有**。
+ * 编辑时把某节点挂到它自己的子孙下会形成父子环；树的 `parentLabel` 递归或后端层级
+ * 校验任一缺失就会产生不可见的悬挂节点或 500。
+ * 后代判定：从每行向上走 `parentId` 链，若能走到当前编辑节点即为其子孙。
+ */
+const parentCandidates = computed(() => {
+  if (!isEdit.value) return rows.value
+  const byId = new Map<number, SysTenantMenuVo>()
+  for (const r of rows.value) byId.set(r.l3Id, r)
+  // 自当前节点出发收集整棵子树（含自身），一次遍历即可
+  const blocked = new Set<number>([form.l3Id])
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const r of rows.value) {
+      if (!blocked.has(r.l3Id) && r.parentId && blocked.has(r.parentId)) {
+        blocked.add(r.l3Id)
+        changed = true
+      }
+    }
+  }
+  return rows.value.filter((r: SysTenantMenuVo) => !blocked.has(r.l3Id))
+})
 
 /** 父级展示：0 = 顶层；其余显示父行的引用菜单名（缺失时回退为 #id） */
 function parentLabel(parentId: number): string {
@@ -306,6 +327,22 @@ function parentLabel(parentId: number): string {
  *  会覆盖表格，而下拉已是 B，用户点 A 行编辑却以 B 身份提交 A 的主键 ⇒ 跨租户写错对象。
  *  begin() 放在最前（含早退之前）：清空选择(canLoad=false)时也要作废在飞请求。 */
 const loadGuard = createLatestGuard()
+
+/**
+ * 切换目标租户（平台侧下拉 @change，b474）。
+ *
+ * 此前直接 `loadAll()`：新请求在途的整段窗口里表格仍渲染**旧租户的行**，行内
+ * 「编辑/删除」照常可点——提交会以新租户身份写旧租户的主键（loadGuard 只能挡
+ * "旧响应覆盖新数据"，挡不住"新身份提交旧数据"）。切租户是身份切换事件：
+ * 先清空旧租户的行与错误态（表格回到"加载中"的空表），再发新请求。
+ */
+async function onTenantSwitch(): Promise<void> {
+  rows.value = []
+  menuOptions.value = []
+  loadFailed.value = false
+  blocked.value = false
+  await loadAll()
+}
 
 async function loadAll() {
   const ticket = loadGuard.begin()
