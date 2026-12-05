@@ -199,7 +199,7 @@
 
       <!-- 节点表单列表 -->
       <h4 class="mb-2 font-medium">{{ t('flowDef.nodes') }}</h4>
-      <el-card v-for="(n, i) in formNodes" :key="n.id" shadow="never" class="mb-2">
+      <el-card v-for="(n, i) in formNodes" :key="n.uiKey" shadow="never" class="mb-2">
         <div class="flex flex-wrap items-center gap-2">
           <el-tag :type="n.type === 'start' ? 'info' : n.type === 'end' ? 'warning' : 'primary'">
             {{ n.type }}
@@ -447,7 +447,21 @@ const listGuard = createLatestGuard()
 const detailGuard = createLatestGuard()
 
 const form = ref<FlowDefUpsertFormLike>({ flowCode: '', flowName: '', graphJson: '' })
-const formNodes = ref<FlowGraphNode[]>([])
+
+/**
+ * 节点编辑行（b477）：节点 id 是**可就地编辑的业务字段**，不能同时充当 v-for 的 key。
+ *
+ * 原实现 `:key="n.id"` 与 `@update:model-value="onNodeIdChange"` 同源：用户改 id 时每敲一个
+ * 字符就写回 `node.id`，key 随之变化 ⇒ Vue 销毁并重建整张 el-card，输入框 DOM 被替换，
+ * **焦点丢失**（每敲一个字都要重新点一次输入框）；把两个节点的 id 改成相同值（或都清空）
+ * 时出现重复 key，两卡按 key 复用补丁，审批人/多签模式/阈值显示到错误行上。
+ * 这与 b273 给边做的修复同族（那里用 `uiKey`），此处此前漏改。`uiKey` 仅用于前端 UI，
+ * `buildGraphJson` 显式挑业务字段，不会外泄。
+ */
+interface NodeFormRow extends FlowGraphNode {
+  uiKey: number
+}
+const formNodes = ref<NodeFormRow[]>([])
 const formEdges = ref<EdgeFormRow[]>([])
 
 /** b348：节点 id 改名联动边端点。v-model 直写时既有边仍持有旧 id——select 无匹配
@@ -569,17 +583,24 @@ interface EdgeFormRow {
   /**
    * b273：v-for 的**稳定 key**（仅前端 UI 用，`buildGraphJson` 落库面显式挑字段，不会外泄）。
    * 此前用列表 index 作 key 且支持中间删除（splice）——删中间一条边后，后续卡片按 index
-   * 原位复用补丁，条件分支输入框的 DOM 态（焦点/校验闪动）与数据错配；同页 formNodes
-   * 早已用 `:key="n.id"`，这里对齐同一口径。
+   * 原位复用补丁，条件分支输入框的 DOM 态（焦点/校验闪动）与数据错配。b477 起节点行
+   * 也改用同族的 `uiKey`（节点 id 可就地编辑，不能当 key，见 `NodeFormRow`）。
    */
   uiKey: number
 }
 
-/** uiKey 发号器：组件生命周期内单调递增，重建画布（换详情）时旧值不复用 */
-let edgeUiKeySeq = 0
-function nextEdgeUiKey(): number {
-  return ++edgeUiKeySeq
+/** uiKey 发号器：节点与边**共用**一个单调序列。
+ *
+ * b477：原先是边专用（`edgeUiKeySeq`/`nextEdgeUiKey`），节点行用业务 id 当 key（缺陷）。
+ * 两族共用同一序列不会互相冲突（key 只在各自 v-for 内比较），但省掉第二个计数器——
+ * 每多一个计数器就多一处"新加的类型忘了发号"的入口。
+ */
+let uiKeySeq = 0
+function nextUiKey(): number {
+  return ++uiKeySeq
 }
+/** b273 的历史命名保留（边骨架/详情装载等多处引用），语义 = `nextUiKey` */
+const nextEdgeUiKey = nextUiKey
 
 const diffEmpty = computed(() => {
   if (!diff.value) return true
@@ -673,7 +694,7 @@ async function openEdit(row?: FlowDefinition): Promise<void> {
         formNodes.value = []
         formEdges.value = []
       } else {
-        formNodes.value = facts.graph.nodes.map((n: FlowGraphNode) => ({ ...n }))
+        formNodes.value = facts.graph.nodes.map((n: FlowGraphNode) => ({ ...n, uiKey: nextUiKey() }))
         formEdges.value = facts.graph.edges.map((e: FlowGraphEdge) => ({
           from: e.from,
           to: e.to,
@@ -719,6 +740,11 @@ async function handleBack(): Promise<void> {
   }
 }
 
+/** 节点骨架行（含 UI 稳定 key；`buildGraphJson` 只挑业务字段） */
+function nodeRow(node: FlowGraphNode): NodeFormRow {
+  return { ...node, uiKey: nextUiKey() }
+}
+
 function nodeSkeleton(id: string): FlowGraphNode {
   return { id, type: 'approve', name: id, assignees: ['dept_leader'], multi: 'single' }
 }
@@ -740,9 +766,9 @@ function edgeSkeletonRow(from: string, to: string): EdgeFormRow {
  * 标准骨架：新建与「原图读不出来 + 用户确认重建」共用这一份实现。
  * 写两遍必然漂（㉘），而这里漂的后果是"重建出来的流程"与"新建的流程"校验行为不一致。
  */
-function defaultSkeleton(): { nodes: FlowGraphNode[]; edges: EdgeFormRow[] } {
+function defaultSkeleton(): { nodes: NodeFormRow[]; edges: EdgeFormRow[] } {
   return {
-    nodes: [{ id: 'start', type: 'start' }, nodeSkeleton('a1'), { id: 'end', type: 'end' }],
+    nodes: [nodeRow({ id: 'start', type: 'start' }), nodeRow(nodeSkeleton('a1')), nodeRow({ id: 'end', type: 'end' })],
     edges: [edgeSkeletonRow('start', 'a1'), edgeSkeletonRow('a1', 'end')]
   }
 }
@@ -766,7 +792,7 @@ function addNode(type: FlowNodeType): void {
   let i = formNodes.value.length + 1
   while (used.has(type === 'end' ? `end${i > 1 ? i : ''}` : `${type}_${i}`)) i++
   const id = type === 'end' ? `end${i > 1 ? i : ''}` : `${type}_${i}`
-  formNodes.value.push(type === 'end' ? { id, type: 'end' } : nodeSkeleton(id))
+  formNodes.value.push(nodeRow(type === 'end' ? { id, type: 'end' } : nodeSkeleton(id)))
 }
 
 async function confirmAddEdge(): Promise<void> {
@@ -837,9 +863,22 @@ async function handleSave(): Promise<void> {
     return
   }
   const graph: { nodes: FlowGraphNode[]; edges: FlowGraphEdge[] } = JSON.parse(buildGraphJson())
+  // b477：表单态校验——勾了"有边条件"但字段名留空时，`buildGraphJson` 只挑
+  // `hasCondition && condField` 的边，于是这条边**静默落库为无条件边**：界面显示带条件、
+  // 引擎却无条件走该分支，且 `validateGraph` 看不到（它只校验已存在的 condition）。
+  // 必须在 build 之后、保存之前把"想设条件却没设成"作为可见错误拦下。
+  const missingCondField = formEdges.value
+    .filter((e) => e.hasCondition && !e.condField.trim())
+    .map((e) => ({
+      // 键放在 `flowDef.*` 顶层而非 `flowDef.validate.*`：后者是**纯函数** `validateGraph`
+      // 的产出域，`flowGraph.test.ts` 有一条"语言包里不得有纯函数从未产出的死消息"的守卫；
+      // 本判据读的是编辑器表单态（hasCondition/condField），产地在页面，不在纯函数里。
+      key: 'flowDef.edgeConditionFieldRequired',
+      params: { from: e.from, to: e.to }
+    }))
   const result = validateGraph(graph)
-  validationErrors.value = result.errors
-  if (!result.ok) {
+  validationErrors.value = [...missingCondField, ...result.errors]
+  if (!result.ok || missingCondField.length > 0) {
     ElMessage.error(t('flowDef.graphInvalid'))
     return
   }
