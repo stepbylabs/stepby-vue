@@ -219,15 +219,27 @@ import type { BuildFormConf, BuildFormData, BuildNodeData, GenerateConf } from '
 /** 代码生成配置（CodeTypeDialog confirm 载荷） */
 initDrawingDefaultValue()
 
-const drawingList = ref<BuildNodeData[]>(drawingDefaultValue)
+/**
+ * 画布初始值必须是**深拷贝**（b477）。
+ *
+ * 原实现 `ref(drawingDefaultValue)` 直接包住模块级数组：本页无 keep-alive，每次进入都是真
+ * 重挂载，但用户加的节点仍留在那个模块数组里。于是"编辑后离开 → 确认放弃修改"之后再次进入，
+ * `initDrawingDefaultValue` 因数组非空不再重置，`drawingList` 直接绑到这堆旧对象上——
+ * 刚被"放弃"的字段原样回到画布，`dirtySnapshot` 也以它为新基准（再次离开不再提示），
+ * 用户可以直接导出含"已放弃"字段的表单。模块数组从此只作为模板。
+ */
+const drawingList = ref<BuildNodeData[]>(JSON.parse(JSON.stringify(drawingDefaultValue)) as BuildNodeData[])
 const dialogVisible = ref<boolean>(false)
 const showFileName = ref<boolean>(false)
 const operationType = ref<string>('')
 const idGlobal = ref<number>(100)
-const activeData = ref<BuildNodeData>(drawingDefaultValue[0])
+// b477：选中对象必须取自**画布自己的**那份深拷贝（上面的 `drawingList`）——拿模块模板里的
+// 对象会让"初始选中项"不在画布中，`findIndex(formId === activeId)` 定位到的是模板对象，
+// 属性面板的改动不落到画布。
+const activeData = ref<BuildNodeData>(drawingList.value[0] ?? drawingDefaultValue[0])
 // 默认图里那枚节点的 formId 由 drawingDefault.js 写死（见那里的 `formId: number` 声明），
 // 所以这一行取到的是确定的数，不需要断言。
-const activeId = ref<number>(drawingDefaultValue[0].formId)
+const activeId = ref<number>(activeData.value.formId as number)
 const generateConf = ref<GenerateConf | null>(null)
 // `formData` 是三个代码生成器（makeUpJs / makeUpHtml / makeUpCss）共同的载荷：表单配置 + 画布字段清单。
 // 原先写成 `ref<FormData>`——那是 **DOM 的 FormData**（浏览器表单对象），与这里的对象字面量毫无关系，
@@ -343,7 +355,9 @@ function cloneComponent(origin: BuildNodeData): BuildNodeData | undefined {
   const clone = JSON.parse(JSON.stringify(origin)) as BuildNodeData
   clone.formId = ++idGlobal.value
   clone.span = asNumber(formConf.value.span)
-  clone.renderKey = +new Date() // 改变renderKey后可以实现强制更新组件
+  // b477：renderKey 与 formId 同源发号（原 `+new Date()` 在同一 tick 内可能重复，
+  // 连续两次添加/复制会撞 key）。发号器严格单调，天然唯一。
+  clone.renderKey = clone.formId
   if (!clone.layout) clone.layout = 'colFormItem'
   if (clone.layout === 'colFormItem') {
     clone.vModel = `field${idGlobal.value}`
@@ -367,13 +381,23 @@ function drawingItemCopy(item: BuildNodeData, parent: BuildNodeData[]): void {
   activeFormItem(clone)
 }
 
+/**
+ * 给节点（含子孙）重新分配 formId 与 renderKey（b477）。
+ *
+ * `renderKey` 是模板 v-for 的 key（`DraggableItem.vue`）。原实现用 `+new Date()`：
+ * 复制一个含 ≥2 字段的行容器时，`children.map(createIdAndKey)` 在**同一个同步循环**里跑完，
+ * 所有子项取到同一个毫秒值 ⇒ 兄弟节点出现重复 key ⇒ 删除其中一个子字段可能删掉另一个、
+ * 输入内容串到相邻行。时间戳在同一 tick 内不可能单调，这不是"偶发"而是必然。
+ * 改为走 `idGlobal` 发号器（与 `formId`/`vModel` 同一序列），保证严格单调唯一。
+ */
 function createIdAndKey(item: BuildNodeData): BuildNodeData {
-  item.formId = ++idGlobal.value
-  item.renderKey = +new Date()
+  const id = ++idGlobal.value
+  item.formId = id
+  item.renderKey = id
   if (item.layout === 'colFormItem') {
-    item.vModel = `field${idGlobal.value}`
+    item.vModel = `field${id}`
   } else if (item.layout === 'rowFormItem') {
-    item.componentName = `row${idGlobal.value}`
+    item.componentName = `row${id}`
   }
   if (Array.isArray(item.children)) {
     item.children = item.children.map((childItem: BuildNodeData) => createIdAndKey(childItem))
@@ -381,14 +405,27 @@ function createIdAndKey(item: BuildNodeData): BuildNodeData {
   return item
 }
 
+/**
+ * 删除画布节点（b477 修两处）：
+ * ① 子节点被删时，原实现用**子项下标**去索顶层 `drawingList`，属性面板会切到另一个
+ *    顶层组件——用户以为在改刚删位置附近的字段，实际在改别处的 label/placeholder。
+ *    改为：删除后优先选同容器内相邻项，容器空了则选其父行容器。
+ * ② 容器删空后不得让 `activeData` 指向已脱离画布的对象。
+ */
 function drawingItemDelete(index: number, parent: BuildNodeData[]): void {
   parent.splice(index, 1)
   nextTick(() => {
-    const len = drawingList.value.length
-    if (len) {
-      // 删除中间项时选中前一项；删除首项时选中新的首项；删除末项时选中新的末项
-      const newIdx = Math.max(0, Math.min(index - 1, len - 1))
-      activeFormItem(drawingList.value[newIdx])
+    const isTopLevel = parent === drawingList.value
+    // 删除中间项时选中前一项；删除首项时选中新的首项
+    const newIdx = Math.max(0, Math.min(index - 1, parent.length - 1))
+    const next = parent.length > 0 ? parent[newIdx] : undefined
+    if (next) {
+      activeFormItem(next)
+      return
+    }
+    // 容器已空：回落到顶层画布（若有）；仍为空时保持当前选中不动（与改造前"末项删光"同形）
+    if (!isTopLevel && drawingList.value.length > 0) {
+      activeFormItem(drawingList.value[Math.min(newIdx, drawingList.value.length - 1)])
     }
   })
 }
