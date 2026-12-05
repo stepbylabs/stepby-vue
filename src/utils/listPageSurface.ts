@@ -337,15 +337,43 @@ export function functionBody(scriptMasked: string, name: string): string | null 
   for (const re of patterns) {
     const m = re.exec(scriptMasked)
     if (!m) continue
-    const open = scriptMasked.indexOf('{', m.index + m[0].length)
-    if (open === -1) return null
+    // b475：先**配平形参区的圆括号**，再找函数体 `{`。
+    //
+    // 旧实现取"声明后第一个 `{`"，而 TS 形参可以带内联对象类型注解：
+    // `function getList(options?: { silent?: boolean }): void {`——注解的 `{` 被当成
+    // 体起点，取出的"体"就是 `{ silent?: boolean }` 这 20 个字符，`.begin()` /
+    // `.isCurrent()` / `pageAfterEmptyResult` 全部"消失"⇒ 竞态守卫对这样的页面
+    // **假红**（实测 pat 页 b474 加 `silent` 参数后 vitest 全量红 2 条）。
+    // 形参区里嵌套的圆括号（默认值表达式、函数类型注解 `((a) => b)`）一并配平。
     let depth = 0
+    let sawParams = false
+    let open = -1
+    for (let i = m.index + m[0].length - 1; i < scriptMasked.length; i += 1) {
+      const ch = scriptMasked[i]
+      if (ch === '(') {
+        depth += 1
+        sawParams = true
+      } else if (ch === ')') {
+        depth -= 1
+        if (depth === 0 && sawParams) {
+          // 形参区闭合：从这里向后找的第一个 `{` 才是函数体
+          open = scriptMasked.indexOf('{', i + 1)
+          break
+        }
+      }
+    }
+    if (open === -1) {
+      // 无形参（箭头 `const f = () =>` 圆括号已由上面的循环覆盖；纯体形态兜底走旧路径）
+      open = scriptMasked.indexOf('{', m.index + m[0].length)
+    }
+    if (open === -1) return null
+    let bodyDepth = 0
     for (let i = open; i < scriptMasked.length; i += 1) {
       const ch = scriptMasked[i]
-      if (ch === '{') depth += 1
+      if (ch === '{') bodyDepth += 1
       else if (ch === '}') {
-        depth -= 1
-        if (depth === 0) return scriptMasked.slice(open, i + 1)
+        bodyDepth -= 1
+        if (bodyDepth === 0) return scriptMasked.slice(open, i + 1)
       }
     }
     return null

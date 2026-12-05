@@ -397,6 +397,24 @@ const { dataList, listRequestId } = useCrudTable<Row>({ listApi })
       '<pagination :total="total" v-model:page="pageNum" />'
     )
     expect(auditListPage('bad4.vue', noRollback).join()).toContain('未做删空回退')
+
+    // b475 合规 ⑤：形参带**内联对象类型注解**的 getList 必须取到完整函数体
+    //（`functionBody` 旧实现取"声明后第一个 `{`"，注解 `{ silent?: boolean }` 被当成体起点，
+    // 取出的"体"里没有 begin/isCurrent ⇒ 好页面假红。实测 pat 页 b474 加 silent 参数触发）
+    const annotated =
+      '<template><el-table :data="rows"><template #empty><list-empty :load-error="loadError" /></template></el-table></template>\n' +
+      `<script setup lang="ts">
+import { createLatestGuard } from '@/composables/latestRequest'
+import { pageAfterEmptyResult } from '@/composables/useCrudTable'
+const rows = ref([])
+const guard = createLatestGuard()
+function getList(options?: { silent?: boolean }): void {
+  const t = guard.begin()
+  if (!guard.isCurrent(t)) return
+  pageAfterEmptyResult(1, 0, 0)
+}
+</script>`
+    expect(auditListPage('good-annotated.vue', annotated)).toEqual([])
   })
 
   it('⑥ 差异法活性：逐页把接线改坏必须被抓（判据不得恒绿）', () => {
