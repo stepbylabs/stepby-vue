@@ -89,6 +89,9 @@
       :default-sort="sortArrow"
       @sort-change="handleSortChange"
     >
+      <!-- b474：el-table-column 作用域插槽的 row 是 EP 的 DefaultRow（库泛型 T 只能从 props
+           推断，插槽形参位置推不出），模板内单跳窄化是该局限下的唯一形态；真正的双跳
+           （SaveDto/VO 形状互斥）已由 useCrudTable 的 F 泛型 + toForm 收口。 -->
       <el-table-column type="selection" width="55" align="center" />
       <el-table-column :label="t('alert.column.id')" align="center" prop="id" width="80" />
       <el-table-column
@@ -483,7 +486,10 @@ const defaultForm = (): AlertRuleSaveDto => ({
   enabled: '1'
 })
 
-const form = ref<SysAlertRule>(defaultForm() as unknown as SysAlertRule)
+// b474：表单用 SaveDto（id 可选 + enabled 必填非空），行类型是生成 VO（id 必填 +
+// enabled: string|null + lastFiredAt 等展示列）——形状互斥，组合子以 F=AlertRuleSaveDto
+// + toForm 逐字段转换收口，不再双向 `as unknown as`。
+const form = ref<AlertRuleSaveDto>(defaultForm())
 // EP switch 写回是宽联合（string|number|boolean），本字段是 '1'/'0'：越界值丢弃
 const setEnabled = writeRefWithin(form, 'enabled', ['1', '0'] as const)
 
@@ -518,15 +524,28 @@ const {
   handleDelete,
   handleExport,
   handleSortChange
-} = useCrudTable<SysAlertRule, AlertRuleQueryParams>({
+} = useCrudTable<SysAlertRule, AlertRuleQueryParams, AlertRuleSaveDto>({
   listApi: listAlert,
   getApi: getAlert,
-  addApi: (data) => addAlert(data as unknown as AlertRuleSaveDto),
-  updateApi: (data) => updateAlert(data as unknown as AlertRuleSaveDto),
+  addApi: addAlert,
+  updateApi: updateAlert,
   deleteApi: delAlert,
   idField: 'id',
   exportUrl: '/monitor/alert/export',
-  defaultForm: defaultForm as unknown as () => SysAlertRule,
+  defaultForm,
+  toForm: (row) => ({
+    // 编辑载荷只含保存通道字段；VO 独有的 lastFiredAt/createdAt/updatedAt 是展示列，不入表单
+    id: row.id,
+    name: row.name,
+    metric: row.metric,
+    comparator: row.comparator,
+    threshold: row.threshold,
+    silentMinutes: row.silentMinutes,
+    notifyChannelId: row.notifyChannelId,
+    notifyTemplateId: row.notifyTemplateId,
+    // VO 允许 null（库列可空），保存契约要求 '1'/'0'——空值落停用侧
+    enabled: row.enabled ?? '0'
+  }),
   titleKey: 'alert.title',
   deleteTipKey: 'alert.tip.confirmDelete',
   queryParams,

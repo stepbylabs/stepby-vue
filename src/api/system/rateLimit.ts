@@ -22,8 +22,10 @@ export function getRateLimit(id: number): Promise<AjaxResult<SysRateLimit>> {
   })
 }
 
-// 新增限流配置
-export function addRateLimit(data: SysRateLimit): Promise<AjaxResult> {
+// 新增限流配置（b474：载荷是保存 DTO——id/description 可空可缺省，与后端 RateLimitAddDto 对齐）
+export function addRateLimit(
+  data: Omit<SysRateLimit, 'id' | 'description'> & { id?: number; description?: string | null }
+): Promise<AjaxResult> {
   return request({
     url: '/system/rateLimit',
     method: 'post',
@@ -31,8 +33,10 @@ export function addRateLimit(data: SysRateLimit): Promise<AjaxResult> {
   })
 }
 
-// 修改限流配置
-export function updateRateLimit(data: SysRateLimit): Promise<AjaxResult> {
+// 修改限流配置（b474：载荷同保存 DTO；id 必填——编辑态由表单 id 判定）
+export function updateRateLimit(
+  data: Omit<SysRateLimit, 'id' | 'description'> & { id?: number; description?: string | null }
+): Promise<AjaxResult> {
   return request({
     url: '/system/rateLimit',
     method: 'put',

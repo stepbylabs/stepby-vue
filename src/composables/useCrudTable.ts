@@ -61,19 +61,34 @@ export function clampPageToRowCount(pageNum: number, rowCount: number, pageSize:
  * beforeDialogClose（页面 el-dialog 绑定 :before-close）在脏表单关闭前确认；
  * submitForm 成功后自动刷新基准。
  */
-export interface UseCrudTableOptions<T extends object, Q extends CrudPageQuery> {
+/**
+ * b474：表单形状守卫（编译期契约）。
+ *
+ * 行类型 T（列表/详情 VO）与表单类型 F 形状互斥时（典型：SaveDto 的 `id?`/`enabled: string`
+ * 与生成 VO 的 `id: number`/`enabled: string | null`/`lastFiredAt` 等互不赋值），详情回填
+ * **必须**经过 `toForm` 转换，否则就是把 VO 冒充表单——页面侧此前只能写
+ * `form.value = data as unknown as F` 双跳断言让编译器闭嘴。
+ * TS 无法在单个接口内部表达「F ≠ T 时必填」，故以交叉守卫表达：T 不能整体充当 F 时
+ * `toForm` 升级为必填（缺即编译错）；F 与 T 同形（绝大多数页面）时零约束。
+ */
+export type FormShapeGuard<T extends object, F extends object> = [T] extends [F] ? object : { toForm: (row: T) => F }
+
+export interface UseCrudTableOptions<T extends object, Q extends CrudPageQuery, F extends object = T> {
   /** 列表查询 API */
   listApi: (params: Q) => Promise<unknown>
   /** 详情查询 API（可选：只读列表页不传 ⇒ 不暴露 handleUpdate，误调用时报错而非静默） */
   getApi?: (id: number | string) => Promise<unknown>
   /** 新增 API（可选：只读列表页不传 ⇒ 不暴露 handleAdd/handleUpdate/submitForm） */
-  addApi?: (data: T) => Promise<unknown>
+  addApi?: (data: F) => Promise<unknown>
   /** 修改 API（可选：只读列表页不传 ⇒ 不暴露 handleAdd/handleUpdate/submitForm） */
-  updateApi?: (data: T) => Promise<unknown>
+  updateApi?: (data: F) => Promise<unknown>
   /** 删除 API（可选：只读页无删除能力时不传 ⇒ handleDelete 报错而非静默无动作） */
   deleteApi?: (ids: number | string | Array<number | string>) => Promise<unknown>
-  /** 主键字段名（如 'postId'） */
-  idField: keyof T
+  /**
+   * 主键字段名（如 'postId'）。b474 起契约收窄为 `keyof T & keyof F`：
+   * 该键必须同时存在于行（删除取 id）与表单（submitForm 按 id 推断新增/修改的存量语义）。
+   */
+  idField: keyof T & keyof F
   /** 导出 URL（如 '/system/post/export'） */
   exportUrl?: string
   /**
@@ -86,7 +101,7 @@ export interface UseCrudTableOptions<T extends object, Q extends CrudPageQuery> 
    */
   exportParams?: () => Record<string, unknown>
   /** 表单默认值工厂函数 */
-  defaultForm: () => T
+  defaultForm: () => F
   /** 标题 i18n key（如 'post.title'） */
   titleKey: string
   /** 删除提示 i18n key（如 'post.tip.confirmDelete'；与 deleteApi 同时省略 = 该页无删除能力） */
@@ -100,7 +115,15 @@ export interface UseCrudTableOptions<T extends object, Q extends CrudPageQuery> 
   /** 查询参数 ref */
   queryParams: Ref<Q>
   /** 表单数据 ref */
-  form: Ref<T>
+  form: Ref<F>
+  /**
+   * 详情 VO → 表单形状转换器（b474）。
+   *
+   * F 与 T 同形时可省（VO 直接赋给表单 ref）；形状互斥时由 `FormShapeGuard`
+   * 编译期强制提供。转换必须**逐字段构造** F（丢弃 VO 独有的展示列），
+   * 并对可空列给出表单可用的落点（如 `enabled ?? '0'`）。
+   */
+  toForm?: (row: T) => F
   /** 表单组件 ref（用于 resetFields / validate） */
   formRef: Ref<FormInstance | null>
   /** 查询表单组件 ref（用于 resetFields） */
@@ -112,7 +135,7 @@ export interface UseCrudTableOptions<T extends object, Q extends CrudPageQuery> 
   onReset?: () => void
   /** 提交前的载荷改写（可选）：用于携带后端「显式清空」声明 `clearFields`
    * （见 `stepby-axum/src/common/clear_fields.rs`——缺省 = 保持现值，清空必须显式声明） */
-  beforeSubmit?: (payload: T) => T
+  beforeSubmit?: (payload: F) => F
   /** 提交成功后的回调（可选，如刷新缓存） */
   onAfterSubmit?: () => void
   /** 删除成功后的回调（可选） */
@@ -293,19 +316,20 @@ function makeIdPicker(idField: string | number | symbol): (value: unknown) => st
 }
 
 /** 完整表单模式：三个表单 API 齐备时暴露 handleAdd/handleUpdate/submitForm */
-export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPageQuery>(
-  options: UseCrudTableOptions<T, Q> & {
-    getApi: (id: number | string) => Promise<unknown>
-    addApi: (data: T) => Promise<unknown>
-    updateApi: (data: T) => Promise<unknown>
-  }
+export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPageQuery, F extends object = T>(
+  options: UseCrudTableOptions<T, Q, F> &
+    FormShapeGuard<T, F> & {
+      getApi: (id: number | string) => Promise<unknown>
+      addApi: (data: F) => Promise<unknown>
+      updateApi: (data: F) => Promise<unknown>
+    }
 ): UseCrudTableFormReturn<T>
 /** 只读模式：未注入 getApi/addApi/updateApi 时按原样运行时不暴露新增/修改/提交流程 */
-export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPageQuery>(
-  options: UseCrudTableOptions<T, Q>
+export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPageQuery, F extends object = T>(
+  options: UseCrudTableOptions<T, Q, F> & FormShapeGuard<T, F>
 ): UseCrudTableReturn<T>
-export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPageQuery>(
-  options: UseCrudTableOptions<T, Q>
+export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPageQuery, F extends object = T>(
+  options: UseCrudTableOptions<T, Q, F> & FormShapeGuard<T, F>
 ) {
   const { t } = useI18n()
   const {
@@ -329,6 +353,7 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     onAfterDelete,
     deleteTipParams,
     onReset,
+    toForm,
     syncQueryToUrl = true,
     supportsSort = false
   } = options
@@ -679,7 +704,10 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
           modal.msgError(t('common.loadDetailFailed'))
           return
         }
-        form.value = data
+        // b474：F ≠ T（SaveDto/VO 形状互斥）时经页面提供的 toForm 逐字段转换回填，
+        // 不再把 VO 冒充表单形状（页面侧 `as unknown as F` 双跳断言的根因收口点）。
+        // F 与 T 同形时 toForm 缺省 = 直接赋值，行为零变化。
+        form.value = toForm ? toForm(data) : (data as unknown as F)
         snapshotForm(form.value)
         // b239：详情落地即"修改"身份——不依赖详情里 id 的取值形态
         formIntent.value = 'edit'

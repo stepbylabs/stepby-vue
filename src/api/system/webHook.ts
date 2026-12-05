@@ -12,6 +12,13 @@ import type {
   WebhookEventQueryParams
 } from '@/types'
 
+/**
+ * 回调查配置保存载荷（b474）：SysWebHook（脱敏 VO）去掉 hasSecret 展示列后全列可选——
+ * 与后端 WebHookAddDto/WebHookEditDto 的 Option 字段族逐列对齐（hookName/targetUrl 由
+ * 后端 garde 非空校验兜底）。secret 仅写入用；subscribedEvents 三形态均可提交。
+ */
+export type WebHookSavePayload = Partial<Omit<SysWebHook, 'hasSecret'>>
+
 // 分页查询回调配置
 export function listWebHook(query: WebHookQueryParams): Promise<TableDataInfo<SysWebHook>> {
   return request({
@@ -29,8 +36,8 @@ export function getWebHook(id: number | string): Promise<AjaxResult<SysWebHook>>
   })
 }
 
-// 新增回调配置
-export function addWebHook(data: SysWebHook): Promise<AjaxResult> {
+// 新增回调配置（b474：载荷是保存 DTO——除 id 外全可选，与后端 WebHookAddDto 的 Option 字段族一致）
+export function addWebHook(data: WebHookSavePayload): Promise<AjaxResult> {
   return request({
     url: '/monitor/webHook',
     method: 'post',
@@ -38,8 +45,8 @@ export function addWebHook(data: SysWebHook): Promise<AjaxResult> {
   })
 }
 
-// 修改回调配置
-export function updateWebHook(data: SysWebHook): Promise<AjaxResult> {
+// 修改回调配置（b474：载荷同保存 DTO；id 由 submitForm 判定编辑态后必然带值）
+export function updateWebHook(data: WebHookSavePayload): Promise<AjaxResult> {
   return request({
     url: '/monitor/webHook',
     method: 'put',

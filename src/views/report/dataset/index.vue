@@ -217,7 +217,8 @@ const formRules: FormRules = {
   datasetName: [{ required: true, whitespace: true, message: () => t('rp.formRequired'), trigger: 'blur' }],
   sqlTemplate: [{ required: true, whitespace: true, message: () => t('rp.formRequired'), trigger: 'blur' }]
 }
-const queryRef = ref<unknown>(null)
+// b474：按组合子契约标型（此前 as never 掩盖了不匹配；本页查询表单只用于 resetFields）
+const queryRef = ref<FormInstance | null>(null)
 
 const {
   dataList,
@@ -229,20 +230,33 @@ const {
   getList,
   handleQuery,
   handleDelete: crudHandleDelete
-} = useCrudTable<ReportDataset, { pageNum: number; pageSize: number; datasetName?: string }>({
+} = useCrudTable<ReportDataset, { pageNum: number; pageSize: number; datasetName?: string }, DatasetUpsertForm>({
   listApi: listDataset,
   getApi: (id) => getDataset(id as number),
-  addApi: (data) => addDataset(data as DatasetUpsertForm),
-  updateApi: (data) => editDataset(data as DatasetUpsertForm),
+  addApi: addDataset,
+  updateApi: editDataset,
   deleteApi: (ids) => removeDataset(String(Array.isArray(ids) ? ids[0] : ids)),
   idField: 'datasetId',
-  defaultForm: () => ({ datasetCode: '', datasetName: '', sqlTemplate: '', status: '0' }) as unknown as ReportDataset,
+  // b474：表单类型就是取数表单（DatasetUpsertForm），与行类型 ReportDataset 本就同源，
+  // 不再双跳断言——生成 VO 的必填列（datasetId 等）不属于表单形状
+  defaultForm: () => ({ datasetCode: '', datasetName: '', sqlTemplate: '', status: '0' }),
+  // b474：编辑表单不经组合子 handleUpdate（页面自管 detailGuard），toForm 仅满足形状守卫：
+  // VO → 保存形状逐字段裁剪（datasetId/paramsSchema/remark/status 进载荷，createTime 不进）
+  toForm: (row) => ({
+    datasetId: row.datasetId,
+    datasetCode: row.datasetCode,
+    datasetName: row.datasetName,
+    sqlTemplate: row.sqlTemplate ?? '',
+    paramsSchema: row.paramsSchema,
+    status: row.status,
+    remark: row.remark
+  }),
   titleKey: 'rp.datasetName',
   deleteTipKey: 'rp.removeDatasetConfirm',
-  queryParams: queryParams as never,
-  form: form as never,
-  formRef: formRef as never,
-  queryRef: queryRef as never
+  queryParams,
+  form,
+  formRef,
+  queryRef
 })
 
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）

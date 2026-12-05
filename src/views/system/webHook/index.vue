@@ -320,7 +320,7 @@
               type="password"
               show-password
               :placeholder="
-                form.id != null && form.hasSecret ? t('webHook.form.phSecretKeep') : t('webHook.form.phSecret')
+                form.id != null && secretConfigured ? t('webHook.form.phSecretKeep') : t('webHook.form.phSecret')
               "
               :maxlength="255"
             />
@@ -458,7 +458,8 @@ import {
   updateWebHook,
   changeWebHookStatus,
   testWebHook,
-  testSendByEvent
+  testSendByEvent,
+  type WebHookSavePayload
 } from '@/api/system/webHook'
 import type { SysWebHook, DeliveryResult, WebHookQueryParams } from '@/types/api/system/webHook'
 import { useCrudTable } from '@/composables/useCrudTable'
@@ -531,7 +532,10 @@ function eventTypeLabel(value: string): string {
 }
 
 const data = reactive({
-  form: {} as SysWebHook,
+  // b474：表单与行类型形状互斥（行是脱敏 VO：hookName/eventTypes/targetUrl/contentType/
+  // timeoutSecs/status 必填 + hasSecret 展示列；表单是保存 DTO：全部可空/可选）。
+  // WebHookForm = 保存形状，组合子以 F=WebHookForm + toForm 收口。
+  form: {} as WebHookForm,
   // 查询参数按后端契约标注：不标的话 `undefined` 会被推断成字面量 undefined，
   // 输入框/事件类型的写回方向会全部报"string 不可赋给 undefined"
   queryParams: {
@@ -551,6 +555,10 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+
+// b474：保存形状直接复用 API 层契约（SysWebHook 脱敏 VO 去 hasSecret 后全可选，与后端
+// WebHookAddDto/EditDto 的 Option 字段族对齐）。行 VO 的必填列与 hasSecret 不入表单。
+type WebHookForm = WebHookSavePayload
 
 // EP 控件写回是宽联合，本页两个字段是窄值域：越界值丢弃
 const setContentType = writeRefField(form, 'contentType', (v): v is string => v === 'json' || v === 'form-urlencoded')
@@ -581,7 +589,7 @@ const {
   submitForm: crudSubmitForm,
   handleExport,
   handleDelete
-} = useCrudTable<SysWebHook, WebHookQueryParams>({
+} = useCrudTable<SysWebHook, WebHookQueryParams, WebHookForm>({
   listApi: listWebHook,
   getApi: getWebHook,
   addApi: addWebHook,
@@ -609,7 +617,25 @@ const {
       timeoutSecs: 10,
       status: '0',
       remark: undefined
-    }) as unknown as SysWebHook,
+    }) as WebHookForm,
+  // b474：详情 VO → 保存形状逐字段回填（hasSecret 等展示列不入表单；secret 永不回填——
+  // 后端不回传密钥原文，编辑留空 = 保持原值，与 i18n secretTip 契约一致）
+  toForm: (row) => {
+    // 「已配置密钥」占位提示的数据源：从详情 VO 缓存（编辑态才可能为 true）
+    secretConfigured.value = row.hasSecret
+    return {
+      id: row.id,
+      hookName: row.hookName,
+      eventTypes: row.eventTypes,
+      subscribedEvents: row.subscribedEvents,
+      targetUrl: row.targetUrl,
+      secret: undefined,
+      contentType: row.contentType,
+      timeoutSecs: row.timeoutSecs,
+      status: row.status,
+      remark: row.remark
+    }
+  },
   titleKey: 'webHook.title',
   deleteTipKey: 'webHook.tip.confirmDelete',
   queryParams,
@@ -648,6 +674,12 @@ function onFormDialogOpen() {
   loadEventOptionsFull()
 }
 
+/**
+ * 「已配置签名密钥」占位提示（b474）：hasSecret 是行 VO 的展示列，不属于保存表单形状；
+ * 由行引用在打开弹窗时缓存（编辑态必然经过 handleUpdate → 行数据在手）。
+ */
+const secretConfigured = ref(false)
+
 // 提交前处理：订阅事件键以**数组形态**只写新字段 subscribedEvents（空数组 = 订阅全部，
 // 后端归一为 NULL）；旧字段 eventTypes 不再由前端提交（后端保留兼容转换，供存量调用方）。
 // 编辑时 secret 留空表示不改变。
@@ -660,13 +692,12 @@ function submitForm() {
   if (decision === 'keep') {
     // 读不出来、且这次没有表达任何新的订阅意图 ⇒ 不发送这个字段，后端 edit 的 None 分支保持现值。
     // 发空数组是**扩大**出站面：空数组在本页语义里 = 订阅全部，而库里那条脏值今天是一条都不派发。
-    delete (form.value as { subscribedEvents?: string[] }).subscribedEvents
+    delete form.value.subscribedEvents
   } else {
     form.value.subscribedEvents = decision
   }
-  const f = form.value as { secret?: string | null }
-  if (form.value.id != null && !f.secret) {
-    f.secret = undefined
+  if (form.value.id != null && !form.value.secret) {
+    form.value.secret = undefined
   }
   crudSubmitForm()
 }

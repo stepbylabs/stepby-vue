@@ -257,7 +257,7 @@ const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { t } = useI18n()
 
 const data = reactive({
-  form: {} as SysRateLimit,
+  form: {} as RateLimitForm,
   queryParams: {
     pageNum: 1,
     pageSize: 10,
@@ -277,6 +277,14 @@ const data = reactive({
     ]
   }
 })
+
+// b474：表单缺省值缺 id（新增态），SysRateLimit.id 是必填 number——SaveDto 与行类型
+// 形状互斥是真实契约（后端 RateLimitAddDto/EditDto 与 VO 分离），组合子以 F=RateLimitForm
+// + toForm 收口，不再 `as unknown as`。RateLimitForm = SaveDto 形状（id 可选 + description 可空）。
+type RateLimitForm = Omit<SysRateLimit, 'id' | 'description'> & {
+  id?: number
+  description?: string | null
+}
 
 const { queryParams, form, rules } = toRefs(data)
 
@@ -305,7 +313,7 @@ const {
   resetQuery,
   handleSelectionChange,
   submitForm
-} = useCrudTable<SysRateLimit, RateLimitQueryParams>({
+} = useCrudTable<SysRateLimit, RateLimitQueryParams, RateLimitForm>({
   listApi: listRateLimit,
   getApi: (id) => getRateLimit(Number(id)),
   addApi: addRateLimit,
@@ -321,7 +329,7 @@ const {
       refillPerSecond: 10.0,
       enabled: true,
       description: undefined
-    }) as unknown as SysRateLimit,
+    }) as RateLimitForm,
   titleKey: 'rateLimit.title',
   deleteTipKey: 'rateLimit.tip.confirmDelete',
   queryParams,
@@ -367,7 +375,15 @@ function handleUpdate(row?: SysRateLimit) {
         modal.msgError(t('common.loadDetailFailed'))
         return
       }
-      form.value = data
+      // b474：VO → 表单形状逐字段回填（id 可选 + description 可空；createTime 等展示列不入表单）
+      form.value = {
+        id: data.id,
+        routePattern: data.routePattern,
+        capacity: data.capacity,
+        refillPerSecond: data.refillPerSecond,
+        enabled: data.enabled,
+        description: data.description ?? null
+      }
       snapshotForm(form.value)
       open.value = true
       title.value = t('rateLimit.titleEdit')
@@ -414,7 +430,15 @@ async function handleStatusChange(row: SysRateLimit): Promise<void> {
     () => modal.confirm(t('rateLimit.tip.confirmStatusChange', { text, name: row.routePattern })),
     async () => {
       try {
-        await updateRateLimit(row)
+        // b474：启停提交走保存形状（id 必填 + 展示列不入载荷），不是整行 VO 透传
+        await updateRateLimit({
+          id: row.id,
+          routePattern: row.routePattern,
+          capacity: row.capacity,
+          refillPerSecond: row.refillPerSecond,
+          enabled: !row.enabled,
+          description: row.description ?? null
+        })
         modal.msgSuccess(t('rateLimit.tip.statusChangeSuccess', { text }))
       } catch (e) {
         row.enabled = oldVal
