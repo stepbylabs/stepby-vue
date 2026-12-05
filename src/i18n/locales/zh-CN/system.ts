@@ -1893,6 +1893,8 @@ export default {
     graphUnreadableConfirm: '确认后用标准骨架（开始 → 审批 → 结束）重建画布，保存将替换库中无法解析的原图',
     graphUnreadableSeeded: '画布已按标准骨架重建：请补齐审批人与连线后再保存，原图内容无法找回',
     graphUnreadableBlocked: '图数据读不出来，已禁止保存；如需重建这一版流程，请在上方显式勾选确认',
+    edgeConditionFieldRequired:
+      '边 {from} → {to}: 已勾选"有条件"但字段名为空——保存会把它落成无条件边，请填写字段名或取消勾选',
     diffGraphUnreadable:
       '无法对比：版本 {ids} 的图数据读不出来，这不代表两个版本一致。请先修复其存储内容，或在该版本的设计器里确认后重画',
     // 流程图前端校验消息：flowGraph.ts 是纯函数（无 i18n 上下文），只产出 key + 参数，由渲染端 t() 翻译

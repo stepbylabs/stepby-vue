@@ -1945,6 +1945,8 @@ export default {
       'The canvas was rebuilt from the standard skeleton: add approvers and edges before saving — the original graph cannot be recovered',
     graphUnreadableBlocked:
       'Stored graph is unreadable, saving is blocked; tick the confirmation above to rebuild this version',
+    edgeConditionFieldRequired:
+      'Edge {from} → {to}: "has condition" is checked but the field name is empty — saving would store it as an unconditional edge. Fill in the field or uncheck it',
     diffGraphUnreadable:
       'Cannot compare: the stored graph of version(s) {ids} cannot be parsed — that does not mean the versions match. Repair its stored content, or confirm and redraw that version in the designer',
     // Flow graph validation messages: flowGraph.ts is a pure module (no i18n context),

@@ -371,6 +371,7 @@ import type { SysReport, ReportSnapshot, ReportQueryParams } from '@/types/api/s
 import { useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { createLatestGuard } from '@/composables/latestRequest'
 import modal from '@/plugins/modal'
 import SubReportSection from './SubReportSection.vue'
 import { writeRefWithin } from '@/utils/epModel'
@@ -558,6 +559,10 @@ const snapshotTableFields = computed(() => {
 })
 const snapshotRaw = computed(() => JSON.stringify(snapshot.value?.data ?? {}, null, 2))
 
+// b477：预览取数守卫——先点 A 再点 B 时，A 的响应若晚到会落进 B 的预览框
+//（用户拿 B 的报表名核对 A 的快照），与 report/dataset 的 previewGuard 同族。
+const previewGuard = createLatestGuard()
+
 function handlePreview(row: SysReport) {
   previewRow.value = row
   loadPreview()
@@ -570,12 +575,15 @@ function retryPreview() {
 function loadPreview() {
   const row = previewRow.value
   if (!row) return
+  // 换预览目标时本票让旧请求作废；三处落地（快照/失败态/loading）都判票
+  const ticket = previewGuard.begin()
   snapshot.value = null
   previewError.value = false
   previewOpen.value = true
   previewLoading.value = true
   previewReport(row.reportId!)
     .then((res) => {
+      if (!previewGuard.isCurrent(ticket)) return // 迟到响应：另一个报表已接管
       // 200 但 data 缺失同样按失败处理：空白弹窗是假"无数据"。
       if (res.data) {
         snapshot.value = res.data
@@ -584,10 +592,11 @@ function loadPreview() {
       }
     })
     .catch(() => {
+      if (!previewGuard.isCurrent(ticket)) return
       previewError.value = true
     })
     .finally(() => {
-      previewLoading.value = false
+      if (previewGuard.isCurrent(ticket)) previewLoading.value = false
     })
 }
 
