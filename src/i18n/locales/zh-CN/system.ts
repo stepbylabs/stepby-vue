@@ -134,6 +134,7 @@ export default {
     admin: {
       tip: '此页面管理所有用户的个人访问令牌。管理员可吊销任意令牌，但访问令牌本身不得用于管理令牌（防止自我扩权）。',
       phUserId: '按用户 ID 过滤',
+      invalidUserId: '用户 ID 必须是正整数，已取消本次查询（当前输入：{value}）',
       column: {
         userName: '所属用户'
       }
@@ -141,6 +142,7 @@ export default {
   },
   noticeCenter: {
     title: '我的通知',
+    notFound: '公告不存在或已被删除',
     unread: '未读通知',
     unreadTip: '尚未阅读的通知',
     total: '通知总数',
@@ -700,6 +702,7 @@ export default {
   },
   dict: {
     title: '字典管理',
+    refreshCacheFailed: '字典已保存，但刷新缓存失败：其它页面的下拉可能仍是旧值，请刷新页面或稍后重试',
     search: {
       dictName: '字典名称',
       phDictName: '请输入字典名称',
@@ -1218,7 +1221,8 @@ export default {
       },
       cleanSuccess: '发送记录已清空',
       retrySuccess: '重试成功',
-      markPendingSuccess: '已交回重试队列 {count} 条'
+      markPendingSuccess: '已交回重试队列 {count} 条',
+      markPendingDoneUnknown: '操作已完成（未返回交回条数，请刷新列表确认）'
     }
   },
   task: {
@@ -1254,7 +1258,10 @@ export default {
       statusFailed: '失败'
     },
     tip: {
-      confirmDelete: '确认删除选中的 {count} 条任务记录？'
+      confirmDelete: '确认删除选中的 {count} 条任务记录？',
+      // b474：进度轮询是静默的（不闪 loading），连续失败若不提示，用户看到的是
+      // "进度条永远不动"。连续 3 次失败才弹一次（防骚扰），恢复成功自动复位。
+      autoRefreshFailed: '任务进度自动刷新失败，请检查网络后重试；列表数据可能已过期'
     },
     btn: {
       viewBackups: '查看备份',

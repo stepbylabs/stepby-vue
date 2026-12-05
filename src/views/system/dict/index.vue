@@ -349,11 +349,19 @@ const {
   queryRef: queryRefRef,
   onAfterSubmit: () => {
     // P0-M5 修复：await refreshCache 完成后再 cleanDict，避免后端缓存未刷新时前端重建脏数据
+    //
+    // b474：**缓存刷新失败必须可见**。原 `.catch(() => {})` 把失败完全吞掉——
+    // 编辑字典后其它页面的下拉仍读内存旧字典，用户看到"保存成功"但全站字典没变，
+    // 且无任何线索指向"缓存刷新失败"。失败时既提示，也**不去** cleanDict 之外的
+    // 脏读（本页数据已保存成功，提示只说明"其它页面可能需要强刷"）。
     refreshCache()
       .then(() => {
         useDictStore().cleanDict()
       })
-      .catch(() => {})
+      .catch((e) => {
+        if (import.meta.env.DEV) console.error('[dict] refreshCache after submit:', e)
+        modal.msgWarning(t('dict.refreshCacheFailed'))
+      })
   },
   onAfterDelete: () => {
     // P1 修复: 字典类型删除后也需失效缓存，与 onAfterSubmit 保持一致
@@ -362,7 +370,10 @@ const {
       .then(() => {
         useDictStore().cleanDict()
       })
-      .catch(() => {})
+      .catch((e) => {
+        if (import.meta.env.DEV) console.error('[dict] refreshCache after delete:', e)
+        modal.msgWarning(t('dict.refreshCacheFailed'))
+      })
   }
 })
 

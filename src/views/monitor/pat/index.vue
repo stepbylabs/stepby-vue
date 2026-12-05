@@ -146,12 +146,29 @@ const { runningIds: patRunning, guarded: guardPatAction } = useRowActionGuard<st
   if (import.meta.env.DEV) console.error('[pat] revoke failed:', patId, e)
 })
 
-function getList(): void {
+function getList(options?: { silent?: boolean }): void {
   const ticket = listGuard.begin()
-  loading.value = true
+  // b474：**轮询走静默刷新，不置骨架**。模板是 `<SkeletonTable v-if="loading" />`，
+  // 若每次轮询都 `loading=true`，自动刷新会把整张表替换成骨架屏再回来——列表持续闪断，
+  // 筛选焦点与滚动位置也随重挂载丢失。首屏/手动查询才用骨架。
+  const silent = options?.silent === true
+  if (!silent) loading.value = true
   const uid = userIdInput.value.trim()
   const params: Record<string, unknown> = { pageNum: queryParams.pageNum, pageSize: queryParams.pageSize }
-  if (uid && !Number.isNaN(Number(uid))) params.userId = Number(uid)
+  // b474：**非法 userId 必须中止并提示，不得静默降级为全量**。
+  //
+  // 原实现 `if (uid && !Number.isNaN(Number(uid))) params.userId = Number(uid)`：
+  // 用户输入 `admin` / `12a` 时条件为假，过滤条件被静默丢弃 ⇒ 请求按"无 userId"发出，
+  // 管理员以为在查某人的令牌，屏幕上却是全量列表——据此刻度去撤销会点错行。
+  if (uid) {
+    const parsed = Number(uid)
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      if (!silent) loading.value = false
+      ElMessage.error(t('pat.admin.invalidUserId', { value: uid }))
+      return
+    }
+    params.userId = parsed
+  }
   listPat(params as never)
     .then((res) => {
       if (!listGuard.isCurrent(ticket)) return
@@ -227,5 +244,6 @@ function handleRevoke(row: SysPat): void {
 }
 
 getList()
-useAutoRefresh(getList)
+// b474：轮询走静默刷新（不置骨架），避免每个周期整张表闪断
+useAutoRefresh(() => getList({ silent: true }))
 </script>

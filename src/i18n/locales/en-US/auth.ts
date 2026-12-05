@@ -166,6 +166,8 @@ export default {
       'End the dual-key grace period for "{client}"? The old secret will be invalidated immediately (idempotent).',
     rotateDone: 'Secret rotated — copy the new secret now',
     clearDone: 'Dual-key grace period ended',
+    secretMissing:
+      'Client created but the secret was not returned: use "Rotate secret" to obtain a new one (the original plaintext is unrecoverable)',
     rule: {
       nameRequired: 'Please enter the client name',
       redirectRequired: 'Please enter at least one redirect URI',

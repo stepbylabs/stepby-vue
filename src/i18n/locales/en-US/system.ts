@@ -139,6 +139,7 @@ export default {
     admin: {
       tip: 'This page manages personal access tokens for all users. Admins may revoke any token, but a token itself cannot manage tokens (prevents self-escalation).',
       phUserId: 'Filter by user ID',
+      invalidUserId: 'User ID must be a positive integer; query cancelled (input: {value})',
       column: {
         userName: 'Owner'
       }
@@ -146,6 +147,7 @@ export default {
   },
   noticeCenter: {
     title: 'My Notifications',
+    notFound: 'Notice not found or has been deleted',
     unread: 'Unread',
     unreadTip: 'Notices not yet read',
     total: 'Total',
@@ -729,6 +731,8 @@ export default {
   },
   dict: {
     title: 'Dict Management',
+    refreshCacheFailed:
+      'Dictionary saved, but refreshing the cache failed: dropdowns on other pages may still show stale values. Please refresh the page or retry later',
     search: {
       dictName: 'Dict Name',
       phDictName: 'Enter dict name',
@@ -1254,7 +1258,8 @@ export default {
       },
       cleanSuccess: 'Send logs cleared',
       retrySuccess: 'Retry succeeded',
-      markPendingSuccess: '{count} row(s) requeued for retry'
+      markPendingSuccess: '{count} row(s) requeued for retry',
+      markPendingDoneUnknown: 'Done (the count was not returned; refresh the list to confirm)'
     }
   },
   task: {
@@ -1290,7 +1295,12 @@ export default {
       statusFailed: 'Failed'
     },
     tip: {
-      confirmDelete: 'Are you sure to delete {count} selected task records?'
+      confirmDelete: 'Are you sure to delete {count} selected task records?',
+      // b474: progress polling is silent (no loading flash); repeated failures without
+      // a hint look like a frozen progress bar. Warn once after 3 consecutive failures
+      // (anti-spam); a successful refresh resets the counter.
+      autoRefreshFailed:
+        'Automatic task progress refresh failed. Check your network and retry; the list may be out of date'
     },
     btn: {
       viewBackups: 'View Backups',

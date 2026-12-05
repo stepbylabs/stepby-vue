@@ -27,7 +27,8 @@ export default {
     emptyBody: 'Empty response body',
     transportError: 'Request transport failed: {detail}',
     urlRequired: 'Please enter a target URL',
-    urlSchemeInvalid: 'Only http/https schemes are allowed'
+    urlSchemeInvalid: 'Only http/https schemes are allowed',
+    noPayload: 'The service returned no data. Please check the request and try again.'
   },
   shortcuts: {
     title: 'Shortcuts Center',

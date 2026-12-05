@@ -27,7 +27,8 @@ export default {
     emptyBody: '响应体为空',
     transportError: '请求传输失败：{detail}',
     urlRequired: '请输入目标 URL',
-    urlSchemeInvalid: '仅支持 http/https 协议'
+    urlSchemeInvalid: '仅支持 http/https 协议',
+    noPayload: '服务未返回任何数据，请检查请求或稍后重试'
   },
   shortcuts: {
     title: '快捷键中心',

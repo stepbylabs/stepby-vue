@@ -578,9 +578,20 @@ function submitForm(): void {
     }
     addSsoClient(form.value)
       .then((res) => {
+        // b474：**没有拿到明文密钥不得展示"一次性明文"弹窗**。
+        //
+        // 原实现 `res.data?.clientSecret ?? ''`：后端 200 但未回密钥（契约漂移、
+        // 网关改写响应、字段改名）时弹窗展示空密钥，用户以为创建成功并关闭——
+        // 而 client_secret 明文**永久不可再取**，只能走轮换。
+        const clientSecret = res.data?.clientSecret
+        if (!clientSecret) {
+          modal.msgError(t('sso.secretMissing'))
+          getList()
+          return
+        }
         revealed.value = {
           clientId: res.data?.clientId ?? form.value.clientId ?? '',
-          clientSecret: res.data?.clientSecret ?? ''
+          clientSecret
         }
         revealVisible.value = true
         open.value = false

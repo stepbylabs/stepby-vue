@@ -265,6 +265,7 @@ const {
   loading,
   showSearch,
   multiple,
+  single,
   ids,
   total,
   getList,
@@ -377,7 +378,18 @@ function handleMarkPending(): void {
     async () => {
       const res = await markPendingSendLog(selected.join(','))
       // data = 真正交回队列的条数：混选成功记录时该值小于选中数，必须如实提示
-      modal.msgSuccess(t('msg.log.markPendingSuccess', { count: Number(res?.data ?? 0) }))
+      //
+      // b474：`data` 缺失时不得回落成 0——"批量标记实际成功"与"一条都没交回"必须可区分。
+      const count = res?.data == null ? null : Number(res.data)
+      modal.msgSuccess(
+        count === null ? t('msg.log.markPendingDoneUnknown') : t('msg.log.markPendingSuccess', { count })
+      )
+      // b474：**成功后清空选择集**（与 `useCrudTable.handleDelete` 同口径）。
+      // 原实现只 getList() 不清 ids：`multiple` 仍为 false、按钮保持可用，
+      // 若表格重渲染未回传空的 selection-change，再点"删除"会删掉用户已看不见勾选的那批记录。
+      ids.value = []
+      multiple.value = true
+      single.value = true
       getList()
     }
   )

@@ -487,6 +487,11 @@ async function handleViewDetail(row: SysNotice) {
     if (!detailGuard.isCurrent(ticket)) return
     if (!res.data) {
       // 200 无载荷：没有可展示的正文，不打开空详情（也不把该条标成已读）
+      //
+      // b474：**必须给出可读提示**。原实现直接 `return`——用户点"详情"/点行、
+      // 或深链 `?id=` 进入时界面毫无反应（且 `clearDeepLinkQuery` 已把 id 清掉，
+      // 连重试入口都没有），与"按钮坏了"同形。
+      modal.msgWarning(t('noticeCenter.notFound'))
       return
     }
     currentNotice.value = res.data

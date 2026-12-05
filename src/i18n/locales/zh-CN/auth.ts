@@ -162,6 +162,7 @@ export default {
     clearPrevTip: '是否结束 "{client}" 的双密钥读取期？结束后旧密钥**立即失效**（幂等操作）。',
     rotateDone: '密钥已轮换，请复制新密钥',
     clearDone: '双密钥读取期已结束',
+    secretMissing: '创建成功但未返回客户端密钥：请勿关闭本提示，改用「轮换密钥」重新获取（原明文不可再取）',
     rule: {
       nameRequired: '请输入客户端名称',
       redirectRequired: '请至少填写一个回调地址',

@@ -219,6 +219,10 @@ async function send(): Promise<void> {
       errorMsg.value = t('httpDebug.transportError', { detail: data.error })
     } else if (data) {
       result.value = data
+    } else {
+      // 200 但载荷为空（data === null / undefined）：既无 result 也无错误，
+      // 用户会看到"页面什么都没发生"。明确提示而不是静默。
+      errorMsg.value = t('httpDebug.noPayload')
     }
   } catch (e) {
     // SSRF 拒绝 / 参数非法 ⇒ 后端按统一错误契约返回 `{ code, msg }`（AGENTS §C.8）。

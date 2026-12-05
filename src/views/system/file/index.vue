@@ -82,6 +82,8 @@
       :row-key="(row: { fileName: string }) => row.fileName"
       @selection-change="handleSelectionChange"
     >
+      <!-- b474：el-table-column 作用域插槽的 row 是 EP 的 DefaultRow（库泛型 T 只能从 props
+           推断，插槽形参位置推不出），模板内单跳窄化是该局限下的唯一形态。 -->
       <el-table-column type="selection" align="center" width="55" />
       <el-table-column :label="t('file.column.fileName')" prop="fileName" min-width="240" show-overflow-tooltip />
       <el-table-column :label="t('file.column.preview')" width="80" align="center">
