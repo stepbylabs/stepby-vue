@@ -216,6 +216,8 @@ const listGuard = createLatestGuard()
 // 列表加载失败标记：失败置真（空态显示"加载失败 + 重试"），成功置假
 const loadError = ref(false)
 const saving = ref(false)
+/** 删除在途同步闸（b476）：单个/批量删除共用一个，防同帧双击弹两个确认框各发一次 DELETE */
+const deleting = ref(false)
 const groupList = ref<ScimGroupAdminRow[]>([])
 const total = ref(0)
 const selectedIds = ref<number[]>([])
@@ -348,6 +350,9 @@ function flattenDepts(tree: SysDept[]): SysDept[] {
 
 async function saveEdit() {
   if (!editRow.value) return
+  // b476：同步读闸——`:loading="saving"` 要等下一次渲染才生效，同一帧双击会各进一次
+  // saveEdit（第二次在第一个 await 之前就已通过），发出两次 PUT。显式先读后置位堵住。
+  if (saving.value) return
   saving.value = true
   try {
     await updateScimGroup(editRow.value.groupId, {
@@ -367,15 +372,22 @@ async function saveEdit() {
 }
 
 async function handleDelete(row: ScimGroupAdminRow) {
-  const ok = await confirmAction(t('scimGroup.deleteConfirm', { name: row.displayName }))
-  if (!ok) return
+  // b476：同步读闸在 confirmAction 之前——否则同帧双击弹两个确认框，各确认一次就是两次 DELETE
+  if (deleting.value) return
+  deleting.value = true
   try {
-    await delScimGroup(row.groupId)
-    proxy?.$modal.msgSuccess(t('common.success'))
-    getList()
-  } catch (e) {
-    // 拦截器已提示；阻止拒绝逸出（async 事件处理器的拒绝会被全局 errorHandler 接管）
-    if (import.meta.env.DEV) console.error('[scimGroup] delete:', e)
+    const ok = await confirmAction(t('scimGroup.deleteConfirm', { name: row.displayName }))
+    if (!ok) return
+    try {
+      await delScimGroup(row.groupId)
+      proxy?.$modal.msgSuccess(t('common.success'))
+      getList()
+    } catch (e) {
+      // 拦截器已提示；阻止拒绝逸出（async 事件处理器的拒绝会被全局 errorHandler 接管）
+      if (import.meta.env.DEV) console.error('[scimGroup] delete:', e)
+    }
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -386,14 +398,23 @@ function handleSelectionChange(rows: ScimGroupAdminRow[]) {
 
 /** 批量删除：后端 DELETE /system/scimGroup/{id} 支持逗号分隔多 id */
 async function handleBatchDelete() {
-  const ok = await confirmAction(t('scimGroup.batchDeleteConfirm', { count: selectedIds.value.length }))
-  if (!ok) return
+  // b476：同步读闸同 handleDelete（确认框前占位，防同帧双击双发）
+  if (deleting.value) return
+  deleting.value = true
   try {
-    await delScimGroup(selectedIds.value.join(','))
-    proxy?.$modal.msgSuccess(t('common.batchDeleteSuccess'))
-    getList()
-  } catch (e) {
-    if (import.meta.env.DEV) console.error('[scimGroup] batchDelete:', e)
+    const ok = await confirmAction(t('scimGroup.batchDeleteConfirm', { count: selectedIds.value.length }))
+    if (!ok) return
+    try {
+      await delScimGroup(selectedIds.value.join(','))
+      proxy?.$modal.msgSuccess(t('common.batchDeleteSuccess'))
+      // b476：删除后清选择集，避免批量删除按钮带已删 id 保持可用
+      selectedIds.value = []
+      getList()
+    } catch (e) {
+      if (import.meta.env.DEV) console.error('[scimGroup] batchDelete:', e)
+    }
+  } finally {
+    deleting.value = false
   }
 }
 

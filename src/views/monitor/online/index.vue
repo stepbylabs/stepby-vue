@@ -328,6 +328,10 @@ function handleForceLogout(row: SysUserOnline) {
     () => modal.confirm(t('online.tip.confirmForceLogout', { name: row.userName })),
     async () => {
       await forceLogout(row.tokenId!)
+      // b476：单行强退也要清选择集——`reserve-selection` 按 row-key 保留已下线会话的勾选，
+      // 不清则批量强退按钮仍可点、再点必失败（b342 只补了批量分支）。
+      onlineTableRef.value?.clearSelection()
+      selectedTokenIds.value = []
       getList()
       modal.msgSuccess(t('common.deleteSuccess'))
     }

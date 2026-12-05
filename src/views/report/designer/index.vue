@@ -607,6 +607,9 @@ function handleAddChart() {
 
 async function handleSave() {
   if (!canEdit.value || !selectedId.value) return
+  // b476：同步读闸——`:loading="saving"` 要等下一次渲染，同帧双击会各发一次 saveDashboard
+  // （第二次覆盖第一次，且两次都成功时快照与真实落库值可能错位）。先读后置位堵住。
+  if (saving.value) return
   const current = dashboards.value.find((d: ReportDashboard) => d.dashboardId === selectedId.value)
   if (!current) return
   saving.value = true
