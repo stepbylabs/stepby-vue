@@ -352,6 +352,58 @@ describe('composables/useCrudTable', () => {
     })
   })
 
+  // ===== b479：clearSelection 与 `reserve-selection` 的语义边界 =====
+  //
+  // 立这组判据的背景：b478 给 `getList` 加了「取数即清选」，而 `reserve-selection`
+  // 的语义恰恰是「勾选跨页保留」。两者方向相反，必须钉死谁适用。
+  //
+  // 实测结论（本轮逐页核实，非推理）：全仓 6 个开 `reserve-selection` 的页面里
+  // **只有 `monitor/online` 真的调用 `useCrudTable()`**，其余 5 个只是 import 了
+  // `pageAfterEmptyResult` 工具函数、各自手写取数 ⇒ 不受 `clearSelection` 影响。
+  // 而 `online` 页自己就写明"reserve-selection 保留的已下线行必须清掉"，
+  // 且在 `getList()` 前主动 `clearSelection()` ⇒ 与 b478 的改动**同向**。
+  //
+  // 判据守的是：**清选必须三字段同步**（否则 `multiple` 留在 true，按钮仍可点，
+  // 但 `ids` 已空 ⇒ 点下去发了空载荷请求，用户看到"成功"却什么也没删）。
+  describe('clearSelection（b479：与 reserve-selection 的边界）', () => {
+    it('清空后 ids 为空且 single/multiple 回到空选态', () => {
+      const { ctx } = makeCtx()
+      ctx.handleSelectionChange([{ postId: 5 }, { postId: 6 }])
+      expect(ctx.ids.value).toEqual([5, 6])
+
+      ctx.clearSelection()
+
+      expect(ctx.ids.value).toEqual([])
+      // 与 handleSelectionChange([]) 必须逐字段一致——这就是"同源"的含义：
+      // 两处若各写一份，迟早出现"ids 空了但 multiple 还是 false ⇒ 批量按钮永久禁用"
+      expect(ctx.single.value).toBe(true)
+      expect(ctx.multiple.value).toBe(true)
+    })
+
+    it('清选是幂等的（重复调用不得报错或翻转状态）', () => {
+      const { ctx } = makeCtx()
+      ctx.handleSelectionChange([{ postId: 9 }])
+      ctx.clearSelection()
+      const after = [ctx.ids.value, ctx.single.value, ctx.multiple.value]
+      ctx.clearSelection()
+      expect([ctx.ids.value, ctx.single.value, ctx.multiple.value]).toEqual(after)
+    })
+
+    it('getList 取数时必须清选（`loading` 让 el-table 卸载，EP 不发 selection-change）', async () => {
+      const { ctx } = makeCtx()
+      ctx.handleSelectionChange([{ postId: 5 }, { postId: 6 }])
+      expect(ctx.ids.value).toEqual([5, 6])
+
+      // 取数会置 loading=true ⇒ 页面把 <el-table> 换成 <SkeletonTable>，
+      // EP 卸载**不发** selection-change ⇒ 若不清选，ids 会留着上一页的行，
+      // 而屏上已无任何勾选 ⇒ 用户点批量删除，删的是看不见的那几行。
+      await ctx.getList()
+
+      expect(ctx.ids.value).toEqual([])
+      expect(ctx.multiple.value).toBe(true)
+    })
+  })
+
   // ===== 新增 =====
   describe('handleAdd', () => {
     it('重置并打开新增弹窗，标题拼接 common.add + titleKey', () => {
