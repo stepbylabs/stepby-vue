@@ -496,7 +496,12 @@ async function handlePasskeyLogin(): Promise<void> {
       ElMessage.error(t('common.passkeyNoCredential'))
       return
     }
-    const finishRes = await webauthnLoginFinish(assertionToDto(credential as PublicKeyCredential, username))
+    // b478：把表单里已填的 TOTP 码透传给 passkey 登录（用户启用 TOTP 时是第二因素）。
+    // 未填 ⇒ undefined ⇒ 服务端回 1003，页面进入 TOTP 步骤（与密码登录同一交互），
+    // 用户填完再点一次即可——这条路径此前完全绕过 TOTP（passkey 单因素直接发令牌）。
+    const finishRes = await webauthnLoginFinish(
+      assertionToDto(credential as PublicKeyCredential, username, loginForm.value.totpCode)
+    )
     userStore.applyLoginToken(finishRes.token)
     afterLoginSuccess()
   } catch (err) {

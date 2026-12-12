@@ -236,8 +236,33 @@ describe('registrationToDto / assertionToDto', () => {
         authenticatorData: bufferToBase64Url(authenticatorData),
         signature: bufferToBase64Url(signature),
         userHandle: null
-      }
+      },
+      // b478：第二个因素未填 ⇒ null（不是空串）。后端据此判断"还没到 TOTP 那一步"，
+      // 传空串会被当成"用户提交了码但错了"。
+      totpCode: null
     })
+  })
+
+  it('b478：登录断言透传 TOTP 码（passkey 单因素 + 用户启用 TOTP = 双因素）', () => {
+    const credential = {
+      id: 'AQID',
+      rawId: new Uint8Array([1]).buffer,
+      type: 'public-key',
+      response: {
+        clientDataJSON: new ArrayBuffer(0),
+        authenticatorData: new ArrayBuffer(0),
+        signature: new ArrayBuffer(0),
+        userHandle: null
+      }
+    } as unknown as PublicKeyCredential
+
+    // 有码 ⇒ 原样透传（去首尾空白）
+    expect(assertionToDto(credential, 'alice', ' 123456 ').totpCode).toBe('123456')
+    // 空串 / 纯空白 ⇒ null（与"未填"同义，不得当成"提交了一个空码"）
+    expect(assertionToDto(credential, 'alice', '').totpCode).toBeNull()
+    expect(assertionToDto(credential, 'alice', '   ').totpCode).toBeNull()
+    // 未传 ⇒ null
+    expect(assertionToDto(credential, 'alice').totpCode).toBeNull()
   })
 
   it('登录断言的 userHandle 存在时回写 base64url', () => {

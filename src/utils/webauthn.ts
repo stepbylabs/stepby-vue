@@ -167,7 +167,18 @@ export function registrationToDto(credential: PublicKeyCredential, name: string 
 }
 
 /** `navigator.credentials.get` 结果 → `login/finish` 出参（base64url 回写，含 username） */
-export function assertionToDto(credential: PublicKeyCredential, username: string): WebauthnLoginFinishDto {
+export function assertionToDto(
+  credential: PublicKeyCredential,
+  username: string,
+  /**
+   * TOTP 六位码（b478）。
+   *
+   * passkey 是**单因素**；用户若另外启用了 TOTP，服务端会要求第二个因素。
+   * 调用方把登录表单里已填的 `totpCode` 传进来（首次未填 ⇒ `undefined`，
+   * 服务端回业务码 1003 让页面进入 TOTP 步骤，与密码登录完全同一条交互）。
+   */
+  totpCode?: string
+): WebauthnLoginFinishDto {
   const response = credential.response as AuthenticatorAssertionResponse
   return {
     username,
@@ -179,6 +190,10 @@ export function assertionToDto(credential: PublicKeyCredential, username: string
       authenticatorData: bufferToBase64Url(response.authenticatorData),
       signature: bufferToBase64Url(response.signature),
       userHandle: response.userHandle ? bufferToBase64Url(response.userHandle) : null
-    }
+    },
+    // 空串归一成 null：后端用"有无 TOTP 码"判断是否进了第二因素，
+    // 传空串会让它以为用户提交了码（然后校验失败），而不是"还没到那一步"。
+    // 自动生成的 DTO 把 `Option<String>` 映成 `string | null`（不是 `undefined`）。
+    totpCode: totpCode && totpCode.trim() ? totpCode.trim() : null
   }
 }

@@ -96,6 +96,8 @@ coverage/
 /tests/e2e/_*.py
 /tests/e2e/_*.cjs
 /tests/e2e/_tmp/
+# b478：`mkdtemp` 产物是 `_tmpXXXXXX/`（无斜杠前缀时上面那条不匹配）
+/tests/e2e/_tmp*/
 /tests/e2e/diag-*.mjs
 /tests/e2e/probe-*.mjs
 
