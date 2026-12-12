@@ -1131,10 +1131,22 @@ function handleUpdate(row?: SysUser) {
   getUser(userId)
     .then((response) => {
       if (!detailGuard.isCurrent(ticket)) return
+      // b478：**载荷缺省必须拒绝开框**，不能退化成"新增"。
+      // 病根：`...(response.data || {})` 把"详情读不到（data 为 null）"折叠成空对象，
+      // `editUser.userId` 因此是 undefined；弹窗照开，点确定时 `submitForm` 走
+      // `form.userId == undefined` 分支 ⇒ 调 addUser，凭空多出一个同名用户
+      // （用户以为在改，实际在加）。
+      // 同形状的硬守卫组合子里早有（`useCrudTable` 的 handleUpdate 会提示
+      // "详情加载失败"且不开框），本页是手写取数，漏了这一处。
+      if (!response.data) {
+        // request 层已 toast；这里补一条**可归因**的 DEV 日志并明确不开框
+        if (import.meta.env.DEV) console.error('[user] 详情载荷缺失，拒绝打开编辑框', response)
+        return
+      }
       postOptions.value = response.posts
       roleOptions.value = response.roles
       editUser.value = {
-        ...(response.data || {}),
+        ...response.data,
         postIds: response.postIds,
         roleIds: response.roleIds,
         deptIds: response.deptIds

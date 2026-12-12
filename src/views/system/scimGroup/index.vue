@@ -386,6 +386,15 @@ async function handleDelete(row: ScimGroupAdminRow) {
       // 拦截器已提示；阻止拒绝逸出（async 事件处理器的拒绝会被全局 errorHandler 接管）
       if (import.meta.env.DEV) console.error('[scimGroup] delete:', e)
     }
+  } catch (e) {
+    // b478：外层 try 只有 finally、没有 catch ⇒ `await confirmAction(...)` 一旦拒绝
+    // 就逸出 async 点击处理器，被全局 errorHandler / ErrorBoundary 接管（整页可能被卸载），
+    // 而拦截器已弹出的 toast 随页面一起消失。b141 立案的正是这一形态，
+    // b476 给本页加同步闸时把 `try` 写在闸外层却漏了 catch。
+    // 判定依据（守卫 `asyncApiRejection.guard.test.ts` 第一腿）：`try { await <请求层>() }`
+    // 无 catch 即违规——`confirmAction` 走的是 `$modal.confirm`，其 promise 在用户取消时
+    // reject，同样需要收尾。
+    if (import.meta.env.DEV) console.error('[scimGroup] delete confirm:', e)
   } finally {
     deleting.value = false
   }
@@ -413,6 +422,9 @@ async function handleBatchDelete() {
     } catch (e) {
       if (import.meta.env.DEV) console.error('[scimGroup] batchDelete:', e)
     }
+  } catch (e) {
+    // b478：同 handleDelete——外层 try 缺 catch 会让 `await confirmAction(...)` 的拒绝逸出
+    if (import.meta.env.DEV) console.error('[scimGroup] batchDelete confirm:', e)
   } finally {
     deleting.value = false
   }

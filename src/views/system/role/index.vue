@@ -331,9 +331,16 @@
           ></el-tree>
         </el-form-item>
         <el-form-item :label="t('role.form.remark')">
+          <!-- b478：补 maxlength。后端 `RoleAddDto.remark` / `RoleEditDto.remark` 都是
+               `length(chars, max = 500)`（sys_role_service.rs），前端不设限时
+               用户粘 600 字 → 校验全过 → 提交 400，且提示只说"参数错误"，
+               用户得自己猜哪个字段超了。同仓 `UserFormDialog.vue` 的 remark 有
+               `maxlength="500"`，两处口径必须一致（前端不该放过后端必拒的输入）。 -->
           <el-input
             v-model="form.remark"
             type="textarea"
+            maxlength="500"
+            show-word-limit
             :placeholder="t('common.form.inputPlaceholder')"
             :aria-label="t('role.form.remark')"
           ></el-input>
@@ -589,7 +596,11 @@ const {
   handleQuery,
   handleSelectionChange,
   handleDelete,
-  handleExport
+  handleExport,
+  // b478：组合子的 cancel 会先走脏表单确认（`confirmLeave`），本页必须复用它。
+  // 别名 `cancelConfirmed` 是刻意的：模板绑的是本页的 `cancel()`（下面那个委托函数），
+  // 名字不同才不会遮蔽——遮蔽正是本轮修的缺陷本身。
+  cancel: cancelConfirmed
 } = useCrudTable<SysRole, RoleQueryParams>({
   listApi: (params) => listRole(addDateRange(params as Record<string, unknown>, dateRange.value) as RoleQueryParams),
   getApi: getRole,
@@ -725,9 +736,17 @@ async function handleAdd() {
   // b187：作废在飞的「修改/分配权限」详情——若 handleUpdate(A) 的 getRole(A) 在途，
   // 它后到会覆盖"新增"的空白表单并以 A 的主键写回（写错对象）。
   detailGuard.invalidate()
+  // b478：作废之后必须**自己取一张新票**并在 `await` 之后判票。
+  // 病根：原实现只 invalidate 不 begin ⇒ 本函数在 `await getMenuTreeselect()` 之后
+  // 无条件写 `open/title`。用户点"新增"（菜单树在飞）→ 立刻点行内"编辑"
+  // （begin 新票，getRole 先回，form=A、title=编辑）→ 新增的 await 后到，
+  // 把 title 改回"新增"而 form 仍是 A ⇒ 用户以为在新增，点确定走 updateRole
+  // 改掉 A 的名字与授权（写入对象错位）。
+  const ticket = detailGuard.begin()
   reset()
   // 树没加载成功就不开对话框：空树 + 保存 = 创建出一个没有任何菜单授权的角色
   if (!(await getMenuTreeselect())) return
+  if (!detailGuard.isCurrent(ticket)) return
   open.value = true
   title.value = t('common.add')
 }
@@ -926,10 +945,14 @@ function submitForm() {
   })
 }
 
-/** 取消按钮 */
+/** 取消按钮（b478：必须走脏表单确认） */
 function cancel() {
-  open.value = false
-  reset()
+  // 病根：本页自写的 cancel 遮蔽了 useCrudTable 的同名实现（那份会先 `confirmLeave`），
+  // 且未解构组合子的 cancel ⇒ 点"取消"直接把 open=false + reset()，改了角色名/菜单授权
+  // 后一路无提示丢弃。反讽的是 × / ESC / 遮罩走 `:before-close="beforeDialogClose"`
+  // （有确认）——同一件事两个入口两种严格度，用户学到的是"取消是安全的"。
+  // 这里保留函数名（模板已绑定），内部改为委托给组合子：确认通过才关框 + reset。
+  void cancelConfirmed()
 }
 
 /** 分配数据权限操作 */

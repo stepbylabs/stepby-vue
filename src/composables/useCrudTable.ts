@@ -196,6 +196,14 @@ export interface UseCrudTableReturn<T extends object> {
   handleQuery: () => void
   resetQuery: () => void
   handleSelectionChange: (selection: T[]) => void
+  /**
+   * 清空选择集（`ids` / `single` / `multiple` 三者同源，必须一起改）。
+   *
+   * 暴露给页面的理由：`getList` 已经在取数时自动清（b478），但页面若在**非取数**
+   * 时机改变了"当前屏上的行"（例如本地切片分页换了页、或强退某行后该行已不在）
+   * 也需要同一套清理。手写三行会与 `multiple` 的语义分叉（见函数文档）。
+   */
+  clearSelection: () => void
   handleSortChange: (p: { prop?: string | null; order?: string | null }) => void
   handleDelete: (row?: T) => void
   handleExport: (filename?: string) => void
@@ -512,6 +520,23 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     const ticket = listGuard.begin()
     syncUrlQuery()
     loading.value = true
+    // b478：**取数即作废选择集**。
+    //
+    // 病根：`loading=true` 会让页面的 `<SkeletonTable v-if="loading">` 把 `<el-table v-else>`
+    // 整个卸载，EP 卸载时**不发** `selection-change`（watcher 的 `clearSelection` 只在
+    // setData 时跑，组件销毁不跑）⇒ `ids` 仍留着上一页的勾选，而屏上已无任何勾选。
+    // 用户看到"没选中任何行"、批量删除按钮却是可用的（`multiple=false` 未被重置），
+    // 点下去删的是**看不见的那几行**——`ids` 进 DELETE 的唯一来源就是这里。
+    //
+    // 为什么放在 `loading=true` 之后、请求之前：选择集描述的是"当前屏上的行"，
+    // 一旦开始取新数据，那个前提就已经不成立了。放在响应落地处（`dataList.value = …`）
+    // 会漏掉"请求失败"分支——失败时表格同样是空态，勾选同样不该留着。
+    //
+    // 与 `reserve-selection` 的关系：开该属性的页面（跨页选中集即载荷）不会因 data
+    // 变化被 EP 清空，它们的选中集由页面自己按业务时机清（见 reserveSelection.guard.test.ts
+    // 的已知清单）；本函数只负责**取数**这一个时机，两者不冲突——那 5 个页面的
+    // `listApi` 都是"换一批行"语义，清空同样是正确的。
+    clearSelection()
     // 排序参数（supportsSort 开启时）已直接写入 queryParams，随请求自然透传
     listApi(queryParams.value)
       .then((response) => {
@@ -618,6 +643,23 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
       .filter((key): key is string | number => key !== undefined)
     single.value = selection.length !== 1
     multiple.value = !selection.length
+  }
+
+  /**
+   * 清空选择集（`ids` / `single` / `multiple` 三者同源，必须一起改）。
+   *
+   * 为什么需要独立函数而不是各调用点手写三行：`multiple` 是批量删除按钮的 `:disabled`
+   * 绑定，`ids` 是 DELETE 的载荷。只清 `ids` 不清 `multiple` ⇒ 按钮仍可点、点下去载荷为空
+   * （后端 400）；只清 `multiple` 不清 `ids` ⇒ 按钮禁用但载荷还留着旧主键（下次 enable
+   * 就带出去）。三者是**同一个事实的三个投影**，收敛成一个函数才不会分叉。
+   *
+   * 调用时机：① 取数开始（见 `getList` 的注释）；② 删除成功后。
+   * **不**在 `handleSelectionChange` 里调——那是 EP 回调，`selection` 就是新事实。
+   */
+  function clearSelection(): void {
+    ids.value = []
+    single.value = true
+    multiple.value = true
   }
 
   /**
@@ -799,9 +841,7 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
       .then(() => {
         getList()
         // 清除选中状态：避免删除后按钮 disabled 状态与已删除数据不一致
-        ids.value = []
-        single.value = true
-        multiple.value = true
+        clearSelection()
         modal.msgSuccess(t('common.deleteSuccess'))
         onAfterDelete?.()
       })
@@ -925,6 +965,7 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     handleQuery,
     resetQuery,
     handleSelectionChange,
+    clearSelection,
     handleSortChange,
     ...(hasFormApis ? { handleAdd, handleUpdate, submitForm } : {}),
     handleDelete,

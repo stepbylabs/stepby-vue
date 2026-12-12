@@ -245,7 +245,13 @@ const generateConf = ref<GenerateConf | null>(null)
 // 原先写成 `ref<FormData>`——那是 **DOM 的 FormData**（浏览器表单对象），与这里的对象字面量毫无关系，
 // 只因为两者同名；它让 `{ fields: … }` 这次赋值报 TS2353，也让三个生成器的入参类型形同虚设。
 const formData = ref<BuildFormData>({ fields: [] })
-const formConf = ref<BuildFormConf>(formConfData)
+// b478：**必须深拷贝**，理由与 b477 给 `drawingList` 做的那次一致。
+// 病根：`ref(formConfData)` 直接包住 `@/utils/generator/config` 的模块级单例对象。
+// 本页无 keep-alive、每次进入都是真重挂载，但用户在"表单属性"页签里改的
+// gutter/size/labelWidth/span 全都写进了那个模块对象；离开（确认放弃）后再进入，
+// 画布回到默认图而 formConf 仍是上次的值 ⇒ "放弃修改"只放弃了一半，
+// 且没有任何入口能把它改回默认（除非刷新整页）。
+const formConf = ref<BuildFormConf>(JSON.parse(JSON.stringify(formConfData)) as BuildFormConf)
 let oldActiveId: number | undefined
 let tempActiveData: BuildNodeData | undefined = undefined
 

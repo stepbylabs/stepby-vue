@@ -1286,6 +1286,13 @@ function resetReplay(): void {
   replayForm.dryRun = false
   // b171：关掉即作废在飞的轮询/读取——旧 run 的迟到结论不得写进下一次打开
   replayGuard.invalidate()
+  // b478：**loading 必须在这里复位**，不能只靠 submitReplay 的 finally。
+  // 病根：finally 是 `if (replayGuard.isCurrent(ticket)) replayLoading.value = false`，
+  // 而本函数刚把票作废 ⇒ 那次判票必然失败 ⇒ `replayLoading` 永远停在 true。
+  // 用户看到的后果：回放中点关闭（`@closed=resetReplay`）后再打开任意录制，
+  // 回放按钮恒 `:loading` 且禁用，只能整页刷新恢复。
+  // 语义上这也更正确：关框就是"这次回放不再由本界面跟踪"，loading 属于本界面。
+  replayLoading.value = false
   viewingHistoryRun.value = false
 }
 
