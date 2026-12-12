@@ -69,6 +69,30 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const DATASET_PATH = path.join(HERE, 'screenshots', 'deep-e2e-console-exemptions.json')
 
 /**
+ * 清理自检夹具目录：**清不掉不得让自检失败**（b478）。
+ *
+ * 立这个助手的原因（真机实证）：某些执行环境会给 `fs.rmSync` 装拦截垫片
+ * （本机 WorkBuddy 的 `safe-delete-shim` 按"每轮累计删除数"闸门，阈值 50）。
+ * 自检在同一轮里建/删多个 `mkdtemp` 目录，累计到阈值后 `rmSync` **抛异常**——
+ * 于是 `finally { fs.rmSync(...) }` 把整条自检打成 EXIT=1，而**判据本身一条没红**。
+ * 更糟的副作用：清理没执行，`_tmpXXXXXX/` 留在仓库里（本轮 b478 基线跑门禁时就
+ * 留下了未跟踪目录，靠 `.gitignore` 里的下划线 tmp 通配条目才没污染版本状态）。
+ *
+ * 语义边界：这是**夹具清理**，不是判据的一部分——清理失败说明"环境限制"，
+ * 不说明"表有缺陷"。所以只告警不抛；真正需要红的判据仍由 `failures` 收集。
+ * 刻意不用 `fs.rm`（那会引入 ESM promise 时序），也不用递归删除子项（沙箱对
+ * 批量删除更敏感）——一次 `rmSync` 已是最小动作。
+ */
+function cleanupTmpDir(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true })
+  } catch (e) {
+    // 不阻断：留下目录由 `.gitignore` 的 `_tmp*/` 兜住，下次跑仍会重建
+    console.warn(`[console-allowlist-audit] 夹具目录清理失败（环境限制，不影响判据）: ${e.message}`)
+  }
+}
+
+/**
  * 判据主体（纯函数：真实树与合成夹具共用同一份，两向皆可通过才算证过）。
  * @returns {{fatal:string[], red:string[], stale:{id:string,why:string}[], info:string[], stats:object}}
  */
@@ -400,7 +424,7 @@ function runSelftest() {
       }
       loadCaught += 1
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true })
+      cleanupTmpDir(dir)
     }
   }
 
@@ -414,7 +438,7 @@ function runSelftest() {
       const t = loadConsoleAllowlist(file)
       if (t.entries.length !== 2) failures.push(`合规小表条目数应为 2，实为 ${t.entries.length}`)
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true })
+      cleanupTmpDir(dir)
     }
   })
 
@@ -468,7 +492,7 @@ function runSelftest() {
       if (matchEveryUrl(t.byStatus, 401, ['http://x/system/user', 'http://x/unrelated']) !== null)
         failures.push('集合里出现一个未登记的 URL 必须整体不成立（这就是 b86 的连坐形状，方向不能反）')
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true })
+      cleanupTmpDir(dir)
     }
   })
 
