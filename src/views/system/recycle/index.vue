@@ -120,12 +120,18 @@
       </template>
     </el-table>
 
+    <!-- b481：分页回调绑**专用**的 `handlePageChange`，而不是 `handleQuery`。
+         两者都必须清选择（b437：翻页后上一页的行不可见，不可逆的「彻底删除」不能带上
+         看不见的目标），但 `handleQuery` 还会 `pageNum = 1`——那是**筛选**语义。
+         b437 把分页绑到 handleQuery 时没注意到这一条 ⇒ 点「下一页」→ v-model 先把
+         pageNum 写成 2 → Pagination 在 nextTick emit → handleQuery 改回 1 并重取 ⇒
+         表格永远停在第 1 页，**用户翻不到第 2 页**（全仓 41 处 @pagination 里唯一绑错的一处）。 -->
     <pagination
       v-show="total > 0"
       v-model:page="queryParams.pageNum"
       v-model:limit="queryParams.pageSize"
       :total="total"
-      @pagination="handleQuery"
+      @pagination="handlePageChange"
     />
 
     <!-- 恢复结果：成功数 + 逐条跳过原因 + 被改写的唯一键 -->
@@ -320,9 +326,29 @@ function handleQuery() {
   // 用户当前看不到的那几条——不可逆动作 + 看不见的目标，是这一页最危险的状态。
   // `handleCategoryChange` 早就这么做了（换分类），搜索路径漏掉了同一件事；
   // 两个入口必须同尺，否则"换个方式筛选就不会误删"只是巧合。
+  //
+  // b481：本函数**只**服务两个筛选入口（搜索按钮 / 回车）。`pageNum = 1` 是筛选语义，
+  // 分页器**不得**复用它（否则页码被重置、永远停在第 1 页）——分页走 `handlePageChange`。
   tableRef.value?.clearSelection()
   selectedIds.value = []
   queryParams.pageNum = 1
+  getList()
+}
+
+/**
+ * 分页回调（b481）。
+ *
+ * 与 `handleQuery` **同尺清选择**（b437 的判据要求翻页后不得留上一页的选择：不可逆的
+ * 「彻底删除」不能带上用户看不见的目标），但**不动 `pageNum`**——页码已由分页器的
+ * `v-model:page` 写好，这里重置就等于翻页失效。
+ *
+ * 为什么不能干脆绑 `getList`：那样会绕过 b437 的清理，留下"翻页后还能删到上一页的行"。
+ * 为什么不能绑 `handleQuery`：它会重置页码（b481 立案的缺陷）。
+ * 两个约束同时成立 ⇒ 必须有一个只清选择、不重置页码的专用回调。
+ */
+function handlePageChange() {
+  tableRef.value?.clearSelection()
+  selectedIds.value = []
   getList()
 }
 
