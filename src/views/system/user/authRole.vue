@@ -86,6 +86,7 @@ import { getAuthRole, updateAuthRole } from '@/api/system/user'
 import type { SysUser, SysRoleWithFlag } from '@/types/api/system/user'
 import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
+import { clampPageToRowCount } from '@/composables/useCrudTable'
 import { toPositiveInt } from '@/utils/validate'
 
 const route = useRoute()
@@ -109,6 +110,20 @@ const roles = shallowRef<SysRoleWithFlag[]>([])
 const pagedRoles = computed(() =>
   roles.value.slice((pageNum.value - 1) * pageSize.value, pageNum.value * pageSize.value)
 )
+/**
+ * b481：本地切片分页的**页码收敛**（与 `monitor/online`、`monitor/cache/CacheKeys` 同形）。
+ *
+ * 本页当前没有删除角色的操作，`roles` 只在 `loadAuthRole` 重取时整体替换，
+ * 因此**今天**不会变短。但"不会变短"是**当前功能集**的性质、不是结构保证：
+ * ① `loadAuthRole` 的 `.catch` 会把 `roles` 置空再由用户重试——若期间页码停在第 2 页，
+ *    成功重取后行数变少就会越界；② 改 `pageSize`（10 → 50）时当前页可能直接越界，
+ *    而 `Pagination` 组件只在 `targetPage * val > total` 时才钳回第 1 页——
+ *    两者对"越界"的判据不同，本地切片必须自己收。
+ * 服务端分页的 `pageAfterEmptyResult` 看不见这种越界（行数仍非 0，只是不填满当前页）。
+ */
+watch([roles, pageSize], () => {
+  pageNum.value = clampPageToRowCount(pageNum.value, roles.value.length, pageSize.value)
+})
 const form = ref<SysUser>({
   nickName: undefined,
   userName: undefined,

@@ -223,6 +223,7 @@ import { Collection, Key, Document } from '@element-plus/icons-vue'
 import { listCacheName, listCacheKey, getCacheValue, clearCacheName, clearCacheKey } from '@/api/monitor/cache'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { clampPageToRowCount } from '@/composables/useCrudTable'
 import type { SysCache } from '@/types/api/monitor/cache'
 import modal from '@/plugins/modal'
 
@@ -277,6 +278,21 @@ const keyTotal = computed(() => cacheKeys.value.length)
 const pagedCacheKeys = computed(() => {
   const start = (keyPage.value - 1) * keyPageSize.value
   return cacheKeys.value.slice(start, start + keyPageSize.value)
+})
+/**
+ * b481：本地切片分页的**页码收敛**。
+ *
+ * 立案形态：`handleClearCacheKey` 清除成功后会调 `getCacheKeys()`（**无参** ⇒
+ * `targetChanged === false` ⇒ 不重置 `keyPage`），而清除让 `cacheKeys` 变短。
+ * 末页最后一条被清掉后 `keyPage` 越界 ⇒ `pagedCacheKeys` 是空数组，表格显示
+ * 「暂无数据」而前面还有数据——服务端分页的空页回退（`pageAfterEmptyResult`）
+ * 看不见这种越界：行数仍非 0，只是不再填满当前页。
+ *
+ * 与 `monitor/online/index.vue` 同形（那里用同一个 `clampPageToRowCount`）。
+ * 同时盯 `keyPageSize`：改每页条数也会让当前页越界。
+ */
+watch([cacheKeys, keyPageSize], () => {
+  keyPage.value = clampPageToRowCount(keyPage.value, cacheKeys.value.length, keyPageSize.value)
 })
 /** 分页器出现时给表格让出高度，避免卡片内溢出 */
 const keyTableHeight = computed(() =>
