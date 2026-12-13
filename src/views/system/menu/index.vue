@@ -611,12 +611,25 @@ async function handleAdd(row?: SysMenu) {
   // b185：作废在飞的「修改」详情——handleUpdate(A) 的 getMenu(A) 若在途，弹窗未开时表格
   // 仍可点「新增」；不作废则 A 的响应后到会把 form 写成 A 并以「修改」标题打开，保存即改错菜单。
   detailGuard.invalidate()
+  // b481：**新增自己也在 await（getTreeselect），必须同样取票**。
+  //
+  // 缺陷形态：`handleAdd` 只作废旧票、自己不取新票，于是它在等上级树期间「修改 B」
+  // 照常 invalidate + begin 并把 `form` 写成 B、`open` 置真、标题置「修改」；随后本次新增的
+  // 树返回，**没有任何判票**，照样执行 `open = true` + `title = 新增`。
+  // 结果：标题显示「新增」、表单里却是 B 的数据（含 menuId）⇒ 提交按 `form.menuId`
+  // 分流到 **更新 B**，用户以为在新建（与 handleUpdate 修掉的 b181 同族，方向相反）。
+  //
+  // 取票位置与 handleUpdate 同形：排在第一个 await 之前（b188 的纪律——取票顺序必须
+  // 是点击顺序，不是"依赖加载完成顺序"）。
+  const ticket = detailGuard.begin()
   reset()
   // b134：上级树没加载成功就打开表单，parentId 只能落到 0（或显示为空）⇒ 保存即建到根层级
   if (!(await getTreeselect())) {
+    if (!detailGuard.isCurrent(ticket)) return
     modal.msgError(t('menuModule.tip.parentTreeLoadFailed'))
     return
   }
+  if (!detailGuard.isCurrent(ticket)) return
   if (row != null && row.menuId) {
     form.value.parentId = row.menuId
   } else {

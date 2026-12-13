@@ -68,13 +68,25 @@ const MUST_HIT = [
   'views/tool/gen/importTable.vue'
 ]
 
-/** 自建序号实现的三种已知形状（全部在 b119 迁移到 createLatestGuard）。
+/** 自建序号实现的已知形状（全部在 b119 迁移到 createLatestGuard）。
  *  名字里带 `seq` 的都要抓——HEAD 的 14 个计数器里 4 个是**裸 `seq`**，
- *  第一版只认 `xxxSeq`（前缀必填），那四份正是从刀口下溜过去的形状。 */
+ *  第一版只认 `xxxSeq`（前缀必填），那四份正是从刀口下溜过去的形状。
+ *
+ *  b481：补 `xxxReqId` / `xxxRequestId` 一族。`EventCatalogSection.vue` 的
+ *  `let eventCatalogReqId = 0` 是全仓最后一处裸请求计数器，**它从未被这条锁抓到**——
+ *  因为它既不含 `seq`、也不叫 `listRequestId`，整类形态在刀口外。
+ *  它在 b481 迁到 `createLatestGuard()` 时才被发现，顺带补上这一族，
+ *  避免"下一份换个名字又进来"（原语的目的是让下一份无处可写）。
+ *
+ *  只认**声明 + 自增**两种形态（`let X = 0` / `++X`），不认裸出现：
+ *  `const reqId = ++eventCatalogReqId` 这类局部变量名必须放行（那是正常使用）。 */
 const AD_HOC_RES: Array<[string, RegExp]> = [
   ['自建计数器（let xxxSeq / let seq = 0）', /\blet\s+(?:[A-Za-z_$][\w$]*)?[Ss]eq\d*\s*=\s*0\b/],
   ['自增票据（++xxxSeq / ++seq）', /\+\+\s*(?:[A-Za-z_$][\w$]*)?[Ss]eq\d*\b/],
-  ['listRequestId', /\blistRequestId\b/]
+  ['listRequestId', /\blistRequestId\b/],
+  // b481：请求号一族（xxxReqId / xxxRequestId / xxxReqSeq）
+  ['自建请求号（let xxxReqId / let xxxRequestId = 0）', /\blet\s+[A-Za-z_$][\w$]*(?:ReqId|RequestId|ReqSeq)\s*=\s*0\b/],
+  ['自增请求号（++xxxReqId / ++xxxRequestId）', /\+\+\s*[A-Za-z_$][\w$]*(?:ReqId|RequestId|ReqSeq)\b/]
 ]
 
 /**
@@ -327,6 +339,20 @@ describe('手写列表页竞态守卫与删空回退（b119）', () => {
       bare.map((h) => h.rule),
       `裸 seq 计数器必须被抓，实际命中：${JSON.stringify(bare)}`
     ).toHaveLength(2)
+
+    // b481：请求号一族必须也在刀口上——`eventCatalogReqId` 在本轮之前整类在刀口外
+    // （既不含 seq、也不叫 listRequestId），是"形状锁没扫到"而不是"代码很干净"。
+    const reqId = scanAdHocCounters('synthetic.ts', 'let eventCatalogReqId = 0\nconst id = ++eventCatalogReqId\n')
+    expect(
+      reqId.map((h) => h.rule),
+      `xxxReqId 一族必须被抓（b481 补的采集面），实际命中：${JSON.stringify(reqId)}`
+    ).toHaveLength(2)
+    // 反向：局部变量名不得被误报（`const reqId = ++guard.begin()` 这类正常使用）
+    const local = scanAdHocCounters('synthetic.ts', 'const reqId = guard.begin()\nconst requestId = row.id\n')
+    expect(local, `局部变量名不得被误报成自建请求号：${JSON.stringify(local)}`).toEqual([])
+    // 采集面自检：真实树里这一族必须真的扫得到过（否则"补了刀口"是空转）
+    // ——b481 已把唯一一处迁走，所以这里断言的是"迁移后 0 命中"，而不是恒绿：
+    // 用合成正例证明刀口在（上面两条），用真实树证明没有回流（bad 已判）。
   })
 
   it('④ 组合子自己必须用同一份原语（删掉接线 = 锁失去输入，先红在这里）', () => {
@@ -774,5 +800,135 @@ function getList(key) {
       withoutAnyGuardUse,
       `创建了守卫却一次都没用它（"接了闸却没接线"）：${withoutAnyGuardUse.join(', ')}`
     ).toEqual([])
+  })
+
+  it('⑪ invalidate 之后仍有 await 的函数，必须自己取票并在 await 之后判票（b481）', () => {
+    // ## 立案
+    //
+    // ⑩ 只钉"换身份必须 invalidate"，它假设"新增那一刻没有请求可发"（b119 原话）。
+    // 但有一族「新增」**自己也在取数**（拉岗位/角色下拉、拉上级菜单树），于是
+    // invalidate 只挡住了"别人的旧响应"，**挡不住自己**：
+    //
+    //   1. 点「新增」→ invalidate（作废旧票）→ await getTreeselect()（在飞）
+    //   2. 立刻点行内「编辑 B」→ invalidate + begin 取新票 → 详情先回，form=B、title=编辑
+    //   3. 步骤 1 的树返回 → **无任何判票** → 照常 open=true、title=新增
+    //   ⇒ 标题显示「新增」，表单里是 B（含主键）→ 提交按主键分流到 **更新 B**，
+    //    用户以为在新建。**写入对象错位**，与 handleUpdate 修掉的 b181 同族、方向相反。
+    //
+    // b478 只在 `role/index.vue` 修了这一处（"单条修了、批量漏了"的同型），
+    // b481 实测 `user/index.vue` 与 `menu/index.vue` 的 handleAdd 是同一形态、同样未修。
+    //
+    // ## 为什么做成**派生面**而不是加站点表
+    //
+    // 站点表（⑩ 的 INVALIDATE_SITES）是"承诺面"——它只能覆盖**已经被人想到**的站点，
+    // 新写的 `handleAdd` 不会自动进表，于是同一个缺陷会一次次以"漏一处"的形式重现
+    // （b478 修 role、b481 才发现 user/menu）。这条判据按**事实**派生：
+    // 凡是"本文件里 invalidate 了某个守卫、且函数体内还有 await"的函数，都必须在
+    // **同一个守卫实例**上 begin + 在 await 之后 isCurrent。
+    //
+    // ## 合法豁免（两类，都必须带理由）
+    //
+    // - `openCapabilities`：invalidate 后**同步委托**给 `loadCapabilities()`，后者自己
+    //   begin + 判票，本函数的 await 只是等它返回 ⇒ 判票责任在被委托方，不重复要求。
+    // - 无在飞请求的纯同步「新增」（rateLimit / dict/data / job / SubReportSection / tenant）
+    //   与 invalidate 在 else 分支、其后无在飞请求的 openEdit（flow/designer、report/dataset）：
+    //   不满足采集面前置条件，天然不在面内（见下方"为什么取 invalidate 之后"）。
+    const DELEGATING_EXEMPT: Array<{ rel: string; fn: string; why: string }> = [
+      {
+        rel: 'views/system/tenant/index.vue',
+        fn: 'openCapabilities',
+        why: 'invalidate 后同步委托给 loadCapabilities()，该函数自己 begin + 逐落地处判票；本函数的 await 只是等它返回'
+      }
+    ]
+
+    const violations: string[] = []
+    const covered: string[] = []
+    for (const abs of walkVue(VIEWS_DIR)) {
+      const rel = abs
+        .slice(SRC_DIR.length + 1)
+        .split('\\')
+        .join('/')
+      const raw = readFileSync(abs, 'utf8')
+      const masked = maskVueScript(raw)
+      const instances = guardInstanceNames(masked)
+      if (instances.length === 0) continue
+
+      // 逐函数扫：声明形态与 ⑩ 一致（function / const 箭头）
+      const declRe =
+        /(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^{]*)?\{|const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\([^)]*\)\s*(?::[^=]*)?=>\s*\{/g
+      let m: RegExpExecArray | null
+      while ((m = declRe.exec(masked))) {
+        const name = m[1] || m[2]
+        const body = functionBody(masked, name)
+        if (body === null) continue
+        // 采集面前置条件①：本函数 invalidate 了某个守卫实例
+        const invalidated = instances.filter((n) =>
+          new RegExp(`\\b${n.replace(/\$/g, '\\$')}(?:\\.\\w+|\\[[^\\]]*\\])?\\.invalidate\\(`).test(body)
+        )
+        if (invalidated.length === 0) continue
+
+        // 采集面前置条件②：**invalidate 调用点之后**还有在飞请求。
+        //
+        // 为什么必须是"之后"而不是"函数体里"：`flow/designer` 与 `report/dataset` 的
+        // `openEdit` 把 invalidate 写在 **else（新建）分支**，而 await 在 **if（编辑）分支**——
+        // 按"函数体里有没有 await"判会把这两个纯同步新建分支误报成违规。
+        //
+        // 为什么必须同时认 `.then(`：`user/index.vue::handleAdd` 用的是 promise 链
+        // （`getUser().then(...)`），函数体里**没有 await 字面**。第一版判据只认 await，
+        // 于是它虽然已修却落不进采集面 —— 由"采集面自检（点名两个 b481 站点）"当场抓回。
+        // 问的必须是事实「有没有一个后到的响应会落地」，不是写法。
+        const afterInvalidate = invalidated.map((n) => {
+          const hit = new RegExp(`\\b${n.replace(/\$/g, '\\$')}(?:\\.\\w+|\\[[^\\]]*\\])?\\.invalidate\\(`).exec(body)
+          return hit ? body.slice(hit.index) : ''
+        })
+        const hasInFlight = afterInvalidate.some((tail) => /\bawait\b|\.then\s*\(/.test(tail))
+        if (!hasInFlight) continue
+
+        const exempt = DELEGATING_EXEMPT.find((e) => e.rel === rel && e.fn === name)
+        if (exempt) {
+          // 豁免必须仍然成立：被委托方必须真的存在且自己取票判票，否则豁免腐化
+          const delegate = /loadCapabilities\s*\(/.test(masked) && /capabilityGuard\.begin\(\)/.test(masked)
+          if (!delegate) {
+            violations.push(`${rel}::${name}: 登记的委托豁免已不再成立（被委托方没有 begin），请撤下豁免并按 ⑪ 修`)
+          }
+          continue
+        }
+
+        for (const guard of invalidated) {
+          const esc = guard.replace(/\$/g, '\\$')
+          const begun = new RegExp(`\\b${esc}(?:\\.\\w+|\\[[^\\]]*\\])?\\.begin\\(`).test(body)
+          const judged = new RegExp(`\\b${esc}(?:\\.\\w+|\\[[^\\]]*\\])?\\.isCurrent\\(`).test(body)
+          if (!begun) {
+            violations.push(
+              `${rel}::${name}: invalidate 了 ${guard} 且其后仍有在飞请求，但**未在同一守卫上 begin()** ⇒ ` +
+                '它在飞期间别人 invalidate + begin 后，本函数的后到响应无票可判，仍会覆盖新身份（b481 立案形态）'
+            )
+          } else if (!judged) {
+            violations.push(`${rel}::${name}: 在 ${guard} 上 begin() 了但**未 isCurrent 判票** ⇒ 取了票不用等于没取`)
+          } else {
+            covered.push(`${rel}::${name}@${guard}`)
+          }
+        }
+      }
+    }
+
+    expect(violations, `⑪ 违规（invalidate 后仍有在飞请求却未自取票/判票）：\n${violations.join('\n')}`).toEqual([])
+
+    // 采集面自检：面内必须真的有点名对象，否则目录/形态一错就恒绿（AGENTS ⑯(c)）
+    expect(
+      covered.length,
+      `⑪ 采集面塌陷：面内合规站点 ${covered.length} 个（<3 ⇒ 派生走偏，本轮不作数）。已覆盖：${covered.join(', ')}`
+    ).toBeGreaterThanOrEqual(3)
+    // 点名 b481 修的两个站点：**一个是 await 形态、一个是 .then 形态**——
+    // 两条腿都必须真的在面里，否则"认 .then"这条修正退化成空转。
+    for (const must of ['views/system/user/index.vue::handleAdd', 'views/system/menu/index.vue::handleAdd']) {
+      expect(covered, `${must} 必须真的在 ⑪ 的采集面里（b481 修的两个站点）`).toContain(`${must}@detailGuard`)
+    }
+    // 反向：纯同步新建分支不得被误报进面（否则判据把合规写法判成违规）
+    for (const notIn of ['views/system/rateLimit/index.vue::handleAdd', 'views/monitor/job/index.vue::handleAdd']) {
+      expect(covered, `${notIn} 无在飞请求，必须留在 ⑪ 面外（误报会让判据变成噪声）`).not.toContain(
+        `${notIn}@detailGuard`
+      )
+    }
   })
 })

@@ -1107,12 +1107,24 @@ function handleAdd() {
   // 若在途，弹窗尚未打开、列表「新增」仍可点；不 invalidate 的话 A 的响应后到会把
   // editUser 写成 A 并以「新增」标题打开弹窗，保存即改错用户（写侧事故）。
   detailGuard.invalidate()
+  // b481：**新增自己也是一次取数**，必须同样取票。
+  //
+  // 缺陷形态：`handleAdd` 只作废旧票、自己不取新票，于是它在途期间「修改 B」照常
+  // invalidate + begin ⇒ 本次新增的 `getUser()` 响应后到时**没有任何判票**，
+  // 照样把 `open` 置真——而此时 `editUser` / `title` 已属于 B。
+  // `UserFormDialog` 的 `watch(open)` 在打开时读 `props.editUser` 回填，
+  // `submitForm` 按 `form.userId != undefined` 分流 ⇒ 用户点「新增」看到的却是
+  // 「编辑 B」，点确定就**改掉了 B**（与 handleUpdate 修掉的 b181 同族，方向相反）。
+  //
+  // 修法与 handleUpdate 同形：取票排在第一个 await 之前，落地前判票。
+  const ticket = detailGuard.begin()
   editUser.value = undefined
   scimRoleIds.value = []
   scimDeptIds.value = []
   title.value = t('common.add')
   getUser()
     .then((response) => {
+      if (!detailGuard.isCurrent(ticket)) return
       postOptions.value = response.posts
       roleOptions.value = response.roles
       open.value = true
