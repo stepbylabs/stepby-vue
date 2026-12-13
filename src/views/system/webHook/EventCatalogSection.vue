@@ -76,6 +76,7 @@
 <script setup lang="ts" name="EventCatalogSection">
 import { applySortChange } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { listWebhookEvents, changeWebhookEventEnabled } from '@/api/system/webHook'
 import type { WebhookEventVo, WebhookEventQueryParams } from '@/types/api/system/webHook'
 import { checkPermi } from '@/utils/permission'
@@ -106,30 +107,38 @@ const eventCatalogTotal = ref(0)
 const eventCatalogLoaded = ref(false)
 const eventCatalogQuery = reactive<WebhookEventQueryParams>({ pageNum: 1, pageSize: 10 })
 // b228 F3：翻页/排序/改 pageSize 都是 force 拉取，快速连续操作时旧响应后到会覆盖新页
-// （显示停在上一种筛选）。用单调请求号保证只有最新一次有权落地，与 logtail 的
-// createLatestGuard 同思想；这里只需防"结果错页"，不引入额外 composable。
-let eventCatalogReqId = 0
+// （显示停在上一种筛选）。用单调请求号保证只有最新一次有权落地。
+//
+// b481：裸计数器换成 `createLatestGuard()` 单一原语（原实现是全仓**最后一处**裸计数器，
+// `latestRequest.ts` 的形状锁 C 之所以没抓到它，是因为该锁的采集面是 `let xxxSeq = 0`
+// / `++xxxSeq` / `listRequestId` 三种形状，而这里叫 `eventCatalogReqId`——
+// 名字对得上、形态对不上）。
+// 换原语补的是**第三条义务**：本组件 `@open` 每次打开都重拉（换查询身份），
+// 裸计数器没有 `invalidate()` ⇒ 上一次关闭前在飞的响应在对话框重开后仍可落地，
+// 把旧页内容画进新开的对话框。原语把"作废"与"开始新请求"分开，正是为这种
+// "此刻没有新请求可发，但旧响应必须立刻失去写权"的时刻准备的。
+const eventCatalogGuard = createLatestGuard()
 
 /** 加载事件目录（force=true 时重新拉取，如目录对话框分页/排序） */
 async function loadEventCatalog(force = false): Promise<void> {
   // force（翻页/排序）不得被 loading 闸挡掉——否则快速连翻时后一次请求被丢弃、
-  // 屏上停在旧页；并发由下面的 reqId 保证只有最新响应落地。
+  // 屏上停在旧页；并发由下面的守卫保证只有最新响应落地。
   if (!force && (eventCatalogLoading.value || eventCatalogLoaded.value)) return
-  const reqId = ++eventCatalogReqId
+  const ticket = eventCatalogGuard.begin()
   eventCatalogLoading.value = true
   eventCatalogLoadError.value = false
   try {
     const res = await listWebhookEvents({ ...eventCatalogQuery })
-    if (reqId !== eventCatalogReqId) return // 旧响应作废，不得覆盖新页结果
+    if (!eventCatalogGuard.isCurrent(ticket)) return // 旧响应作废，不得覆盖新页结果
     eventCatalog.value = res.rows || []
     eventCatalogTotal.value = res.total || 0
     eventCatalogLoaded.value = true
   } catch {
-    if (reqId !== eventCatalogReqId) return
+    if (!eventCatalogGuard.isCurrent(ticket)) return
     // 失败不置 loaded：下次打开/分页会重试；页面本次渲染失败态 + 手动重试
     eventCatalogLoadError.value = true
   } finally {
-    if (reqId === eventCatalogReqId) eventCatalogLoading.value = false
+    if (eventCatalogGuard.isCurrent(ticket)) eventCatalogLoading.value = false
   }
 }
 
