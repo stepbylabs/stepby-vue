@@ -423,6 +423,7 @@ import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useUnsavedChangesGuard } from '@/composables/useUnsavedChangesGuard'
 import { createLatestGuard } from '@/composables/latestRequest'
+import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { confirmAction } from '@/utils/confirm'
 
 const { t } = useI18n()
@@ -648,6 +649,22 @@ async function load(): Promise<void> {
     }
     rows.value = res.rows ?? []
     total.value = res.total ?? 0
+    // b481：**删空回退**。`handleRemove` 删除成功后调本函数重取，而末页最后一条被删掉时
+    // 响应是 `rows=[] / total>0` ⇒ 表格显示「暂无数据」而前面还有数据。
+    // 本页是服务端分页，用 `pageAfterEmptyResult`（传 pageSize 一次性收敛到末页，不逐页 -1）。
+    //
+    // 为什么此前没被 `latestRequest.guard.test.ts` 的 B 规则抓到：那条规则的采集面要求
+    // 页面**声明 `getList`**，而本页的取数函数叫 `load`（b140 实测同一族：4 个页面因函数名
+    // 不叫 getList 而整页在视野外）。这正是本轮 F6 要处理的采集面缺口。
+    const nextPage = pageAfterEmptyResult(pageNum.value, rows.value.length, total.value, pageSize.value)
+    if (nextPage !== pageNum.value) {
+      pageNum.value = nextPage
+      // 收敛后必须重取末页数据——与 useCrudTable 同形（递归自己会 begin() 拿新票，
+      // 外层票随之作废，含 finally 的 loading）。
+      if (!listGuard.isCurrent(ticket)) return
+      await load()
+      return
+    }
     loadError.value = false
   } catch {
     if (!listGuard.isCurrent(ticket)) return
