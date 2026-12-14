@@ -242,8 +242,12 @@ const ANCHOR = {
   useExportGate: ['if (ok && successKey) modal.msgSuccess'].join(''),
   crudGate: ['if (ok && Date.now() - startedAt > 800) modal.msgSuccess'].join(''),
   operlogGate: ['if (ok) exportDialogVisible.value = false'].join(''),
-  tenantGate: ['if (saved) proxy?.$modal.msgSuccess(t(', "'", 'tenant.exportSuccess', "'", '))'].join(''),
-  selfExportGate: ['if (saved) modal.msgSuccess(t(', "'", 'backup.tip.selfExportSuccess', "'", '))'].join(''),
+  tenantGate: ['if (saved) {'].join(''),
+  tenantTruncated: ["'", 'tenant.exportTruncated', "'"].join(''),
+  tenantSuccess: ["'", 'tenant.exportSuccess', "'"].join(''),
+  selfExportGate: ['if (saved) {'].join(''),
+  selfExportTruncated: ["'", 'backup.tip.selfExportTruncated', "'"].join(''),
+  selfExportSuccess: ["'", 'backup.tip.selfExportSuccess', "'"].join(''),
   requestReturns: 'return saved'
 }
 
@@ -317,7 +321,7 @@ describe('下载/导出结局守卫（b146）', () => {
     expect(bret, 'downloadBackup() 同样返回"是否交给保存通道"').toBe('boolean')
   })
 
-  it('R4 接线反查（计数形态）：五个闸门站点必须都还在', () => {
+  it('R4 接线反查（计数形态）：闸门与导出结局出口必须都还在', () => {
     const has = (rel: string, needle: string) => {
       const f = FILES.find((x) => x.rel === rel)
       return f ? f.raw.split(needle).length - 1 : -1
@@ -327,7 +331,11 @@ describe('下载/导出结局守卫（b146）', () => {
       { rel: 'composables/useCrudTable.ts', needle: ANCHOR.crudGate, atLeast: 1 },
       { rel: 'views/monitor/operlog/index.vue', needle: ANCHOR.operlogGate, atLeast: 1 },
       { rel: 'views/system/tenant/index.vue', needle: ANCHOR.tenantGate, atLeast: 1 },
+      { rel: 'views/system/tenant/index.vue', needle: ANCHOR.tenantTruncated, atLeast: 1 },
+      { rel: 'views/system/tenant/index.vue', needle: ANCHOR.tenantSuccess, atLeast: 1 },
       { rel: 'views/system/backup/index.vue', needle: ANCHOR.selfExportGate, atLeast: 1 },
+      { rel: 'views/system/backup/index.vue', needle: ANCHOR.selfExportTruncated, atLeast: 1 },
+      { rel: 'views/system/backup/index.vue', needle: ANCHOR.selfExportSuccess, atLeast: 1 },
       { rel: 'utils/request.ts', needle: ANCHOR.requestReturns, atLeast: 1 }
     ]
     const gaps = TABLE.map((t) => ({ ...t, got: has(t.rel, t.needle) })).filter((t) => t.got < t.atLeast)
