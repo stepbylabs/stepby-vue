@@ -94,6 +94,7 @@ import {
 } from '@/utils/webauthn'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { createLatestGuard } from '@/composables/latestRequest'
 import useUserStore from '@/store/modules/user'
 
 const { t } = useI18n()
@@ -126,19 +127,35 @@ const rules = computed<FormRules>(() => ({
   name: [{ required: true, trigger: 'blur', message: t('profile.passkey.nameRequired') }]
 }))
 
+/**
+ * 列表取数的**唯一票据**（b483）。
+ *
+ * 本页有三个 `load()` 发起点（mounted / 注册成功后 / 删除成功后），后两个都是
+ * "先 await 再重新取列表"。连删两条通行密钥时：删除 A 的 load#1 与删除 B 的 load#2
+ * 并发，若 #2 先回、#1 后回，旧列表会把 B 重新画回表格（用户以为没删掉，甚至再删一次）。
+ * 同族的失败态也会被旧请求改写：新请求已成功，旧请求的 catch 再把 `loadError` 置真。
+ *
+ * `createLatestGuard` 是仓内唯一实现（b119）：只有最后一次 `begin()` 的结局能落地，
+ * 连 `finally` 的 loading 也不能被旧请求提前关掉。
+ */
+const listGuard = createLatestGuard()
+
 async function load(): Promise<void> {
+  const my = listGuard.begin()
   loading.value = true
   loadError.value = false
   try {
     const res = await listCredentials()
+    if (!listGuard.isCurrent(my)) return
     credentials.value = res.data || []
   } catch {
+    if (!listGuard.isCurrent(my)) return
     // 拦截器已弹提示；页面侧必须把它渲染成失败态（可重试），不得与"尚未绑定"同形。
     // b326：清空行集让 #empty 槽渲染 ListEmpty 失败态（无分页页，无需归零 total）。
     loadError.value = true
     credentials.value = []
   } finally {
-    loading.value = false
+    if (listGuard.isCurrent(my)) loading.value = false
   }
 }
 
