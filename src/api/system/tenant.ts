@@ -1,5 +1,5 @@
 import request from '@/utils/request'
-import type { AjaxResult } from '@/types'
+import type { AjaxResult, BackupCreateVo } from '@/types'
 import type { PackageFeaturesVo } from '@/types/api/generated/PackageFeaturesVo'
 import type { PackageFeaturesUpdateDto } from '@/types/api/generated/PackageFeaturesUpdateDto'
 
@@ -230,13 +230,13 @@ export function updatePackageFeatures(data: PackageFeaturesUpdateDto): Promise<A
   })
 }
 
-/** 租户数据包导出响应（对齐后端 BackupCreateVo） */
-export interface TenantExportVo {
-  backupId: number
-  fileName: string
-  filePath: string
-  fileSize: number
-}
+/**
+ * 租户数据包导出响应。
+ *
+ * 与 `/system/backup/tenant-export/{tenantId}` 的真实载荷完全一致，直接复用
+ * `BackupCreateVo`，避免同一返回形状在两处各写一份后悄悄漂移（b486）。
+ */
+export type TenantExportVo = BackupCreateVo
 
 /**
  * 导出租户数据包（仅平台；平台专属能力 system:backup:query）

@@ -67,7 +67,13 @@ vi.mock('@/plugins/modal', () => ({
 
 vi.mock('vue-i18n', async (orig) => {
   const actual = await orig<typeof import('vue-i18n')>()
-  return { ...actual, useI18n: () => ({ t: (k: string) => k }) }
+  return {
+    ...actual,
+    useI18n: () => ({
+      t: (k: string, params?: Record<string, unknown>) =>
+        typeof params?.tables === 'string' ? `${k}:${params.tables}` : k
+    })
+  }
 })
 
 import TenantPage from './index.vue'
@@ -227,6 +233,22 @@ describe('租户导出：没有备份记录不得报"已导出"（b141）', () =
     await vmOf(w).handleExport(row)
     expect(hoisted.downloadBackup).toHaveBeenCalledWith(9, 't7.json')
     expect(hoisted.msgSuccess).toHaveBeenCalledWith('tenant.exportSuccess')
+  })
+
+  it('响应带 truncatedTables ⇒ 警告包内数据不完整，不得再说导出成功', async () => {
+    hoisted.exportTenantPackage.mockResolvedValueOnce({
+      data: {
+        backupId: 10,
+        fileName: 't7.json',
+        truncatedTables: ['sys_user', 'sys_oper_log', 'sys_role', 'sys_job']
+      }
+    })
+    const w = await mountPage()
+    await vmOf(w).handleExport(row)
+
+    expect(hoisted.downloadBackup).toHaveBeenCalledWith(10, 't7.json')
+    expect(hoisted.msgWarning).toHaveBeenCalledWith('tenant.exportTruncated:sys_user, sys_oper_log, sys_role…')
+    expect(hoisted.msgSuccess, '包内数据不完整时不得说成功').not.toHaveBeenCalled()
   })
 
   it('保存通道不认账（0 字节备份 / 通道被拒）⇒ 已下载不成，不得说"已开始下载"', async () => {

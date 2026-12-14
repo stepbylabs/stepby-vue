@@ -208,6 +208,7 @@ import {
 import type { SysBackupLog, BackupLogQueryParams } from '@/api/system/backup'
 import { addDateRange } from '@/utils/stepby'
 import { formatFileSize } from '@/utils'
+import { formatTruncatedTables } from '@/utils/backupExport'
 import modal from '@/plugins/modal'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
@@ -329,9 +330,10 @@ function handleCreate() {
  *
  * 改造前只发第一条请求、把响应体丢掉，然后就说"导出成功"：屏幕上任务结束了，用户手里
  * 却一个文件都没有（对照 `views/system/tenant` 的 handleExport——那条链是完整的）。
- * 现在三件事必须同批成立：① 有 backupId 才继续（200 但无记录 ⇒ 如实说"结果未知"，
+ * 现在四件事必须同批成立：① 有 backupId 才继续（200 但无记录 ⇒ 如实说"结果未知"，
  * 不报成功也不报失败）；② 记录已生成就先刷新列表，让「数据备份」里看得见这条；
- * ③ 成功话只由保存通道的认账驱动（`downloadBackup` 自 b146 起返回结局）。
+ * ③ 成功话只由保存通道的认账驱动（`downloadBackup` 自 b146 起返回结局）；
+ * ④ 响应带 `truncatedTables` 时不得再说"导出成功"——必须警告包内数据不完整（b486）。
  */
 async function handleSelfExport() {
   selfExporting.value = true
@@ -344,7 +346,21 @@ async function handleSelfExport() {
     }
     getList()
     const saved = await downloadBackup(created.backupId, created.fileName)
-    if (saved) modal.msgSuccess(t('backup.tip.selfExportSuccess'))
+    if (saved) {
+      // b486：截断事实原先只藏在下载文件的 `truncatedTables` 里，页面仍说“已导出”，
+      // 用户会拿一份不完整的数据包当全量。这里必须用警告替代成功话，并点名触顶表。
+      const truncated = created.truncatedTables ?? []
+      if (truncated.length > 0) {
+        modal.msgWarning(
+          t('backup.tip.selfExportTruncated', {
+            tables: formatTruncatedTables(truncated),
+            count: truncated.length
+          })
+        )
+      } else {
+        modal.msgSuccess(t('backup.tip.selfExportSuccess'))
+      }
+    }
   } catch (err: unknown) {
     // 失败理由由拦截器 / errorHub 单通道给出（b125 ⑤：同一次失败只许一条提示），
     // 页面只留 DEV 痕；拒绝不得逸出，否则 ErrorBoundary 会把整页卸载（b103/b110）。

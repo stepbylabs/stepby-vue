@@ -414,6 +414,7 @@ import useUserStore from '@/store/modules/user'
 import { writeReactiveField } from '@/utils/epModel'
 import { isPlatformTenant } from '@/constants/identity'
 import { collectClearedFields } from '@/utils/clearFields'
+import { formatTruncatedTables } from '@/utils/backupExport'
 
 const { t } = useI18n()
 const { proxy } = getCurrentInstance() as ComponentInternalInstance
@@ -930,7 +931,20 @@ async function handleExport(row: TenantVo) {
     // 保存通道认账才说"已导出并开始下载"：旧写法把 `await` 走通当成成功，
     // 而 downloadBackup 在"0 字节备份 / 保存被拒"时同样正常返回（b146 立案），
     // 用户于是同时看到一条失败理由与一句成功提示。
-    if (saved) proxy?.$modal.msgSuccess(t('tenant.exportSuccess'))
+    if (saved) {
+      // b486：单表触顶时离线包不完整，不能只说成功；与租户自助导出共用同一句文案。
+      const truncated = created.truncatedTables ?? []
+      if (truncated.length > 0) {
+        proxy?.$modal.msgWarning(
+          t('tenant.exportTruncated', {
+            tables: formatTruncatedTables(truncated),
+            count: truncated.length
+          })
+        )
+      } else {
+        proxy?.$modal.msgSuccess(t('tenant.exportSuccess'))
+      }
+    }
   } catch (e) {
     // 失败提示由拦截器统一弹出；导出按钮 loading 必须在 finally 复位，拒绝不得逸出（b141）
     if (import.meta.env.DEV) console.error('[tenant] handleExport:', e)

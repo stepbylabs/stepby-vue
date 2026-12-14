@@ -511,6 +511,8 @@ export default {
     exportConfirm:
       '确认导出 租户「{name}」的数据包？将导出该租户全部数据为 JSON 文件（不含其它租户数据），可在「数据备份」中下载',
     exportSuccess: '租户数据包已导出并开始下载（记录见「数据备份」）',
+    exportTruncated:
+      '租户数据包已导出并开始下载，但以下表达到单表行数上限，包内数据不完整：{tables}（共 {count} 张表）。请下载后核对，或缩小导出范围。',
     modelTip:
       '租户模型：事实源为独立租户表（tenant_id 独立 id 空间）；套餐白名单控制菜单上限；停用/删除/到期会立即吊销该租户全部会话。',
     addTitle: '新增租户',
@@ -1305,6 +1307,8 @@ export default {
       restoreSuccess: '恢复成功',
       selfExportTooltip: '导出当前登录账号所属租户的数据包',
       selfExportSuccess: '租户数据包已导出并开始下载（记录见「数据备份」）',
+      selfExportTruncated:
+        '租户数据包已导出并开始下载，但以下表达到单表行数上限，包内数据不完整：{tables}（共 {count} 张表）。请下载后核对，或缩小导出范围。',
       selfExportUnknown: '导出结果未知：服务端未返回备份记录，请到「数据备份」确认后再重试',
       confirmDelete: '确认删除选中的 {count} 条备份记录及文件？',
       confirmCreate: '确认立即创建一个数据库备份？该操作可能耗时数秒至数分钟。',

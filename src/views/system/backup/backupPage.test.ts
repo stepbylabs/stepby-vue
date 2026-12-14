@@ -61,7 +61,13 @@ vi.mock('@/utils/navigation', () => ({ goLogin: (...a: unknown[]) => hoisted.goL
 
 vi.mock('vue-i18n', async (orig) => {
   const actual = await orig<typeof import('vue-i18n')>()
-  return { ...actual, useI18n: () => ({ t: (k: string) => k }) }
+  return {
+    ...actual,
+    useI18n: () => ({
+      t: (k: string, params?: Record<string, unknown>) =>
+        typeof params?.tables === 'string' ? `${k}:${params.tables}` : k
+    })
+  }
 })
 
 import BackupPage from './index.vue'
@@ -213,6 +219,25 @@ describe('自助导出链：没有把文件交出去就不得说导出成功', (
     expect(hoisted.msgWarning).not.toHaveBeenCalled()
     expect(hoisted.listBackup.mock.calls.length, '备份记录已生成 ⇒ 列表必须刷新').toBeGreaterThan(before)
     expect(vm.selfExporting, '结束后按钮不得停在 loading').toBe(false)
+  })
+
+  it('响应带 truncatedTables ⇒ 警告包内数据不完整，不得再说导出成功', async () => {
+    hoisted.selfExportTenantPackage.mockResolvedValueOnce({
+      data: {
+        backupId: 10,
+        fileName: 'tenant-10.json',
+        truncatedTables: ['sys_user', 'sys_oper_log', 'sys_role', 'sys_job']
+      }
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { handleSelfExport: () => Promise<void> }
+    await vm.handleSelfExport()
+
+    expect(hoisted.downloadBackup).toHaveBeenCalledWith(10, 'tenant-10.json')
+    expect(hoisted.msgWarning).toHaveBeenCalledWith('backup.tip.selfExportTruncated:sys_user, sys_oper_log, sys_role…')
+    expect(hoisted.msgSuccess, '包内数据不完整时不得说成功').not.toHaveBeenCalled()
   })
 
   it('200 但没有备份记录 ⇒ 只说"结果未知"：不下载、不说成功', async () => {

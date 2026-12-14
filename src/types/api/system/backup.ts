@@ -35,4 +35,11 @@ export interface BackupCreateVo {
   /** 服务器侧文件名（只有文件名，见 `SysBackupLog.filePath`） */
   filePath: string
   fileSize: number
+  /**
+   * 租户数据包导出时达到单表行数上限的表名（b486）。
+   *
+   * 只有租户数据包导出会返回；整库备份/自动备份不序列化该字段。
+   * 前端必须在下载完成后据此给出“包内数据不完整”的警告，不能只说成功。
+   */
+  truncatedTables?: string[]
 }

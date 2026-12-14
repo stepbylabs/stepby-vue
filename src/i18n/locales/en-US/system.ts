@@ -530,6 +530,8 @@ export default {
     exportConfirm:
       'Export the data package of tenant "{name}"? All data of this tenant will be exported as a JSON file (other tenants excluded); download it under Data Backup',
     exportSuccess: 'Tenant package exported and download started (see Data Backup)',
+    exportTruncated:
+      'Tenant package exported and download started, but these tables reached the per-table row limit and the package is incomplete: {tables} ({count} tables in total). Verify the package after download or narrow the export scope.',
     modelTip:
       'Tenant model: the dedicated tenant table is the source of truth (independent tenant_id space); the package whitelist caps menus; disabling/deleting/expiring a tenant revokes all its sessions immediately.',
     addTitle: 'Add Tenant',
@@ -1345,6 +1347,8 @@ export default {
       restoreSuccess: 'Restore succeeded',
       selfExportTooltip: 'Export the data package of the tenant that the current account belongs to',
       selfExportSuccess: 'Tenant data package exported and download started (see the Data Backup list)',
+      selfExportTruncated:
+        'Tenant data package exported and download started, but these tables reached the per-table row limit and the package is incomplete: {tables} ({count} tables in total). Verify the package after download or narrow the export scope.',
       selfExportUnknown:
         'Export result unknown: the server returned no backup record. Check the Data Backup list and retry.',
       confirmDelete: 'Are you sure to delete {count} selected backup records and files?',
