@@ -17,7 +17,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted } from 'vue'
 import { scrollTo } from '@/utils/scroll-to'
-import { onPageNumClamped } from '@/utils/request'
+import { onPageNumClamped, onPageSizeClamped } from '@/utils/request'
 import { useWindowSize } from '@vueuse/core'
 import type { PropType } from 'vue'
 
@@ -142,14 +142,22 @@ function handleCurrentChange(val: number) {
 // **只把超出上限的页码拉回实际页，不 emit('pagination')** —— 本次响应的 rows 本来就是
 // 边界页的数据，纠正后"页码 / 数据 / total"自洽；主动重发只会拿到同一份内容。
 let offPageNumClamped: (() => void) | null = null
+let offPageSizeClamped: (() => void) | null = null
 onMounted(() => {
   offPageNumClamped = onPageNumClamped((max) => {
     if (Number(currentPage.value) > max) currentPage.value = max
+  })
+  // b482：每页条数被后端钳制（`x-page-size-clamped`）时把控件拉到真实值。
+  // 只改控件、不 emit('pagination')：本次响应的 rows 就是按实际条数取的，重发只会拿到同一份。
+  offPageSizeClamped = onPageSizeClamped((actual) => {
+    if (Number(pageSize.value) !== actual) pageSize.value = actual
   })
 })
 onUnmounted(() => {
   offPageNumClamped?.()
   offPageNumClamped = null
+  offPageSizeClamped?.()
+  offPageSizeClamped = null
 })
 </script>
 

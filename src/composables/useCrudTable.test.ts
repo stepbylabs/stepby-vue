@@ -1319,3 +1319,40 @@ describe('pageAfterEmptyResult（空页收敛口径）', () => {
     expect(pageAfterEmptyResult(3, 0, 20)).toBe(2)
   })
 })
+
+// ---------------------------------------------------------------------------
+// 每页条数钳制纠正（b482）：后端 `PageDomain::limit()` 把 pageSize 钳到
+// MAX_PAGE_SIZE（100）时回 `x-page-size-clamped`，拦截器把它挂到响应对象上
+// （`__pageSizeClamped`）。不纠正的话分页器仍写"每页 1000 条"，用户按这个数字
+// 估算自己看到的覆盖面（核对"这 300 条都在不在"时只看到前 100 条）。
+// ---------------------------------------------------------------------------
+describe('每页条数钳制纠正（b482）', () => {
+  it('响应带 __pageSizeClamped ⇒ 把 queryParams.pageSize 纠到实际条数（不重发）', async () => {
+    const { ctx, queryParams, listApi } = makeCtx()
+    ;(queryParams.value as unknown as { pageSize: number }).pageSize = 1000
+    listApi.mockResolvedValueOnce({
+      rows: [{ postId: 1 }],
+      total: 250,
+      __pageSizeClamped: 100
+    } as unknown as { rows: Row[]; total: number })
+    ctx.getList()
+    await flush()
+    expect(
+      (queryParams.value as unknown as { pageSize: number }).pageSize,
+      '必须纠到后端实际每页条数，否则分页器显示的数字与数据不符'
+    ).toBe(100)
+    expect(listApi.mock.calls.length, '不得重发：本次 rows 就是按实际条数取的').toBe(1)
+  })
+
+  it('对照：响应无 __pageSizeClamped ⇒ pageSize 保持请求值', async () => {
+    const { ctx, queryParams, listApi } = makeCtx()
+    ;(queryParams.value as unknown as { pageSize: number }).pageSize = 50
+    listApi.mockResolvedValueOnce({ rows: [], total: 0 } as unknown as {
+      rows: Row[]
+      total: number
+    })
+    ctx.getList()
+    await flush()
+    expect((queryParams.value as unknown as { pageSize: number }).pageSize).toBe(50)
+  })
+})

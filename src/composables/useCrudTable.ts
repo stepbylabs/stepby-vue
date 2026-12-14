@@ -555,7 +555,16 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
           pageNum = clamped
         }
         // b132：带 pageSize 一次性收敛到末页（深链 pageNum=9999 不得变成上千次请求）
-        const pageSize = Number((queryParams.value as { pageSize?: number }).pageSize ?? 10) || 10
+        let pageSize = Number((queryParams.value as { pageSize?: number }).pageSize ?? 10) || 10
+        // b482：后端把 `pageSize` 钳到 `MAX_PAGE_SIZE`（100）时回 `x-page-size-clamped`，
+        // 拦截器把它挂到响应对象上。这里把每页条数纠回真实值——**不重发请求**：
+        // 本次响应的 `rows` 本来就是按实际条数取的，纠正后"每页条数 / 数据 / total"自洽。
+        // 不纠的话分页器仍写"每页 1000 条"，用户会按这个数字估算自己看到的覆盖面。
+        const clampedSize = (resp as { __pageSizeClamped?: number }).__pageSizeClamped
+        if (typeof clampedSize === 'number' && clampedSize > 0 && clampedSize !== pageSize) {
+          ;(queryParams.value as unknown as { pageSize: number }).pageSize = clampedSize
+          pageSize = clampedSize
+        }
         const nextPage = pageAfterEmptyResult(pageNum, resp.rows.length, resp.total, pageSize)
         if (nextPage !== pageNum) {
           ;(queryParams.value as unknown as { pageNum: number }).pageNum = nextPage

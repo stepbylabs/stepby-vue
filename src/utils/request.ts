@@ -323,6 +323,58 @@ function attachPageNumClampNotice(headers: Record<string, unknown> | undefined, 
   }
 }
 
+/**
+ * b482：**每页条数**钳制的消费点（与上面的页码钳制同族、同一范式）。
+ *
+ * 后端 `PageDomain::limit()` 把 `pageSize` 钳到 `MAX_PAGE_SIZE`（100）。此前这次替换
+ * 完全静默：请求 `pageSize=1000` 拿到 `rows.length === 100`、`total` 不变，响应里
+ * 没有任何信号，分页器仍显示"每页 1000 条"。用户按"我选了 1000 条"估算自己看到的
+ * 数据覆盖面（例如核对"这批 300 条都在不在"），实际只拿到了前 100 条。
+ *
+ * 信号由**真正执行钳制的代码**上报（`common::page` 的 task-local 记录），中间件只负责
+ * 把它写成响应头 `x-page-size-clamped: <实际条数>`——中间件不去猜阈值，故对
+ * `page_args_capped(..., 200)` 这类自有上限的端点不会误报。
+ *
+ * 与页码侧一致做两件事：每会话提示一次；把实际条数挂到响应对象上供 `useCrudTable` 纠正。
+ */
+let pageSizeClampNotified = false
+
+const pageSizeClampListeners = new Set<(clamped: number) => void>()
+
+/** 订阅"每页条数被钳"事件，返回取消函数（`Pagination` 组件用，覆盖手写分页的页面）。 */
+export function onPageSizeClamped(cb: (clamped: number) => void): () => void {
+  pageSizeClampListeners.add(cb)
+  return () => {
+    pageSizeClampListeners.delete(cb)
+  }
+}
+
+/** 供单测复位（生产调用方不需要）。 */
+export function resetPageSizeClampNoticeForTest(): void {
+  pageSizeClampNotified = false
+  pageSizeClampListeners.clear()
+}
+
+function attachPageSizeClampNotice(headers: Record<string, unknown> | undefined, data: unknown): void {
+  const raw = headers?.['x-page-size-clamped']
+  const clamped = typeof raw === 'string' ? Number(raw) : NaN
+  if (!Number.isFinite(clamped) || clamped <= 0) return
+  if (data && typeof data === 'object') {
+    ;(data as { __pageSizeClamped?: number }).__pageSizeClamped = clamped
+  }
+  for (const cb of pageSizeClampListeners) {
+    try {
+      cb(clamped)
+    } catch {
+      // 订阅方自身的异常不得吃掉提示与后续请求
+    }
+  }
+  if (!pageSizeClampNotified) {
+    pageSizeClampNotified = true
+    ElMessage.warning(t('common.pageSizeClamped', { max: clamped }))
+  }
+}
+
 // 创建axios实例
 const service = axios.create({
   // axios中请求配置有baseURL选项，表示请求URL公共部分
@@ -556,6 +608,7 @@ service.interceptors.response.use(
       // b432：深翻页钳制提示（后端 `x-page-num-clamped`）。放在成功分支而非函数开头：
       // 4xx/5xx 根本没走到分页查询，那条头也不会出现；在这里调用可保证"有头即有 200"。
       attachPageNumClampNotice(res.headers as Record<string, unknown>, res.data)
+      attachPageSizeClampNotice(res.headers as Record<string, unknown>, res.data)
       return Promise.resolve(res.data)
     }
   },
