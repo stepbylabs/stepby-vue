@@ -68,6 +68,7 @@ describe('每页条数钳制提示：前后端同源（b482）', () => {
     expect(callAt, '提示调用必须写在成功分支里（4xx/5xx 走不到分页查询）').toBeGreaterThan(0)
     expect(okAt, '成功返回必须存在（判据锚点）').toBeGreaterThan(callAt)
     expect(src, '必须把实际条数挂到响应对象上').toContain('__pageSizeClamped')
+    expect(src, '必须把请求条数挂到响应对象上（b484 的归属判据）').toContain('__pageSizeRequested')
   })
 
   it('L2 useCrudTable 必须把实际条数写回 queryParams（不重发）', () => {
@@ -80,8 +81,14 @@ describe('每页条数钳制提示：前后端同源（b482）', () => {
   it('L2b Pagination 组件必须订阅并纠正控件，且卸载退订', () => {
     const src = readFileSync(PAGINATION_VUE, 'utf8')
     expect(src).toContain('onPageSizeClamped')
-    const m = /onPageSizeClamped\(\(actual\)[\s\S]{0,200}?pageSize\.value\s*=\s*actual/.exec(src)
-    expect(m, '订阅后必须把控件拉到实际条数（否则手写分页的页面仍显示 1000）').toBeTruthy()
+    // b484：必须用请求值确认归属（全局广播不能只按"当前值更大"改写别人的分页器）；
+    // 没有请求值头时不得回退成"只收缩"——无身份信号仍可能压掉别的页面。
+    const m =
+      /onPageSizeClamped\(\(actual,\s*requested\)[\s\S]{0,700}?requested === undefined[\s\S]{0,300}?pageSize\.value\s*=\s*actual/.exec(
+        src
+      )
+    expect(m, '订阅后必须要求 requested 存在、按 requested 归属判断，再收缩到实际条数').toBeTruthy()
+    expect(src, '请求值必须与控件当前值逐值比较').toContain('Number(pageSize.value) !== requested')
     expect(src, 'onUnmounted 必须退订').toMatch(/onUnmounted\([\s\S]{0,220}?offPageSizeClamped/)
   })
 
@@ -94,9 +101,25 @@ describe('每页条数钳制提示：前后端同源（b482）', () => {
 
   it('L3b 中间件必须为 task-local 上报开作用域', () => {
     const src = readFileSync(AXUM_MW, 'utf8')
-    // 没有 scope 包裹 ⇒ handler 里的 note 落在作用域外，被静默忽略（永久不触发）
-    expect(src, '必须用 PAGE_SIZE_CLAMP.scope(...) 包住内层栈').toMatch(/PAGE_SIZE_CLAMP\s*\.scope\(/)
-    expect(src, '读完必须清空记录（避免同请求多响应复用）').toContain('take_page_size_clamp')
+    // b483 把"建作用域 + 执行 + 取记录"收进 page::run_with_clamp_report；中间件不再
+    // 直接写 PAGE_SIZE_CLAMP.scope(...)。判据必须跟着实现形态走，同时验证作用域
+    // 仍在生产代码里（否则上报落在作用域外，被静默忽略、永久不触发）。
+    //
+    // b484：必须**排除测试段、并钉到真实调用表达式**再断言——测试代码自己也会调用
+    // run_with_clamp_report，文档注释里也有这个函数名；按整文件/裸函数名匹配会让
+    // "生产接线被删掉"仍然绿（变异 M3 两次实证）。
+    const testsAt = src.indexOf('#[cfg(test)]')
+    expect(testsAt, 'page_num_notice.rs 必须保留测试模块锚点').toBeGreaterThan(0)
+    const prod = src.slice(0, testsAt)
+    expect(prod, '中间件必须通过 run_with_clamp_report 建立/读取作用域').toContain(
+      'page::run_with_clamp_report(next.run(req))'
+    )
+    const pageSrc = readFileSync(resolve(REPO_ROOT, 'stepby-axum/src/common/page.rs'), 'utf8')
+    const pageTestsAt = pageSrc.indexOf('#[cfg(test)]')
+    expect(pageTestsAt, 'common/page.rs 必须保留测试模块锚点').toBeGreaterThan(0)
+    const pageProd = pageSrc.slice(0, pageTestsAt)
+    expect(pageProd, 'page.rs 必须用 PAGE_SIZE_CLAMP.scope(...) 包住内层栈').toMatch(/PAGE_SIZE_CLAMP\s*\.scope\(/)
+    expect(pageProd, '读完必须清空记录（避免同请求多响应复用）').toContain('take_page_size_clamp')
   })
 
   it('L3c 两个钳制头必须在 CORS expose_headers 清单里（跨域部署才读得到）', () => {
@@ -110,6 +133,18 @@ describe('每页条数钳制提示：前后端同源（b482）', () => {
     const block = src.slice(at, at + 900)
     expect(block).toContain('x-page-size-clamped')
     expect(block, 'b432 的页码头同样漏了 expose（同族缺口）').toContain('x-page-num-clamped')
+    expect(block, 'b484 的归属头漏 expose 会让跨域部署退回"只收缩"的保守分支').toContain('x-page-size-requested')
+  })
+
+  it('L3d 归属头的前后端字面量必须逐字相同', () => {
+    const front = readFileSync(REQUEST_TS, 'utf8')
+    expect(front, "request.ts 必须按字面量读 'x-page-size-requested'").toContain("headers?.['x-page-size-requested']")
+    const back = readFileSync(AXUM_MW, 'utf8')
+    const backTestsAt = back.indexOf('#[cfg(test)]')
+    expect(backTestsAt, 'page_num_notice.rs 必须保留测试模块锚点').toBeGreaterThan(0)
+    expect(back.slice(0, backTestsAt), 'page_num_notice.rs 必须按同一字面量定义归属头').toContain(
+      'HeaderName::from_static("x-page-size-requested")'
+    )
   })
 
   it('L4 中英文案都存在且带 {max} 占位', () => {

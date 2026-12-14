@@ -6,10 +6,11 @@
  * props.page（父渲染未 flush）是旧页码 ⇒ 首个请求参数错位。修复后同渲染周期合并
  * 成一次 emit、参数取最后一次（钳页后的正确值）。
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import Pagination from './index.vue'
+import { __testables, resetPageSizeClampNoticeForTest } from '@/utils/request'
 
 /** el-pagination 测试桩（带 name 供 findComponent 定位；事件由用例手动 emit） */
 const ElPaginationStub = {
@@ -96,6 +97,52 @@ describe('Pagination 合并出口（b303）', () => {
     expect(all.length).toBe(1)
     // 钳页后的页码要靠父组件 v-model 生效——单发场景 emit 的是事件参数页语义：page=钳回的 1
     expect(all[0]).toEqual({ page: 1, limit: 50 })
+    wrapper.unmount()
+  })
+})
+
+/**
+ * b484：`x-page-size-clamped` 是**全局广播**（没有请求身份），订阅方只能"收缩"、
+ * 不能"抬高"，也不能被无关页面的钳制信号改写。
+ *
+ * 立案形态：`CacheKeys` 的分页器允许 200，另一个 keep-alive 页面是 10；一旦 200 那条
+ * 请求被后端钳到 100，修复前 `!==` 会把 10 也改成 100（反向也会把 20 改成 1）。
+ */
+describe('Pagination 每页条数钳制的作用域（b484）', () => {
+  beforeEach(() => {
+    // 清掉上一条用例遗留的订阅者（组件卸载会退订，这里兜底防用例顺序影响）
+    resetPageSizeClampNoticeForTest()
+  })
+
+  it('实际值小于当前值 ⇒ 收缩到实际值（本控件确实落在被钳区间）', async () => {
+    const wrapper = factory({ total: 1000, page: 1, limit: 1000 })
+    __testables.attachPageSizeClampNotice({ 'x-page-size-clamped': '100', 'x-page-size-requested': '1000' }, {})
+    await nextTick()
+    expect(wrapper.emitted('update:limit')).toEqual([[100]])
+    wrapper.unmount()
+  })
+
+  it('实际值大于当前值 ⇒ 不得抬高无关页面的分页器（10 不能被 100 改写）', async () => {
+    const wrapper = factory({ total: 1000, page: 1, limit: 10 })
+    __testables.attachPageSizeClampNotice({ 'x-page-size-clamped': '100', 'x-page-size-requested': '1000' }, {})
+    await nextTick()
+    expect(wrapper.emitted('update:limit')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('请求值不匹配 ⇒ 即使当前值更大也不得改写（别人的 100 上限不能压本页 200）', async () => {
+    const wrapper = factory({ total: 1000, page: 1, limit: 200 })
+    __testables.attachPageSizeClampNotice({ 'x-page-size-clamped': '100', 'x-page-size-requested': '1000' }, {})
+    await nextTick()
+    expect(wrapper.emitted('update:limit')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('缺请求值头 ⇒ 不做修正（无身份信号不得回退成"只收缩"）', async () => {
+    const wrapper = factory({ total: 1000, page: 1, limit: 1000 })
+    __testables.attachPageSizeClampNotice({ 'x-page-size-clamped': '100' }, {})
+    await nextTick()
+    expect(wrapper.emitted('update:limit'), '缺请求值头时不得改写控件（b484 归属守卫）').toBeUndefined()
     wrapper.unmount()
   })
 })

@@ -147,10 +147,20 @@ onMounted(() => {
   offPageNumClamped = onPageNumClamped((max) => {
     if (Number(currentPage.value) > max) currentPage.value = max
   })
-  // b482：每页条数被后端钳制（`x-page-size-clamped`）时把控件拉到真实值。
+  // b482/b484：每页条数被后端钳制（`x-page-size-clamped`）时把控件拉到真实值。
   // 只改控件、不 emit('pagination')：本次响应的 rows 就是按实际条数取的，重发只会拿到同一份。
-  offPageSizeClamped = onPageSizeClamped((actual) => {
-    if (Number(pageSize.value) !== actual) pageSize.value = actual
+  //
+  // 事件是**全局广播**，必须用 `x-page-size-requested` 确认归属：只有本控件当前值
+  // 等于该请求的 pageSize，才可能是它发起的请求；否则一个 1000 条的请求会把另一个
+  // keep-alive 页面的 200 条分页器压到 100，甚至把 10 条抬到 200。
+  //
+  // 没有请求值头时**不做修正**：旧后端不会发出该头，但"没有身份的信号"无法与任何
+  // 分页器建立归属，按"只收缩"回退仍会把别人的 200 压到 100（错误比不修正更贵）。
+  // 当前前后端同版本部署总会成对下发两个头；跨域漏 expose 时同样宁可不改。
+  offPageSizeClamped = onPageSizeClamped((actual, requested) => {
+    if (requested === undefined) return
+    if (Number(pageSize.value) !== requested) return
+    if (Number(pageSize.value) > actual) pageSize.value = actual
   })
 })
 onUnmounted(() => {

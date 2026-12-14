@@ -780,6 +780,11 @@ function handleExport() {
 function handleExportWithFields(fields: string[] | null) {
   if (exportLoading.value) return
   const params: Record<string, unknown> = { ...addDateRange(queryParams.value, dateRange.value) }
+  // b484：导出是一次取全量（后端上限 `EXPORT_MAX_ROWS`，超限由 `X-Export-Truncated`
+  // 标记），不分页。旧实现把列表的 pageNum/pageSize 一起提交，后端 DTO 已不含这两个
+  // 字段、serde 会忽略——继续发只会让读到请求的人以为导出受页大小限制。
+  delete params.pageNum
+  delete params.pageSize
   if (fields && fields.length > 0) {
     params.fields = fields.join(',')
   }

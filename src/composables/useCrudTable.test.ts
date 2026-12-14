@@ -1355,4 +1355,37 @@ describe('每页条数钳制纠正（b482）', () => {
     await flush()
     expect((queryParams.value as unknown as { pageSize: number }).pageSize).toBe(50)
   })
+
+  it('b484：信号值大于当前 pageSize ⇒ 不得抬高（钳制只会向下）', async () => {
+    const { ctx, queryParams, listApi } = makeCtx()
+    ;(queryParams.value as unknown as { pageSize: number }).pageSize = 50
+    listApi.mockResolvedValueOnce({
+      rows: [{ postId: 1 }],
+      total: 250,
+      __pageSizeClamped: 200
+    } as unknown as { rows: Row[]; total: number })
+    ctx.getList()
+    await flush()
+    expect(
+      (queryParams.value as unknown as { pageSize: number }).pageSize,
+      '异常信号不得把每页 50 条改成 200 条（rows 只有实际返回的条数）'
+    ).toBe(50)
+  })
+
+  it('b484：__pageSizeRequested 与当前 pageSize 不一致 ⇒ 不纠正（响应不属于本次查询）', async () => {
+    const { ctx, queryParams, listApi } = makeCtx()
+    ;(queryParams.value as unknown as { pageSize: number }).pageSize = 500
+    listApi.mockResolvedValueOnce({
+      rows: [{ postId: 1 }],
+      total: 250,
+      __pageSizeClamped: 100,
+      __pageSizeRequested: 1000
+    } as unknown as { rows: Row[]; total: number })
+    ctx.getList()
+    await flush()
+    expect(
+      (queryParams.value as unknown as { pageSize: number }).pageSize,
+      '请求值不匹配时不得把 500 改成 100（可能是上一条已过期的 1000 条请求）'
+    ).toBe(500)
+  })
 })

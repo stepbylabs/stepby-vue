@@ -339,10 +339,10 @@ function attachPageNumClampNotice(headers: Record<string, unknown> | undefined, 
  */
 let pageSizeClampNotified = false
 
-const pageSizeClampListeners = new Set<(clamped: number) => void>()
+const pageSizeClampListeners = new Set<(clamped: number, requested?: number) => void>()
 
 /** 订阅"每页条数被钳"事件，返回取消函数（`Pagination` 组件用，覆盖手写分页的页面）。 */
-export function onPageSizeClamped(cb: (clamped: number) => void): () => void {
+export function onPageSizeClamped(cb: (clamped: number, requested?: number) => void): () => void {
   pageSizeClampListeners.add(cb)
   return () => {
     pageSizeClampListeners.delete(cb)
@@ -359,12 +359,20 @@ function attachPageSizeClampNotice(headers: Record<string, unknown> | undefined,
   const raw = headers?.['x-page-size-clamped']
   const clamped = typeof raw === 'string' ? Number(raw) : NaN
   if (!Number.isFinite(clamped) || clamped <= 0) return
+  // b484：请求值用于确认"这条钳制信号属于哪个分页器"。旧版后端没有这个头时保持
+  // undefined，订阅方只能按自己的保守策略处理；新后端总是成对下发。
+  const rawRequested = headers?.['x-page-size-requested']
+  const parsedRequested = typeof rawRequested === 'string' ? Number(rawRequested) : NaN
+  const requested = Number.isFinite(parsedRequested) && parsedRequested > clamped ? parsedRequested : undefined
   if (data && typeof data === 'object') {
     ;(data as { __pageSizeClamped?: number }).__pageSizeClamped = clamped
+    if (requested !== undefined) {
+      ;(data as { __pageSizeRequested?: number }).__pageSizeRequested = requested
+    }
   }
   for (const cb of pageSizeClampListeners) {
     try {
-      cb(clamped)
+      cb(clamped, requested)
     } catch {
       // 订阅方自身的异常不得吃掉提示与后续请求
     }
@@ -970,7 +978,10 @@ export const __testables = {
     pending401Queue = []
     reloginPromise = null
     isRelogin.show = false
-  }
+  },
+  /** b484：驱动两条分页钳制侧道头，验证 `Pagination` / `useCrudTable` 的消费口径。 */
+  attachPageNumClampNotice,
+  attachPageSizeClampNotice
 }
 
 export default service

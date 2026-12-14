@@ -550,7 +550,9 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
         // 再发一次只会拿到同一份内容（`offset_of` 的判据是严格大于，第 1000 页不触发钳制）。
         // 不纠的话分页器写"第 2000 页"而表格是第 1000 页的数据，用户再点"下一页"仍是同一页。
         const clamped = (resp as { __pageNumClamped?: number }).__pageNumClamped
-        if (typeof clamped === 'number' && clamped > 0 && clamped !== pageNum) {
+        // b484：只允许**向下**纠正。后端只会把越界页钳到更小的边界页；响应对象上若出现
+        // 比当前页码更大的值（串了别的请求 / 代理改头），抬高页码会让"数据页 / 显示页"错位。
+        if (typeof clamped === 'number' && clamped > 0 && clamped < pageNum) {
           ;(queryParams.value as unknown as { pageNum: number }).pageNum = clamped
           pageNum = clamped
         }
@@ -561,7 +563,16 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
         // 本次响应的 `rows` 本来就是按实际条数取的，纠正后"每页条数 / 数据 / total"自洽。
         // 不纠的话分页器仍写"每页 1000 条"，用户会按这个数字估算自己看到的覆盖面。
         const clampedSize = (resp as { __pageSizeClamped?: number }).__pageSizeClamped
-        if (typeof clampedSize === 'number' && clampedSize > 0 && clampedSize !== pageSize) {
+        const requestedSize = (resp as { __pageSizeRequested?: number }).__pageSizeRequested
+        // b484：与 `Pagination` 的全局订阅同一条判据——钳制信号只能**收缩**每页条数，
+        // 且若响应带了请求值，当前 queryParams.pageSize 必须仍是那个请求值（响应属于
+        // 本次请求，而不是用户已经改过的另一次请求）。
+        if (
+          typeof clampedSize === 'number' &&
+          clampedSize > 0 &&
+          clampedSize < pageSize &&
+          (typeof requestedSize !== 'number' || requestedSize === pageSize)
+        ) {
           ;(queryParams.value as unknown as { pageSize: number }).pageSize = clampedSize
           pageSize = clampedSize
         }
