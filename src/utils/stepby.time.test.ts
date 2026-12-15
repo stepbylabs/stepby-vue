@@ -95,6 +95,31 @@ describe('parseTime', () => {
       expect(out).toMatch(/^2024-01-01 \d{2}:\d{2}:\d{2}$/)
     })
 
+    it('ISO 串小数秒为 1/6/9 位时同样可解析（b507）', () => {
+      for (const frac of ['.1', '.12', '.123456', '.123456789']) {
+        const out = parseTime(`2024-01-01T12:30:45${frac}Z`, '{y}-{m}-{d} {h}:{i}:{s}')
+        expect(out, `frac=${frac}`).toMatch(/^2024-01-01 \d{2}:\d{2}:\d{2}$/)
+      }
+    })
+
+    it('小数秒 + 时区偏移、首尾空白与小写 t 均可解析（b507）', () => {
+      const withOffset = parseTime(' 2024-01-01T12:30:45.123456+08:00 ', '{y}-{m}-{d} {h}:{i}:{s}')
+      expect(withOffset).toMatch(/^2024-01-01 \d{2}:\d{2}:\d{2}$/)
+      const lowerT = parseTime('2024-01-01t12:30:45.123456Z', '{y}-{m}-{d} {h}:{i}:{s}')
+      expect(lowerT).toMatch(/^2024-01-01 \d{2}:\d{2}:\d{2}$/)
+    })
+
+    it('空格分隔本地串含小数秒时按本地解释（b507）', () => {
+      const out = parseTime('2024-01-01 12:30:45.123456', '{y}-{m}-{d} {h}:{i}:{s}')
+      expect(out).toBe('2024-01-01 12:30:45')
+    })
+
+    it('空格分隔但带时区标记的串按 UTC 解析，不误替换连字符（b507）', () => {
+      const out = parseTime('2024-01-01 04:30:45Z', '{y}-{m}-{d} {h}:{i}:{s}')
+      expect(out).not.toBeNull()
+      expect(out).toBe(parseTime('2024-01-01T04:30:45Z', '{y}-{m}-{d} {h}:{i}:{s}'))
+    })
+
     it('ISO 串无时区标记（无 Z 无偏移）时自动追加 Z 按 UTC 解析', () => {
       // '2024-01-01T12:30:45'（无 Z）→ 追加 Z 按 UTC 解析；断言用正则保证任意时区通过
       const out = parseTime('2024-01-01T12:30:45', '{y}-{m}-{d} {h}:{i}:{s}')

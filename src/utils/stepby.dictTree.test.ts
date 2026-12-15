@@ -28,6 +28,10 @@ describe('selectDictLabel', () => {
     expect(selectDictLabel(datas, undefined)).toBe('')
   })
 
+  it('value 为 null 返回空字符串而不是 "null"（b507）', () => {
+    expect(selectDictLabel(datas, null)).toBe('')
+  })
+
   it('value 为 0 未匹配时返回 "0"', () => {
     expect(selectDictLabel(datas, 0)).toBe('0')
   })
@@ -78,6 +82,22 @@ describe('selectDictLabels', () => {
 
   it('value 为 undefined 返回空字符串', () => {
     expect(selectDictLabels(datas, undefined)).toBe('')
+  })
+
+  it('value 为 null / 分隔符为空串的边界（b507）', () => {
+    expect(selectDictLabels(datas, null)).toBe('')
+    expect(selectDictLabels(datas, '1,2', '')).toBe('A,B')
+  })
+
+  it('同 dict_value 多行时与 selectDictLabel 选同一行，不重复输出（b507）', () => {
+    const dupDatas = [
+      { value: '0', label: '正常(旧行)', elTagType: '' },
+      { value: '0', label: '正常', elTagType: 'primary' },
+      { value: '1', label: '停用', elTagType: 'danger' }
+    ]
+    expect(selectDictLabels(dupDatas, '0')).toBe('正常')
+    expect(selectDictLabels(dupDatas, '0,1')).toBe('正常,停用')
+    expect(selectDictLabels(dupDatas, ['0', '1'])).toBe('正常,停用')
   })
 
   it('value 为空字符串返回空字符串', () => {

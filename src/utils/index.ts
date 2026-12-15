@@ -1,4 +1,4 @@
-import { parseTime } from './stepby'
+import { parseDateInput, parseTime } from './stepby'
 import i18n from '@/i18n'
 import DOMPurify from 'dompurify'
 
@@ -7,15 +7,10 @@ import DOMPurify from 'dompurify'
  */
 export function formatDate(cellValue: string | number | Date | null | undefined): string {
   if (cellValue == null || (typeof cellValue === 'string' && cellValue.trim() === '')) return ''
-  let raw = cellValue
-  // 后端 UTC 时间戳（ISO 8601 含 T 且无时区标记）→ 追加 Z 按 UTC 解析为本地展示；
-  // 空格分隔本地串（如 2024-01-01 12:30:45）及数字/Date 保持原样按本地解释。
-  if (typeof raw === 'string' && raw.includes('T') && !raw.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(raw)) {
-    raw = raw + 'Z'
-  }
-  const date = new Date(raw)
+  // 与 parseTime 共用唯一解析入口（T/Z 按 UTC、小数秒任意位数、10 位秒级时间戳，b507）
+  const date = parseDateInput(cellValue)
   // 非法日期/`0000-00-00` 等脏值不得渲染 `NaN-NaN-NaN`；单元格留空由列兜底。
-  if (Number.isNaN(date.getTime())) return ''
+  if (!date) return ''
   const year = date.getFullYear()
   const month = date.getMonth() + 1 < 10 ? '0' + (date.getMonth() + 1) : date.getMonth() + 1
   const day = date.getDate() < 10 ? '0' + date.getDate() : date.getDate()
@@ -32,21 +27,9 @@ export function formatDate(cellValue: string | number | Date | null | undefined)
  */
 export function formatTime(time: number | string, option?: string): string {
   if (time == null || (typeof time === 'string' && time.trim() === '')) return ''
-  // 统一转换为毫秒数字：
-  // - 后端 UTC 时间戳（ISO T 串）按 UTC 解析；
-  // - 10 位秒级时间戳 → 毫秒；其余数字直接作为毫秒。
-  let ms: number
-  if (typeof time === 'string' && time.includes('T')) {
-    const s = time.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(time) ? time : time + 'Z'
-    ms = new Date(s).getTime()
-  } else {
-    const num = typeof time === 'string' ? +time : time
-    ms = ('' + num).length === 10 ? num * 1000 : num
-  }
-  // 非有限值/非法日期直接返回空串：旧实现会一路落到 dateTimeFormat，渲染 `NaN`。
-  if (!Number.isFinite(ms)) return ''
-  const d = new Date(ms)
-  if (Number.isNaN(d.getTime())) return ''
+  // 统一解析入口：ISO T/Z、任意位数小数秒、10 位秒级时间戳、空格分隔本地串同口径（b507）
+  const d = parseDateInput(time)
+  if (!d) return ''
   const now = Date.now()
 
   const diff = (now - d.getTime()) / 1000

@@ -114,9 +114,14 @@ describe('getNormalPath', () => {
     expect(getNormalPath('/system/user/')).toBe('/system/user')
   })
 
-  it('路径中部双斜杠仅首个被替换（实现行为）', () => {
-    // String.replace('//', '/') 只替换第一个匹配
+  it('路径中部双斜杠被折叠', () => {
     expect(getNormalPath('/system//user')).toBe('/system/user')
+  })
+
+  it('多段连续斜杠与多尾斜杠全部归一化（b507）', () => {
+    expect(getNormalPath('/system//user///list//')).toBe('/system/user/list')
+    expect(getNormalPath('//system///user/')).toBe('/system/user')
+    expect(getNormalPath('///')).toBe('')
   })
 
   it('根路径 / 去除尾斜杠后为空串', () => {

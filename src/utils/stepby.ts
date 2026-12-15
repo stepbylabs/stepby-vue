@@ -23,6 +23,56 @@ export function tzOffsetLabel(date: Date = new Date()): string {
   return `GMT${sign}${h}${mm}`
 }
 
+/** ISO 8601 时区后缀（`Z` 或 `±hh[:]mm`） */
+const ISO_ZONE_SUFFIX = /(?:Z|[+-]\d{2}:?\d{2})$/i
+
+/** 是否属于「绝对时刻」形态（带 T 或带时区后缀）——三处解析口径共用此判定（b507） */
+function isIsoDateTimeText(text: string): boolean {
+  return /[Tt]/.test(text) || ISO_ZONE_SUFFIX.test(text)
+}
+
+/**
+ * 时间输入 → Date 的唯一解析入口（b507）：`parseTime` / `formatDate` / `formatTime` 共用。
+ *
+ * 兼容口径：
+ * - `Date`：原样校验；非法 Date 返回 `null`；
+ * - 数字 / 纯数字串：10 位按秒级时间戳换算毫秒，其余按毫秒；
+ * - 绝对时刻串（含 `T`/`t` 或 `Z`/`±hh:mm` 后缀）：去掉任意位数小数秒（输出精度只有秒），
+ *   无时区标记时补 `Z` 按 UTC 解析；空格分隔的 `YYYY-MM-DD hh:mm:ssZ` 也归此支；
+ * - 空格分隔本地串（无时区标记）：去小数秒后把 `-` 换成 `/` 按本地时区解析。
+ */
+export function parseDateInput(time: string | number | Date | null | undefined): Date | null {
+  if (time === null || time === undefined) return null
+  if (time instanceof Date) {
+    return Number.isNaN(time.getTime()) ? null : time
+  }
+  if (typeof time === 'number') {
+    if (!Number.isFinite(time)) return null
+    const ms = String(time).length === 10 ? time * 1000 : time
+    const date = new Date(ms)
+    return Number.isNaN(date.getTime()) ? null : date
+  }
+  if (typeof time !== 'string') return null
+  const raw = time.trim()
+  if (!raw) return null
+  if (/^\d+$/.test(raw)) {
+    return parseDateInput(parseInt(raw, 10))
+  }
+  // 任意位数小数秒（1/2/3/6/9 位）统一去掉；格式化占位符只到秒，无需保留毫秒
+  let text = raw.replace(/\.\d+/, '')
+  if (isIsoDateTimeText(text)) {
+    // 统一成 Date 可稳定解析的 ISO 形态：分隔符 T、偏移带冒号、Z 大写，缺时区补 Z（UTC）
+    text = text.replace(/^(\d{4}-\d{2}-\d{2})[Tt ]/, '$1T')
+    text = text.replace(/([+-]\d{2})(\d{2})$/, '$1:$2')
+    text = text.replace(/z$/i, 'Z')
+    if (!ISO_ZONE_SUFFIX.test(text)) text += 'Z'
+  } else {
+    text = text.replace(/-/g, '/')
+  }
+  const date = new Date(text)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
 // 日期格式化
 export function parseTime(
   time: string | number | Date | null | undefined,
@@ -33,31 +83,9 @@ export function parseTime(
     return null
   }
   const format = pattern || '{y}-{m}-{d} {h}:{i}:{s}'
-  let date: Date
-  if (typeof time === 'object') {
-    date = time
-  } else {
-    if (typeof time === 'string' && /^[0-9]+$/.test(time)) {
-      time = parseInt(time)
-    } else if (typeof time === 'string') {
-      if (time.includes('T')) {
-        // 后端 UTC 时间戳（ISO 8601，无时区标记）→ 追加 Z 按 UTC 解析为本地展示
-        time = time.replace(new RegExp(/\.[\d]{3}/gm), '')
-        if (!time.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(time)) {
-          time = time + 'Z'
-        }
-      } else {
-        // 空格分隔的本地串（前端日期选择器 / 本地显示串，如 2024-01-01 12:30:45）→ 按本地解释
-        time = time.replace(new RegExp(/-/gm), '/')
-      }
-    }
-    if (typeof time === 'number' && time.toString().length === 10) {
-      time = time * 1000
-    }
-    date = new Date(time)
-  }
+  const date = parseDateInput(time)
   // Invalid Date（`0000-00-00`、任意脏串、失效 Date 对象）不得渲染成 `NaN-NaN-NaN`
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+  if (!date) {
     return null
   }
   return formatDateValue(date, format, tz)
@@ -89,14 +117,16 @@ export function formatZonedWallclock(
   pattern?: string
 ): string | null {
   if (!time) return null
-  if (!tzName) return parseTime(time)
+  const value = time.trim()
+  if (!value) return null
+  if (!tzName) return parseTime(value)
   const format = pattern || '{y}-{m}-{d} {h}:{i}:{s}'
-  // 已是带时区标记的串 ⇒ 交给 parseTime（它按 UTC 转本地，语义明确）
-  if (time.includes('T') || /[+-]\d{2}:?\d{2}$/.test(time)) {
-    return parseTime(time, pattern)
+  // 已是绝对时刻（含 T 或 Z/偏移后缀）⇒ 交给 parseTime（语义明确，含小数秒）
+  if (isIsoDateTimeText(value)) {
+    return parseTime(value, pattern)
   }
-  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(time)
-  if (!m) return parseTime(time)
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(value)
+  if (!m) return parseTime(value)
   try {
     // 用 Intl 求"该墙钟在 tzName 下的绝对时刻"：先按 UTC 造一个 Date，
     // 再用该时区下的格式化结果反解偏移。比手写时区表可靠（含 DST）。
@@ -286,9 +316,9 @@ function pickDictRow(datas: DictOption[] | Record<string, DictOption>, value: st
 // 回显数据字典
 export function selectDictLabel(
   datas: DictOption[] | Record<string, DictOption>,
-  value: string | number | undefined
+  value: string | number | null | undefined
 ): string {
-  if (value === undefined) {
+  if (value === undefined || value === null) {
     return ''
   }
   const hit = pickDictRow(datas, value)
@@ -327,7 +357,7 @@ export const EL_TAG_TYPES: readonly ElTagType[] = ['primary', 'success', 'info',
 
 export function selectDictTagType(
   datas: DictOption[] | Record<string, DictOption>,
-  value: string | number | undefined
+  value: string | number | null | undefined
 ): ElTagType | undefined {
   if (value === undefined || value === null) return undefined
   // 与 `selectDictLabel` 共用**同一套选行**（`pickDictRow`、同一个偏好）。
@@ -339,10 +369,10 @@ export function selectDictTagType(
 // 回显数据字典（字符串、数组）
 export function selectDictLabels(
   datas: DictOption[] | Record<string, DictOption>,
-  value: string | number | (string | number)[] | undefined,
+  value: string | number | null | undefined | (string | number)[],
   separator?: string
 ): string {
-  if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) {
+  if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) {
     return ''
   }
   let valueStr: string
@@ -351,23 +381,17 @@ export function selectDictLabels(
   } else {
     valueStr = '' + value
   }
-  const actions: string[] = []
-  const currentSeparator = undefined === separator ? ',' : separator
-  const temp = valueStr.split(currentSeparator)
-  Object.keys(valueStr.split(currentSeparator)).some((val) => {
-    let match = false
-    Object.keys(datas).some((key) => {
-      const item = (datas as Record<string, DictOption>)[key]
-      if (item && item.value == '' + temp[Number(val)]) {
-        actions.push(item.label + currentSeparator)
-        match = true
-      }
+  // 空分隔符无法切分编码，回退默认逗号（与 undefined 同口径，b507）
+  const currentSeparator = undefined === separator || separator === '' ? ',' : separator
+  // 与 selectDictLabel / selectDictTagType 共用 pickDictRow：同 dict_value 多行时选同一行、
+  // 单值只输出一个 label；未命中保留原值便于诊断（b507）
+  return valueStr
+    .split(currentSeparator)
+    .map((token) => {
+      const hit = pickDictRow(datas, token)
+      return hit ? hit.label : token
     })
-    if (!match) {
-      actions.push(temp[Number(val)] + currentSeparator)
-    }
-  })
-  return actions.join('').substring(0, actions.join('').length - 1)
+    .join(currentSeparator)
 }
 
 // 转换字符串，undefined,null等转化为""
@@ -448,11 +472,8 @@ export function getNormalPath(p: string): string {
   if (p.length === 0 || !p || p == 'undefined') {
     return p
   }
-  const res = p.replace('//', '/')
-  if (res[res.length - 1] === '/') {
-    return res.slice(0, res.length - 1)
-  }
-  return res
+  // 折叠所有连续斜杠（不只首个 `//`）并去掉全部尾斜杠（b507）
+  return p.replace(/\/{2,}/g, '/').replace(/\/+$/, '')
 }
 
 // 验证是否为 blob 格式

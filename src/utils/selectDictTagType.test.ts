@@ -52,7 +52,7 @@ describe('selectDictTagType', () => {
 
   it('undefined / null value 返回 undefined', () => {
     expect(selectDictTagType(datas, undefined)).toBeUndefined()
-    expect(selectDictTagType(datas, null as unknown as undefined)).toBeUndefined()
+    expect(selectDictTagType(datas, null)).toBeUndefined()
   })
 
   it('字典行 elTagType 缺失或不在五档内 ⇒ undefined（EP 只有五个具名档位）', () => {

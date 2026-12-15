@@ -71,6 +71,15 @@ describe('formatZonedWallclock 行为', () => {
     expect(formatZonedWallclock('2026-12-04 03:00:00', 'UTC', '{y}-{m}-{d}')).toBe('2026-12-04')
     expect(formatZonedWallclock('2026-12-04 03:00:00', 'UTC', '{h}:{i}')).toBe('03:00')
   })
+
+  it('空格 + Z 或长小数秒的绝对时刻交给 parseTime，不当墙钟（b507）', () => {
+    const spaced = formatZonedWallclock('2026-12-03 19:00:00Z', 'Asia/Shanghai')
+    expect(spaced).not.toBeNull()
+    expect(spaced).toBe(parseTime('2026-12-03T19:00:00Z'))
+    const frac = formatZonedWallclock('2026-12-03T19:00:00.123456Z', 'Asia/Shanghai')
+    expect(frac).not.toBeNull()
+    expect(frac).toBe(parseTime('2026-12-03T19:00:00.123456Z'))
+  })
 })
 
 // ---------------------------------------------------------------- 接线层判据

@@ -34,6 +34,13 @@ describe('utils/index formatDate', () => {
     expect(formatDate('   ')).toBe('')
     expect(formatDate(new Date('invalid'))).toBe('')
   })
+  it('10 位秒级时间戳与 parseTime 同口径（b507）', () => {
+    expect(formatDate(1704067200)).toBe(formatDate(new Date(1704067200 * 1000)))
+  })
+  it('小数秒/时区串与本地串同源解析（b507）', () => {
+    expect(formatDate('2026-10-14T08:00:00.123456Z')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    expect(formatDate('2026-10-14 08:00:00')).toBe('2026-10-14 08:00:00')
+  })
 })
 
 describe('utils/index formatTime（相对时间语义）', () => {
@@ -53,6 +60,10 @@ describe('utils/index formatTime（相对时间语义）', () => {
     expect(formatTime('   ')).toBe('')
     expect(formatTime('2026-99-99T99:99:99Z')).toBe('')
     expect(formatTime('garbage', '{y}-{m}-{d}')).toBe('')
+  })
+  it('空格分隔本地串与长小数秒 ISO 串走同一解析入口（b507）', () => {
+    expect(formatTime('2026-10-14 08:00:00', '{y}-{m}-{d}')).toBe('2026-10-14')
+    expect(formatTime('2026-10-14T08:00:00.123456Z', '{y}-{m}-{d}')).toMatch(/^\d{4}-\d{2}-\d{2}$/)
   })
 })
 
