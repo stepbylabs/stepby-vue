@@ -59,9 +59,70 @@ interface VitalMetric {
   value: number
 }
 
+type LayoutShiftLike = PerformanceEntry & { value?: number; hadRecentInput?: boolean }
+
+interface ClsState {
+  value: number
+  sessionValue: number
+  sessionStart: number
+  lastShift: number
+}
+
+function createClsState(): ClsState {
+  return { value: 0, sessionValue: 0, sessionStart: -1, lastShift: -1 }
+}
+
+/**
+ * 把一条 layout-shift 并入 CLS 的会话窗口。
+ *
+ * CLS 不是"全页所有偏移之和"：它取最大的会话窗口（相邻偏移间隔 ≤1s，窗口总长 ≤5s）。
+ * 旧实现累加整页偏移，长会话页面会被系统性高估。
+ */
+function addClsEntry(state: ClsState, entry: LayoutShiftLike): void {
+  if (entry.hadRecentInput) return
+  const value = Number(entry.value)
+  if (!Number.isFinite(value) || value <= 0) return
+  const start = Number.isFinite(entry.startTime) ? entry.startTime : 0
+  if (state.sessionStart < 0 || start - state.lastShift > 1000 || start - state.sessionStart > 5000) {
+    state.sessionStart = start
+    state.sessionValue = 0
+  }
+  state.sessionValue += value
+  state.lastShift = start
+  if (state.sessionValue > state.value) state.value = state.sessionValue
+}
+
+/** 从一批 layout-shift 计算 CLS（暴露给单测与观察器共用同一算法） */
+function calculateCls(entries: LayoutShiftLike[]): number {
+  const state = createClsState()
+  for (const entry of entries) addClsEntry(state, entry)
+  return state.value
+}
+
+/**
+ * INP 的近似定义：每个 interactionId 只取最长的一次事件，再取 98 分位。
+ *
+ * 旧实现取所有 event 时长的最大值，且不区分 interactionId，非交互事件会把 INP 抬高。
+ */
+function calculateInp(durations: number[]): number {
+  if (durations.length === 0) return 0
+  const sorted = durations.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b)
+  if (sorted.length === 0) return 0
+  const index = Math.max(0, Math.ceil(sorted.length * 0.98) - 1)
+  return sorted[index]
+}
+
 let buffer: FrontendErrorPayload[] = []
 let flushTimer: ReturnType<typeof setTimeout> | null = null
 let installed = false
+/**
+ * 同一页面生命周期里已经上报过的指标值。
+ *
+ * visibilitychange(hidden) 与 pagehide 会连续触发，旧实现每路都 flush 一次，
+ * LCP/CLS/INP 会重复落库。指标是单调的，同值不重发；若 bfcache 恢复后指标变大，
+ * 仍会再发一条更新值，不丢后续数据。
+ */
+const lastVitalValues = new Map<string, number>()
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -229,20 +290,24 @@ function transport(err: unknown, context?: Record<string, unknown>): void {
  * 原生 Web Vitals 采集。
  * 每项在计算完成后作为 source='vital' 的 info 记录上报，前端列表页据此展示性能体检数据。
  */
+function emitVital(metric: VitalMetric): void {
+  if (!Number.isFinite(metric.value) || metric.value <= 0) return
+  const previous = lastVitalValues.get(metric.name)
+  // 同值不重发：hidden + pagehide 会连续触发；指标只可能变大，变大时再发一条更新值
+  if (previous !== undefined && metric.value <= previous) return
+  lastVitalValues.set(metric.name, metric.value)
+  enqueue({
+    level: 'info',
+    source: 'vital',
+    name: metric.name,
+    message: `${metric.name}=${Math.round(metric.value * 1000) / 1000}@${nowIso()}`,
+    value: metric.value,
+    ...pageContext()
+  })
+}
+
 function observeVitals(): void {
   if (typeof PerformanceObserver === 'undefined') return
-
-  const send = (m: VitalMetric): void => {
-    if (!Number.isFinite(m.value) || m.value <= 0) return
-    enqueue({
-      level: 'info',
-      source: 'vital',
-      name: m.name,
-      message: `${m.name}=${Math.round(m.value * 1000) / 1000}@${nowIso()}`,
-      value: m.value,
-      ...pageContext()
-    })
-  }
 
   const safeObserve = (
     type: string,
@@ -267,23 +332,23 @@ function observeVitals(): void {
   // FCP
   safeObserve('paint', {}, (entries) => {
     const fcp = entries.find((e) => e.name === 'first-contentful-paint')
-    if (fcp) send({ name: 'FCP', value: fcp.startTime })
+    if (fcp) emitVital({ name: 'FCP', value: fcp.startTime })
   })
 
-  // CLS：累加未被近期输入影响的偏移
-  let cls = 0
+  // CLS：取最大会话窗口，而不是全页偏移总和
+  const clsState = createClsState()
   safeObserve('layout-shift', {}, (entries) => {
-    for (const e of entries) {
-      const shift = e as PerformanceEntry & { value?: number; hadRecentInput?: boolean }
-      if (!shift.hadRecentInput) cls += shift.value ?? 0
-    }
+    for (const entry of entries) addClsEntry(clsState, entry as LayoutShiftLike)
   })
 
-  // INP：记录交互延迟最大值
-  let inp = 0
+  // INP：每个 interactionId 取最长一次，最后取 98 分位
+  const interactions = new Map<number, number>()
   safeObserve('event', { durationThreshold: 40 }, (entries) => {
-    for (const e of entries) {
-      if (e.duration > inp) inp = e.duration
+    for (const entry of entries) {
+      const interactionId = Number((entry as PerformanceEntry & { interactionId?: number }).interactionId) || 0
+      if (interactionId <= 0) continue
+      const previous = interactions.get(interactionId) ?? 0
+      if (entry.duration > previous) interactions.set(interactionId, entry.duration)
     }
   })
 
@@ -291,7 +356,7 @@ function observeVitals(): void {
   try {
     const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
     if (nav && nav.responseStart > 0) {
-      send({ name: 'TTFB', value: nav.responseStart - nav.requestStart })
+      emitVital({ name: 'TTFB', value: nav.responseStart - nav.requestStart })
     }
   } catch {
     /* 忽略 */
@@ -299,9 +364,10 @@ function observeVitals(): void {
 
   // 页面隐藏时汇总一次性指标（LCP/CLS/INP 需在生命周期结束后才有确定值）
   const flushVitals = (): void => {
-    if (lcp > 0) send({ name: 'LCP', value: lcp })
-    if (cls > 0) send({ name: 'CLS', value: cls })
-    if (inp > 0) send({ name: 'INP', value: inp })
+    if (lcp > 0) emitVital({ name: 'LCP', value: lcp })
+    if (clsState.value > 0) emitVital({ name: 'CLS', value: clsState.value })
+    const inp = calculateInp([...interactions.values()])
+    if (inp > 0) emitVital({ name: 'INP', value: inp })
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -331,9 +397,13 @@ export const __testables = {
   transport,
   enqueue,
   flush,
+  emitVital,
+  calculateCls,
+  calculateInp,
   isBenignError,
   reset: (): void => {
     buffer = []
+    lastVitalValues.clear()
   }
 }
 

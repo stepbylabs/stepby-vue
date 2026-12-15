@@ -135,6 +135,52 @@ describe('frontendErrorReporter', () => {
     expect(['mobile', 'tablet', 'desktop']).toContain(item.deviceType)
   })
 
+  it('CLS 取最大会话窗口，而不是全页偏移总和', () => {
+    const entries = [
+      // 第一段会话：0ms 与 500ms 的偏移，累计 0.3
+      { startTime: 0, value: 0.1, hadRecentInput: false },
+      { startTime: 500, value: 0.2, hadRecentInput: false },
+      // 间隔 >1s，开新会话；不能与上一段相加成 0.6
+      { startTime: 2000, value: 0.3, hadRecentInput: false },
+      // 用户输入后的偏移不计入
+      { startTime: 2100, value: 0.9, hadRecentInput: true }
+    ] as unknown as Array<PerformanceEntry & { value: number; hadRecentInput: boolean }>
+    expect(__testables.calculateCls(entries)).toBeCloseTo(0.3, 6)
+
+    // 5s 窗口上限：0..5000ms 共 6 次偏移在同一窗口（0.6），6000ms 另起窗口不得再加
+    const longWindow = Array.from({ length: 7 }, (_, i) => ({
+      startTime: i * 1000,
+      value: 0.1,
+      hadRecentInput: false
+    })) as unknown as Array<PerformanceEntry & { value: number; hadRecentInput: boolean }>
+    expect(__testables.calculateCls(longWindow)).toBeCloseTo(0.6, 6)
+  })
+
+  it('INP 按 interaction 的 98 分位取值，而不是全部事件最大值', () => {
+    const values = Array.from({ length: 100 }, (_, i) => i + 1)
+    // 1..100 的 98 分位是 98，不是 100
+    expect(__testables.calculateInp(values)).toBe(98)
+    expect(__testables.calculateInp([])).toBe(0)
+    expect(__testables.calculateInp([Number.NaN, -1, 0])).toBe(0)
+  })
+
+  it('同一 vital 同值重复 flush 只落一条，指标变大时才再落一条', () => {
+    __testables.emitVital({ name: 'LCP', value: 1000 })
+    __testables.emitVital({ name: 'LCP', value: 1000 })
+    __testables.flush()
+    let lcp = fetchCalls
+      .flatMap((call) => JSON.parse(call.init.body as string).items as Array<{ name?: string; value?: number }>)
+      .filter((item) => item.name === 'LCP')
+    expect(lcp).toHaveLength(1)
+
+    __testables.emitVital({ name: 'LCP', value: 1200 })
+    __testables.flush()
+    lcp = fetchCalls
+      .flatMap((call) => JSON.parse(call.init.body as string).items as Array<{ name?: string; value?: number }>)
+      .filter((item) => item.name === 'LCP')
+    expect(lcp.map((item) => item.value)).toEqual([1000, 1200])
+  })
+
   it('良性错误（ResizeObserver loop）不入持久化缓冲（批五十四）', () => {
     // e2e 实测集中污染源：http-debugger 页图表 resize 触发的浏览器良性警告
     __testables.transport(new Error('ResizeObserver loop completed with undelivered notifications.'), {

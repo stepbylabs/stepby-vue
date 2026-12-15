@@ -59,6 +59,12 @@ tree-shake（全量 `import *` 例外，见 §4.3 图标说明）。
   持久化到 `sys_frontend_error`。
 - 每条记录带 `deviceType`（mobile / tablet / desktop，按视口宽 <768 / <1024 / 其余推断，FCP-011）。
 - 列表页 `/monitor/frontendError` 支持按**设备类型**筛选，做移动端/桌面端独立指标分析。
+- CLS 按**最大会话窗口**计算（相邻偏移间隔 ≤1s、单窗口总长 ≤5s、排除 `hadRecentInput` 的偏移），
+  不是整页偏移累加；长会话页面不会被系统性高估。
+- INP 先按 `interactionId` 取每个交互的最长事件，再取 **98 分位**；没有 `interactionId` 的事件不参与，
+  非交互事件不会抬高 INP。
+- 同一指标同值不重复入队；`visibilitychange(hidden)` 与 `pagehide` 连续触发时只落一条，
+  指标增长时才补报更新值。
 
 ### 2.2 告警（FCP-010）
 
