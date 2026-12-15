@@ -67,6 +67,8 @@ import type { UploadRequestOptions } from 'element-plus'
 import { uploadViaRequest } from '@/utils/uploadRequest'
 // G-10 批次十八：分片上传 / 断点续传（>8MB 自动分流；后端总上限 1GB）
 import { shouldChunk, uploadFileChunked } from '@/api/upload'
+import { isUploadAborted } from '@/utils/uploadAbort'
+import { useChunkUploadAbort } from '@/composables/useChunkUploadAbort'
 import type { UploadFileResult } from '@/types/api/common'
 
 const { t } = useI18n()
@@ -125,6 +127,9 @@ const fileUploadRef = useTemplateRef('fileUpload')
 const uploadFileListRef = useTemplateRef('uploadFileList')
 const emit = defineEmits(['update:modelValue'])
 const number = ref(0)
+// b494：分片上传必须真的可取消。组件销毁/缓存页失活时由 composable 统一 abort，
+// 否则 b310 的 signal 分支永远无人传入（上传会在弹窗关闭后继续跑完并留下孤儿文件）。
+const chunkUploads = useChunkUploadAbort()
 let sortableInstance: InstanceType<typeof Sortable> | null = null
 const uploadList = ref<UploadFileItem[]>([])
 const baseUrl = import.meta.env.VITE_APP_BASE_API
@@ -219,9 +224,12 @@ function endUploadMask(): boolean {
 // G-10 批次十八：分片上传编排（断点续传 / 并发 / 进度见 api/upload.ts 编排器）
 // 成功/失败计数与列表收敛复用单请求路径的 uploadList + uploadedSuccessfully 逻辑
 async function handleChunkedUpload(file: File): Promise<void> {
+  const controller = chunkUploads.begin()
   try {
     // b117：把编排器的进度接到遮罩文案上（此前 onProgress 无消费点，>8MB 文件只有静态"请稍候"）
+    // b494：signal 真正接上生命周期；弹窗关闭/切路由后不会继续在后台落盘。
     const result = await uploadFileChunked(file, {
+      signal: controller.signal,
       onProgress: (percent) => modal.updateLoading(t('fileUpload.uploadingProgress', { percent }))
     })
     if (result.code === 200) {
@@ -238,14 +246,19 @@ async function handleChunkedUpload(file: File): Promise<void> {
     } else {
       throw new Error(result.msg || 'chunk upload failed')
     }
-  } catch {
+  } catch (err) {
     endUploadMask()
-    modal.msgError(t('fileUpload.uploadFailed'))
+    // 取消是用户意图，不是失败：组件销毁/切路由触发的 abort 不得再弹红条。
+    // 同时看 signal：错误可能先于 abort 发生、catch 后到，此时错误形状不是 AbortError，
+    // 但用户已经关掉弹窗/切走，同样不该在别的页面弹一条“上传失败”。
+    if (!isUploadAborted(err) && !controller.signal.aborted) modal.msgError(t('fileUpload.uploadFailed'))
     // b194：与单请求失败收尾 handleUploadError 对齐——失败项扣掉在飞计数后**必须**收敛一次，
     // 否则混合场景（一枚分片大文件失败 + 另一枚成功）里，成功项的 uploadList 永远等不到
     // `uploadList.length === number` 的判据成立 ⇒ 不合并进 fileList、不 emit modelValue，
     // 用户看到"上传成功"却在提交后丢附件。失败项不在 uploadList 内，无需 handleRemove。
     uploadedSuccessfully()
+  } finally {
+    chunkUploads.finish(controller)
   }
 }
 

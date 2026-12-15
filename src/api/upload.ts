@@ -24,7 +24,7 @@
  */
 import axios from 'axios'
 import { getToken } from '@/utils/auth'
-import { uploadAbortError } from '@/utils/uploadAbort'
+import { isUploadAborted, uploadAbortError } from '@/utils/uploadAbort'
 import { CHUNK_PART_TIMEOUT, CONTROL_REQUEST_TIMEOUT, LONG_TASK_TIMEOUT } from '@/utils/timeouts'
 
 /** 分流阈值：> 8MB 走分片（单请求 body limit 10MB 含 multipart 边界开销，留 2MB 余量） */
@@ -265,7 +265,7 @@ export async function uploadFileChunked(file: File, opts: ChunkUploadOptions = {
     } catch {
       // 静默：该片会在续传轮经 getChunkSession 发现后补传
     }
-    if (opts.onProgress) {
+    if (opts.onProgress && !signal?.aborted) {
       opts.onProgress(Math.min(99, Math.round((uploadedCount / totalParts) * 99)))
     }
   }
@@ -315,6 +315,10 @@ export async function uploadFileChunked(file: File, opts: ChunkUploadOptions = {
       }
     }
     if (!result) throw new Error('chunk complete failed')
+    // complete 已返回也不能把“用户已取消”吞成成功：取消可能恰好落在响应回来后、
+    // 调用方写屏前。这里再判一次信号，让取消语义覆盖最后一跳（服务端可能已落盘，
+    // 清理请求仍会 best-effort 发起；至少不向已离开的页面报成功）。
+    assertActive()
     if (opts.onProgress) opts.onProgress(100)
     return result
   } catch (err) {
@@ -322,8 +326,14 @@ export async function uploadFileChunked(file: File, opts: ChunkUploadOptions = {
     // 拦截器统一弹，分片链走裸 axios 过去只报"上传失败"，用户不知要重登。
     // 用动态导入避免循环依赖；不 await 对话框结果（与 blobRequest 同口径，用户取消也照常失败）。
     if (isSessionExpiredError(err)) void notifyChunkSessionExpired()
-    // 最终失败：清理服务端会话与暂存分片（best-effort；孤儿由 chunk_cleanup 定时任务兜底）
-    await abortChunk(sessionId).catch(() => {})
+    // 最终失败：清理服务端会话与暂存分片（best-effort；孤儿由 chunk_cleanup 定时任务兜底）。
+    // 取消路径不等待清理请求：用户已经关弹窗/切路由，abort 端点若网络挂死会把全屏遮罩
+    // 一直拖到 CONTROL_REQUEST_TIMEOUT；先抛出取消，清理在后台继续，服务端定时任务兜底。
+    if (isUploadAborted(err)) {
+      void abortChunk(sessionId).catch(() => {})
+    } else {
+      await abortChunk(sessionId).catch(() => {})
+    }
     throw err
   }
 }

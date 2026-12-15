@@ -32,3 +32,18 @@ describe('文件管理页下载走 /common/download 存储代理', () => {
     expect(SRC).not.toMatch(/externalLinkBlocked/)
   })
 })
+
+describe('文件管理页分片上传生命周期接线（b494）', () => {
+  it('上传调用传入 AbortSignal，且 controller 来自 useChunkUploadAbort', () => {
+    expect(SRC).toMatch(/useChunkUploadAbort/)
+    const idx = SRC.indexOf('uploadFileChunked(file')
+    expect(idx, 'handleUpload 必须仍调用分片编排器').toBeGreaterThan(-1)
+    const body = SRC.slice(idx, idx + 400)
+    expect(body).toMatch(/signal:\s*chunkController\.signal/)
+  })
+
+  it('取消不补“上传失败”红条（用户切页/关页是取消，不是失败）', () => {
+    expect(SRC).toMatch(/isUploadAborted/)
+    expect(SRC).toMatch(/chunked\s*&&\s*!isUploadAborted\(err\)/)
+  })
+})

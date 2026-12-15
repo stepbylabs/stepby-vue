@@ -205,7 +205,9 @@ import download from '@/plugins/download'
 import modal from '@/plugins/modal'
 import { listFiles, uploadFile, deleteFile, downloadFileBlob } from '@/api/system/file'
 import type { FileInfo } from '@/api/system/file'
-import { shouldChunk, uploadFileChunked } from '@/api/upload'
+import { uploadFileChunked, shouldChunk } from '@/api/upload'
+import { isUploadAborted } from '@/utils/uploadAbort'
+import { useChunkUploadAbort } from '@/composables/useChunkUploadAbort'
 import { copyText as writeClipboard } from '@/utils/clipboard'
 
 const { t } = useI18n()
@@ -335,15 +337,22 @@ function endChunkedMask(): void {
   if (chunkedInFlight > 0 && --chunkedInFlight === 0) modal.closeLoading()
 }
 
+// b494：分片上传带生命周期信号。页面失活/销毁时统一 abort，避免用户以为切走就取消了，
+// 实际后端仍在收分片，最后留下无人引用的整文件。
+const chunkUploads = useChunkUploadAbort()
+
 async function handleUpload(options: UploadRequestOptions): Promise<void> {
   const file = options.file as File
   const chunked = shouldChunk(file.size)
+  let chunkController: AbortController | null = null
   try {
     if (chunked) {
       // 分片链：单片请求体 ≤ 全局 body limit，>8MB 的整包单请求会被限长拒绝。
       // 进度只由服务端确认收下的片驱动（api/upload.ts 编排器），失败不谎报。
       beginChunkedMask()
+      chunkController = chunkUploads.begin()
       const result = await uploadFileChunked(file, {
+        signal: chunkController.signal,
         onProgress: (percent) => modal.updateLoading(t('fileUpload.uploadingProgress', { percent }))
       })
       if (result.code !== 200) throw new Error(result.msg || 'chunk upload failed')
@@ -359,8 +368,13 @@ async function handleUpload(options: UploadRequestOptions): Promise<void> {
     if (import.meta.env.DEV) console.error('[FileMgr] Upload failed:', err)
     // 单请求路径的错误提示由全局拦截器承担（service 实例）；分片链走裸 axios，
     // 不弹这一句的话用户只看到遮罩消失、什么都不知道（b118）。
-    if (chunked) modal.msgError(t('fileUpload.uploadFailed'))
+    // b494：页面失活/销毁触发的 abort 是取消，不是失败——不再补一条红条。
+    // signal 也要看：错误可能先于 abort 发生、catch 后到，此时错误形状不是 AbortError。
+    if (chunked && !isUploadAborted(err) && !chunkController?.signal.aborted) {
+      modal.msgError(t('fileUpload.uploadFailed'))
+    }
   } finally {
+    if (chunkController) chunkUploads.finish(chunkController)
     if (chunked) endChunkedMask()
   }
 }

@@ -482,6 +482,80 @@ describe('b310 分片上传 · 取消', () => {
     expect(aborted, '取消必须清理服务端会话与暂存分片（否则留下孤儿目录）').toBe(true)
   })
 
+  it('取消不等待 abort 清理：清理端点挂死时仍立即抛 AbortError', async () => {
+    const file = new File(['F'.repeat(11)], 'it-cancel-fast.bin', { type: 'application/octet-stream' })
+    const ctrl = new AbortController()
+    let deleteStarted = false
+
+    axiosMock.mockImplementation((method: string, url: string) => {
+      if (method === 'POST' && url.includes('/chunk/init')) {
+        ctrl.abort()
+        return ok({ sessionId: 'sid-fast', chunkSize: 4, ttlSecs: 7200 })
+      }
+      if (method === 'DELETE' && url.includes('/chunk/')) {
+        deleteStarted = true
+        // 模拟清理端点网络挂死：旧实现 await 这条 Promise ⇒ 调用方永远等不到取消错误，
+        // 关弹窗后的全屏遮罩会一直挂到控制请求超时。
+        return new Promise(() => {})
+      }
+      return Promise.reject(new Error(`unexpected ${method} ${url}`))
+    })
+
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), 100)
+    })
+    try {
+      const outcome = await Promise.race([
+        uploadFileChunked(file, { partSize: 4, signal: ctrl.signal }).then(
+          () => 'resolved' as const,
+          (e: unknown) =>
+            (e as { name?: string }).name === 'AbortError' ? ('rejected' as const) : ('wrong-error' as const)
+        ),
+        timeout
+      ])
+      expect(outcome, '取消必须在清理请求完成前返回，否则遮罩会被网络挂死拖住').toBe('rejected')
+      expect(deleteStarted, '取消仍应发起 best-effort 清理').toBe(true)
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  })
+
+  it('complete 返回后才中止：不得把已取消的上传当成功', async () => {
+    const file = new File(['G'.repeat(11)], 'it-cancel-complete.bin', { type: 'application/octet-stream' })
+    const ctrl = new AbortController()
+    let aborted = false
+
+    axiosMock.mockImplementation((method: string, url: string) => {
+      if (method === 'POST' && url.includes('/chunk/init')) {
+        return ok({ sessionId: 'sid-late', chunkSize: 4, ttlSecs: 7200 })
+      }
+      if (method === 'POST' && url.includes('/chunk/part')) {
+        return ok({ sessionId: 'sid-late', received: 1, totalParts: 3, complete: false })
+      }
+      if (method === 'GET' && url.includes('/chunk/session/')) {
+        return ok({ sessionId: 'sid-late', received: 3, totalParts: 3, complete: true, receivedIndexes: [0, 1, 2] })
+      }
+      if (method === 'POST' && url.includes('/chunk/complete')) {
+        // 取消恰好落在合并响应回来之后、调用方写屏之前
+        ctrl.abort()
+        return ok({ code: 200, msg: 'ok', url: '/uploads/x', fileName: '/uploads/x' })
+      }
+      if (method === 'DELETE' && url.includes('/chunk/')) {
+        aborted = true
+        return ok({})
+      }
+      return Promise.reject(new Error(`unexpected ${method} ${url}`))
+    })
+
+    const thrown = await uploadFileChunked(file, { partSize: 4, signal: ctrl.signal }).then(
+      () => null,
+      (e: unknown) => e
+    )
+    expect((thrown as { name?: string } | null)?.name, 'complete 返回后已取消，必须抛 AbortError').toBe('AbortError')
+    expect(aborted, '取消仍需 best-effort 清理会话').toBe(true)
+  })
+
   it('传片途中取消：本批之后立即停止，不再续传、不调 complete', async () => {
     const file = new File(['D'.repeat(20)], 'it-cancel-mid.bin', { type: 'application/octet-stream' })
     const ctrl = new AbortController()
@@ -508,9 +582,13 @@ describe('b310 分片上传 · 取消', () => {
       return Promise.reject(new Error(`unexpected ${method} ${url}`))
     })
 
-    await expect(uploadFileChunked(file, { partSize: 4, signal: ctrl.signal })).rejects.toBeTruthy()
+    const progresses: number[] = []
+    await expect(
+      uploadFileChunked(file, { partSize: 4, signal: ctrl.signal, onProgress: (p) => progresses.push(p) })
+    ).rejects.toBeTruthy()
 
     expect(completeCalled, '取消后不得合并落盘').toBe(false)
     expect(aborted, '取消必须清理服务端会话').toBe(true)
+    expect(progresses, '取消后不得再刷遮罩进度（组件可能已经销毁）').toHaveLength(0)
   })
 })
