@@ -57,6 +57,7 @@ import { ElMessage } from 'element-plus'
 import { submitSsoConsent } from '@/api/sso'
 import type { SsoConsentForm } from '@/types'
 import useUserStore from '@/store/modules/user'
+import { readUrlQueryScalar } from '@/utils/queryUrl'
 
 // SSO 授权同意页（/sso-consent）
 //
@@ -70,7 +71,9 @@ const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
-const q = (k: string): string => (route.query[k] as string) || ''
+// 重复键在 vue-router 里是 string[]；本页字段全是单值，数组必须当未提供，
+// 否则 `scope.split(...)` 会直接在渲染期抛错（b505）。
+const q = (k: string): string => readUrlQueryScalar(route.query[k]) ?? ''
 
 const form = ref<SsoConsentForm>({
   clientId: q('clientId'),

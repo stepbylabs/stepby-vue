@@ -505,6 +505,7 @@ import modal from '@/plugins/modal'
 import { download } from '@/utils/request'
 import { saveHttpBlob } from '@/utils/saveHttpBlob'
 import { addDateRange, cleanupRangeParams } from '@/utils/stepby'
+import { readUrlQueryScalar } from '@/utils/queryUrl'
 import { formatModuleTitle as resolveModuleTitle } from '@/utils/operModuleTitle'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
@@ -639,15 +640,17 @@ const route = useRoute()
 function applyRouteQuery(): boolean {
   let changed = false
   const q = route.query
-  if (q.businessType !== undefined && q.businessType !== '') {
-    const v = String(q.businessType)
-    if (queryParams.value.businessType !== v) changed = true
-    queryParams.value.businessType = v
+  // 重复键（?businessType=0&businessType=1）在 vue-router 里是数组；本页筛选是单值，
+  // 不能 String() 成 '0,1' 去查一个不存在的业务类型（b505）。
+  const businessType = readUrlQueryScalar(q.businessType)
+  if (businessType !== undefined) {
+    if (queryParams.value.businessType !== businessType) changed = true
+    queryParams.value.businessType = businessType
   }
-  if (q.status !== undefined && q.status !== '') {
-    const v = String(q.status)
-    if (queryParams.value.status !== v) changed = true
-    queryParams.value.status = v
+  const status = readUrlQueryScalar(q.status)
+  if (status !== undefined) {
+    if (queryParams.value.status !== status) changed = true
+    queryParams.value.status = status
   }
   return changed
 }

@@ -25,4 +25,9 @@ describe('SSO 同意页透传同意票据（v5-D9）', () => {
     const template = SRC.slice(SRC.indexOf('<template>'), SRC.indexOf('</template>'))
     expect(template).not.toMatch(/ticket/i)
   })
+
+  it('query 读取必须只取标量：重复键数组不得进入 scope.split / 表单字段（b505）', () => {
+    expect(SRC).toContain('readUrlQueryScalar(route.query[k])')
+    expect(SRC).not.toContain('route.query[k] as string')
+  })
 })

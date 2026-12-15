@@ -116,6 +116,7 @@ import patToken from './patToken.vue'
 import { getUserProfile } from '@/api/system/user'
 import type { SysUser } from '@/types/api/system/user'
 import useUserStore from '@/store/modules/user'
+import { readUrlQueryScalar } from '@/utils/queryUrl'
 import type { TabPaneName } from 'element-plus'
 
 const route = useRoute()
@@ -203,7 +204,8 @@ onMounted(() => {
   // b247 F-01：params 是权威来源（路由 /user/profile/:activeTab? 的路径段）；
   // query 兜底只为兼容历史/外部深链里遗留的 ?activeTab=xxx（守卫已改为 params，正常路径不会走到）。
   // 单一事实源仍是 renderedTabNames()——两种传参只要拿到页签名，都过同一渲染集合校验。
-  const activeTab = (route.params && route.params.activeTab) ?? (route.query && route.query.activeTab)
+  // 重复 query 键会给出数组；页签名是单值，数组按"未提供"处理。
+  const activeTab = route.params?.activeTab ?? readUrlQueryScalar(route.query.activeTab)
   if (activeTab) {
     // 深链页签必须在**当前渲染集合**内，否则回落基本信息页：
     // 能力位（passkeys / ssoGrants / pat）关闭时对应 pane 根本不渲染，写入选中值即空白面板；

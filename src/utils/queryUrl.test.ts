@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { buildUrlQuery, hasOwnUrlQuery, readUrlQueryInto } from './queryUrl'
+import { buildUrlQuery, hasOwnUrlQuery, readUrlQueryInto, readUrlQueryScalar } from './queryUrl'
 
 describe('buildUrlQuery：查询条件 → URL query 的唯一口径', () => {
   it('非原始值不同步（真机缺陷形状：addDateRange 注入的 params 曾被写成 [object Object]）', () => {
@@ -25,9 +25,27 @@ describe('buildUrlQuery：查询条件 → URL query 的唯一口径', () => {
     expect(q).toEqual({ pageNum: '1' })
   })
 
+  it('既有非标量键也不搬：数组与对象不得被折成 a,b / [object Object]', () => {
+    const q = buildUrlQuery(
+      { pageNum: 1 },
+      { tab: 'basic', tags: ['a', 'b'], params: { beginTime: '2024-01-01' }, bad: Number.NaN }
+    )
+    expect(q).toEqual({ tab: 'basic', pageNum: '1' })
+  })
+
   it('字符串化：数字与布尔按字面量写', () => {
     const q = buildUrlQuery({ pageNum: 3, pageSize: 20, onlyMine: true })
     expect(q).toEqual({ pageNum: '3', pageSize: '20', onlyMine: 'true' })
+  })
+
+  it('非有限数字不写：NaN / Infinity 不是可分享的筛选值', () => {
+    const q = buildUrlQuery({
+      pageNum: 1,
+      deptId: Number.NaN,
+      score: Number.POSITIVE_INFINITY,
+      ratio: Number.NEGATIVE_INFINITY
+    })
+    expect(q).toEqual({ pageNum: '1' })
   })
 })
 
@@ -271,7 +289,44 @@ describe('readUrlQueryInto：URL query → 查询条件的唯一口径（b155 �
     const target = { status: 1, deleted: true } as Record<string, unknown>
     expect(readUrlQueryInto(target, { status: '0', deleted: 'false' })).toBe(2)
     expect(target.status).toBe(0)
-    expect(target.deleted).toBe('false')
+    // false 必须回填成布尔：写侧把 boolean 写成 'false'，读侧若留下字符串，
+    // 就是 queryParams 的声明类型与运行时值分叉（b505）。
+    expect(target.deleted).toBe(false)
+  })
+
+  it('布尔键只接受 true / false：其它字面量不注入，原值不被改写', () => {
+    for (const bad of ['1', '0', 'yes', 'TRUE', 'False']) {
+      const target = { enabled: true } as Record<string, unknown>
+      expect(readUrlQueryInto(target, { enabled: bad })).toBe(0)
+      expect(target.enabled).toBe(true)
+    }
+    const target = { enabled: false } as Record<string, unknown>
+    expect(readUrlQueryInto(target, { enabled: 'true' })).toBe(1)
+    expect(target.enabled).toBe(true)
+  })
+
+  it('重复键解析成数组时不得塞进字符串字段：只接受标量', () => {
+    const target = fresh()
+    expect(readUrlQueryInto(target, { userName: ['alice', 'bob'] })).toBe(0)
+    expect(target.userName).toBe('')
+    expect(readUrlQueryInto(target, { userName: { evil: 'x' } })).toBe(0)
+    expect(target.userName).toBe('')
+  })
+
+  it('数值字段同样拒绝数组与对象：不能靠 Number([1]) 把重复键洗成 1', () => {
+    const target = fresh()
+    expect(readUrlQueryInto(target, { deptId: ['1', '2'] })).toBe(0)
+    expect(target.deptId).toBe(0)
+    expect(readUrlQueryInto(target, { deptId: { value: 1 } })).toBe(0)
+    expect(target.deptId).toBe(0)
+  })
+
+  it('字符串字段接受数字/布尔标量时显式转成字符串，保持声明类型', () => {
+    const target = fresh()
+    expect(readUrlQueryInto(target, { userName: 42 })).toBe(1)
+    expect(target.userName).toBe('42')
+    expect(readUrlQueryInto(target, { userName: false })).toBe(1)
+    expect(target.userName).toBe('false')
   })
 
   it('返回注入键数：一条都不认识时必须是 0（"没注入"与"注入成功"不可同形）', () => {
@@ -281,12 +336,18 @@ describe('readUrlQueryInto：URL query → 查询条件的唯一口径（b155 �
 
   it('与 buildUrlQuery 往返闭合：页面自己写出的 URL 必然读回来一模一样', () => {
     // 这是"正常深链不受该判据影响"的**可证伪**形态：写侧产出的每个键值对，读侧都必须接受。
-    const src = { pageNum: 2, pageSize: 10, userName: '张三', status: 0 }
+    const src = { pageNum: 2, pageSize: 10, userName: '张三', status: 0, onlyMine: false }
     const url = buildUrlQuery(src)
-    const target: Record<string, unknown> = { pageNum: 1, pageSize: 10, userName: '', status: 1 }
+    const target: Record<string, unknown> = {
+      pageNum: 1,
+      pageSize: 10,
+      userName: '',
+      status: 1,
+      onlyMine: true
+    }
     const n = readUrlQueryInto(target, url)
-    expect(n).toBe(4)
-    expect(target).toEqual({ pageNum: 2, pageSize: 10, userName: '张三', status: 0 })
+    expect(n).toBe(5)
+    expect(target).toEqual({ pageNum: 2, pageSize: 10, userName: '张三', status: 0, onlyMine: false })
   })
 
   it('只认自有键：继承的 toString / constructor 不是本页查询条件', () => {
@@ -312,6 +373,22 @@ describe('readUrlQueryInto：URL query → 查询条件的唯一口径（b155 �
   })
 })
 
+describe('readUrlQueryScalar：页面级单值读取只接受标量', () => {
+  it('字符串/有限数字/布尔转字符串；空串视为未提供', () => {
+    expect(readUrlQueryScalar('alice')).toBe('alice')
+    expect(readUrlQueryScalar(42)).toBe('42')
+    expect(readUrlQueryScalar(false)).toBe('false')
+    expect(readUrlQueryScalar('')).toBeUndefined()
+  })
+
+  it('重复键数组、对象、null、NaN 一律 undefined（不得折成 a,b / [object Object]）', () => {
+    expect(readUrlQueryScalar(['a', 'b'])).toBeUndefined()
+    expect(readUrlQueryScalar({ value: 'x' })).toBeUndefined()
+    expect(readUrlQueryScalar(null)).toBeUndefined()
+    expect(readUrlQueryScalar(Number.NaN)).toBeUndefined()
+  })
+})
+
 describe('hasOwnUrlQuery：深链优先级与权威通道共用的同一个谓词', () => {
   const target = () => ({ pageNum: 1, userName: '' })
 
@@ -327,6 +404,18 @@ describe('hasOwnUrlQuery：深链优先级与权威通道共用的同一个谓�
   it('0 算"带了"（与缺失不同形）', () => {
     expect(hasOwnUrlQuery({ status: 1 } as Record<string, unknown>, { status: '0' })).toBe(true)
     expect(hasOwnUrlQuery(target(), { pageNum: '2' })).toBe(true)
+  })
+
+  it('键存在但不可注入时不算"带了"：畸形页码 / 重复键不得压过保存搜索', () => {
+    expect(hasOwnUrlQuery(target(), { pageNum: 'abc' })).toBe(false)
+    expect(hasOwnUrlQuery(target(), { pageNum: ['1', '2'] })).toBe(false)
+    expect(hasOwnUrlQuery(target(), { userName: ['a', 'b'] })).toBe(false)
+    expect(hasOwnUrlQuery({ params: {} } as Record<string, unknown>, { params: 'x' })).toBe(false)
+  })
+
+  it('布尔键：可往返的 true / false 算"带了"，其它字面量不算', () => {
+    expect(hasOwnUrlQuery({ enabled: true }, { enabled: 'false' })).toBe(true)
+    expect(hasOwnUrlQuery({ enabled: true }, { enabled: 'yes' })).toBe(false)
   })
 
   it('继承属性不算"本页认识"：toString / 原型键不得触发 apply', () => {
@@ -363,6 +452,14 @@ describe('两条读 URL 路径都必须经 readUrlQueryInto（接线反查 + 可
     const body = functionBodyOf(readSource('src/views/system/user/index.vue'), 'function restoreFromLocation(')
     expect(body).not.toBeNull()
     expect(body).toContain('readUrlQueryInto(')
+  })
+
+  it('页面级单值读取也接标量闸：operlog 不得 String(数组)，profile 不得把数组当页签名', () => {
+    const operlog = functionBodyOf(readSource('src/views/monitor/operlog/index.vue'), 'function applyRouteQuery(')
+    expect(operlog).not.toBeNull()
+    expect(operlog).toContain('readUrlQueryScalar(q.businessType)')
+    expect(operlog).not.toContain('String(q.businessType)')
+    expect(readSource('src/views/system/user/profile/index.vue')).toContain('readUrlQueryScalar(route.query.activeTab)')
   })
 
   it('反证：修复前用户页的形状（手写循环 + 只判 !Number.isNaN）必须判否', () => {
