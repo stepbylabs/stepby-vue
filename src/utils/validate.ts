@@ -70,7 +70,9 @@ export function isHttp(url: string): boolean {
  */
 export function isExternal(path: string): boolean {
   if (!path || typeof path !== 'string') return false
-  return /^(https?:|mailto:|tel:|\/\/)/.test(path)
+  // b516：URL scheme 大小写不敏感（RFC 3986），与 isHttp / isAbsoluteUrl 的 /i 口径对齐；
+  // 旧实现漏 /i 时 'HTTPS://…' / 'MAILTO:…' 会被当站内路由拼进 router.push。
+  return /^(https?:|mailto:|tel:|\/\/)/i.test(path)
 }
 
 /**

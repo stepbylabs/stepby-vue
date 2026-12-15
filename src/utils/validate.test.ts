@@ -86,6 +86,15 @@ describe('isExternal', () => {
   it('非字符串输入不抛错', () => {
     expect(isExternal(undefined as unknown as string)).toBe(false)
   })
+
+  it('b516：URL scheme 大小写不敏感，与 isHttp/isAbsoluteUrl 口径一致', () => {
+    expect(isExternal('HTTPS://example.com')).toBe(true)
+    expect(isExternal('HTTP://example.com')).toBe(true)
+    expect(isExternal('MAILTO:test@example.com')).toBe(true)
+    expect(isExternal('TEL:13800138000')).toBe(true)
+    // 大小写混合仍不得把站内路由误判为外链
+    expect(isExternal('System/User')).toBe(false)
+  })
 })
 
 // ============================================================================

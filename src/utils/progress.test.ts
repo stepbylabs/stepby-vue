@@ -119,4 +119,50 @@ describe('utils/progress 顶部进度条状态机', () => {
     vi.advanceTimersByTime(35000)
     expect(nprogressMock.done).toHaveBeenCalledTimes(2)
   })
+
+  it('b516：按 token 归还——乱序完成只删除自己的条目，不误消耗其它在途请求', () => {
+    const first = progress.startProgress()
+    const second = progress.startProgress()
+    progress.doneProgress(second)
+    expect(nprogressMock.done).not.toHaveBeenCalled()
+    progress.doneProgress(first)
+    expect(nprogressMock.done).toHaveBeenCalledTimes(1)
+  })
+
+  it('b516：已因保险到期被清理的 token 迟到 done 是 no-op，不吞掉其它在途请求', () => {
+    vi.useFakeTimers()
+    const expired = progress.startProgress(35000)
+    const longTask = progress.startProgress(600000)
+    vi.advanceTimersByTime(35000)
+    // expired 到期被清理，longTask 仍在途 ⇒ 进度条不能 done
+    expect(nprogressMock.done).not.toHaveBeenCalled()
+
+    // 已过期的那次请求迟到完成：不得 shift 掉 longTask 的名额
+    progress.doneProgress(expired)
+    expect(nprogressMock.done).not.toHaveBeenCalled()
+
+    progress.doneProgress(longTask)
+    expect(nprogressMock.done).toHaveBeenCalledTimes(1)
+  })
+
+  it('b516：保险时限可按请求 timeout 放宽，长上传在 35s 后仍不被提前 done', () => {
+    vi.useFakeTimers()
+    const longTask = progress.startProgress(600000 + 5000)
+    vi.advanceTimersByTime(35000)
+    expect(nprogressMock.done).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(570000)
+    expect(nprogressMock.done).toHaveBeenCalledTimes(1)
+    // 已到期清理后再次按 token done 也不应重复 done
+    progress.doneProgress(longTask)
+    expect(nprogressMock.done).toHaveBeenCalledTimes(1)
+  })
+
+  it('b516：非法保险时限回退默认 35s，不会立即/永不过期', () => {
+    vi.useFakeTimers()
+    progress.startProgress(Number.NaN)
+    vi.advanceTimersByTime(34999)
+    expect(nprogressMock.done).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(nprogressMock.done).toHaveBeenCalledTimes(1)
+  })
 })

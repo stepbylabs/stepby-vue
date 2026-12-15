@@ -237,6 +237,8 @@ export function formatFileSize(bytes: number | string | null | undefined): strin
   if (n < 0) return '—'
   const k = 1024
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.min(Math.floor(Math.log(n) / Math.log(k)), sizes.length - 1)
+  // b516：0 < n < 1 时 log(n)/log(1024) 为负，旧实现 floor 得 -1 ⇒ sizes[-1] undefined。
+  // 单位下标必须不小于 0（小于 1 字节仍按 B 显示）。
+  const i = Math.min(Math.max(0, Math.floor(Math.log(n) / Math.log(k))), sizes.length - 1)
   return parseFloat((n / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
 }

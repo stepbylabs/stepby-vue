@@ -169,6 +169,13 @@ describe('composables/useCron', () => {
       expect(parseList(' , , ')).toEqual([])
       expect(parseList(' 1 , 2 ')).toEqual([1, 2])
     })
+
+    it('b516：拒绝 Number() 会放行的 Infinity / 科学计数 / 十六进制等非十进制整数 token', () => {
+      expect(parseList('Infinity')).toEqual([])
+      expect(parseList('1e3')).toEqual([])
+      expect(parseList('0x10')).toEqual([])
+      expect(parseList('1,Infinity,2,0x10,1e3,3')).toEqual([1, 2, 3])
+    })
   })
 
   describe('parseCronExpression', () => {
@@ -203,6 +210,34 @@ describe('composables/useCron', () => {
       const parsed = parseCronExpression('0   15  10   ?   *   *')
       expect(parsed).not.toBeNull()
       expect(parsed).toMatchObject({ second: '0', min: '15', hour: '10', day: '?', month: '*', week: '*' })
+    })
+
+    it('b516：前导/尾随空白与制表符先 trim 再切分，字段不得错位', () => {
+      const expr = ' 0 15 10 ? * * '
+      expect(parseCronExpression(expr)).toEqual<CronValue>({
+        second: '0',
+        min: '15',
+        hour: '10',
+        day: '?',
+        month: '*',
+        week: '*',
+        year: ''
+      })
+      expect(parseCronExpression('\t0\t15\t10\t?\t*\t*\t2025\t')).toEqual<CronValue>({
+        second: '0',
+        min: '15',
+        hour: '10',
+        day: '?',
+        month: '*',
+        week: '*',
+        year: '2025'
+      })
+    })
+
+    it('b516：纯空白/超过 7 位返回 null（不得静默丢弃多余字段）', () => {
+      expect(parseCronExpression('   ')).toBeNull()
+      expect(parseCronExpression('0 15 10 ? * * 2025 extra')).toBeNull()
+      expect(parseCronExpression('0 15 10 ? * * 2025 extra more')).toBeNull()
     })
   })
 

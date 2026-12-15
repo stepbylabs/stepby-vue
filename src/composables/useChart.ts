@@ -116,6 +116,8 @@ export function useChart() {
    * 是为了不让那把锁把一个键生成器读成一份没走单一实现的票据。
    */
   let fitKeySerial = 0
+  /** b516：组件卸载后禁止异步等待继续创建实例/ResizeObserver（避免卸载后再挂载图表泄漏） */
+  let scopeDisposed = false
   // 失活轴与 `useChart` 同生命周期：`useActivatedEvents()` 必须在 setup 同步段调用
   // （它注册 onActivated/onDeactivated），所以建在这里而不是异步的 getChart 里。
   const events = useActivatedEvents()
@@ -161,6 +163,7 @@ export function useChart() {
   ): Promise<HTMLElement | null> {
     const start = Date.now()
     for (;;) {
+      if (scopeDisposed) return null
       const el = getEl()
       if (el) return el
       if (Date.now() - start >= timeoutMs) return null
@@ -171,15 +174,18 @@ export function useChart() {
 
   /** 等待容器 DOM 就绪（有非零尺寸） */
   async function waitForContainerReady(el: HTMLElement, timeoutMs = 2000): Promise<boolean> {
+    if (scopeDisposed) return false
     if (el.offsetWidth > 0 && el.offsetHeight > 0) return true
     const start = Date.now()
     await nextTick()
+    if (scopeDisposed) return false
     await new Promise<void>((resolve) => setTimeout(resolve, 16))
     while (Date.now() - start < timeoutMs) {
+      if (scopeDisposed) return false
       if (el.offsetWidth > 0 && el.offsetHeight > 0) return true
       await new Promise<void>((resolve) => setTimeout(resolve, 50))
     }
-    return el.offsetWidth > 0 && el.offsetHeight > 0
+    return !scopeDisposed && el.offsetWidth > 0 && el.offsetHeight > 0
   }
 
   /**
@@ -205,8 +211,12 @@ export function useChart() {
    * @returns ECharts 实例，若容器不可用返回 null
    */
   async function getChart(el: HTMLElement | null): Promise<ECharts | null> {
-    if (!el) return null
+    if (!el || scopeDisposed) return null
     const ready = await waitForContainerReady(el)
+    // b516：等待容器就绪期间组件可能已卸载（例如请求返回后切页）；卸载钩子早已跑完
+    // dispose()，若不在这里收口，echarts.init 会在卸载后新建实例并挂 ResizeObserver，
+    // 之后再无清理机会（闭包泄漏 + 后台观察已脱离文档的节点）。
+    if (scopeDisposed) return null
     let needsFallbackResize = false
 
     if (!ready) {
@@ -328,6 +338,7 @@ export function useChart() {
 
   /** 组件卸载时自动清理所有实例、ResizeObserver 与逐容器防抖 */
   onBeforeUnmount(() => {
+    scopeDisposed = true
     if (resizeTimer) {
       clearTimeout(resizeTimer)
       resizeTimer = null

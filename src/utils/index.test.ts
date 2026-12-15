@@ -184,4 +184,9 @@ describe('utils/index formatFileSize（b233 F1 单一实现）', () => {
   it('超出 TB 仍钳到 TB 单位（不产生 undefined）', () => {
     expect(formatFileSize(1024 ** 5)).not.toContain('undefined')
   })
+  it('b516：0 < n < 1 的小数字节按 B 显示，不得落到 sizes[-1] 产出 undefined', () => {
+    expect(formatFileSize(0.5)).toBe('0.5 B')
+    expect(formatFileSize('0.25')).toBe('0.25 B')
+    expect(formatFileSize(0.99)).not.toContain('undefined')
+  })
 })

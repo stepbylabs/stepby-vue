@@ -407,6 +407,25 @@ describe('composables/useChart', () => {
       const { wrapper } = withChart()
       expect(() => wrapper.unmount()).not.toThrow()
     })
+
+    it('b516：等待零尺寸容器期间卸载，不得在卸载后新建实例/ResizeObserver', async () => {
+      const { api, wrapper } = withChart()
+      const el = makeZeroEl()
+      const pending = api.getChart(el)
+      // 让 waitForContainerReady 进入等待循环后再卸载
+      await vi.advanceTimersByTimeAsync(20)
+      wrapper.unmount()
+      await vi.advanceTimersByTimeAsync(3000)
+      await expect(pending).resolves.toBeNull()
+      expect(initMock).not.toHaveBeenCalled()
+      expect(ResizeObserverInstances).toHaveLength(0)
+    })
+
+    it('b516：卸载后 waitForRef 及时返回 null，不再空等超时', async () => {
+      const { api, wrapper } = withChart()
+      wrapper.unmount()
+      await expect(api.waitForRef(() => null, 1500)).resolves.toBeNull()
+    })
   })
 
   describe('ResizeObserver not defined branch', () => {

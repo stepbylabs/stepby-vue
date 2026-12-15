@@ -116,16 +116,18 @@ export function parseAverage(value: string): [number, number] {
  * 注意：调用方需先排除通配符/不指定/周期/步长等情况，否则单字符如 "*" 会被解析为 [NaN]。
  */
 export function parseList(value: string): number[] {
-  // L2: 先剔除空/空白 token 再 Number，避免 Number('')===0 让空字符串被误当作有效值 0。
+  // L2: 先剔除空/空白 token；b516：token 必须是纯十进制非负整数，拒绝 Number() 会放行的
+  // 'Infinity' / '1e3' / '0x10' 等值（畸形 cron 片段不得被解析成 [Infinity]/[1000]/[16]
+  // 再写回子组件 ref）。
   // 之后再 filter NaN，保证无效输入（非数字字符）不会产生 NaN 元素。
   return [
     ...new Set(
       value
         .split(',')
         .map((token) => token.trim())
-        .filter((token) => token !== '')
+        .filter((token) => /^\d+$/.test(token))
         .map(Number)
-        .filter((n) => !isNaN(n))
+        .filter((n) => Number.isFinite(n))
     )
   ]
 }
@@ -140,8 +142,14 @@ export function parseCronExpression(expression: string): CronValue | null {
   if (!expression) {
     return null
   }
-  const arr = expression.split(/\s+/)
-  if (arr.length < 6) {
+  // b516：先 trim 再按空白切分。旧实现不做 trim：前导空格会被 /\s+/ 切出首个空串，
+  // 6 位表达式被错位读成 second=''、min=秒、hour=分……；超过 7 位时又静默丢弃多余字段。
+  const trimmed = expression.trim()
+  if (!trimmed) {
+    return null
+  }
+  const arr = trimmed.split(/\s+/)
+  if (arr.length < 6 || arr.length > 7) {
     return null
   }
   return {

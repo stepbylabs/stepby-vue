@@ -428,14 +428,45 @@ function isUploadPayload(data: unknown): boolean {
   return typeof Blob !== 'undefined' && data instanceof Blob
 }
 
+/**
+ * b516：请求级进度条 token 登记表。
+ *
+ * 旧实现 request 拦截器只对非 GET start，response 成功/失败却对所有请求无条件 done
+ * ⇒ GET 响应（页面里最密集的请求）会提前消耗慢写请求或路由切换的 pending 名额；
+ * 且 done 只按队列头 shift，超时/取消的请求晚到会把别人的条目也吃掉。
+ * 这里用 WeakMap 把 axios 的同一次 config 对象绑定到 startProgress 返回的 token：
+ * 只有真正 start 过的请求才在响应/失败/取消时按自身 token 归还，GET 与重复提交拦截
+ * （未发出）完全不动进度条。
+ */
+const progressTokenByConfig = new WeakMap<object, number>()
+/** 保险时限在请求自身 timeout 之外留出的余量（30s 控制请求 → 35s，与旧默认一致） */
+const PROGRESS_SAFETY_GRACE_MS = 5000
+
+function progressSafetyTimeoutFor(timeoutMs: number | undefined): number | undefined {
+  return typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? timeoutMs + PROGRESS_SAFETY_GRACE_MS
+    : undefined
+}
+
+function beginRequestProgress(config: InternalAxiosRequestConfig): void {
+  // TierA-1: 顶部进度条 - 仅对非 GET 请求显示，避免大量 GET 查询导致进度条频繁闪动
+  // 路由切换已通过 permission.ts 的 startProgress 覆盖页面加载场景
+  if (!config.method || config.method.toLowerCase() === 'get') return
+  const token = startProgress(progressSafetyTimeoutFor(config.timeout))
+  progressTokenByConfig.set(config, token)
+}
+
+function finishRequestProgress(config: object | undefined): void {
+  if (!config) return
+  const token = progressTokenByConfig.get(config)
+  if (token === undefined) return
+  progressTokenByConfig.delete(config)
+  doneProgress(token)
+}
+
 // request拦截器
 service.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    // TierA-1: 顶部进度条 - 仅对非 GET 请求显示，避免大量 GET 查询导致进度条频繁闪动
-    // 路由切换已通过 permission.ts 的 startProgress 覆盖页面加载场景
-    if (config.method && config.method.toLowerCase() !== 'get') {
-      startProgress()
-    }
     // b71：上传载荷必须移除 Content-Type——实例默认头是 application/json，而 axios 的
     // transformRequest 见「JSON 头 + FormData」会走 formDataToJSON 把 FormData 序列化成
     // JSON（文件字段整个丢失，后端 multipart 解析 400）；手动写 multipart/form-data 同样不行
@@ -498,6 +529,7 @@ service.interceptors.request.use(
       const limitSize = 5 * 1024 * 1024 // 限制存放数据5M
       if (requestSize >= limitSize) {
         if (import.meta.env.DEV) console.warn(`[${config.url}]: ` + t('common.requestSizeExceeded'))
+        beginRequestProgress(config)
         return config
       }
       const sessionObj = cache.session.getJSON('sessionObj') as
@@ -517,16 +549,18 @@ service.interceptors.request.use(
         }
       }
     }
+    beginRequestProgress(config)
     return config
   },
   (error: AxiosError) => {
+    // b516：只归还本请求真正 start 过的 token；GET 或请求在发网前被重复提交闸拦下时
+    // WeakMap 里没有登记，不得误消耗其它请求/路由切换的进度条目。
+    finishRequestProgress(error?.config)
     // b495：取消不是失败。`AbortController.abort()` 在 axios 里是 `CanceledError`
     // （`code=ERR_CANCELED`），没有 response，`classifyTransportFailure` 也认不出来。
     // 不在这里直接收口的话，它会落到下方兜底的 `errorHub.report('error', ...)`，用户
     // 切页/关弹窗后反而看到一条"canceled"——与"用户主动取消"的意图相反。
-    // 仍走 `doneProgress()`，避免进度条因为取消而卡住。
     if (isRequestAborted(error)) {
-      doneProgress()
       return Promise.reject(error)
     }
     // b71：请求错误诊断收敛为 DEV 提示——生产环境的用户可见反馈由拦截器 errorHub 统一弹错承担，
@@ -540,8 +574,6 @@ service.interceptors.request.use(
         message: error.message
       })
     }
-    // TierA-1: request 拦截器抛错（如重复提交 reject）也要完成进度条
-    doneProgress()
     return Promise.reject(error)
   }
 )
@@ -549,8 +581,8 @@ service.interceptors.request.use(
 // 响应拦截器
 service.interceptors.response.use(
   (res: AxiosResponse) => {
-    // TierA-1: 完成进度条（与 request 拦截器配对，仅非 GET 请求会 start）
-    doneProgress()
+    // b516: 按请求级 token 完成进度条（仅真正 start 过的非 GET 请求会登记）
+    finishRequestProgress(res.config)
     // 未设置状态码则默认成功状态
     const data = res.data as { code?: number; msg?: string }
     const code = data.code || 200
@@ -656,8 +688,8 @@ service.interceptors.response.use(
   },
   async (error: AxiosError) => {
     if (import.meta.env.DEV) console.warn('[response error]', error)
-    // TierA-1：错误响应也要完成进度条，避免进度条卡死
-    doneProgress()
+    // b516：错误响应/取消同样按本请求 token 归还进度条，不误伤并发请求
+    finishRequestProgress(error?.config)
     // b495：取消不是失败（见请求拦截器同名分支的立案）。这里必须早于 401/403/400 等
     // 所有状态分支与最后的网络错误兜底：取消请求没有 response，任何一条都会把它
     // 误判成失败；`errorHub.report` 一响，用户切页后就会在别的页面看到红条。
