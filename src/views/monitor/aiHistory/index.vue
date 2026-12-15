@@ -64,7 +64,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import request from '@/utils/request'
 import { createLatestGuard } from '@/composables/latestRequest'
-import { saveBlob } from '@/utils/saveBlob'
+import { saveHttpBlob } from '@/utils/saveHttpBlob'
 import { parseTime } from '@/utils/stepby'
 import { blobRequest, failureText } from '@/utils/blobRequest'
 import { FILE_DOWNLOAD_TIMEOUT } from '@/utils/timeouts'
@@ -186,8 +186,9 @@ async function exportHistory() {
     }
     // 用本地日期命名（toISOString 取的是 UTC，东八区凌晨导出会得到昨天的文件名）。
     const fileName = `ai_history_${parseTime(new Date(), '{y}-{m}-{d}')}.xlsx`
-    if (!saveBlob(res.data, fileName)) {
-      errorHub.report('error', 'download', t('aiHistory.exportFailed'))
+    // b490：HTTP 200 + JSON 错误体同样是非空 Blob，直接 saveBlob 会把错误体存成
+    // `.xlsx`（打开报损坏）。`saveHttpBlob` 判失败并上报，页面不再补第二条提示。
+    if (!(await saveHttpBlob(res.data, fileName))) {
       return
     }
     // 行数触及后端 `EXPORT_MAX_ROWS` 时后端置 `X-Export-Truncated: true`（N5 口径）。
@@ -197,7 +198,7 @@ async function exportHistory() {
     if (res.headers['x-export-truncated'] === 'true') {
       ElMessage.warning(t('common.exportTruncated'))
     } else {
-      // saveBlob 的 true 只证明"载荷非空且保存通道未抛错"，不证明已落盘（b112 口径）
+      // saveHttpBlob 的 true 只证明"载荷非空且保存通道未抛错"，不证明已落盘（b112 口径）
       ElMessage.success(t('aiHistory.exportStarted'))
     }
   } catch (e) {

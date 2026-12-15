@@ -18,7 +18,7 @@ const hoisted = vi.hoisted(() => ({
   success: vi.fn(),
   // 导出通道（直连 blobRequest，不走 @/utils/request 的响应拦截器）
   blobRequest: vi.fn(),
-  saveBlob: vi.fn()
+  saveHttpBlob: vi.fn()
 }))
 
 vi.mock('@/utils/request', () => ({
@@ -30,8 +30,8 @@ vi.mock('@/utils/blobRequest', () => ({
   failureText: () => 'T:common.downloadError'
 }))
 
-vi.mock('@/utils/saveBlob', () => ({
-  saveBlob: (...a: unknown[]) => hoisted.saveBlob(...a)
+vi.mock('@/utils/saveHttpBlob', () => ({
+  saveHttpBlob: (...a: unknown[]) => hoisted.saveHttpBlob(...a)
 }))
 
 vi.mock('element-plus', () => ({
@@ -94,8 +94,8 @@ beforeEach(() => {
   hoisted.error.mockReset()
   hoisted.success.mockReset()
   hoisted.blobRequest.mockReset()
-  hoisted.saveBlob.mockReset()
-  hoisted.saveBlob.mockReturnValue(true)
+  hoisted.saveHttpBlob.mockReset()
+  hoisted.saveHttpBlob.mockResolvedValue(true)
 })
 
 describe('aiHistory page', () => {
@@ -144,7 +144,7 @@ describe('aiHistory page', () => {
     await wrapper.findAll('.btn')[2].trigger('click')
     await flushPromises()
 
-    expect(hoisted.saveBlob).toHaveBeenCalledTimes(1)
+    expect(hoisted.saveHttpBlob).toHaveBeenCalledTimes(1)
     expect(hoisted.warning).toHaveBeenCalledWith('common.exportTruncated')
     expect(hoisted.success, '截断时再说"导出已开始"与"仅导出部分"自相矛盾').not.toHaveBeenCalled()
   })
@@ -164,6 +164,25 @@ describe('aiHistory page', () => {
 
     expect(hoisted.success).toHaveBeenCalledWith('aiHistory.exportStarted')
     expect(hoisted.warning).not.toHaveBeenCalled()
+  })
+
+  it('保存失败（含 HTTP 200 JSON 错误体）不报"已发起下载"', async () => {
+    hoisted.request.mockResolvedValue(ok())
+    hoisted.saveHttpBlob.mockResolvedValueOnce(false)
+    hoisted.blobRequest.mockResolvedValue({
+      ok: true,
+      data: new Blob(['{"code":500,"msg":"boom"}'], { type: 'application/json' }),
+      headers: { 'x-export-truncated': 'true' }
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.findAll('.btn')[2].trigger('click')
+    await flushPromises()
+
+    expect(hoisted.saveHttpBlob).toHaveBeenCalledTimes(1)
+    expect(hoisted.success, '错误体没落盘时不得声称下载已开始').not.toHaveBeenCalled()
+    expect(hoisted.warning, '文件未交出时不得再提示"仅导出部分"').not.toHaveBeenCalled()
   })
 
   it('加载失败显示 ListEmpty 的失败分支，重试成功后回到正常空态', async () => {

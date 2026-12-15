@@ -15,7 +15,7 @@
     "build:analyze": "vite build --mode analyze",
     "preview": "vite preview",
     "prepare": "husky",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"src/**/*.{ts,tsx,vue,js,mjs,cjs,css,scss,json,md}\"",
     "typecheck": "vue-tsc --noEmit",

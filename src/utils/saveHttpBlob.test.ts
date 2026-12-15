@@ -1,0 +1,89 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { saveAsMock } = vi.hoisted(() => ({ saveAsMock: vi.fn() }))
+
+vi.mock('file-saver', () => ({ saveAs: saveAsMock }))
+vi.mock('@/i18n', () => ({ default: { global: { t: (key: string) => key } } }))
+
+import { saveHttpBlob } from './saveHttpBlob'
+import { errorHub } from '@/utils/errorHub'
+
+function blobOf(text: string, type = 'text/csv'): Blob {
+  return new Blob([text], { type })
+}
+
+beforeEach(() => {
+  saveAsMock.mockReset()
+  errorHub.clear()
+  errorHub.setToastHandler(() => {})
+})
+
+afterAll(() => {
+  errorHub.clear()
+  errorHub.setToastHandler(null)
+})
+
+describe('saveHttpBlob', () => {
+  it('表格载荷交给保存通道并返回 true', async () => {
+    const blob = blobOf('a,b\r\n1,2\r\n')
+
+    await expect(saveHttpBlob(blob, 'audit.csv')).resolves.toBe(true)
+
+    expect(saveAsMock).toHaveBeenCalledWith(blob, 'audit.csv')
+    expect(errorHub.issues).toHaveLength(0)
+  })
+
+  it('HTTP 200 + JSON 错误体不得落盘，理由与追踪号进入监控', async () => {
+    const blob = blobOf(
+      JSON.stringify({ code: 500, msg: '导出任务失败（export:excel）', trace_id: 'trace-490' }),
+      'application/json'
+    )
+
+    await expect(saveHttpBlob(blob, 'audit.csv')).resolves.toBe(false)
+
+    expect(saveAsMock, '错误体一旦落盘就是一份打不开的 .csv').not.toHaveBeenCalled()
+    expect(errorHub.issues).toHaveLength(1)
+    expect(errorHub.issues[0]).toMatchObject({
+      level: 'error',
+      source: 'download',
+      message: '导出任务失败（export:excel）',
+      traceId: 'trace-490'
+    })
+  })
+
+  it('JSON 错误体没有 msg 时按业务码映射，不得报空理由', async () => {
+    const blob = blobOf(JSON.stringify({ code: 500 }), 'application/json')
+
+    await expect(saveHttpBlob(blob, 'audit.csv')).resolves.toBe(false)
+
+    expect(errorHub.issues[0]?.message).toBe('errorCode.500')
+  })
+
+  it('JSON 体里只有 trace_id 时回落通用下载失败文案', async () => {
+    const blob = blobOf(JSON.stringify({ trace_id: 'trace-only' }), 'application/json')
+
+    await expect(saveHttpBlob(blob, 'audit.csv')).resolves.toBe(false)
+
+    expect(errorHub.issues[0]?.message).toBe('common.downloadError')
+    expect(errorHub.issues[0]?.traceId).toBe('trace-only')
+  })
+
+  it('0 字节载荷判失败并上报（saveBlob 的既有语义，不得被本函数吞掉）', async () => {
+    await expect(saveHttpBlob(new Blob([], { type: 'text/csv' }), 'audit.csv')).resolves.toBe(false)
+
+    expect(saveAsMock).not.toHaveBeenCalled()
+    expect(errorHub.issues[0]?.message).toBe('common.downloadError')
+  })
+
+  it('保存通道抛错折算为 false 并上报，不向调用点抛异常', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    saveAsMock.mockImplementation(() => {
+      throw new Error('blocked')
+    })
+
+    await expect(saveHttpBlob(blobOf('a,b\r\n'), 'audit.csv')).resolves.toBe(false)
+
+    expect(errorHub.issues[0]?.message).toBe('common.downloadError')
+    consoleError.mockRestore()
+  })
+})

@@ -66,7 +66,7 @@ const RAW_PATTERNS: Array<{ re: RegExp; label: string }> = [
 interface Consumer {
   file: string
   /** 该调用点接的哪个出口 */
-  fn: 'saveBlob' | 'saveDataUrl'
+  fn: 'saveBlob' | 'saveDataUrl' | 'saveHttpBlob'
   why: string
 }
 
@@ -84,8 +84,8 @@ const CONSUMERS: Consumer[] = [
   },
   {
     file: 'api/system/auditChange.ts',
-    fn: 'saveBlob',
-    why: '审计导出：契约测试 mock 了 file-saver，保存失败这一支此前结构上不存在'
+    fn: 'saveHttpBlob',
+    why: '审计 CSV：HTTP 200 + JSON 错误体原先会被 saveBlob 当 .csv 落盘（b490）'
   },
   {
     file: 'api/system/backup.ts',
@@ -99,8 +99,8 @@ const CONSUMERS: Consumer[] = [
   },
   {
     file: 'views/monitor/aiHistory/index.vue',
-    fn: 'saveBlob',
-    why: 'AI 管理历史 xlsx：保存失败原先落在 catch 之外，用户只看到 loading 结束'
+    fn: 'saveHttpBlob',
+    why: 'AI 管理历史 xlsx：HTTP 200 JSON 错误体原先被存成打不开的 .xlsx（b490）'
   },
   {
     file: 'views/monitor/operlog/index.vue',
@@ -222,7 +222,10 @@ describe('下载单点守卫：object URL / 手搓锚点 / file-saver 直连只�
       expect(FACE, `接线反查表里的 ${c.file} 必须真在采集面内`).toContain(c.file)
       const src = readFileSync(resolve(SRC_DIR, c.file), 'utf8')
       const code = muteComments(c.file.endsWith('.vue') ? blankOutsideVueScripts(src) : src)
-      if (!/from\s+['"]@\/utils\/saveBlob['"]/.test(code)) problems.push(`${c.file}: 未 import @/utils/saveBlob`)
+      const importPath = c.fn === 'saveHttpBlob' ? '@/utils/saveHttpBlob' : '@/utils/saveBlob'
+      if (!new RegExp(`from\\s+['"]${importPath.replaceAll('/', '\\/')}['"]`).test(code)) {
+        problems.push(`${c.file}: 未 import ${importPath}`)
+      }
       if (!new RegExp(`\\b${c.fn}\\s*\\(`).test(code)) problems.push(`${c.file}: 未调用 ${c.fn}()`)
       if (!c.why || c.why.trim().length < 12) problems.push(`${c.file}: 接线理由不合格（空/半句等于没登记）`)
     }

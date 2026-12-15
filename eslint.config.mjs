@@ -82,6 +82,10 @@ export default [
       'public/**',
       'src/types/api/generated/**',
       '_scratch/**',
+      // 与 .gitignore 第 84 行 `/_*.cjs` 同义：根目录一次性审计/取证件是**本地草稿**，
+      // 不属于交付物。ESLint 默认不读 .gitignore，漏这一条会让 `_tmp_*.cjs` 的
+      // console/转义警告混进常驻 lint 面（b490 实测 6 条），把真实警告淹没。
+      '_*.cjs',
       '*.config.{js,ts,mjs,cjs}'
     ]
   },
