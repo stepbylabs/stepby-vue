@@ -70,19 +70,23 @@ export function useVisiblePolling(
    * 唯一的裁决点：调用方开了、这一页在屏上（未被 KeepAlive 缓存起来）、标签页在前台、间隔有效。
    * 四条轴只写这一遍——排期、可见恢复、失活恢复三条路径都问它，
    * 分开写就有三个严格度（㉘），而"隐藏检查写在两处、失活检查只写在一处"正是本批要消除的形状。
+   * 间隔必须是有限正数：Infinity 会让 setTimeout 溢出成近似 0ms 的忙轮询。
    */
   function shouldPoll(): boolean {
-    return active && inTree && !document.hidden && intervalMs() > 0
+    const ms = intervalMs()
+    return active && inTree && !document.hidden && ms > 0 && Number.isFinite(ms)
   }
 
   /** 排期本身即闸门：条件不成立时它顺手把已排的那一发撤掉（改间隔为 0 必须立刻停）。 */
   function schedule(): void {
     clearTimer()
     if (!shouldPoll()) return
+    const ms = intervalMs()
+    if (!Number.isFinite(ms) || ms <= 0) return
     timer = setTimeout(() => {
       timer = null
       void run()
-    }, intervalMs())
+    }, ms)
   }
 
   async function run(): Promise<void> {

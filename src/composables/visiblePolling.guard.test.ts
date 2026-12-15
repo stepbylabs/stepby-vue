@@ -557,8 +557,8 @@ describe('周期轮询单一实现（b113）', () => {
     const mutations: { name: string; from: string; to: string; expect: RegExp }[] = [
       {
         name: 'shouldPoll 不看 inTree（隐藏恢复会把缓存页叫醒）',
-        from: 'return active && inTree && !document.hidden && intervalMs() > 0',
-        to: 'return active && !document.hidden && intervalMs() > 0',
+        from: 'return active && inTree && !document.hidden && ms > 0 && Number.isFinite(ms)',
+        to: 'return active && !document.hidden && ms > 0 && Number.isFinite(ms)',
         expect: /inTree/
       },
       {

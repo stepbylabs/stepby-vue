@@ -78,7 +78,20 @@ export function readTraceIdFromHeaders(headers: unknown): string | undefined {
       return viaGet
     }
   }
-  return normalizeTraceId(h[TRACE_ID_HEADER] ?? h['X-Request-Id'])
+  const direct = normalizeTraceId(h[TRACE_ID_HEADER] ?? h['X-Request-Id'])
+  if (direct) {
+    return direct
+  }
+  // HTTP 头名大小写不敏感：普通对象（非 AxiosHeaders）可能给 X-Request-ID 等任意大小写
+  for (const [key, value] of Object.entries(h)) {
+    if (key.toLowerCase() === TRACE_ID_HEADER) {
+      const viaScan = normalizeTraceId(value)
+      if (viaScan) {
+        return viaScan
+      }
+    }
+  }
+  return undefined
 }
 
 /** 体优先、头兜底 */

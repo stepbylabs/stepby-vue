@@ -105,6 +105,33 @@ describe('useVisiblePolling（b113）', () => {
     w.unmount()
   })
 
+  it('Infinity / NaN 间隔按关闭处理：不排期，恢复可见也不取数', async () => {
+    const cb = vi.fn()
+    const interval = ref(Number.POSITIVE_INFINITY)
+    const w = mount(harness(cb, interval))
+    const vm = w.vm as unknown as { poller: { start: () => void } }
+    vm.poller.start()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(cb, 'Infinity 间隔不得被 setTimeout 当成 0/1ms 忙轮询').not.toHaveBeenCalled()
+
+    await setHidden(true)
+    await setHidden(false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(cb, 'Infinity 间隔恢复可见同样不得取数').not.toHaveBeenCalled()
+
+    interval.value = Number.NaN
+    vm.poller.start()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(cb, 'NaN 间隔不得排期').not.toHaveBeenCalled()
+
+    // 恢复有效间隔后可重新启动（非有限值只当关闭，不破坏后续启动）
+    interval.value = 1000
+    vm.poller.start()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(cb).toHaveBeenCalledTimes(1)
+    w.unmount()
+  })
+
   it('stop 后不再轮询；再次 start 恢复', async () => {
     const cb = vi.fn()
     const interval = ref(1000)

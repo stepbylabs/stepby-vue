@@ -38,6 +38,18 @@ function httpStatusOf(err: unknown): number | undefined {
 }
 
 /**
+ * 调用方回调只用于同步展示，异常不得反向污染轮询状态机：
+ * onProgress 抛错不能被当成一次网络失败，onStarted 抛错不能中断已启动任务的收口。
+ */
+function invokeCallbackSafely(label: string, invoke: () => void): void {
+  try {
+    invoke()
+  } catch (e) {
+    if (import.meta.env.DEV) console.error(`[useCommandRun] ${label} error:`, e)
+  }
+}
+
+/**
  * 在途执行的命令集合（模块级：右键菜单与工作台各自 useCommandRun() 得到独立
  * 实例，实例级 Set 挡不住"菜单点了、又去工作台点同一个"的跨组件重复执行）。
  * execute 触发真实回放写操作（sys_task + sys_op_recording_run 各一行），
@@ -150,7 +162,9 @@ export function useCommandRun() {
       ElMessage.error(t('recordingCommand.startFailed'))
       return { started: false }
     }
-    onStarted?.(started)
+    if (onStarted) {
+      invokeCallbackSafely('onStarted', () => onStarted(started))
+    }
 
     // 有界轮询取终态：status 非 running 即收敛。单次失败容忍（连续 3 次才放弃），
     // 与录制页 pollRun 同款容错，避免一次网络抖动就把"仍在跑"误报成失败。
@@ -165,7 +179,11 @@ export function useCommandRun() {
         consecutiveErrors = 0
         const data = res?.data
         if (!data) continue
-        onProgress?.(data.status, { succeeded: data.succeeded, failed: data.failed })
+        if (onProgress) {
+          invokeCallbackSafely('onProgress', () =>
+            onProgress(data.status, { succeeded: data.succeeded, failed: data.failed })
+          )
+        }
         if (data.status !== 'running') {
           // 显式映射，不走宽 else：后端新增状态串时宁可报"进度暂不可查"也不误报成败
           const outcome: RunOutcome =

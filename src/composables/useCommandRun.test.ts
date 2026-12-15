@@ -189,6 +189,47 @@ describe('composables/useCommandRun', () => {
     expect(result.outcome).toBeUndefined()
   })
 
+  it('onStarted 回调抛错不得中断已启动任务的轮询与终态收口', async () => {
+    mockExecute.mockResolvedValueOnce({ data: { runId: 5, taskId: 7, total: 3 } } as never)
+    mockGetRun.mockResolvedValueOnce({ data: { status: 'success', succeeded: 3, failed: 0 } } as never)
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { runAndWatch } = useCommandRun()
+      const p = runAndWatch(cmd, () => {
+        throw new Error('onStarted boom')
+      })
+      await flushStartupMicrotasks()
+      expect(mockGetRun).not.toHaveBeenCalled()
+      await vi.runAllTimersAsync()
+      expect(await p).toEqual({ started: true, outcome: 'success' })
+      expect(mockMsgSuccess).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('onProgress 回调抛错不得被误记为网络失败（连续两次后仍能等到 success）', async () => {
+    mockExecute.mockResolvedValueOnce({ data: { runId: 5, taskId: 7, total: 3 } } as never)
+    const running = { data: { status: 'running', succeeded: 1, failed: 0 } } as never
+    mockGetRun
+      .mockResolvedValueOnce(running)
+      .mockResolvedValueOnce(running)
+      .mockResolvedValueOnce(running)
+      .mockResolvedValueOnce({ data: { status: 'success', succeeded: 3, failed: 0 } } as never)
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { runAndWatch } = useCommandRun()
+      const p = runAndWatch(cmd, undefined, () => {
+        throw new Error('onProgress boom')
+      })
+      await vi.runAllTimersAsync()
+      expect(await p).toEqual({ started: true, outcome: 'success' })
+      expect(mockGetRun, '三次回调异常不得让轮询提前按 error 退出').toHaveBeenCalledTimes(4)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('在途互斥：同一命令执行中再点返回 duplicate（跨实例共享），完成后解除', async () => {
     mockExecute.mockResolvedValue({ data: { runId: 5, taskId: 7, total: 3 } } as never)
     mockGetRun.mockResolvedValue({ data: { status: 'success', succeeded: 3, failed: 0 } } as never)

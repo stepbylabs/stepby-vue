@@ -60,6 +60,10 @@ describe('readTraceIdFromBody / readTraceIdFromHeaders / pickTraceId', () => {
     expect(readTraceIdFromBody('trace_id')).toBeUndefined()
     expect(readTraceIdFromHeaders({ [TRACE_ID_HEADER]: 'header-id' })).toBe('header-id')
     expect(readTraceIdFromHeaders({ 'X-Request-Id': 'camel-id' })).toBe('camel-id')
+    // HTTP 头名大小写不敏感：普通对象上的全大写/混合大小写形态同样采信
+    expect(readTraceIdFromHeaders({ 'X-Request-ID': 'upper-id' })).toBe('upper-id')
+    expect(readTraceIdFromHeaders({ 'x-REQUEST-id': 'mixed-id' })).toBe('mixed-id')
+    expect(readTraceIdFromHeaders({ 'X-Request-Id': '   ', 'X-Request-ID': 'fallback-id' })).toBe('fallback-id')
     expect(pickTraceId('<html>502</html>', { [TRACE_ID_HEADER]: 'header-id' })).toBe('header-id')
   })
 
