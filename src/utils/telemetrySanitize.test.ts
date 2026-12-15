@@ -88,6 +88,15 @@ describe('telemetrySanitize', () => {
       expect(redactTelemetryText(once)).toBe(once)
     })
 
+    it('百分号编码键同样遮蔽（access%5Ftoken / refresh%5Ftoken）', () => {
+      expect(redactTelemetryText('GET /cb?access%5Ftoken=SECRET&pageNum=1')).toBe(
+        'GET /cb?access%5Ftoken=***&pageNum=***'
+      )
+      expect(redactTelemetryText('url=https://h/a?refresh%5Ftoken=TOK&x=1 failed')).toBe(
+        'url=https://h/a?refresh%5Ftoken=***&x=*** failed'
+      )
+    })
+
     it('空值原样返回', () => {
       expect(redactTelemetryText('')).toBe('')
       expect(redactTelemetryText(undefined)).toBe('')

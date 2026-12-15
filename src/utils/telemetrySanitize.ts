@@ -83,8 +83,8 @@ export function sanitizePageUrl(href: string | undefined | null, maxChars = MAX_
   return truncateChars(out, maxChars)
 }
 
-/** 文本中的查询对：`?k=v` / `&k=v`，值到分隔符为止 */
-const QUERY_PAIR_RE = /([?&])([A-Za-z0-9_.\-[\]]+)=([^&\s"'<>`#]*)/g
+/** 文本中的查询对：`?k=v` / `&k=v`，值到分隔符为止；键允许 `%` 以覆盖 `access%5Ftoken` 这类编码键 */
+const QUERY_PAIR_RE = /([?&])([A-Za-z0-9_.\-[\]%]+)=([^&\s"'<>`#]*)/g
 
 /**
  * 任意文本（错误 message / stack）里的查询值脱敏；无查询对时原样返回。
