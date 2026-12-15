@@ -1801,11 +1801,6 @@ export default {
   userPrefs: {
     title: 'User Preferences',
     listDisplay: 'List Display',
-    defaultPageSize: 'Default Page Size',
-    pageSizeUnit: 'items',
-    defaultSort: 'Default Sort',
-    sortAsc: 'Ascending',
-    sortDesc: 'Descending',
     tableDensity: 'Table Density',
     densityComfortable: 'Comfortable',
     densityDefault: 'Default',

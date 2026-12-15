@@ -152,6 +152,17 @@ describe('components/AnnouncementBanner', () => {
     expect(bannerText(w)).toBe('')
   })
 
+  it('关闭记录的 at 为脏值（字符串/0/未来）时按未关闭处理，不得把公告永久吞掉', async () => {
+    for (const at of ['yesterday', 0, Date.now() + 24 * 3600 * 1000]) {
+      hoisted.getJSON.mockReset().mockReturnValue({ noticeId: 7, at })
+      hoisted.listNotice.mockResolvedValue({ rows: [mkNotice({ noticeId: 7, noticeTitle: '应重新显示' })] })
+      const w = factory()
+      await flushPromises()
+      expect(bannerText(w), `at=${String(at)}`).toBe('应重新显示')
+      w.unmount()
+    }
+  })
+
   it('后发先回：先发的旧响应不得覆盖后发的新响应', async () => {
     const resolvers: Array<(v: unknown) => void> = []
     hoisted.listNotice.mockImplementation(

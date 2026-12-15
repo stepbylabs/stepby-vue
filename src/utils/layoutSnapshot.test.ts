@@ -49,6 +49,7 @@ import {
   LAYOUT_SETTING_KEY,
   LAYOUT_SETTING_KEYS,
   buildLayoutSnapshot,
+  normalizeLayoutSettings,
   persistLayoutSettings,
   writeLayoutSnapshot,
   type LayoutSettings
@@ -76,7 +77,7 @@ function storeLikeState(): LayoutSettings & {
     dynamicTitle: true,
     footerVisible: true,
     footerContent: 'Footer',
-    userPrefs: { defaultPageSize: 25 }
+    userPrefs: { autoRefreshInterval: 25 }
   }
 }
 
@@ -161,5 +162,77 @@ describe('layoutSnapshot 写入通道', () => {
     __resetPersistPromptForTest()
     expect(persistLayoutSettings(storeLikeState())).toBe(false)
     expect(hubMock.report).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('normalizeLayoutSettings（b503 读取侧值域收口）', () => {
+  it('合法存档原样采用（11 项逐字保真）', () => {
+    const defaults = storeLikeState()
+    const raw = {
+      theme: '#ff0000',
+      sideTheme: 'theme-dark',
+      navType: 2,
+      tagsView: false,
+      tagsViewPersist: true,
+      tagsIcon: true,
+      tagsViewStyle: 'chrome',
+      fixedHeader: false,
+      sidebarLogo: false,
+      dynamicTitle: true,
+      footerVisible: true
+    }
+    expect(normalizeLayoutSettings(raw, defaults)).toEqual(raw)
+  })
+
+  it('脏值逐字段回落默认，不把字符串/数组/越界枚举带进 store', () => {
+    const defaults = storeLikeState()
+    const normalized = normalizeLayoutSettings(
+      {
+        theme: 42,
+        sideTheme: [],
+        navType: 0,
+        tagsView: 0,
+        tagsViewPersist: 'true',
+        tagsIcon: 1,
+        tagsViewStyle: 'bogus',
+        fixedHeader: 'false',
+        sidebarLogo: null,
+        dynamicTitle: 'yes',
+        footerVisible: '0'
+      },
+      defaults
+    )
+    expect(normalized).toEqual({
+      theme: defaults.theme,
+      sideTheme: defaults.sideTheme,
+      navType: defaults.navType,
+      tagsView: defaults.tagsView,
+      tagsViewPersist: defaults.tagsViewPersist,
+      tagsIcon: defaults.tagsIcon,
+      tagsViewStyle: defaults.tagsViewStyle,
+      fixedHeader: defaults.fixedHeader,
+      sidebarLogo: defaults.sidebarLogo,
+      dynamicTitle: defaults.dynamicTitle,
+      footerVisible: defaults.footerVisible
+    })
+  })
+
+  it('非对象存档（数组/字符串/null）一律回落默认', () => {
+    const defaults = storeLikeState()
+    for (const raw of [[], 'x', 42, null, undefined]) {
+      expect(normalizeLayoutSettings(raw, defaults).navType).toBe(defaults.navType)
+      expect(normalizeLayoutSettings(raw, defaults).tagsView).toBe(defaults.tagsView)
+      expect(normalizeLayoutSettings(raw, defaults).tagsViewStyle).toBe(defaults.tagsViewStyle)
+    }
+  })
+
+  it('navType 只接受 1/2/3，其他整数（含 4/负数）回落默认', () => {
+    const defaults = storeLikeState()
+    for (const navType of [1, 2, 3]) {
+      expect(normalizeLayoutSettings({ navType }, defaults).navType).toBe(navType)
+    }
+    for (const navType of [0, 4, -1, 2.5, '2']) {
+      expect(normalizeLayoutSettings({ navType }, defaults).navType).toBe(defaults.navType)
+    }
   })
 })

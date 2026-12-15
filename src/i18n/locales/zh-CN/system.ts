@@ -1757,11 +1757,6 @@ export default {
   userPrefs: {
     title: '用户偏好设置',
     listDisplay: '列表显示',
-    defaultPageSize: '默认每页条数',
-    pageSizeUnit: '条',
-    defaultSort: '默认排序',
-    sortAsc: '升序',
-    sortDesc: '降序',
     tableDensity: '表格密度',
     densityComfortable: '宽松',
     densityDefault: '默认',

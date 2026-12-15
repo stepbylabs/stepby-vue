@@ -226,6 +226,33 @@ describe('状态生存期', () => {
     vi.resetModules()
     const mod2 = await import('./opRecordingCapture')
     expect(mod2.isCaptureArmed()).toBe(false)
+
+    setItem('opRecordingCapture', JSON.stringify({ recordingId: 3, recordingName: '   ' }), 'session')
+    vi.resetModules()
+    const mod3 = await import('./opRecordingCapture')
+    expect(mod3.isCaptureArmed()).toBe(false)
+  })
+
+  it('恢复时逐字段收口：步数必须是非负安全整数，未来 armedAt 不得让已录时长变负', async () => {
+    const before = Date.now()
+    setItem(
+      'opRecordingCapture',
+      JSON.stringify({
+        recordingId: 8,
+        recordingName: '  巡检  ',
+        baseStepCount: '3',
+        armedAt: before + 24 * 60 * 60 * 1000
+      }),
+      'session'
+    )
+    vi.resetModules()
+    const mod = await import('./opRecordingCapture')
+
+    expect(mod.isCaptureArmed()).toBe(true)
+    expect(mod.captureState().recordingName).toBe('巡检')
+    expect(mod.captureState().baseStepCount).toBe(0)
+    expect(mod.captureState().armedAt).toBeGreaterThanOrEqual(before)
+    expect(mod.captureState().armedAt).toBeLessThanOrEqual(Date.now() + 5000)
   })
 
   it('停录后 sessionStorage 清空（下次刷新不再恢复）', async () => {

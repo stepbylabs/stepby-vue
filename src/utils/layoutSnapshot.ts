@@ -66,6 +66,53 @@ const _layout_table_matches_type: [
 ] = [true, true]
 void _layout_table_matches_type
 
+/** 导航布局值域：1 纯左侧 / 2 混合 / 3 纯顶部 */
+const NAV_TYPES = new Set<number>([1, 2, 3])
+
+/** 标签页样式值域：card 卡片 / chrome 浏览器风格 */
+const TAGS_VIEW_STYLES = new Set<string>(['card', 'chrome'])
+
+function booleanOr(raw: unknown, fallback: boolean): boolean {
+  return typeof raw === 'boolean' ? raw : fallback
+}
+
+/**
+ * 读取侧归一（b503）。
+ *
+ * `layout-setting` 与 `user-prefs` 一样是用户可改的 localStorage：只做 `as Partial<>`
+ * 断言会让 `"false"`、`0`、`"bogus"` 直接变成 store 里的"真"布尔 / 非法导航模式。
+ * 后果不是抛错，而是更隐蔽的**状态与界面分叉**：用户明明关过标签页，刷新后又出现；
+ * 存了 `navType: "2"`，布局按字符串比较全不命中，侧栏和顶栏都不渲染。
+ *
+ * 因此读回时逐字段过值域：布尔只收真实布尔，导航只收 1/2/3，标签样式只收
+ * card/chrome；不合法一律回落调用方给出的出厂值。`theme`/`sideTheme` 不做值域
+ * 判定，分别由 `normalizeThemeColor` 与 `isSideThemeOption` 收口（各自已有单一实现）。
+ */
+export function normalizeLayoutSettings(raw: unknown, defaults: LayoutSettings): LayoutSettings {
+  const source: Record<string, unknown> =
+    typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+
+  return {
+    theme: typeof source.theme === 'string' ? source.theme : defaults.theme,
+    sideTheme: typeof source.sideTheme === 'string' ? source.sideTheme : defaults.sideTheme,
+    navType:
+      typeof source.navType === 'number' && Number.isInteger(source.navType) && NAV_TYPES.has(source.navType)
+        ? source.navType
+        : defaults.navType,
+    tagsView: booleanOr(source.tagsView, defaults.tagsView),
+    tagsViewPersist: booleanOr(source.tagsViewPersist, defaults.tagsViewPersist),
+    tagsIcon: booleanOr(source.tagsIcon, defaults.tagsIcon),
+    tagsViewStyle:
+      typeof source.tagsViewStyle === 'string' && TAGS_VIEW_STYLES.has(source.tagsViewStyle)
+        ? source.tagsViewStyle
+        : defaults.tagsViewStyle,
+    fixedHeader: booleanOr(source.fixedHeader, defaults.fixedHeader),
+    sidebarLogo: booleanOr(source.sidebarLogo, defaults.sidebarLogo),
+    dynamicTitle: booleanOr(source.dynamicTitle, defaults.dynamicTitle),
+    footerVisible: booleanOr(source.footerVisible, defaults.footerVisible)
+  }
+}
+
 /**
  * 由当前状态求快照对象（纯函数：单测可以直接喂真实形状）。
  *

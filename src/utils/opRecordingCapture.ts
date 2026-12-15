@@ -70,6 +70,12 @@ export interface CaptureState {
 // 读不到 ⇒ null、写不进 ⇒ false、删不掉 ⇒ 幂等），本模块不再自备 try/catch。
 const STORAGE_KEY = 'opRecordingCapture'
 
+/** 录制名只用于徽标展示；恢复时截断，避免手改存档塞进超长文本拖慢布局 */
+const MAX_RESTORED_NAME_LENGTH = 200
+
+/** 允许的时钟前跳：超出视为脏存档（否则 armedAt 在未来会让已录时长恒为负） */
+const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
+
 const state = reactive<CaptureState>({
   recordingId: null,
   recordingName: '',
@@ -83,18 +89,38 @@ function restore(): void {
   const raw = getItem(STORAGE_KEY, 'session')
   if (!raw) return
   try {
-    const parsed = JSON.parse(raw) as Partial<CaptureState>
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return
+    const record = parsed as Record<string, unknown>
+
+    const recordingId = record.recordingId
+    const recordingName = typeof record.recordingName === 'string' ? record.recordingName.trim() : ''
     if (
-      typeof parsed?.recordingId === 'number' &&
-      Number.isInteger(parsed.recordingId) &&
-      parsed.recordingId > 0 &&
-      typeof parsed?.recordingName === 'string'
+      typeof recordingId !== 'number' ||
+      !Number.isSafeInteger(recordingId) ||
+      recordingId <= 0 ||
+      recordingName.length === 0
     ) {
-      state.recordingId = parsed.recordingId
-      state.recordingName = parsed.recordingName
-      state.baseStepCount = typeof parsed.baseStepCount === 'number' ? parsed.baseStepCount : 0
-      state.armedAt = typeof parsed.armedAt === 'number' ? parsed.armedAt : Date.now()
+      return
     }
+
+    const now = Date.now()
+    const rawBase = record.baseStepCount
+    const baseStepCount = typeof rawBase === 'number' && Number.isSafeInteger(rawBase) && rawBase >= 0 ? rawBase : 0
+
+    const rawArmedAt = record.armedAt
+    const armedAt =
+      typeof rawArmedAt === 'number' &&
+      Number.isSafeInteger(rawArmedAt) &&
+      rawArmedAt > 0 &&
+      rawArmedAt <= now + MAX_CLOCK_SKEW_MS
+        ? rawArmedAt
+        : now
+
+    state.recordingId = recordingId
+    state.recordingName = recordingName.slice(0, MAX_RESTORED_NAME_LENGTH)
+    state.baseStepCount = baseStepCount
+    state.armedAt = armedAt
   } catch {
     // 坏 JSON：当作没有开关（宁可不录，不可录错对象）
   }

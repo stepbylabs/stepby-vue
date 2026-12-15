@@ -21,16 +21,14 @@ const hoisted = vi.hoisted(() => ({
   updateUserPrefs: vi.fn(),
   store: {
     userPrefs: {
-      defaultPageSize: 10,
-      defaultSortOrder: 'desc',
       tableDensity: 'default',
       autoRefreshInterval: 0,
       mobileTableCards: false,
       followSystemDark: false,
       watermarkEnabled: false,
       sessionTimeout: 0,
-      timezone: 'Asia/Shanghai',
       tableColumns: {},
+      tableColumnWidths: {},
       customHotkeys: {}
     }
   }
@@ -153,8 +151,11 @@ describe('用户偏好保存：持久化结局必须可见（b141）', () => {
     await flushPromises()
 
     const payload = hoisted.updateUserPrefs.mock.calls[0][0] as Record<string, unknown>
-    expect(payload.defaultPageSize).toBe(10)
-    expect(payload.timezone).toBe('Asia/Shanghai')
+    expect(payload.autoRefreshInterval).toBe(0)
+    expect(payload.tableDensity).toBe('default')
+    expect(payload).not.toHaveProperty('defaultPageSize')
+    expect(payload).not.toHaveProperty('defaultSortOrder')
+    expect(payload).not.toHaveProperty('timezone')
     expect(w.findComponent({ name: 'ElDialogStub' }).props('modelValue')).toBe(false)
   })
 

@@ -152,22 +152,60 @@ describe('store/modules/settings', () => {
   it('applies persisted layout-setting overrides on load', async () => {
     localStorage.setItem(
       'layout-setting',
-      JSON.stringify({ theme: '#ff0000', navType: 0, tagsView: false, fixedHeader: false, sideTheme: 'theme-dark' })
+      JSON.stringify({ theme: '#ff0000', navType: 3, tagsView: false, fixedHeader: false, sideTheme: 'theme-dark' })
     )
     const store = await loadSettingsStore()
     expect(store.theme).toBe('#ff0000')
-    // navType 0 is defined (not undefined) so it must win over the default 1
-    expect(store.navType).toBe(0)
+    expect(store.navType).toBe(3)
     expect(store.tagsView).toBe(false)
     expect(store.fixedHeader).toBe(false)
     expect(store.sideTheme).toBe('theme-dark')
   })
 
-  it('merges persisted user-prefs over defaults and drops unknown keys', async () => {
-    localStorage.setItem('user-prefs', JSON.stringify({ defaultPageSize: 50, hackerInjected: 'x' }))
+  it('layout-setting 脏值逐字段回落：布尔只认真布尔、导航/标签样式只认值域内值', async () => {
+    localStorage.setItem(
+      'layout-setting',
+      JSON.stringify({
+        navType: 0,
+        tagsView: 0,
+        tagsViewPersist: 'true',
+        tagsIcon: 1,
+        tagsViewStyle: 'bogus',
+        fixedHeader: 'false',
+        sidebarLogo: null,
+        dynamicTitle: 'yes',
+        footerVisible: '0'
+      })
+    )
     const store = await loadSettingsStore()
-    expect(store.userPrefs.defaultPageSize).toBe(50)
-    expect(store.userPrefs.timezone).toBe(DEFAULT_USER_PREFS.timezone)
+    // navType 只允许 1/2/3；0 是历史脏值，必须回落默认 1
+    expect(store.navType).toBe(DEFAULT_SETTINGS.navType)
+    expect(store.tagsView).toBe(DEFAULT_SETTINGS.tagsView)
+    expect(store.tagsViewPersist).toBe(DEFAULT_SETTINGS.tagsViewPersist)
+    expect(store.tagsIcon).toBe(DEFAULT_SETTINGS.tagsIcon)
+    expect(store.tagsViewStyle).toBe(DEFAULT_SETTINGS.tagsViewStyle)
+    expect(store.fixedHeader).toBe(DEFAULT_SETTINGS.fixedHeader)
+    expect(store.sidebarLogo).toBe(DEFAULT_SETTINGS.sidebarLogo)
+    expect(store.dynamicTitle).toBe(DEFAULT_SETTINGS.dynamicTitle)
+    expect(store.footerVisible).toBe(DEFAULT_SETTINGS.footerVisible)
+  })
+
+  it('merges persisted user-prefs over defaults and drops unknown/dirty keys', async () => {
+    localStorage.setItem(
+      'user-prefs',
+      JSON.stringify({
+        autoRefreshInterval: 50,
+        mobileTableCards: 'true',
+        defaultPageSize: 50,
+        hackerInjected: 'x'
+      })
+    )
+    const store = await loadSettingsStore()
+    expect(store.userPrefs.autoRefreshInterval).toBe(50)
+    // b503：字段级消毒——字符串 "true" 不得被当成布尔写入运行时
+    expect(store.userPrefs.mobileTableCards).toBe(DEFAULT_USER_PREFS.mobileTableCards)
+    // 已清退的死旋钮不再进入 store
+    expect((store.userPrefs as Record<string, unknown>).defaultPageSize).toBeUndefined()
     expect((store.userPrefs as Record<string, unknown>).hackerInjected).toBeUndefined()
   })
 
@@ -176,16 +214,16 @@ describe('store/modules/settings', () => {
   it('resetUserPrefs restores defaults, drops persisted prefs and the fsd-set marker', async () => {
     localStorage.setItem(
       'user-prefs',
-      JSON.stringify({ defaultPageSize: 50, tableDensity: 'compact', watermarkEnabled: true })
+      JSON.stringify({ autoRefreshInterval: 50, tableDensity: 'compact', watermarkEnabled: true })
     )
     localStorage.setItem('stepby_fsd_user_set', '1')
     const store = await loadSettingsStore()
-    expect(store.userPrefs.defaultPageSize).toBe(50)
+    expect(store.userPrefs.autoRefreshInterval).toBe(50)
     expect(store.userPrefs.tableDensity).toBe('compact')
 
     store.resetUserPrefs()
 
-    expect(store.userPrefs.defaultPageSize).toBe(DEFAULT_USER_PREFS.defaultPageSize)
+    expect(store.userPrefs.autoRefreshInterval).toBe(DEFAULT_USER_PREFS.autoRefreshInterval)
     expect(store.userPrefs.tableDensity).toBe(DEFAULT_USER_PREFS.tableDensity)
     expect(store.userPrefs.watermarkEnabled).toBe(DEFAULT_USER_PREFS.watermarkEnabled)
     expect(cacheMock.local.remove).toHaveBeenCalledWith('user-prefs')
@@ -206,7 +244,7 @@ describe('store/modules/settings', () => {
         tagsView: false,
         tagsViewPersist: true,
         tagsIcon: true,
-        tagsViewStyle: 'line',
+        tagsViewStyle: 'chrome',
         fixedHeader: false,
         sidebarLogo: false,
         dynamicTitle: true,
@@ -371,19 +409,41 @@ describe('store/modules/settings', () => {
 
   it('updateUserPrefs merges and persists; followSystemDark=true registers the watcher', async () => {
     const store = await loadSettingsStore()
-    expect(store.updateUserPrefs({ defaultPageSize: 25, followSystemDark: true })).toBe(true)
-    expect(store.userPrefs.defaultPageSize).toBe(25)
+    expect(store.updateUserPrefs({ autoRefreshInterval: 25, followSystemDark: true })).toBe(true)
+    expect(store.userPrefs.autoRefreshInterval).toBe(25)
     expect(store.userPrefs.followSystemDark).toBe(true)
     expect(cacheMock.local.setJSON).toHaveBeenCalledWith('user-prefs', store.userPrefs)
     expect(matchMediaMock).toHaveBeenCalledWith('(prefers-color-scheme: dark)')
+  })
+
+  it('updateUserPrefs 写方向也做字段级消毒：宽类型脏值不得进入 store 或落盘', async () => {
+    const store = await loadSettingsStore()
+    const before = store.userPrefs.mobileTableCards
+    expect(
+      store.updateUserPrefs({
+        mobileTableCards: 'true',
+        autoRefreshInterval: '60',
+        tableDensity: 'wide',
+        sessionTimeout: Number.NaN
+      } as unknown as Partial<typeof store.userPrefs>)
+    ).toBe(true)
+
+    expect(store.userPrefs.mobileTableCards).toBe(before)
+    expect(store.userPrefs.autoRefreshInterval).toBe(DEFAULT_USER_PREFS.autoRefreshInterval)
+    expect(store.userPrefs.tableDensity).toBe(DEFAULT_USER_PREFS.tableDensity)
+    expect(store.userPrefs.sessionTimeout).toBe(DEFAULT_USER_PREFS.sessionTimeout)
+    const persisted = JSON.parse(cacheMock.local._store['user-prefs']) as Record<string, unknown>
+    expect(persisted.mobileTableCards).toBe(before)
+    expect(persisted.autoRefreshInterval).toBe(DEFAULT_USER_PREFS.autoRefreshInterval)
+    expect(persisted.tableDensity).toBe(DEFAULT_USER_PREFS.tableDensity)
   })
 
   it('updateUserPrefs 落盘失败返回 false：内存值仍生效（本次会话可用），但明确表示没保存', async () => {
     cacheMock.local.setJSON.mockReturnValueOnce(false)
     const store = await loadSettingsStore()
 
-    expect(store.updateUserPrefs({ defaultPageSize: 50 })).toBe(false)
-    expect(store.userPrefs.defaultPageSize).toBe(50)
+    expect(store.updateUserPrefs({ autoRefreshInterval: 50 })).toBe(false)
+    expect(store.userPrefs.autoRefreshInterval).toBe(50)
     expect(cacheMock.local.setJSON).toHaveBeenCalledTimes(1)
   })
 
@@ -400,7 +460,7 @@ describe('store/modules/settings', () => {
     errorHubMock.report.mockClear()
     cacheMock.local.setJSON.mockReturnValueOnce(false)
 
-    expect(store.updateUserPrefs({ defaultPageSize: 50 })).toBe(false)
+    expect(store.updateUserPrefs({ autoRefreshInterval: 50 })).toBe(false)
     expect(errorHubMock.report).toHaveBeenCalledTimes(1)
     // i18n 在本文件被 mock 成"键名原样返回"，所以这里判的是**经过了出口**而不是措辞
     // （措辞与去重由 utils/persistResult.test.ts 判）
@@ -411,7 +471,7 @@ describe('store/modules/settings', () => {
     const store = await loadSettingsStore()
     errorHubMock.report.mockClear()
 
-    expect(store.updateUserPrefs({ defaultPageSize: 50 })).toBe(true)
+    expect(store.updateUserPrefs({ autoRefreshInterval: 50 })).toBe(true)
     expect(errorHubMock.report, '写成功时一条都不许说').not.toHaveBeenCalled()
   })
 

@@ -4,7 +4,12 @@ import { applyDynamicTitle } from '@/utils/dynamicTitle'
 import { handleThemeStyle, normalizeThemeColor } from '@/utils/theme'
 import cache from '@/plugins/cache'
 import { getItem, getJSON, removeItem, setItem } from '@/utils/webStorage'
-import { LAYOUT_SETTING_KEY, persistLayoutSettings, type LayoutSettings } from '@/utils/layoutSnapshot'
+import {
+  LAYOUT_SETTING_KEY,
+  normalizeLayoutSettings,
+  persistLayoutSettings,
+  type LayoutSettings
+} from '@/utils/layoutSnapshot'
 import { reportPersistUnavailable, reportPersistWrite } from '@/utils/persistResult'
 import { DEFAULT_USER_PREFS, sanitizeUserPrefs, USER_PREFS_KEY, type UserPrefs } from '@/utils/userPrefs'
 import {
@@ -20,6 +25,7 @@ const toggleDark = useToggle(isDark)
 
 const {
   showSettings,
+  sideTheme,
   navType,
   tagsView,
   tagsViewPersist,
@@ -47,7 +53,22 @@ type SettingsStorage = LayoutSettings
 // `reportPersistUnavailable` 只在存储**确实不可用**时开口（"没存过"保持安静，㊷①）。
 const persistedLayout = getJSON<Partial<SettingsStorage>>(LAYOUT_SETTING_KEY)
 if (!persistedLayout) reportPersistUnavailable(LAYOUT_SETTING_KEY)
-const storageSetting: Partial<SettingsStorage> = persistedLayout ?? {}
+// b503：存档是用户可改的外部输入，读回时逐字段过类型/值域。`theme` 与 `sideTheme`
+// 只保证是字符串，具体色值与主题档位分别由 normalizeThemeColor / isSideThemeOption 收口。
+const layoutDefaults: LayoutSettings = {
+  theme: '',
+  sideTheme,
+  navType,
+  tagsView,
+  tagsViewPersist,
+  tagsIcon,
+  tagsViewStyle,
+  fixedHeader,
+  sidebarLogo,
+  dynamicTitle,
+  footerVisible
+}
+const storageSetting: SettingsStorage = normalizeLayoutSettings(persistedLayout, layoutDefaults)
 
 // 用户偏好设置（独立存储 key，便于扩展）
 // sanitizeUserPrefs / USER_PREFS_KEYS / UserPrefs / DEFAULT_USER_PREFS 已抽离至 @/utils/userPrefs
@@ -142,15 +163,15 @@ const useSettingsStore = defineStore('settings', {
     // 塞一个未知类；不在合法集合内一律回落出厂缺省（fail-safe：宁可不换肤）。
     sideTheme: isSideThemeOption(storageSetting.sideTheme) ? storageSetting.sideTheme : DEFAULT_SIDE_THEME,
     showSettings: showSettings,
-    navType: storageSetting.navType === undefined ? navType : storageSetting.navType,
-    tagsView: storageSetting.tagsView === undefined ? tagsView : storageSetting.tagsView,
-    tagsViewPersist: storageSetting.tagsViewPersist === undefined ? tagsViewPersist : storageSetting.tagsViewPersist,
-    tagsIcon: storageSetting.tagsIcon === undefined ? tagsIcon : storageSetting.tagsIcon,
-    tagsViewStyle: storageSetting.tagsViewStyle === undefined ? tagsViewStyle : storageSetting.tagsViewStyle,
-    fixedHeader: storageSetting.fixedHeader === undefined ? fixedHeader : storageSetting.fixedHeader,
-    sidebarLogo: storageSetting.sidebarLogo === undefined ? sidebarLogo : storageSetting.sidebarLogo,
-    dynamicTitle: storageSetting.dynamicTitle === undefined ? dynamicTitle : storageSetting.dynamicTitle,
-    footerVisible: storageSetting.footerVisible === undefined ? footerVisible : storageSetting.footerVisible,
+    navType: storageSetting.navType,
+    tagsView: storageSetting.tagsView,
+    tagsViewPersist: storageSetting.tagsViewPersist,
+    tagsIcon: storageSetting.tagsIcon,
+    tagsViewStyle: storageSetting.tagsViewStyle,
+    fixedHeader: storageSetting.fixedHeader,
+    sidebarLogo: storageSetting.sidebarLogo,
+    dynamicTitle: storageSetting.dynamicTitle,
+    footerVisible: storageSetting.footerVisible,
     footerContent: footerContent,
     userPrefs: (() => {
       // b173：DEFAULT_USER_PREFS 补全每个键，运行时 merged 恒为完整 UserPrefs；
@@ -274,18 +295,24 @@ const useSettingsStore = defineStore('settings', {
     },
     // 更新用户偏好设置；返回 false = 只在本会话生效、没有落盘（b141）
     updateUserPrefs(prefs: Partial<UserPrefs>): boolean {
-      this.userPrefs = { ...this.userPrefs, ...prefs }
+      // b503：写方向也必须过字段级消毒。读方向已清洗存档，但调用方仍可能把表单/接口
+      // 的宽类型值塞进来（Element Plus 的 `$event` 是 string|number|boolean|undefined），
+      // 直接展开会把 `"false"` 当布尔、把 `"abc"` 当数字写进 store，下一次启动又被读回来。
+      const incoming = sanitizeUserPrefs(prefs)
+      this.userPrefs = { ...this.userPrefs, ...incoming }
       // 存储不可用 / 配额满时 setJSON 返回 false（b126 口径）。这条链有 9 个消费点
       // （偏好对话框、主题编辑器、列偏好、任务页、用户页、设置抽屉、toggleTheme…），
       // 逐个记得判返回值正是本批立过的失效形状（AGENTS ㉘：同一句纪律写九遍就有九个严格度），
       // 所以结局在 store 这一层就经唯一出口说一句，返回值仍给需要分支的调用方。
       const outcome = reportPersistWrite(USER_PREFS_KEY, cache.local.setJSON(USER_PREFS_KEY, this.userPrefs))
-      // 存量迁移配套：用户显式设置过 followSystemDark 后写标记，此后升级迁移不再触碰该值
-      if (prefs.followSystemDark !== undefined) {
+      // 存量迁移配套：用户显式设置过 followSystemDark 后写标记，此后升级迁移不再触碰该值。
+      // 判据取**消毒后**的 incoming：调用方传 `'false'` 这类脏值时既不能改状态，也不能
+      // 被误记成"用户显式选择过"。
+      if (incoming.followSystemDark !== undefined) {
         // 写不进（配额满/隐私模式）不阻断本次切换——只是下次升级仍会被默认值碰一次
         setItem('stepby_fsd_user_set', '1')
         // 如果切换了 followSystemDark，重新注册监听
-        if (prefs.followSystemDark) {
+        if (incoming.followSystemDark) {
           setupSystemDarkWatcher(this)
         } else if (systemDarkUnwatch) {
           systemDarkUnwatch()

@@ -10,20 +10,6 @@
   >
     <el-form :model="form" label-width="140px" label-position="right">
       <el-divider content-position="left">{{ t('userPrefs.listDisplay') }}</el-divider>
-      <el-form-item :label="t('userPrefs.defaultPageSize')">
-        <el-select :aria-label="t('userPrefs.defaultPageSize')" v-model="form.defaultPageSize" class="w-[160px]">
-          <el-option :value="10" :label="`10 ${t('userPrefs.pageSizeUnit')}`" />
-          <el-option :value="20" :label="`20 ${t('userPrefs.pageSizeUnit')}`" />
-          <el-option :value="50" :label="`50 ${t('userPrefs.pageSizeUnit')}`" />
-          <el-option :value="100" :label="`100 ${t('userPrefs.pageSizeUnit')}`" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('userPrefs.defaultSort')">
-        <el-radio-group :model-value="form.defaultSortOrder" @change="handleSortOrderChange">
-          <el-radio value="asc">{{ t('userPrefs.sortAsc') }}</el-radio>
-          <el-radio value="desc">{{ t('userPrefs.sortDesc') }}</el-radio>
-        </el-radio-group>
-      </el-form-item>
       <el-form-item :label="t('userPrefs.tableDensity')">
         <el-radio-group :model-value="form.tableDensity" @change="handleDensityChange">
           <el-radio value="comfortable">{{ t('userPrefs.densityComfortable') }}</el-radio>
@@ -36,7 +22,7 @@
         <el-input-number
           :model-value="form.autoRefreshInterval"
           :min="0"
-          :max="600"
+          :max="AUTO_REFRESH_MAX_SECONDS"
           :step="10"
           class="w-[160px]"
           @update:model-value="form.autoRefreshInterval = $event ?? 0"
@@ -63,7 +49,7 @@
         <el-input-number
           :model-value="form.sessionTimeout"
           :min="0"
-          :max="240"
+          :max="SESSION_TIMEOUT_MAX_MINUTES"
           :step="5"
           class="w-[160px]"
           @update:model-value="form.sessionTimeout = $event ?? 30"
@@ -98,6 +84,7 @@
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import useSettingsStore, { DEFAULT_HOTKEYS } from '@/store/modules/settings'
+import { AUTO_REFRESH_MAX_SECONDS, SESSION_TIMEOUT_MAX_MINUTES } from '@/utils/userPrefs'
 import modal from '@/plugins/modal'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { formatHotkey, hotkeyFromKeyboardEvent, hotkeysOverlap, isReservedHotkey } from '@/utils/hotkeys'
@@ -141,10 +128,6 @@ const { beforeClose, cancel } = useDialogDirtyGuard(visible, form)
  * switch 回 `string|number|boolean`），而偏好字段都是精确类型。
  * 窄化放在回调里：字段类型保持精确，未识别的值不写回（那不是本控件的选择）。
  */
-function handleSortOrderChange(value: string | number | boolean | undefined): void {
-  if (value === 'asc' || value === 'desc') form.value.defaultSortOrder = value
-}
-
 function handleDensityChange(value: string | number | boolean | undefined): void {
   if (value === 'comfortable' || value === 'default' || value === 'compact') form.value.tableDensity = value
 }
@@ -209,10 +192,14 @@ function resetShortcut(action: string): void {
   form.value.customHotkeys = next
 }
 
-// b354 轮批次（b355）：timezone 死旋钮移除——偏好对话框曾提供 9 个时区选择并持久化，
-// 但全仓无任何运行时消费点（时间渲染固定走浏览器本地时区，templateGlobals.parseTime），
-// "界面以为有、实际没有"的假旋钮（b151 同族）。存量已存值随 prefs 合并自然忽略；
-// 真正的用户级时区展示需要服务端下发 UTC 时间戳全链路换算，属新功能非缺陷修复。
+/**
+ * b354/b503：死旋钮清退——偏好对话框曾提供时区、默认每页条数、默认排序三项，
+ * 但全仓没有任何运行时消费点：
+ * - 时区：时间渲染固定走浏览器本地时区，真正的用户级时区需要服务端 UTC 全链路；
+ * - 默认每页条数/排序：分页与排序属于每次查询的 URL 权威状态（深链/分享/保存的
+ *   搜索条件各自携带），全局默认值无法在不覆盖这些状态的前提下生效。
+ * 界面不再展示不生效的设置；存量存档里的旧键由 `sanitizeUserPrefs` 丢弃。
+ */
 
 async function handleSave() {
   submitLoading.value = true

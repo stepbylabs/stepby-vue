@@ -13,6 +13,8 @@
  */
 import type { UserPrefs } from '@/utils/userPrefs'
 
+const UNSAFE_RECORD_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
+
 /** 一页的列宽表：列标识 → 宽度（px）。 */
 export type ColumnWidthMap = Record<string, number>
 
@@ -60,7 +62,7 @@ export function sanitizeColumnWidths(raw: unknown): ColumnWidthMap {
   const out: ColumnWidthMap = {}
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     const w = sanitizeWidth(v)
-    if (w !== null && k.length > 0 && k.length <= 128) out[k] = w
+    if (w !== null && k.length > 0 && k.length <= 128 && !UNSAFE_RECORD_KEYS.has(k)) out[k] = w
   }
   return out
 }

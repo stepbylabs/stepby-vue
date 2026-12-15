@@ -168,11 +168,11 @@ describe('webStorage · 三种故障都必须降级而不是抛', () => {
   })
 
   it('② 配额满：写失败必须**不动**已有键（绝不"删旧数据腾地方"）', () => {
-    setItem('user-prefs', JSON.stringify({ defaultPageSize: 50 }))
+    setItem('user-prefs', JSON.stringify({ autoRefreshInterval: 50 }))
     makeWriteThrow('localStorage')
     expect(setItem('something-new', 'x')).toBe(false)
     // 用户设置必须还在：静默丢用户数据比"这次没记住"严重一个量级
-    expect(getItem('user-prefs')).toContain('defaultPageSize')
+    expect(getItem('user-prefs')).toContain('autoRefreshInterval')
     // 存储对象读得到，所以成因必须是"配额已满"而不是"不可用"
     expect(
       vi

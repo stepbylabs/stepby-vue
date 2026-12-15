@@ -62,6 +62,23 @@ const iconMap = {
 
 const DISMISS_KEY = 'announcement-banner-dismissed'
 
+/**
+ * 关闭记录是否仍在时效内。
+ *
+ * 存档是用户可改的 localStorage，不能只 `as { noticeId, at }`：`at` 为字符串/0/未来
+ * 时间时会算出 `NaN` 或负的 elapsed，前者让"已关闭"永不生效（同一条公告反复弹出），
+ * 后者让记录看起来永远新鲜（公告被永久隐藏）。只接受与当前公告一致的正数时间戳，
+ * 且未来时间按脏数据丢弃——宁可再显示一次，不可无声吞掉新公告。
+ */
+function isDismissedWithinWindow(raw: unknown, currentId: number, windowMs: number): boolean {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return false
+  const record = raw as Record<string, unknown>
+  if (record.noticeId !== currentId) return false
+  if (typeof record.at !== 'number' || !Number.isFinite(record.at) || record.at <= 0) return false
+  const elapsed = Date.now() - record.at
+  return elapsed >= 0 && elapsed < windowMs
+}
+
 const notificationStore = useNotificationStore()
 // 后发先回守卫（b119 单一实现）：公告变更可能连发（发布后紧接着被改/被删），早发的响应不得覆盖晚发的
 const loadGuard = createLatestGuard()
@@ -119,10 +136,10 @@ async function loadAnnouncement() {
       ? 'warning'
       : 'info'
     // 检查是否在 dismiss 时效内
-    const dismissed = cache.local.getJSON(DISMISS_KEY) as { noticeId?: number; at?: number } | null
-    if (dismissed && dismissed.noticeId === notice.noticeId) {
-      const elapsed = Date.now() - (dismissed.at ?? 0)
-      if (elapsed < props.dismissHours * 3600 * 1000) {
+    const currentId = noticeId.value
+    if (currentId !== null) {
+      const dismissed = cache.local.getJSON(DISMISS_KEY)
+      if (isDismissedWithinWindow(dismissed, currentId, props.dismissHours * 3600 * 1000)) {
         // 回落到一条已被用户关闭过的公告时也要收回：留着的是上一条的旧文案
         hideBanner()
         return

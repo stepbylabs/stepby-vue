@@ -65,6 +65,14 @@ describe('sanitizeColumnWidths（读消毒）', () => {
     })
     expect(sanitizeColumnWidths({ ['x'.repeat(129)]: 100, short: 100 })).toEqual({ short: 100 })
   })
+
+  it('原型相关键不得写进结果（否则赋值会改原型而不是落成数据项）', () => {
+    const raw = JSON.parse('{"ok":180,"__proto__":200,"constructor":160,"prototype":140}') as Record<string, unknown>
+    const out = sanitizeColumnWidths(raw)
+    expect(out).toEqual({ ok: 180 })
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype)
+    expect(({} as Record<string, unknown>).x).toBeUndefined()
+  })
 })
 
 describe('mergeColumnWidth（合并纯函数）', () => {
