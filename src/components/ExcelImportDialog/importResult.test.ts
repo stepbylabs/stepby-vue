@@ -23,6 +23,9 @@ vi.mock('@/utils/uploadRequest', () => ({ uploadViaRequest: vi.fn() }))
 vi.mock('@/plugins/modal', () => ({ default: { msgError: vi.fn() } }))
 
 import ExcelImportDialog from './index.vue'
+import { uploadViaRequest } from '@/utils/uploadRequest'
+
+const uploadMock = vi.mocked(uploadViaRequest)
 
 const i18n = createI18n({
   legacy: false,
@@ -53,8 +56,13 @@ const i18n = createI18n({
 })
 
 const stubs = {
-  'el-dialog': { template: '<div><slot /></div>' },
-  'el-upload': { template: '<div><slot /><slot name="tip" /></div>' },
+  'el-dialog': { name: 'ElDialog', emits: ['close'], template: '<div><slot /><slot name="footer" /></div>' },
+  'el-upload': {
+    name: 'ElUpload',
+    props: ['httpRequest'],
+    template: '<div><slot /><slot name="tip" /></div>',
+    methods: { clearFiles: vi.fn(), submit: vi.fn() }
+  },
   'el-icon': { template: '<i><slot /></i>' },
   'upload-filled': { template: '<i />' },
   'el-checkbox': { template: '<label><slot /></label>' },
@@ -164,5 +172,39 @@ describe('ExcelImportDialog 导入结局接线（b201）', () => {
     })
     await nextTick()
     expect(w.emitted('success')).toBeUndefined()
+  })
+
+  it('b496：关闭对话框会 abort 在途导入，不再让请求在后台跑完写库', async () => {
+    let captured: AbortSignal | undefined
+    uploadMock.mockImplementation((_options, init) => {
+      captured = init.signal
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new DOMException('import aborted', 'AbortError')))
+      })
+    })
+    const w = factory()
+    const httpRequest = w.findComponent({ name: 'ElUpload' }).props('httpRequest') as (
+      options: unknown
+    ) => Promise<unknown>
+    const pending = httpRequest({
+      file: new File(['x'], 'users.xlsx', {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      }),
+      data: {},
+      onSuccess: vi.fn(),
+      onError: vi.fn()
+    })
+    // 先挂拒绝处理器：handleClose 会同步 abort，避免 Vitest 把中间态当 unhandled rejection
+    const settled = pending.then(
+      () => null,
+      (err: unknown) => err
+    )
+    await nextTick()
+    expect(captured, '导入请求必须把生命周期 signal 传给 uploadViaRequest').toBeDefined()
+
+    w.findComponent({ name: 'ElDialog' }).vm.$emit('close')
+    expect(captured?.aborted, '关闭导入对话框必须中断在途请求').toBe(true)
+    await expect(settled).resolves.toMatchObject({ name: 'AbortError' })
+    w.unmount()
   })
 })

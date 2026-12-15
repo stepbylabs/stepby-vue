@@ -123,6 +123,21 @@ describe('utils/uploadRequest · uploadViaRequest', () => {
     expect(onError).not.toHaveBeenCalled()
     expect((outcome.error as { status?: number }).status).toBe(0)
   })
+
+  it('b496：signal 透传给请求层，取消原样抛出而不是折成业务失败', async () => {
+    const controller = new AbortController()
+    const canceled = new DOMException('canceled', 'AbortError')
+    requestMock.mockImplementation((config: { signal?: AbortSignal }) => {
+      expect(config.signal, 'uploadViaRequest 必须把生命周期信号交给 request').toBe(controller.signal)
+      return Promise.reject(canceled)
+    })
+    const { options, onSuccess, onError } = makeOptions()
+
+    await expect(uploadViaRequest(options, { url: '/x', signal: controller.signal })).rejects.toBe(canceled)
+
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+  })
 })
 
 describe('utils/uploadRequest · 判定纯函数', () => {

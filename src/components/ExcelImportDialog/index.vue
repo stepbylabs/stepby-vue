@@ -95,6 +95,7 @@ import type { AjaxResult } from '@/types/api/common'
 import modal from '@/plugins/modal'
 import { download } from '@/utils/request'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { useUploadAbort } from '@/composables/useUploadAbort'
 import { uploadViaRequest } from '@/utils/uploadRequest'
 
 // 后端导入结果（AjaxResult.data）：成功数 + 校验失败明细
@@ -146,6 +147,9 @@ const emit = defineEmits(['success'])
 
 const uploadRef = useTemplateRef<UploadInstance>('uploadRef')
 const visible = ref<boolean>(false)
+// b496：导入是单次 POST，但用户关弹窗后请求仍会跑完并写入数据；关闭即取消传输。
+// destroy-on-close 由 useUploadAbort 的 onBeforeUnmount 兜底，handleClose 再显式收口。
+const uploads = useUploadAbort()
 const selectedFile = ref<UploadFile | null>(null)
 const isUploading = ref<boolean>(false)
 const updateSupport = ref<boolean>(false)
@@ -167,6 +171,8 @@ const { beforeClose, cancel } = useDialogDirtyGuard(visible, () => ({
 
 // 打开对话框（供父组件通过 ref 调用）
 function open(): void {
+  // 上一次关闭若因脏守卫被取消，可能还有在途导入；重新打开前先清掉旧请求
+  uploads.abortAll()
   updateSupport.value = false
   isUploading.value = false
   successCount.value = 0
@@ -180,6 +186,9 @@ function open(): void {
 
 // 关闭时清理
 function handleClose(): void {
+  // b496：关闭对话框即用户放弃本次导入传输；不能把请求留在后台跑完再写库。
+  // 已到达服务端的请求无法回滚，但浏览器侧必须停止继续上传/等待。
+  uploads.abortAll()
   isUploading.value = false
   selectedFile.value = null
   successCount.value = 0
@@ -251,20 +260,27 @@ function handleSuccess(response: AjaxResult & { data?: ImportResultData }) {
  */
 async function handleHttpRequest(options: UploadRequestOptions): Promise<AjaxResult> {
   isUploading.value = true
-  const outcome = await uploadViaRequest(options, {
-    url: props.action,
-    params: { updateSupport: updateSupport.value ? 1 : 0 }
-  })
-  isUploading.value = false
-  if (outcome.failed) {
-    // b335：outcome 唯一失败源是 request，而 request 的失败分支已由 errorHub 弹 ElMessage
-    // （401 由会话失效框负责）——此处再 msgError('common.failed') 就是同一失败两条 toast。
-    // 把真实失败交给 EP 唯一一次 `.then(_, onError)`；handleError 只做收尾。
-    throw outcome.error
+  const controller = uploads.begin()
+  try {
+    const outcome = await uploadViaRequest(options, {
+      url: props.action,
+      params: { updateSupport: updateSupport.value ? 1 : 0 },
+      signal: controller.signal
+    })
+    if (outcome.failed) {
+      // b335：outcome 唯一失败源是 request，而 request 的失败分支已由 errorHub 弹 ElMessage
+      // （401 由会话失效框负责）——此处再 msgError('common.failed') 就是同一失败两条 toast。
+      // 把真实失败交给 EP 唯一一次 `.then(_, onError)`；handleError 只做收尾。
+      throw outcome.error
+    }
+    // b281：EP 会对本 Promise 再 `.then(onSuccess)` 一次——必须返回真实响应，
+    // 否则 handleSuccess(undefined) 会把部分成功的 errorList 抹空并弹"全部成功（0）"。
+    return outcome.response as AjaxResult
+  } finally {
+    // 取消（AbortError）也会走到这里：不能把提交按钮永远留在 loading
+    isUploading.value = false
+    uploads.finish(controller)
   }
-  // b281：EP 会对本 Promise 再 `.then(onSuccess)` 一次——必须返回真实响应，
-  // 否则 handleSuccess(undefined) 会把部分成功的 errorList 抹空并弹"全部成功（0）"。
-  return outcome.response as AjaxResult
 }
 
 // 上传失败（EP 的 onError 必然触发；提示已由 handleHttpRequest 给出，这里只做收尾）

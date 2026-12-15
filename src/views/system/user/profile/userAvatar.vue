@@ -113,12 +113,17 @@ import useUserStore from '@/store/modules/user'
 import modal from '@/plugins/modal'
 import { verifyImageMagicBytes } from '@/utils/validate'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { useUploadAbort } from '@/composables/useUploadAbort'
+import { isRequestAborted } from '@/utils/requestAbort'
 import defAva from '@/assets/images/profile.webp'
 import { createAvatarErrorHandler } from '@/utils/avatarFallback'
 
 const { t } = useI18n()
 const userStore = useUserStore()
 const cropperRef = useTemplateRef('cropper')
+// b496：头像上传是 request 直连的第五条生产上传链；弹窗关闭/组件卸载时中止，
+// 避免用户已经离开、服务端还在处理一张没人要的头像。
+const uploads = useUploadAbort()
 
 const open = ref<boolean>(false)
 const visible = ref<boolean>(false)
@@ -280,8 +285,11 @@ function uploadImg() {
     const formData = new FormData()
     formData.append('avatarfile', data, options.filename)
     submitLoading.value = true
-    uploadAvatar(formData)
+    const controller = uploads.begin()
+    uploadAvatar(formData, controller.signal)
       .then(async () => {
+        // b496：请求返回与关闭弹窗可能同一拍发生——已取消时不再改 UI/刷新用户信息
+        if (controller.signal.aborted) return
         open.value = false
         // 上传成功后调用 getInfo 重新拉取用户信息，让 user store 统一处理 avatar 前缀拼接
         // 避免此处手动拼前缀与 getInfo 中的逻辑不一致（FE-AVATAR-001）
@@ -299,8 +307,14 @@ function uploadImg() {
           if (import.meta.env.DEV) console.warn('[userAvatar] avatar saved but getInfo failed:', e)
         }
       })
-      .catch(() => {})
+      .catch((err: unknown) => {
+        // 取消是用户关闭弹窗的意图，不补失败提示；真正失败由请求层拦截器统一提示
+        if (!isRequestAborted(err) && import.meta.env.DEV) {
+          console.warn('[userAvatar] avatar upload failed:', err)
+        }
+      })
       .finally(() => {
+        uploads.finish(controller)
         submitLoading.value = false
       })
   })
@@ -313,6 +327,8 @@ function realTime(data: CropperPreview) {
 
 /** 关闭窗口 */
 function closeDialog() {
+  // b496：关闭即放弃在途头像上传；浏览器侧必须停止继续发送/等待
+  uploads.abortAll()
   // 批六十四循环修复：closeDialog 在 getInfo 完成前触发时 store.avatar 为中间态空串——
   // 空 src 发失败请求（F129 双条实证）；与初始化/watch/getInfo 回调统一回退默认头像
   options.img = userStore.avatar || defAva

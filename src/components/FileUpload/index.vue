@@ -129,7 +129,8 @@ const emit = defineEmits(['update:modelValue'])
 const number = ref(0)
 // b494：分片上传必须真的可取消。组件销毁/缓存页失活时由 composable 统一 abort，
 // 否则 b310 的 signal 分支永远无人传入（上传会在弹窗关闭后继续跑完并留下孤儿文件）。
-const chunkUploads = useUploadAbort()
+// b496：单请求（<=8MB）也进同一个取消域——EP 的 http-request 没有销毁钩子。
+const uploads = useUploadAbort()
 let sortableInstance: InstanceType<typeof Sortable> | null = null
 const uploadList = ref<UploadFileItem[]>([])
 const baseUrl = import.meta.env.VITE_APP_BASE_API
@@ -224,7 +225,7 @@ function endUploadMask(): boolean {
 // G-10 批次十八：分片上传编排（断点续传 / 并发 / 进度见 api/upload.ts 编排器）
 // 成功/失败计数与列表收敛复用单请求路径的 uploadList + uploadedSuccessfully 逻辑
 async function handleChunkedUpload(file: File): Promise<void> {
-  const controller = chunkUploads.begin()
+  const controller = uploads.begin()
   try {
     // b117：把编排器的进度接到遮罩文案上（此前 onProgress 无消费点，>8MB 文件只有静态"请稍候"）
     // b494：signal 真正接上生命周期；弹窗关闭/切路由后不会继续在后台落盘。
@@ -258,7 +259,7 @@ async function handleChunkedUpload(file: File): Promise<void> {
     // 用户看到"上传成功"却在提交后丢附件。失败项不在 uploadList 内，无需 handleRemove。
     uploadedSuccessfully()
   } finally {
-    chunkUploads.finish(controller)
+    uploads.finish(controller)
   }
 }
 
@@ -273,19 +274,27 @@ function handleExceed(): void {
  * 401 由拦截器统一弹重新登录框，这里不再补提示；其它失败必须可见。
  */
 async function handleHttpRequest(options: UploadRequestOptions): Promise<UploadFileResult> {
-  const outcome = await uploadViaRequest(options, { url: props.action })
-  if (outcome.failed) {
-    if (!outcome.sessionExpired) modal.msgError(t('fileUpload.uploadFailed'))
-    // b281：EP 唯一一次 `.then(_, onError)` 负责触发 handleUploadError 收尾。
-    throw outcome.error
+  const controller = uploads.begin()
+  try {
+    const outcome = await uploadViaRequest(options, { url: props.action, signal: controller.signal })
+    if (outcome.failed) {
+      // 取消由 uploadViaRequest 以原始 AbortError 抛出，走不到这里；此分支只剩真实失败。
+      if (!outcome.sessionExpired) modal.msgError(t('fileUpload.uploadFailed'))
+      // b281：EP 唯一一次 `.then(_, onError)` 负责触发 handleUploadError 收尾。
+      throw outcome.error
+    }
+    // b281：返回真实响应，避免 EP 再驱动一次 onSuccess(undefined) 抛 TypeError。
+    return outcome.response as UploadFileResult
+  } finally {
+    uploads.finish(controller)
   }
-  // b281：返回真实响应，避免 EP 再驱动一次 onSuccess(undefined) 抛 TypeError。
-  return outcome.response as UploadFileResult
 }
 
 // 上传失败（EP 的 onError 必然触发；提示已由 handleHttpRequest 给出，这里只做收尾与 DEV 留痕）
 function handleUploadError(err: unknown): void {
-  if (import.meta.env.DEV) console.error('[FileUpload] upload failed:', err)
+  // b496：取消是关弹窗/切路由的意图，不是失败；DEV 也不留伪错误日志，
+  // 但收尾动作必须照做——在飞计数与列表仍要收敛。
+  if (!isUploadAborted(err) && import.meta.env.DEV) console.error('[FileUpload] upload failed:', err)
   // 失败必须从在飞计数里扣掉：否则一次失败会让后续成功的文件永远等不到 number === uploadList.length
   endUploadMask()
   uploadedSuccessfully()

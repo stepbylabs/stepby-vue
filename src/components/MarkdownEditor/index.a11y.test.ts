@@ -9,10 +9,22 @@
 // 可证伪：若移除 index.vue 里的 applyA11y 注入，`aria-label` 断言立即变红。
 // 注意：jsdom 下 CodeMirror 偶尔打印 `getClientRects is not a function` 的 stderr（其自身测量逻辑），
 // 与本测试断言无关，不影响通过。
-import { describe, it, expect, vi } from 'vitest'
+import { beforeAll, describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import MarkdownEditor from './index.vue'
+
+// b496：jsdom 没实现 Range.getClientRects，CodeMirror 的测量逻辑会在 stderr 刷
+// `textRange(...).getClientRects is not a function`。这不是被测行为，给缺失的
+// 布局 API 一个空矩形列表即可让真实断言保持干净（断言仍只看 aria/role）。
+beforeAll(() => {
+  if (!Range.prototype.getClientRects) {
+    Object.defineProperty(Range.prototype, 'getClientRects', {
+      configurable: true,
+      value: () => []
+    })
+  }
+})
 
 async function mountEditor() {
   setActivePinia(createPinia())

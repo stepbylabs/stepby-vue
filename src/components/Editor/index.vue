@@ -32,6 +32,8 @@ import '@vueup/vue-quill/dist/vue-quill.snow.css'
 import type { UploadRequestOptions } from 'element-plus'
 import request from '@/utils/request'
 import { isSessionExpiryError, uploadViaRequest } from '@/utils/uploadRequest'
+import { isRequestAborted } from '@/utils/requestAbort'
+import { useUploadAbort } from '@/composables/useUploadAbort'
 import modal from '@/plugins/modal'
 import { verifyImageMagicBytes } from '@/utils/validate'
 import type { UploadFileResult } from '@/types/api/common'
@@ -52,6 +54,11 @@ let quillInstance: QuillInstance | null = null
 
 // FE-001：使用 defineModel 替代 props.modelValue + watch + $emit('update:modelValue')
 const modelValue = defineModel<string>()
+
+// b496：工具栏选择与粘贴两条图片上传通道共用同一个生命周期取消域。
+// 宿主公告弹窗使用 destroy-on-close，关闭动画结束卸载组件时由 onBeforeUnmount 统一 abort；
+// 不销毁 Editor 的宿主若将来需要提前收口，可复用同一 composable 的 abortAll。
+const uploads = useUploadAbort()
 
 // Vue 3.5 响应式解构默认值替代 withDefaults
 const {
@@ -390,10 +397,10 @@ async function handleBeforeUpload(file: File) {
 }
 
 /** 图片上传统一入口：工具栏选择与粘贴两条通道共用（令牌/超时/追踪号/401 会话失效由请求层统一） */
-async function uploadImage(file: File): Promise<UploadFileResult> {
+async function uploadImage(file: File, signal?: AbortSignal): Promise<UploadFileResult> {
   const formData = new FormData()
   formData.append('file', file)
-  return (await request({ url: '/common/upload', method: 'post', data: formData })) as UploadFileResult
+  return (await request({ url: '/common/upload', method: 'post', data: formData, signal })) as UploadFileResult
 }
 
 /** 失败必须可见：401 已由拦截器弹出重新登录框（再补一句只是噪声），其余一律提示一次 */
@@ -403,14 +410,20 @@ function reportUploadFailure(err: unknown) {
 
 /** el-upload 自定义传输（b138）：EP 内置 XHR 不经请求层，故改走 utils/uploadRequest 单一实现 */
 async function handleHttpRequest(options: UploadRequestOptions): Promise<UploadFileResult> {
-  const outcome = await uploadViaRequest(options, { url: '/common/upload' })
-  if (outcome.failed) {
-    if (!outcome.sessionExpired) modal.msgError(t('editor.imageInsertFailed'))
-    // b281：EP 唯一一次 `.then(_, onError)` 负责触发 handleUploadError 收尾。
-    throw outcome.error
+  const controller = uploads.begin()
+  try {
+    const outcome = await uploadViaRequest(options, { url: '/common/upload', signal: controller.signal })
+    if (outcome.failed) {
+      // 取消以原始 AbortError 抛出，不会进入此分支；此分支只剩真实失败。
+      if (!outcome.sessionExpired) modal.msgError(t('editor.imageInsertFailed'))
+      // b281：EP 唯一一次 `.then(_, onError)` 负责触发 handleUploadError 收尾。
+      throw outcome.error
+    }
+    // b281：返回真实响应，避免 EP 再驱动一次 onSuccess(undefined) 抛 TypeError。
+    return outcome.response as UploadFileResult
+  } finally {
+    uploads.finish(controller)
   }
-  // b281：返回真实响应，避免 EP 再驱动一次 onSuccess(undefined) 抛 TypeError。
-  return outcome.response as UploadFileResult
 }
 
 // 上传成功处理（`el-upload` 的 `on-success` 会传三参，这里只消费响应体）
@@ -438,6 +451,8 @@ function handleUploadSuccess(res: UploadFileResult, _file?: unknown) {
 
 // 上传失败处理（用户可见提示已由请求层或 handleHttpRequest 给出，这里只留 DEV 留痕）
 function handleUploadError(err?: unknown) {
+  // b496：取消是用户关弹窗/切路由的意图，不是失败；DEV 也不留伪错误日志
+  if (isRequestAborted(err)) return
   if (import.meta.env.DEV) console.error('[Editor] Upload failed:', err)
 }
 
@@ -470,10 +485,17 @@ async function insertImage(file: File) {
   }
   // b349：删除死代码 FormData——`uploadImage(file)` 内部自建载荷，这份
   // 从未消费的 FormData 误导维护者以为粘贴通道的载荷组装有差异
+  const controller = uploads.begin()
   try {
-    handleUploadSuccess(await uploadImage(file), file)
+    const res = await uploadImage(file, controller.signal)
+    // b496：请求返回与组件卸载可能同一拍发生——信号已 abort 时不再写 Quill/回写内容
+    if (controller.signal.aborted) return
+    handleUploadSuccess(res, file)
   } catch (err) {
-    reportUploadFailure(err)
+    // 取消不弹"图片插入失败"；普通错误仍必须可见
+    if (!isRequestAborted(err) && !controller.signal.aborted) reportUploadFailure(err)
+  } finally {
+    uploads.finish(controller)
   }
 }
 </script>

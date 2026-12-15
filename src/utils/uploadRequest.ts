@@ -27,9 +27,12 @@
  *   401 由拦截器弹重新登录框，其它失败由 errorHub 弹 ElMessage（b331 起 request 层统一 toast），
  *   所以消费方**不得**再补 `msgError('common.failed')`（那是同一次失败两条提示）；
  *   组件只需把真实 error 交给 EP 的 onError 做状态收尾（AGENTS ㊷①：失败不得冒充"什么都没发生"）。
+ * - b496：`init.signal` 透传给请求层；取消时保留原始 AbortError/CanceledError 向上抛，
+ *   不折成 `failed` outcome——取消不是一次失败的上传，调用方据此抑制红条。
  */
 import type { UploadRequestOptions } from 'element-plus'
 import request from '@/utils/request'
+import { isRequestAborted } from '@/utils/requestAbort'
 
 /** EP 期望的 onError 参数类型（从 EP 自身签名派生，不深导入 `element-plus/es/…/ajax`——内部路径会漂） */
 export type UploadFailureArg = Parameters<UploadRequestOptions['onError']>[0]
@@ -69,6 +72,12 @@ export interface UploadOnceInit {
   params?: Record<string, string | number>
   /** 追加表单字段（组件自有 `:data` 之外的部分） */
   fields?: Record<string, unknown>
+  /**
+   * 生命周期取消信号（b496）。`el-upload` 的 `http-request` 没有销毁钩子，
+   * 组件卸载/弹窗关闭后请求会继续落盘成孤儿；调用方用 `useUploadAbort` 的
+   * controller 传入本信号，取消时本函数把原始取消异常透出，不折成业务失败。
+   */
+  signal?: AbortSignal
 }
 
 function appendFields(fd: FormData, fields: Record<string, unknown>): void {
@@ -92,9 +101,19 @@ export async function uploadViaRequest(options: UploadRequestOptions, init: Uplo
   appendFields(formData, { ...(options.data ?? {}), ...(init.fields ?? {}) })
 
   try {
-    const res = await request({ url: init.url, method: 'post', data: formData, params: init.params })
+    const res = await request({
+      url: init.url,
+      method: 'post',
+      data: formData,
+      params: init.params,
+      signal: init.signal
+    })
     return { failed: false, sessionExpired: false, response: res }
   } catch (err) {
+    // 取消不是一次"失败的上传"：保留 AbortError/CanceledError 原形向上抛，
+    // 让 EP 的 onError 只做状态收尾，调用方据 isRequestAborted 抑制红条。
+    // 折成 UploadFailureArg 会把取消伪装成可提示的业务失败（b495 的请求层口径）。
+    if (isRequestAborted(err)) throw err
     return { failed: true, sessionExpired: isSessionExpiryError(err), error: toUploadFailure(err) }
   }
 }

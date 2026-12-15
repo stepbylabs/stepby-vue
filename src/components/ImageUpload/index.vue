@@ -54,6 +54,8 @@ import type { UploadFile as ElUploadFile } from 'element-plus'
 import type { UploadRequestOptions } from 'element-plus'
 import type { UploadFileResult } from '@/types/api/common'
 import { uploadViaRequest } from '@/utils/uploadRequest'
+import { isRequestAborted } from '@/utils/requestAbort'
+import { useUploadAbort } from '@/composables/useUploadAbort'
 
 const { t } = useI18n()
 
@@ -110,6 +112,9 @@ const props = defineProps({
 const imageUploadRef = useTemplateRef('imageUpload')
 const emit = defineEmits(['update:modelValue'])
 const number = ref(0)
+// b496：EP 的 http-request 没有销毁钩子；上传中关弹窗/切路由必须 abort，
+// 否则请求继续落盘成孤儿文件。单请求与 preview 无关，统一由本组件的取消域负责。
+const uploads = useUploadAbort()
 let sortableInstance: InstanceType<typeof Sortable> | null = null
 const uploadList = ref<UploadImageItem[]>([])
 const dialogImageUrl = ref('')
@@ -250,19 +255,26 @@ function uploadedSuccessfully(): void {
  * 收尾（计数 / 遮罩 / 列表同步）统一交给 EP 随后触发的 `handleUploadError`，避免两处各减一次计数。
  */
 async function handleHttpRequest(options: UploadRequestOptions): Promise<UploadFileResult> {
-  const outcome = await uploadViaRequest(options, { url: props.action })
-  if (outcome.failed) {
-    if (!outcome.sessionExpired) modal.msgError(t('imageUpload.uploadFailed'))
-    // b281：EP 唯一一次 `.then(_, onError)` 负责触发 handleUploadError 收尾。
-    throw outcome.error
+  const controller = uploads.begin()
+  try {
+    const outcome = await uploadViaRequest(options, { url: props.action, signal: controller.signal })
+    if (outcome.failed) {
+      // 取消以原始 AbortError 抛出，不会进入此分支；此分支只剩真实失败。
+      if (!outcome.sessionExpired) modal.msgError(t('imageUpload.uploadFailed'))
+      // b281：EP 唯一一次 `.then(_, onError)` 负责触发 handleUploadError 收尾。
+      throw outcome.error
+    }
+    // b281：返回真实响应，避免 EP 再驱动一次 onSuccess(undefined) 抛 TypeError。
+    return outcome.response as UploadFileResult
+  } finally {
+    uploads.finish(controller)
   }
-  // b281：返回真实响应，避免 EP 再驱动一次 onSuccess(undefined) 抛 TypeError。
-  return outcome.response as UploadFileResult
 }
 
 // 上传失败（EP 的 onError 必然触发；提示已由 handleHttpRequest 给出，这里只做收尾与 DEV 留痕）
 function handleUploadError(err: unknown): void {
-  if (import.meta.env.DEV) console.error('[ImageUpload] upload failed:', err)
+  // b496：取消不留伪错误日志；收尾（计数/列表收敛）仍必须执行
+  if (!isRequestAborted(err) && import.meta.env.DEV) console.error('[ImageUpload] upload failed:', err)
   // 递减上传计数并触发同步，避免上传失败后 number.value 与 uploadList 长度不匹配
   endUploadMask()
   uploadedSuccessfully()

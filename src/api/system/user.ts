@@ -144,11 +144,12 @@ export function updateUserPwd(oldPassword: string, newPassword: string): Promise
 // 用户头像上传
 // API-002：FormData 上传必须移除手动 Content-Type，由浏览器自动设置
 // multipart/form-data; boundary=...，否则 boundary 丢失导致后端解析失败
-export function uploadAvatar(file: FormData | File): Promise<UserProfileAvatarResult> {
+export function uploadAvatar(file: FormData | File, signal?: AbortSignal): Promise<UserProfileAvatarResult> {
   return request({
     url: '/system/user/profile/avatar',
     method: 'post',
-    data: file
+    data: file,
+    signal
   })
 }
 

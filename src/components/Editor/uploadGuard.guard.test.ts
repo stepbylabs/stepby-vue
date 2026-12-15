@@ -87,4 +87,20 @@ describe('Editor 图片上传两入口契约（b315 F1+F2）', () => {
     }`
     expect(branchHasFeedback(fnBody(goodPaste, 'insertImage'), 'if (!isValid)')).toBe(true)
   })
+
+  it('b496：工具栏与粘贴两条上传链都接入生命周期取消域', () => {
+    expect(SOURCE).toContain('useUploadAbort()')
+    const http = fnBody(SOURCE, 'handleHttpRequest')
+    expect(http, 'handleHttpRequest 必须存在').not.toBe('')
+    expect(http).toContain('uploads.begin()')
+    expect(http, '工具栏上传必须把 signal 交给 uploadViaRequest').toContain('signal: controller.signal')
+    expect(http, 'controller 必须在 finally 归还').toContain('uploads.finish(controller)')
+
+    const paste = fnBody(SOURCE, 'insertImage')
+    expect(paste, 'insertImage 必须存在').not.toBe('')
+    expect(paste).toContain('uploads.begin()')
+    expect(paste, '粘贴上传必须把 signal 交给 uploadImage').toContain('uploadImage(file, controller.signal)')
+    expect(paste, '响应回来先判 abort，不得在卸载后写 Quill').toContain('controller.signal.aborted')
+    expect(paste, 'controller 必须在 finally 归还').toContain('uploads.finish(controller)')
+  })
 })
