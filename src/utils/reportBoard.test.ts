@@ -58,6 +58,13 @@ describe('parseConfig', () => {
   it('cards 非数组 → null', () => {
     expect(parseConfig({ cards: 'x' })).toBeNull()
   })
+
+  it('含结构非法卡片（chartType/sourceKey/size/null）→ null，不得当作可读配置（b508）', () => {
+    expect(parseConfig({ cards: [{ ...card(), chartType: 'gauge' }] })).toBeNull()
+    expect(parseConfig({ cards: [{ ...card(), sourceKey: undefined }] })).toBeNull()
+    expect(parseConfig({ cards: [{ ...card(), size: null }] })).toBeNull()
+    expect(parseConfig({ cards: [null] })).toBeNull()
+  })
 })
 
 describe('validateConfig（白名单/结构校验）', () => {
@@ -99,8 +106,18 @@ describe('validateConfig（白名单/结构校验）', () => {
     expect(validateConfig({ cards: [card({ size: { w: 1, h: 0 } as unknown as CardSize })] }, ALLOWED)).toBe('size')
   })
 
-  it('非白名单内 chartType 结构 → size/结构分支', () => {
+  it('非法 chartType / sourceKey 结构错误 → card（不得误报 size，b508）', () => {
     expect(isCardWellFormed({ ...card(), chartType: 'gauge' })).toBe(false)
+    const badChart = { ...card(), chartType: 'gauge' } as unknown as ReportCard
+    expect(validateConfig({ cards: [badChart] }, ALLOWED)).toBe('card')
+    expect(validateConfig({ cards: [card({ sourceKey: 123 as unknown as string })] }, ALLOWED)).toBe('card')
+    expect(validateConfig({ cards: [null as unknown as ReportCard] }, ALLOWED)).toBe('card')
+  })
+
+  it('size 为 null/非对象 → size 且不抛异常（b508）', () => {
+    expect(isCardWellFormed({ ...card(), size: null })).toBe(false)
+    expect(validateConfig({ cards: [{ ...card(), size: null } as unknown as ReportCard] }, ALLOWED)).toBe('size')
+    expect(validateConfig({ cards: [{ ...card(), size: '2x1' } as unknown as ReportCard] }, ALLOWED)).toBe('size')
   })
 
   it('超过上限卡片数 → count', () => {

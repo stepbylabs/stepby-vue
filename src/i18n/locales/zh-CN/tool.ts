@@ -873,6 +873,7 @@ export default {
     errCount: '卡片数量已达上限（{max} 张）',
     errId: '卡片 ID 非法或重复',
     errTitle: '卡片标题需为 1-64 字符',
+    errCard: '卡片图表类型或配置格式不合法',
     errSize: '卡片尺寸不合法',
     errSource: '数据源不在白名单内',
     unknownSource: '（数据源已下线）'

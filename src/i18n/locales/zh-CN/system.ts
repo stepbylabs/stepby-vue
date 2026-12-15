@@ -90,6 +90,7 @@ export default {
     },
     expiry: {
       never: '永不过期',
+      unknown: '到期时间异常',
       expired: '已过期',
       soon: '{days} 天后到期',
       active: '剩余 {days} 天'

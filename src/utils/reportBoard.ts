@@ -8,7 +8,7 @@
  * - 尺寸 w/h ∈ 1..=2
  * - sourceKey 必须命中数据源白名单（白名单由后端 /sources 下发）
  *
- * 校验结果返回错误原因码（'count' | 'id' | 'title' | 'size' | 'source'），
+ * 校验结果返回错误原因码（'count' | 'id' | 'title' | 'card' | 'size' | 'source'），
  * 页面层据此映射 i18n 文案——保持纯函数可测、文案集中。
  */
 import type { CardSize, ReportBoardConfig, ReportCard } from '@/api/tool/reportBoard'
@@ -20,7 +20,14 @@ export const MAX_CARDS = 24
 const MAX_FIELD_LEN = 64
 
 /** 校验失败原因码 */
-export type ConfigErrorReason = 'count' | 'id' | 'title' | 'size' | 'source'
+export type ConfigErrorReason = 'count' | 'id' | 'title' | 'card' | 'size' | 'source'
+
+/** 图表类型白名单（与后端 ChartType serde 枚举一致） */
+const CHART_TYPES: readonly string[] = ['line', 'bar', 'pie']
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 
 /**
  * 解析任意来源的 JSON 为强类型看板配置（非法结构返回 null）
@@ -39,29 +46,35 @@ export function parseConfig(raw: unknown): ReportBoardConfig | null {
   const obj = raw as Record<string, unknown>
   const cards = obj.cards
   if (cards !== undefined && !Array.isArray(cards)) return null
+  if (Array.isArray(cards) && !cards.every(isCardWellFormed)) return null
   return {
     cards: Array.isArray(cards) ? (cards as ReportCard[]) : []
   }
 }
 
-/** 判断卡片字段是否合法（id/title/size 结构层校验，不含白名单） */
+/**
+ * 单张卡片的结构校验（不含看板内 id 唯一性与数据源白名单）。
+ *
+ * 任何对外部 JSON 的访问都先收窄类型：`size: null` 等脏数据不得抛 TypeError，
+ * 而应落到明确的错误码（交由页面提示/只读态处理）。
+ */
+function cardFieldError(card: unknown): 'id' | 'title' | 'card' | 'size' | null {
+  if (!isRecord(card)) return 'card'
+  if (typeof card.id !== 'string' || card.id.length === 0 || card.id.length > MAX_FIELD_LEN) return 'id'
+  if (typeof card.title !== 'string' || card.title.length === 0 || [...card.title].length > MAX_FIELD_LEN) {
+    return 'title'
+  }
+  if (typeof card.chartType !== 'string' || !CHART_TYPES.includes(card.chartType)) return 'card'
+  if (typeof card.sourceKey !== 'string') return 'card'
+  const size = card.size
+  if (!isRecord(size)) return 'size'
+  if ((size.w !== 1 && size.w !== 2) || (size.h !== 1 && size.h !== 2)) return 'size'
+  return null
+}
+
+/** 判断卡片字段是否合法（id/title/chartType/sourceKey/size 结构层校验，不含白名单） */
 export function isCardWellFormed(card: unknown): card is ReportCard {
-  if (!card || typeof card !== 'object') return false
-  const c = card as Record<string, unknown>
-  const size = c.size as Partial<CardSize> | undefined
-  return (
-    typeof c.id === 'string' &&
-    c.id.length > 0 &&
-    c.id.length <= MAX_FIELD_LEN &&
-    typeof c.title === 'string' &&
-    c.title.length > 0 &&
-    [...c.title].length <= MAX_FIELD_LEN &&
-    (c.chartType === 'line' || c.chartType === 'bar' || c.chartType === 'pie') &&
-    typeof c.sourceKey === 'string' &&
-    size !== undefined &&
-    (size.w === 1 || size.w === 2) &&
-    (size.h === 1 || size.h === 2)
-  )
+  return isRecord(card) && cardFieldError(card) === null
 }
 
 /**
@@ -75,21 +88,14 @@ export function validateConfig(config: ReportBoardConfig, allowedSources: readon
   if (config.cards.length > MAX_CARDS) return 'count'
   const seenIds = new Set<string>()
   for (const card of config.cards) {
-    if (!isCardWellFormed(card)) {
-      // 结构层问题按字段细分：id 空/重复 → 'id'；标题 → 'title'；尺寸 → 'size'
-      const c = card as Partial<ReportCard>
-      if (typeof c.id !== 'string' || !c.id || c.id.length > MAX_FIELD_LEN || seenIds.has(c.id)) {
-        return 'id'
-      }
-      seenIds.add(c.id)
-      if (typeof c.title !== 'string' || !c.title || [...c.title].length > MAX_FIELD_LEN) {
-        return 'title'
-      }
-      return 'size'
-    }
-    if (seenIds.has(card.id)) return 'id'
-    seenIds.add(card.id)
-    if (!allowedSources.includes(card.sourceKey)) return 'source'
+    const field = cardFieldError(card)
+    if (field === 'id') return 'id'
+    if (!isRecord(card)) return 'card'
+    const id = card.id as string
+    if (seenIds.has(id)) return 'id'
+    seenIds.add(id)
+    if (field) return field
+    if (!allowedSources.includes(card.sourceKey as string)) return 'source'
   }
   return null
 }

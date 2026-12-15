@@ -219,6 +219,7 @@ function expiryInfo(row: SysPat): { status: ExpiryStatus; days: number | null } 
 function expiryText(row: SysPat): string {
   const { status, days } = expiryInfo(row)
   if (status === 'never') return t('pat.expiry.never')
+  if (status === 'unknown') return t('pat.expiry.unknown')
   if (status === 'expired') return t('pat.expiry.expired')
   if (status === 'soon') return t('pat.expiry.soon', { days })
   return t('pat.expiry.active', { days })

@@ -3,16 +3,18 @@
  *
  * 供个人中心自助页与管理员页共享，逻辑与后端 scope 语义保持一致，便于单测覆盖。
  */
+import { parseDateInput } from './stepby'
 
-/** 到期展示状态：never=永不过期；expired=已过期；soon=7 天内到期；active=正常有效 */
-export type ExpiryStatus = 'never' | 'expired' | 'soon' | 'active'
+/**
+ * 到期展示状态：never=永不过期；expired=已过期；soon=7 天内到期；
+ * active=正常有效；unknown=带了过期时间但无法解析（不得误报为永不过期）
+ */
+export type ExpiryStatus = 'never' | 'expired' | 'soon' | 'active' | 'unknown'
 
 /** 解析后端返回的 "YYYY-MM-DD HH:mm:ss"（服务器本地 naive 时间）为 Date；无法解析返回 null */
 export function parsePatTime(s?: string | null): Date | null {
   if (!s) return null
-  const normalized = s.trim().replace(' ', 'T')
-  const d = new Date(normalized)
-  return Number.isNaN(d.getTime()) ? null : d
+  return parseDateInput(s.trim())
 }
 
 /**
@@ -28,7 +30,7 @@ export function computeExpiryInfo(
 ): { status: ExpiryStatus; days: number | null } {
   if (!expiresAt) return { status: 'never', days: null }
   const exp = parsePatTime(expiresAt)
-  if (!exp) return { status: 'never', days: null }
+  if (!exp || Number.isNaN(now.getTime())) return { status: 'unknown', days: null }
   const ms = exp.getTime() - now.getTime()
   const days = Math.ceil(ms / 86_400_000)
   if (ms <= 0) return { status: 'expired', days: 0 }
@@ -49,7 +51,10 @@ export function expiryTagType(status: ExpiryStatus): 'success' | 'warning' | 'da
     case 'soon':
       return 'warning'
     case 'never':
+    case 'unknown':
       return 'info'
+    case 'active':
+      return 'success'
     default:
       return 'success'
   }

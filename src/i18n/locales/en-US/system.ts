@@ -90,6 +90,7 @@ export default {
     },
     expiry: {
       never: 'Never expires',
+      unknown: 'Invalid expiry',
       expired: 'Expired',
       soon: 'Expires in {days} days',
       active: '{days} days left'

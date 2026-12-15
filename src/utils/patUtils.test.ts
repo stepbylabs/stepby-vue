@@ -15,6 +15,12 @@ describe('patUtils.parsePatTime', () => {
     expect(parsePatTime('')).toBeNull()
     expect(parsePatTime('not-a-date')).toBeNull()
   })
+  it('首尾空白、小数秒与绝对时区串走统一解析入口（b508）', () => {
+    const d = parsePatTime(' 2026-09-22 10:30:00.123456 ')
+    expect(d).not.toBeNull()
+    expect(d!.getHours()).toBe(10)
+    expect(parsePatTime('2026-09-22T10:30:00Z')?.toISOString()).toBe('2026-09-22T10:30:00.000Z')
+  })
 })
 
 describe('patUtils.computeExpiryInfo', () => {
@@ -44,8 +50,10 @@ describe('patUtils.computeExpiryInfo', () => {
     expect(computeExpiryInfo('2026-09-25 00:00:00', now, 2).status).toBe('active')
     expect(computeExpiryInfo('2026-09-25 00:00:00', now, 5).status).toBe('soon')
   })
-  it('非法过期串降级为 never', () => {
-    expect(computeExpiryInfo('garbage', now)).toEqual({ status: 'never', days: null })
+  it('非法过期串/非法参照时间降级为 unknown，不得误报永不过期（b508）', () => {
+    expect(computeExpiryInfo('garbage', now)).toEqual({ status: 'unknown', days: null })
+    expect(computeExpiryInfo('   ', now)).toEqual({ status: 'unknown', days: null })
+    expect(computeExpiryInfo('2026-09-25 00:00:00', new Date('invalid'))).toEqual({ status: 'unknown', days: null })
   })
 })
 
@@ -63,6 +71,7 @@ describe('patUtils.expiryTagType', () => {
     expect(expiryTagType('expired')).toBe('danger')
     expect(expiryTagType('soon')).toBe('warning')
     expect(expiryTagType('never')).toBe('info')
+    expect(expiryTagType('unknown')).toBe('info')
     expect(expiryTagType('active')).toBe('success')
   })
 })

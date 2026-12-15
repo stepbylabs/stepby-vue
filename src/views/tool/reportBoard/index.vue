@@ -589,6 +589,8 @@ function reasonToI18n(reason: string): string {
       return t('reportBoard.errId')
     case 'title':
       return t('reportBoard.errTitle')
+    case 'card':
+      return t('reportBoard.errCard')
     case 'size':
       return t('reportBoard.errSize')
     default:

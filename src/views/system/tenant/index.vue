@@ -415,6 +415,7 @@ import { writeReactiveField } from '@/utils/epModel'
 import { isPlatformTenant } from '@/constants/identity'
 import { collectClearedFields } from '@/utils/clearFields'
 import { formatTruncatedTables } from '@/utils/backupExport'
+import { parseDateInput } from '@/utils/stepby'
 
 const { t } = useI18n()
 const { proxy } = getCurrentInstance() as ComponentInternalInstance
@@ -547,8 +548,8 @@ const hasEditPermi = computed(() => checkPermi(['system:tenant:edit']))
 /** 是否已过期（与当前时间比较；空值 = 永不过期，不判过期） */
 function isExpired(value?: string): boolean {
   if (!value) return false
-  const ts = new Date(value.replace(' ', 'T')).getTime()
-  return Number.isFinite(ts) && ts < Date.now()
+  const date = parseDateInput(value)
+  return date !== null && date.getTime() < Date.now()
 }
 
 /** 状态开关可用性：回收站行不可切换；需编辑权限；租户操作者不可自行启停 */

@@ -392,7 +392,7 @@ import { useAliveGuard } from '@/composables/useAliveGuard'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useDict } from '@/utils/dict'
-import { selectDictLabel } from '@/utils/stepby'
+import { parseDateInput, selectDictLabel } from '@/utils/stepby'
 import { validateForm } from '@/utils/formValidate'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useRemoteOptions } from '@/composables/useRemoteOptions'
@@ -522,8 +522,10 @@ const flowTypeLabel = (value: string) =>
     }) as Record<string, string>
   )[value] ?? value
 
-const isOverdue = (row: SysFlowTask) =>
-  !!row.dueAt && row.status === 'pending' && new Date(row.dueAt).getTime() < Date.now()
+const isOverdue = (row: SysFlowTask) => {
+  const due = parseDateInput(row.dueAt)
+  return row.status === 'pending' && due !== null && due.getTime() < Date.now()
+}
 
 // ---------- 数据加载 ----------
 async function loadPendingCount() {

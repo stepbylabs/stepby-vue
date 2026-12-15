@@ -146,6 +146,13 @@ async function onUploadImg(files: File[], callback: (urls: string[]) => void): P
       ElMessage.success(i18n.global.t('editor.uploadSuccess', { n: urls.length }))
     }
     callback(urls)
+  } catch (err) {
+    // 批次外层的意外异常同样不得逸出事件处理器（b508 守卫回归修复）：
+    // 单文件失败已由内层 catch 计数，这里兜住回调整体失败并给出可见提示。
+    if (!isRequestAborted(err) && !controller.signal.aborted) {
+      errorHub.report('error', 'other', i18n.global.t('editor.uploadFail', { n: Math.max(failCount, 1) }))
+      if (import.meta.env.DEV) console.error('[MarkdownEditor] Image upload batch failed:', err)
+    }
   } finally {
     uploads.finish(controller)
   }

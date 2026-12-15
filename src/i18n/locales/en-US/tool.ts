@@ -847,6 +847,7 @@ export default {
     errCount: 'Reached the max number of cards ({max})',
     errId: 'Card id is invalid or duplicated',
     errTitle: 'Card title must be 1-64 characters',
+    errCard: 'Card chart type or format is invalid',
     errSize: 'Invalid card size',
     errSource: 'Data source is not whitelisted',
     unknownSource: '(source retired)'
