@@ -253,10 +253,20 @@ describe('verifyImageMagicBytes', () => {
     expect(await verifyImageMagicBytes(file)).toBe(true)
   })
 
-  it('GIF magic bytes（GIF8）通过校验', async () => {
+  it('GIF magic bytes（GIF87a / GIF89a）通过校验', async () => {
     stubFileReader()
-    const file = makeFile([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00], 'a.gif')
-    expect(await verifyImageMagicBytes(file)).toBe(true)
+    const gif89 = makeFile([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00], 'a.gif')
+    expect(await verifyImageMagicBytes(gif89)).toBe(true)
+    const gif87 = makeFile([0x47, 0x49, 0x46, 0x38, 0x37, 0x61, 0x01, 0x00], 'b.gif')
+    expect(await verifyImageMagicBytes(gif87)).toBe(true)
+  })
+
+  it('GIF 仅匹配 GIF8 前缀但版本字节非法或截断时拒绝（与后端 detect_image_ext 对齐）', async () => {
+    stubFileReader()
+    const badVersion = makeFile([0x47, 0x49, 0x46, 0x38, 0x00, 0x61, 0x01, 0x00], 'bad.gif')
+    expect(await verifyImageMagicBytes(badVersion)).toBe(false)
+    const truncated = makeFile([0x47, 0x49, 0x46, 0x38], 'short.gif')
+    expect(await verifyImageMagicBytes(truncated)).toBe(false)
   })
 
   it('扩展名匹配但 magic bytes 不匹配返回 false', async () => {

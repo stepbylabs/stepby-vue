@@ -23,6 +23,11 @@ describe('sortDirection：表头点击的方向裁定', () => {
     expect(normalizeSortOrder(['asc', 'desc'])).toBeUndefined()
     expect(normalizeSortOrder(['asc'])).toBeUndefined()
     expect(normalizeSortOrder(1)).toBeUndefined()
+    // 前缀相似但并非方向白名单的字符串不得被误判成方向
+    expect(normalizeSortOrder('description')).toBeUndefined()
+    expect(normalizeSortOrder('ascendingx')).toBeUndefined()
+    expect(normalizeSortOrder('desc-anything')).toBeUndefined()
+    expect(normalizeSortOrder('  DESCENDING  ')).toBe('descending')
   })
 
   it('①b 重复 query 数组或数组列名不得伪装成"同列同向"而触发翻转', () => {

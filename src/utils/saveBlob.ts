@@ -59,10 +59,30 @@ export function saveDataUrl(dataUrl: string, fileName: string): boolean {
   try {
     const bytes = /;base64/i.test(meta)
       ? Uint8Array.from(atob(payload), (ch) => ch.charCodeAt(0))
-      : new TextEncoder().encode(decodeURIComponent(payload))
+      : decodePercentEncodedData(payload)
     return saveBlob(new Blob([bytes], { type: mime }), fileName)
   } catch (e) {
     if (import.meta.env.DEV) console.error('[saveDataUrl] data URL 解析失败:', e)
     return false
   }
+}
+
+/** 非 base64 data URL 的百分号载荷按字节解码（不得先转字符串，否则 %FF 等原始字节会损坏或抛错） */
+function decodePercentEncodedData(payload: string): Uint8Array {
+  const out: number[] = []
+  const encoder = new TextEncoder()
+  for (let i = 0; i < payload.length;) {
+    if (payload[i] === '%') {
+      const hex = payload.slice(i + 1, i + 3)
+      if (!/^[0-9a-fA-F]{2}$/.test(hex)) throw new URIError('malformed percent-encoding')
+      out.push(parseInt(hex, 16))
+      i += 3
+      continue
+    }
+    const codePoint = payload.codePointAt(i) as number
+    const ch = String.fromCodePoint(codePoint)
+    for (const b of encoder.encode(ch)) out.push(b)
+    i += ch.length
+  }
+  return Uint8Array.from(out)
 }

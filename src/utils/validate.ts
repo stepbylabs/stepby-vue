@@ -92,13 +92,16 @@ export function isAbsoluteUrl(url: string): boolean {
 // ==================== 图片 magic bytes 校验（FE-002）====================
 
 /** 图片类型签名（magic bytes）定义（jpg 与 jpeg 归一为 jpeg） */
-const IMAGE_MAGIC_BYTES: Record<string, number[]> = {
+const IMAGE_MAGIC_BYTES: Record<string, number[][]> = {
   // JPEG: FF D8 FF
-  jpeg: [0xff, 0xd8, 0xff],
+  jpeg: [[0xff, 0xd8, 0xff]],
   // PNG: 89 50 4E 47 0D 0A 1A 0A
-  png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
-  // GIF: 47 49 46 38 (GIF8)
-  gif: [0x47, 0x49, 0x46, 0x38]
+  png: [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
+  // GIF: GIF87a / GIF89a（与后端 detect_image_ext 同口径：第 5 字节必须是 37/39）
+  gif: [
+    [0x47, 0x49, 0x46, 0x38, 0x37],
+    [0x47, 0x49, 0x46, 0x38, 0x39]
+  ]
 }
 
 /** 允许的图片扩展名白名单（用于默认参数与文档口径） */
@@ -148,9 +151,12 @@ export async function verifyImageMagicBytes(
   // 2. magic bytes 校验：按扩展名对应的 canonical 类型比对真实内容
   // 读取前 8 字节足够覆盖所有支持的图片类型签名
   const header = await readFileHeader(file, 8)
-  const signature = IMAGE_MAGIC_BYTES[fileType]
-  if (!signature) return false
-  return signature.every((byte, idx) => header[idx] === byte)
+  const signatures = IMAGE_MAGIC_BYTES[fileType]
+  if (!signatures) return false
+  const headerBytes = header.length
+  return signatures.some(
+    (signature) => headerBytes >= signature.length && signature.every((byte, idx) => header[idx] === byte)
+  )
 }
 
 /**

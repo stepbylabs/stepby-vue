@@ -50,8 +50,8 @@ export function normalizeSortOrder(value: unknown): SortDirection | undefined {
   if (typeof value !== 'string') return undefined
   const text = value.trim()
   if (!text) return undefined
-  if (/^asc/i.test(text)) return 'ascending'
-  if (/^desc/i.test(text)) return 'descending'
+  if (/^(asc|ascending)$/i.test(text)) return 'ascending'
+  if (/^(desc|descending)$/i.test(text)) return 'descending'
   return undefined
 }
 

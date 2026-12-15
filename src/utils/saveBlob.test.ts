@@ -96,6 +96,21 @@ describe('saveDataUrl：data URL 必须真的解成字节', () => {
     return blob.text().then((text) => expect(text).toBe('hello world'))
   })
 
+  it('非 base64 的百分号载荷按字节解码，原始非 UTF-8 字节与字面 Unicode 均不损坏', () => {
+    expect(saveDataUrl('data:application/octet-stream,%00%FF%80A%E4%BD%A0', 'bin.dat')).toBe(true)
+    const blob = hoisted.saveAs.mock.calls[0][0] as Blob
+    expect(blob.type).toBe('application/octet-stream')
+    return blob.arrayBuffer().then((buf) => {
+      expect(Array.from(new Uint8Array(buf))).toEqual([0x00, 0xff, 0x80, 0x41, 0xe4, 0xbd, 0xa0])
+    })
+  })
+
+  it('非 base64 载荷的畸形百分号序列 ⇒ false 且不碰 saveAs', () => {
+    expect(saveDataUrl('data:text/plain,bad%2', 'x.txt')).toBe(false)
+    expect(saveDataUrl('data:text/plain,bad%ZZ', 'x.txt')).toBe(false)
+    expect(hoisted.saveAs).not.toHaveBeenCalled()
+  })
+
   it('畸形输入 ⇒ false 且不碰 saveAs（不得把坏串交给下载通道）', () => {
     expect(saveDataUrl('', 'x.png')).toBe(false)
     expect(saveDataUrl('http://example.com/a.png', 'x.png')).toBe(false)
