@@ -11,11 +11,14 @@
  * 用 `blobValidate` 挡住这一支；本模块把同一判据交给"自己拿 responseType:'blob'
  * 再 saveBlob"的直连出口，避免每个调用点各写一份（写漏一处就是一次静默假成功）。
  *
- * 适用范围：响应**只可能**是二进制/表格的端点（xlsx / csv / zip / sql ...）。
- * 不得用于合法返回 JSON/JSONL 的下载（租户数据包 `.json`、操作日志归档 `.jsonl`）：
- * `blobValidate` 会把 `application/json` 一律判成错误体，那会把真文件判坏。
- * 这类端点要么走 `plugins/download` 的 `useHeaderName` 通道，要么自行按
- * `Content-Disposition` / 文件名判据处理，不能直接套本函数。
+ * 适用范围：成功响应的 MIME **不是** `application/json` 的端点。内容可以是二进制/表格，
+ * 也可以是后端以 `application/octet-stream` 下发的 `.json` 包（备份下载即此形状）；
+ * 判据看响应头，不按文件内容猜。
+ *
+ * 不得用于成功响应本身就会标 `application/json` 的合法 JSON/JSONL 下载（任意文件代理、
+ * 操作日志归档 `.jsonl`）：`blobValidate` 会把 `application/json` 一律判成错误体，
+ * 那会把真文件判坏。这类端点要么走 `plugins/download` 的 `useHeaderName` 通道，要么
+ * 自行按 `Content-Disposition` / 文件名判据处理，不能直接套本函数。
  *
  * 语义与 `utils/request.download` 保持一致：
  * - 返回 `true` 只证明"载荷已交给保存通道"，不证明已落盘（b112 口径）；

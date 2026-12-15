@@ -89,8 +89,8 @@ const CONSUMERS: Consumer[] = [
   },
   {
     file: 'api/system/backup.ts',
-    fn: 'saveBlob',
-    why: '备份下载：0 字节备份被当成功交付，用户拿到一个打不开的 .sql'
+    fn: 'saveHttpBlob',
+    why: '备份下载：0 字节备份被当成功交付；成功分支固定 octet-stream，HTTP 200 JSON 错误体也不得存成 .sql（b491）'
   },
   {
     file: 'views/ai/panel/index.vue',

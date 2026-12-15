@@ -33,6 +33,15 @@ describe('saveHttpBlob', () => {
     expect(errorHub.issues).toHaveLength(0)
   })
 
+  it('JSON 内容但 MIME 为 octet-stream 时按合法文件保存（备份 .json 包）', async () => {
+    const blob = blobOf('{"tenant":7,"tables":[]}', 'application/octet-stream')
+
+    await expect(saveHttpBlob(blob, 'tenant-7.json')).resolves.toBe(true)
+
+    expect(saveAsMock).toHaveBeenCalledWith(blob, 'tenant-7.json')
+    expect(errorHub.issues).toHaveLength(0)
+  })
+
   it('HTTP 200 + JSON 错误体不得落盘，理由与追踪号进入监控', async () => {
     const blob = blobOf(
       JSON.stringify({ code: 500, msg: '导出任务失败（export:excel）', trace_id: 'trace-490' }),

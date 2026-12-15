@@ -1,7 +1,5 @@
 import request, { LONG_TASK_TIMEOUT, FILE_DOWNLOAD_TIMEOUT } from '@/utils/request'
-import { saveBlob } from '@/utils/saveBlob'
-import i18n from '@/i18n'
-import { errorHub } from '@/utils/errorHub'
+import { saveHttpBlob } from '@/utils/saveHttpBlob'
 import type { AjaxResult, TableDataInfo } from '@/types'
 import type { SysBackupLog, BackupLogQueryParams, BackupCreateVo } from '@/types'
 
@@ -63,6 +61,11 @@ export function delBackup(backupId: number | string | Array<number | string>): P
  * 不证明落盘（b112）。改造前它把 Blob 原样返回、把 `saveBlob` 的 false 只写进 errorHub，
  * 于是 `views/system/tenant` 那句 `await downloadBackup(...) → msgSuccess('已导出并开始下载')`
  * 在"0 字节备份 / 保存通道被拒"时照样说成功——结局必须由返回值给，不能靠"没人报异常"推断。
+ *
+ * b491：本端点成功分支固定回 `application/octet-stream`（handler `sys_backup_handler::download`
+ * 显式设置，租户包 `.json` / `.zip` 也不例外），所以 `application/json` 在这里只可能是
+ * 网关/服务端错误体，不能按扩展名猜测。改走 `saveHttpBlob`：HTTP 200 + JSON 错误体
+ * 不再被存成打不开的 `.sql`，后端 `msg` 与 `trace_id` 进入 errorHub。
  */
 export function downloadBackup(backupId: number, filename?: string): Promise<boolean> {
   return request({
@@ -75,11 +78,8 @@ export function downloadBackup(backupId: number, filename?: string): Promise<boo
     timeout: FILE_DOWNLOAD_TIMEOUT
   }).then((blob: unknown) => {
     const data = blob instanceof Blob ? blob : new Blob([blob as BlobPart])
-    // 保存失败必须可见（0 字节备份 / 保存通道被拦）；成功分支不弹提示（落盘不可观测）
-    const saved = saveBlob(data, filename || `backup-${backupId}.sql`)
-    if (!saved) {
-      errorHub.report('error', 'download', i18n.global.t('common.downloadError'))
-    }
-    return saved
+    // 保存失败必须可见（0 字节备份 / 保存通道被拦）；成功分支不弹提示（落盘不可观测）。
+    // 错误体解析与上报由 saveHttpBlob 统一负责，调用点不得再补第二条提示。
+    return saveHttpBlob(data, filename || `backup-${backupId}.sql`)
   })
 }
