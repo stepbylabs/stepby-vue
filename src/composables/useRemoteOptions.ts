@@ -61,7 +61,29 @@ export function useRemoteOptions<T>(
   const keyword = ref('')
   const guard = createLatestGuard()
 
+  // b393：remote-method 输入流防抖（300ms，与常见输入联想一致）。
+  // keyword 同步更新（保持"当前关键字"的即时真相，retry 读它不会拿到旧值）；
+  // 真正的请求延迟到静默窗口结束。pending timer 必须在 reset / 作用域销毁时清理，
+  // 否则关闭弹窗后窗口到点仍会发起请求（loading 闪 true、发无效查询）。
+  // 被合并掉的旧调用也要 resolve（静默完成）——它们返回的 Promise 不得永久
+  // pending，否则任何 await searchDebounced 的调用方都会挂死。
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null
+  let debouncePendingResolvers: Array<() => void> = []
+  function cancelPendingDebounce(): void {
+    if (debounceTimer !== null) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
+    const waiting = debouncePendingResolvers
+    debouncePendingResolvers = []
+    for (const resolve of waiting) resolve()
+  }
+  onScopeDispose(cancelPendingDebounce)
+
   async function search(next?: string): Promise<void> {
+    // 立即搜索（含 retry）会取代尚未触发的防抖请求：不撤旧 timer 时，
+    // 手动刷新/重试后到点还会再发一条同关键字请求，形成重复查询与竞态。
+    cancelPendingDebounce()
     const kw = (next ?? keyword.value).trim()
     keyword.value = kw
     const ticket = guard.begin()
@@ -98,25 +120,6 @@ export function useRemoteOptions<T>(
   function retry(): Promise<void> {
     return search(keyword.value)
   }
-
-  // b393：remote-method 输入流防抖（300ms，与常见输入联想一致）。
-  // keyword 同步更新（保持"当前关键字"的即时真相，retry 读它不会拿到旧值）；
-  // 真正的请求延迟到静默窗口结束。pending timer 必须在 reset / 作用域销毁时清理，
-  // 否则关闭弹窗后窗口到点仍会发起请求（loading 闪 true、发无效查询）。
-  // 被合并掉的旧调用也要 resolve（静默完成）——它们返回的 Promise 不得永久
-  // pending，否则任何 await searchDebounced 的调用方都会挂死。
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null
-  let debouncePendingResolvers: Array<() => void> = []
-  function cancelPendingDebounce(): void {
-    if (debounceTimer !== null) {
-      clearTimeout(debounceTimer)
-      debounceTimer = null
-    }
-    const waiting = debouncePendingResolvers
-    debouncePendingResolvers = []
-    for (const resolve of waiting) resolve()
-  }
-  onScopeDispose(cancelPendingDebounce)
 
   /**
    * 防抖窗口到点后的收尾：先跑一次真搜索，再放行窗口内所有被合并的调用者。

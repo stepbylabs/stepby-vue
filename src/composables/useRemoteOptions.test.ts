@@ -208,4 +208,17 @@ describe('useRemoteOptions：远程候选源的四条义务（b134）', () => {
     await vi.advanceTimersByTimeAsync(600)
     expect(fetchPage).not.toHaveBeenCalled()
   })
+
+  it('立即 search 会撤销 pending 防抖：手动刷新/重试后不得再到点补发重复请求', async () => {
+    const fetchPage = vi.fn(async (kw: string) => ({ rows: [kw], total: 1 }))
+    const src = useRemoteOptions<string>(fetchPage)
+    const pd = src.searchDebounced('old')
+    await src.search('fresh')
+    await pd
+    expect(fetchPage).toHaveBeenCalledTimes(1)
+    expect(fetchPage).toHaveBeenLastCalledWith('fresh', 1, SERVER_MAX_PAGE_SIZE)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(fetchPage).toHaveBeenCalledTimes(1)
+    expect(src.options.value).toEqual(['fresh'])
+  })
 })

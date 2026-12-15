@@ -100,6 +100,29 @@ describe('composables/useMobileTableCards（b381 幂等重注入）', () => {
     expect(tds[1].getAttribute('data-label')).toBe('状态')
   })
 
+  it('跨列单元格（展开行/合并行）不冒充第一列名，后续单元格按列跨度对齐', () => {
+    const table = document.createElement('div')
+    table.className = 'el-table'
+    table.innerHTML = `
+      <div class="el-table__header-wrapper"><table class="el-table__header"><thead><tr>
+        <th><div class="cell">列一</div></th>
+        <th><div class="cell">列二</div></th>
+        <th><div class="cell">列三</div></th>
+      </tr></thead></table></div>
+      <div class="el-table__body-wrapper"><table class="el-table__body"><tbody>
+        <tr class="expanded-row"><td colspan="3"><div class="cell">展开详情</div></td></tr>
+        <tr class="partial-row"><td colspan="2"><div class="cell">跨两列</div></td><td><div class="cell">c</div></td></tr>
+      </tbody></table></div>`
+    document.body.appendChild(table)
+    injectLabelsIntoTable(table)
+
+    const expandRow = table.querySelector('.expanded-row')!
+    expect(expandRow.querySelector('td')!.hasAttribute('data-label')).toBe(false)
+    const partialTds = table.querySelectorAll('.partial-row td')
+    expect(partialTds[0].hasAttribute('data-label')).toBe(false)
+    expect(partialTds[1].getAttribute('data-label')).toBe('列三')
+  })
+
   it('换页重建 tbody：对新行重新注入拿到列名（旧实现一次性注入红）', () => {
     const table = makeTable(['用户名称', '状态'], ['admin', '正常'])
     document.body.appendChild(table)

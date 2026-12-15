@@ -23,25 +23,40 @@ import { wsService } from '@/utils/websocket'
 import useUserStore from '@/store/modules/user'
 
 let registered = false
+/** forceLogout 单飞闸：同一次强制下线可能连续推送多帧，重复执行会叠提示、重复登出并排多个跳转定时器 */
+let forceLogoutInFlight = false
 
 /** 处理强制下线：弹出提示并退出登录（自 layout 迁入，逻辑逐字保留） */
 async function handleForceLogout(): Promise<void> {
+  if (forceLogoutInFlight) return
+  forceLogoutInFlight = true
   try {
-    errorHub.report('error', 'other', safeT('layout.forceLogoutMessage'))
-  } catch {
-    // ignore
-  }
-  const userStore = useUserStore()
-  // M9: logOut 失败时仍需跳转登录页，用 try-finally 确保跳转不被阻断
-  try {
-    await userStore.logOut()
+    try {
+      errorHub.report('error', 'other', safeT('layout.forceLogoutMessage'))
+    } catch {
+      // ignore
+    }
+    const userStore = useUserStore()
+    // M9: logOut 失败时仍需跳转登录页，用 try-finally 确保跳转不被阻断
+    try {
+      await userStore.logOut()
+    } catch (e) {
+      if (import.meta.env.DEV) console.error('[handleForceLogout] logOut failed', e)
+    }
+    // 保持单飞直到跳转已发起，覆盖"登出完成到 500ms 跳转窗口"内的重复推送
+    await new Promise<void>((resolve) => {
+      setTimeout(() => {
+        try {
+          goLogin()
+        } finally {
+          resolve()
+        }
+      }, 500)
+    })
   } catch (e) {
-    if (import.meta.env.DEV) console.error('[handleForceLogout] logOut failed', e)
+    if (import.meta.env.DEV) console.error('[handleForceLogout] failed', e)
   } finally {
-    // 跳转到登录页
-    setTimeout(() => {
-      goLogin()
-    }, 500)
+    forceLogoutInFlight = false
   }
 }
 

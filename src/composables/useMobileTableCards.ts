@@ -62,13 +62,22 @@ export function injectLabelsIntoTable(table: Element): void {
   const ths = Array.from(table.querySelectorAll('.el-table__header-wrapper thead th'))
   const labels = ths.map((th) => (th.textContent || '').trim())
   table.querySelectorAll('.el-table__body-wrapper tbody tr').forEach((tr) => {
-    tr.querySelectorAll('td').forEach((td, i) => {
-      const label = labels[i]
-      if (label) {
-        td.setAttribute('data-label', label)
-      } else {
+    let colIndex = 0
+    tr.querySelectorAll('td').forEach((td) => {
+      const cell = td as HTMLTableCellElement
+      const span = Math.max(1, cell.colSpan || 1)
+      // 展开行/合并单元格跨多列：没有单一列名可对应，不能拿第一列名冒充
+      if (span > 1) {
         td.removeAttribute('data-label')
+      } else {
+        const label = labels[colIndex]
+        if (label) {
+          td.setAttribute('data-label', label)
+        } else {
+          td.removeAttribute('data-label')
+        }
       }
+      colIndex += span
     })
   })
 }

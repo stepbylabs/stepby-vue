@@ -239,6 +239,11 @@ describe('composables/useFaviconBadge', () => {
     const link = getLink()
     expect(link).toBeTruthy()
     expect(link.href).toBe(DATA_URL)
+    // 无原始 link 时也必须记住默认图标地址：reset 后不能把红点 dataURL 永久留在页面上
+    api.resetBadge()
+    await vi.waitFor(() => {
+      expect(link.href.endsWith('/favicon.ico')).toBe(true)
+    })
   })
 
   it('bails out without touching the favicon when the image fails to load', async () => {

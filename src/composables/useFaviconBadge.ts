@@ -46,9 +46,11 @@ async function loadOriginalFavicon(): Promise<ImageData | null> {
 
   // 查找当前 favicon link
   const link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]')
-  const href = link?.href || '/favicon.ico'
-  if (link && originalHref === null) {
-    originalHref = link.href
+  // 用原始 href 属性而非 link.href：新建/无 href 的 link 其 IDL href 可能为空或解析成页面 URL，
+  // 会让恢复原图标时写回空值/页面地址，或让图标加载把整页 HTML 当成图片。
+  const href = link?.getAttribute('href')?.trim() || '/favicon.ico'
+  if (originalHref === null) {
+    originalHref = href
   }
 
   return new Promise((resolve) => {
