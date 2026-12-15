@@ -24,6 +24,7 @@ export function isChunkLoadError(error: unknown): boolean {
 }
 
 const CHUNK_RELOAD_FLAG = '__router_chunk_reload__'
+const WINDOW_NAME_PREFIX = '__stepby_router_chunk_reload__:'
 
 /**
  * 自动刷新的去重窗口（毫秒）。
@@ -83,7 +84,16 @@ function readMarkers(): (string | null)[] {
  */
 function windowNameFlag(): string | null {
   try {
-    return window.name || null
+    const raw = window.name
+    if (!raw) {
+      return null
+    }
+    if (raw.startsWith(WINDOW_NAME_PREFIX)) {
+      return raw.slice(WINDOW_NAME_PREFIX.length) || null
+    }
+    // 旧版本把裸时间戳直接写入 window.name；纯数字仍按旧标记读取以兼容升级窗口。
+    // 其余字符串是宿主页面/其它脚本设置的窗口名（window.open 的 name 等），不是本模块的标记。
+    return /^\d+$/.test(raw) ? raw : null
   } catch {
     return null
   }
@@ -91,7 +101,7 @@ function windowNameFlag(): string | null {
 
 function writeWindowNameFlag(value: string): void {
   try {
-    window.name = value
+    window.name = `${WINDOW_NAME_PREFIX}${value}`
   } catch {
     /* 读不到也写不进：只剩主通道的判定，见 reloadOnChunkError 的返回值 */
   }

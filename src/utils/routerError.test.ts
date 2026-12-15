@@ -134,10 +134,27 @@ describe('reloadOnChunkError', () => {
     vi.stubGlobal('sessionStorage', undefined)
     expect(reloadOnChunkError(now)).toBe(true)
     expect(reloadSpy).toHaveBeenCalledTimes(1)
-    expect(window.name).toBe(String(now))
+    expect(window.name).toBe(`__stepby_router_chunk_reload__:${now}`)
     // 兜底通道必须**参与判定**：只看 sessionStorage 的话，这里会再刷一次 = 无限循环
     expect(reloadOnChunkError(now + 1000)).toBe(false)
     expect(reloadSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('window.name 里宿主页面自带的非标记文本不得被误判为刚刷过', () => {
+    const now = 1_700_000_000_000
+    vi.stubGlobal('sessionStorage', undefined)
+    window.name = 'my-app-window'
+    expect(reloadOnChunkError(now)).toBe(true)
+    expect(reloadSpy).toHaveBeenCalledTimes(1)
+    expect(window.name).toBe(`__stepby_router_chunk_reload__:${now}`)
+    expect(reloadOnChunkError(now + 1000)).toBe(false)
+  })
+
+  it('带本模块前缀但时间戳损坏的兜底标记仍按 fail-closed 抑制刷新', () => {
+    vi.stubGlobal('sessionStorage', undefined)
+    window.name = '__stepby_router_chunk_reload__:not-a-number'
+    expect(reloadOnChunkError()).toBe(false)
+    expect(reloadSpy).not.toHaveBeenCalled()
   })
 
   it('两条通道都不可写时不得刷新（没有跨刷新的记忆 = 刷出去就是无界循环）', () => {
