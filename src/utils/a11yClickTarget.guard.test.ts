@@ -203,6 +203,47 @@ function hasActivationKeyHandler(attrs: ReturnType<typeof splitTagAttrs>): boole
 }
 
 /**
+ * b501：WAI-ARIA `button` 的键盘契约是 **Enter 与 Space 两键都能激活**，不是二选一。
+ * 旧守卫只要求存在 enter/space 任一处理器，于是「只绑 Enter」的容器能长期假绿；
+ * 实测 role=button 的 19 处站点（设置抽屉、标签页滚动/关闭、公告铃铛、验证码刷新、
+ * 头像上传、Git/Doc 入口等）都只绑了 Enter，鼠标用户能点、键盘用户按空格没反应。
+ */
+function hasNamedActivationKeyHandler(attrs: ReturnType<typeof splitTagAttrs>, key: 'enter' | 'space'): boolean {
+  return attrs.some((a) => {
+    if (!KEY_HANDLER_RE.test(a.name)) return false
+    if (!a.value || !a.value.trim()) return false
+    return a.name.split('.').some((mod) => mod === key)
+  })
+}
+
+/** 纯函数：role=button 的容器是否两键齐全（原生可聚焦控件不需要显式键盘处理器） */
+function scanRoleButtonKeys(rel: string, src: string): string[] {
+  const region = vueTemplateRegion(src)
+  if (!region) return []
+  const violations: string[] = []
+  forEachStartTag(region.code, (name, attrsText, index) => {
+    const attrs = splitTagAttrs(attrsText)
+    const lower = name.toLowerCase()
+    const roleAttr = hasAttr(attrs, ['role', ':role', 'v-bind:role'])
+    const roleValue = roleAttr ? roleAttr.value.trim().replace(/^['"]+|['"]+$/g, '') : ''
+    if (roleValue !== 'button') return
+    if (!hasAttr(attrs, ['tabindex', ':tabindex', 'v-bind:tabindex'])) return
+    if (NATIVE_FOCUSABLE.has(lower) || EP_FOCUSABLE.has(lower)) return
+    if (isSelfOnlyClick(attrs)) return
+    const missing = [
+      hasNamedActivationKeyHandler(attrs, 'enter') ? '' : 'Enter',
+      hasNamedActivationKeyHandler(attrs, 'space') ? '' : 'Space'
+    ].filter(Boolean)
+    if (missing.length) {
+      violations.push(
+        `${rel}:${lineNumberAt(region.code, index) + region.lineOffset} <${name}> 缺 ${missing.join('、')}`
+      )
+    }
+  })
+  return violations
+}
+
+/**
  * 纯函数：给一个 SFC 源码，返回模板里"挂点击但键盘不可达"的站点。
  * 两把 a11y 守卫的共用入口形状（另一把是 aria-expanded 守卫）：都只吃 `(rel, src)`，
  * 这样合成夹具与真实树走同一条判定路径，不存在"夹具专用宽松分支"。
@@ -340,6 +381,22 @@ describe('a11y 静态守卫 · 规则：挂点击语义的标签必须键盘可�
     const scan = scanAll(entries)
     const report = scan.violations.map((v) => `${v.rel}:${v.line} <${v.tag}> 缺 ${v.missing.join('、')}`)
     expect(report, `键盘不可达的点击站点：\n${report.join('\n')}`).toEqual([])
+  })
+
+  it('role=button 的容器必须 Enter 与 Space 两键都能激活（b501）', () => {
+    const report = entries.flatMap((e) => scanRoleButtonKeys(e.rel, e.src))
+    expect(report, `只绑了单键的 role=button 容器：\n${report.join('\n')}`).toEqual([])
+
+    // 反向对照：只绑 Enter 的形状必须被抓，且点名缺的是 Space 而不是笼统的“键盘不可达”
+    const onlyEnter =
+      '<template>\n  <div role="button" tabindex="0" @click="go()" @keydown.enter="go()">x</div>\n</template>'
+    expect(scanRoleButtonKeys('synthetic/only-enter.vue', onlyEnter)).toEqual([
+      'synthetic/only-enter.vue:2 <div> 缺 Space'
+    ])
+    // 正控：两键都有的形状不得误报
+    const both =
+      '<template>\n  <div role="button" tabindex="0" @click="go()" @keydown.enter="go()" @keydown.space.prevent="go()">x</div>\n</template>'
+    expect(scanRoleButtonKeys('synthetic/both.vue', both)).toEqual([])
   })
 
   it('行号锚事实：真实站点报出的行号必须指向那一行', () => {

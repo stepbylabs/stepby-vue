@@ -17,7 +17,14 @@
       <div id="notice-popover-panel" role="region" :aria-label="t('notice.title')">
         <div class="notice-header">
           <span class="notice-title">{{ t('notice.title') }}</span>
-          <span class="notice-mark-all" role="button" tabindex="0" @click="markAllRead" @keydown.enter="markAllRead">
+          <span
+            class="notice-mark-all"
+            role="button"
+            tabindex="0"
+            @click="markAllRead"
+            @keydown.enter="markAllRead"
+            @keydown.space.prevent="markAllRead"
+          >
             {{ t('noticeCenter.markAllRead') }}
           </span>
         </div>
@@ -69,6 +76,7 @@
                 :aria-label="item.noticeTitle"
                 @click="previewNotice(item)"
                 @keydown.enter.prevent="previewNotice(item)"
+                @keydown.space.prevent="previewNotice(item)"
               >
                 <el-tag size="small" :type="noticeTagType(item.noticeType)" class="notice-tag">
                   {{ noticeTagLabel(item.noticeType) }}
@@ -95,6 +103,7 @@
           @mouseleave="onNoticeLeave"
           @click="toggleNotice"
           @keydown.enter.prevent="toggleNotice"
+          @keydown.space.prevent="toggleNotice"
         >
           <svg-icon icon-class="bell" />
           <Transition name="fade">

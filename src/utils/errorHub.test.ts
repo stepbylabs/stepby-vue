@@ -61,9 +61,29 @@ describe('errorHub', () => {
       expect(calls).toHaveLength(1)
       expect(calls[0]).toMatchObject({
         level: 'error',
+        source: 'api',
         count: 1,
         message: '服务器内部错误'
       })
+    })
+
+    it('单条 toast 保留真实 source，不把 download 等来源冒充成 api', async () => {
+      errorHub.report('error', 'download', '导出文件失败')
+      await flush()
+
+      expect(calls).toHaveLength(1)
+      expect(calls[0]).toMatchObject({ level: 'error', source: 'download', message: '导出文件失败' })
+    })
+
+    it('同文案跨来源聚合为一个 toast，来源归并为 other，不能挑一个来源冒充', async () => {
+      errorHub.report('error', 'api', '网络错误')
+      errorHub.report('error', 'download', '网络错误')
+      // 再加一条同来源的其它文案，走“多条聚合”分支：混合组不能被另一组的 api 覆盖成 api
+      errorHub.report('warning', 'api', '参数缺失')
+      await flush()
+
+      expect(calls).toHaveLength(1)
+      expect(calls[0]).toMatchObject({ level: 'error', source: 'other', count: 3 })
     })
 
     it('并发多条不同错误聚合为一条，按最高严重度展示并分别计数', async () => {
@@ -75,6 +95,8 @@ describe('errorHub', () => {
       expect(calls).toHaveLength(1)
       // 最高严重度为 error
       expect(calls[0].level).toBe('error')
+      // 同来源的多条不同错误仍保留该来源
+      expect(calls[0].source).toBe('api')
       expect(calls[0].count).toBe(3)
       // 聚合文案经由 i18n 生成（此处断言非空即可）
       expect(calls[0].message.length).toBeGreaterThan(0)
@@ -164,6 +186,19 @@ describe('errorHub', () => {
   })
 
   describe('subscribe / clear', () => {
+    it('subscribe 立即交付当前快照，挂载前已记录的问题不会丢', () => {
+      errorHub.record('error', 'vue', '启动期错误', 'trace-boot')
+      const listener = vi.fn()
+
+      const unsub = errorHub.subscribe(listener)
+
+      expect(listener).toHaveBeenCalledTimes(1)
+      expect(listener.mock.calls[0][0]).toEqual([
+        expect.objectContaining({ level: 'error', source: 'vue', message: '启动期错误', traceId: 'trace-boot' })
+      ])
+      unsub()
+    })
+
     it('subscribe 能收到问题列表变更并格式化为 MonitorIssue', () => {
       const listener = vi.fn((list: MonitorIssue[]) => {
         void list

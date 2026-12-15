@@ -6,6 +6,7 @@
     :aria-label="t('profile.avatar.uploadTip')"
     @click="editCropper()"
     @keydown.enter.prevent="editCropper()"
+    @keydown.space.prevent="editCropper()"
     @dragover.prevent="onDragOver"
     @dragleave.prevent="onDragLeave"
     @drop.prevent="onDrop"

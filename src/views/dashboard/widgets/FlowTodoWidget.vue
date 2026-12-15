@@ -12,7 +12,14 @@
         <el-button link type="primary" @click="load">{{ t('common.retry') }}</el-button>
       </el-empty>
       <template v-else>
-        <div class="flow-todo" role="button" tabindex="0" @click="goFlow" @keyup.enter="goFlow">
+        <div
+          class="flow-todo"
+          role="button"
+          tabindex="0"
+          @click="goFlow"
+          @keyup.enter="goFlow"
+          @keydown.space.prevent="goFlow"
+        >
           <div class="flow-todo__count" :class="{ 'is-zero': loaded && count === 0 }">
             {{ loaded ? count : '—' }}
           </div>

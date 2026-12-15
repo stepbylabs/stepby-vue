@@ -13,6 +13,7 @@
       :aria-label="safeT('layout.tagsView.scrollLeft')"
       @click="scrollLeft"
       @keydown.enter.prevent="scrollLeft"
+      @keydown.space.prevent="scrollLeft"
     >
       <el-icon><arrow-left /></el-icon>
     </span>
@@ -54,6 +55,7 @@
             v-if="!isAffix(tag)"
             @click.prevent.stop="closeSelectedTag(tag)"
             @keydown.enter.prevent.stop="closeSelectedTag(tag)"
+            @keydown.space.prevent.stop="closeSelectedTag(tag)"
             class="tags-close-btn inline-flex items-center justify-center w-5 h-5 ml-1 rounded-full cursor-pointer p-0.5 box-border"
             role="button"
             tabindex="0"
@@ -74,6 +76,7 @@
       :aria-label="safeT('layout.tagsView.scrollRight')"
       @click="scrollRight"
       @keydown.enter.prevent="scrollRight"
+      @keydown.space.prevent="scrollRight"
     >
       <el-icon><arrow-right /></el-icon>
     </span>
@@ -133,6 +136,7 @@
       :aria-label="safeT('layout.tagsView.refreshCurrent')"
       @click="refreshSelectedTag(selectedDropdownTag)"
       @keydown.enter.prevent="refreshSelectedTag(selectedDropdownTag)"
+      @keydown.space.prevent="refreshSelectedTag(selectedDropdownTag)"
     >
       <el-icon><refresh-right class="w-[1em] h-[1em]" /></el-icon>
       {{ safeT('common.refresh') }}

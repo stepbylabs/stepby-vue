@@ -13,6 +13,7 @@
           :aria-pressed="navType == 1"
           @click="handleNavType(1)"
           @keydown.enter.prevent="handleNavType(1)"
+          @keydown.space.prevent="handleNavType(1)"
           :class="{ activeItem: navType == 1 }"
         >
           <b></b>
@@ -29,6 +30,7 @@
           :aria-pressed="navType == 2"
           @click="handleNavType(2)"
           @keydown.enter.prevent="handleNavType(2)"
+          @keydown.space.prevent="handleNavType(2)"
           :class="{ activeItem: navType == 2 }"
         >
           <b></b>
@@ -44,6 +46,7 @@
           :aria-pressed="navType == 3"
           @click="handleNavType(3)"
           @keydown.enter.prevent="handleNavType(3)"
+          @keydown.space.prevent="handleNavType(3)"
           :class="{ activeItem: navType == 3 }"
         >
           <b></b>
@@ -63,6 +66,7 @@
         :aria-pressed="sideTheme === 'theme-auto'"
         @click="handleTheme('theme-auto')"
         @keydown.enter.prevent="handleTheme('theme-auto')"
+        @keydown.space.prevent="handleTheme('theme-auto')"
       >
         <img src="@/assets/images/auto.svg" :alt="t('layout.settings.autoThemePreview')" loading="lazy" />
         <Transition name="fade">
@@ -93,6 +97,7 @@
         :aria-pressed="sideTheme === 'theme-dark'"
         @click="handleTheme('theme-dark')"
         @keydown.enter.prevent="handleTheme('theme-dark')"
+        @keydown.space.prevent="handleTheme('theme-dark')"
       >
         <img src="@/assets/images/dark.svg" :alt="t('layout.settings.darkThemePreview')" loading="lazy" />
         <Transition name="fade">
@@ -123,6 +128,7 @@
         :aria-pressed="sideTheme === 'theme-light'"
         @click="handleTheme('theme-light')"
         @keydown.enter.prevent="handleTheme('theme-light')"
+        @keydown.space.prevent="handleTheme('theme-light')"
       >
         <img src="@/assets/images/light.svg" :alt="t('layout.settings.lightThemePreview')" loading="lazy" />
         <Transition name="fade">

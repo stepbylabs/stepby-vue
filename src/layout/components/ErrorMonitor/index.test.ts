@@ -1,10 +1,11 @@
 /**
- * ErrorMonitor 追踪号展示与复制（b124）
+ * ErrorMonitor 追踪号展示、初始快照、角标口径与键盘可达性（b124 / b501）
  *
- * 判据两条链路都走真实实现：
+ * 判据链路都走真实实现：
  * 1. `errorHub.record(..., traceId)` → 订阅 → 弹层里出现该 ID（`data-trace-id` 锚点）；
  * 2. 复制按钮走**真实的 v-copyText 指令 + utils/clipboard**，结局按真实 `ok` 分支提示
- *    ——`copyText` 返回 false 时不得报"复制成功"（b111 立的纪律：返回值必须被真实消费）。
+ *    ——`copyText` 返回 false 时不得报"复制成功"（b111 立的纪律：返回值必须被真实消费）；
+ * 3. b501：挂载前已记录的问题首次挂载就可见、角标显示错误+警告总数、清空控件 Space 可激活。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
@@ -22,7 +23,8 @@ vi.mock('@/router', () => ({ default: { push: hoisted.push } }))
 vi.mock('@/i18n', () => ({ default: { global: { t: (key: string) => key } } }))
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
-    t: (key: string, params?: Record<string, unknown>) => (params?.id ? `${key}(${String(params.id)})` : key)
+    t: (key: string, params?: Record<string, unknown>) =>
+      params?.id ? `${key}(${String(params.id)})` : params?.count ? `${key}(${String(params.count)})` : key
   })
 }))
 
@@ -67,6 +69,17 @@ afterEach(() => {
 })
 
 describe('追踪号展示', () => {
+  it('挂载前已记录的问题在首次挂载就显示（无需再等一条新错误）', async () => {
+    errorHub.record('error', 'vue', '启动期错误', 'trace-boot')
+    const wrapper = factory()
+    await nextTick()
+
+    expect(wrapper.find('.error-monitor-badge').text()).toBe('1')
+    expect(wrapper.text()).toContain('启动期错误')
+    expect(wrapper.find('.error-monitor-trace').attributes('data-trace-id')).toBe('trace-boot')
+    wrapper.unmount()
+  })
+
   it('有 traceId 时渲染 ID 与复制按钮；无 ID 的条目不渲染该行', async () => {
     const wrapper = factory()
     // 先记一条**没有**追踪号的，再记一条有的：若订阅方拿的是同一个数组引用（b124 修掉的
@@ -92,6 +105,45 @@ describe('追踪号展示', () => {
     const btn = wrapper.find('.error-monitor-copy')
     expect(btn.exists()).toBe(true)
     expect(btn.attributes('aria-label')).toContain('trace-xyz')
+    wrapper.unmount()
+  })
+})
+
+describe('角标计数口径', () => {
+  it('角标显示错误与警告的总数，红色只表示存在错误；读屏文案与可见数字一致', async () => {
+    const wrapper = factory()
+    errorHub.record('warning', 'api', '警告一')
+    errorHub.record('warning', 'api', '警告二')
+    await nextTick()
+
+    const badge = wrapper.find('.error-monitor-badge')
+    expect(badge.text()).toBe('2')
+    expect(badge.classes()).not.toContain('is-error')
+
+    errorHub.record('error', 'api', '错误一')
+    await nextTick()
+
+    // 旧实现：有 error 后显示 error 条数（1），从 2 倒退到 1，且把两条警告从角标里抹掉
+    expect(badge.text()).toBe('3')
+    expect(badge.classes()).toContain('is-error')
+    expect(wrapper.find('.error-monitor-trigger').attributes('aria-label')).toBe('error.monitor.ariaWithCount(3)')
+    wrapper.unmount()
+  })
+})
+
+describe('清除控件的键盘可达性', () => {
+  it('Space 能清除问题列表，而不是只有 Enter 生效', async () => {
+    const wrapper = factory()
+    errorHub.record('warning', 'api', '需要清除的警告')
+    await nextTick()
+
+    const clear = wrapper.find('.error-monitor-clear')
+    expect(clear.attributes('tabindex')).toBe('0')
+    await clear.trigger('keydown.space')
+    await nextTick()
+
+    expect(errorHub.issues).toHaveLength(0)
+    expect(wrapper.find('.empty').exists()).toBe(true)
     wrapper.unmount()
   })
 })

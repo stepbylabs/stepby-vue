@@ -90,6 +90,7 @@
               :aria-label="t('register.clickRefreshCaptcha')"
               @click="getCode"
               @keydown.enter.prevent="getCode"
+              @keydown.space.prevent="getCode"
             >
               <Transition name="fade" mode="out-in">
                 <el-icon v-if="codeLoading" key="loading" class="is-loading text-2xl text-primary"><Loading /></el-icon>

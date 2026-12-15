@@ -5,18 +5,14 @@
         class="error-monitor-trigger"
         role="button"
         tabindex="0"
-        :aria-label="
-          total > 0
-            ? t('error.monitor.ariaWithCount', { count: errorCount > 0 ? errorCount : total })
-            : t('error.monitor.ariaNoIssue')
-        "
+        :aria-label="total > 0 ? t('error.monitor.ariaWithCount', { count: total }) : t('error.monitor.ariaNoIssue')"
         @keydown.enter.prevent="activateDecorativeByKeyboard"
         @keydown.space.prevent="activateDecorativeByKeyboard"
       >
         <el-icon><WarningFilled /></el-icon>
         <Transition name="fade">
-          <span v-if="total > 0" class="error-monitor-badge" :class="{ 'is-error': errorCount > 0 }" aria-hidden="true">
-            {{ errorCount > 0 ? errorCount : total }}
+          <span v-if="total > 0" class="error-monitor-badge" :class="{ 'is-error': hasError }" aria-hidden="true">
+            {{ total }}
           </span>
         </Transition>
       </div>
@@ -31,6 +27,7 @@
         tabindex="0"
         @click="clear"
         @keydown.enter.prevent="clear"
+        @keydown.space.prevent="clear"
       >
         {{ t('error.monitor.clear') }}
       </span>
@@ -91,10 +88,11 @@ import { activateDecorativeByKeyboard } from '@/utils/keyboard'
 const { t } = useI18n()
 
 const items = ref<MonitorIssue[]>([])
-const errorCount = computed(() =>
-  items.value.reduce((s: number, i: MonitorIssue) => (i.level === 'error' ? s + 1 : s), 0)
-)
 const total = computed(() => items.value.length)
+// 角标展示“待处理问题总数”，红色只表示“其中至少有一条错误”。
+// 旧实现有错误时只显示错误条数：2 条警告显示 2，再来 1 条错误反而变成 1，
+// 总数倒退且漏掉警告；读屏 aria 却仍说“错误或警告”，与可见角标不一致。
+const hasError = computed(() => items.value.some((i: MonitorIssue) => i.level === 'error'))
 
 let unsubscribe: (() => void) | null = null
 onMounted(() => {

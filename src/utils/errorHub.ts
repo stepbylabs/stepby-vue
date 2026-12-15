@@ -78,11 +78,14 @@ class ErrorHub {
   }
 
   /**
-   * 订阅问题列表变更。
+   * 订阅问题列表变更；注册时立即以当前快照回调一次，随后每次变更再回调。
    * @returns 退订函数
    */
   subscribe(cb: (items: MonitorIssue[]) => void): () => void {
     this.listeners.add(cb)
+    // 立即交付当前快照：组件可能在错误已经产生后才挂载（例如布局异步加载），
+    // 只登记监听而不补发会让首次进入页面时的角标/列表永久少掉挂载前的问题。
+    cb([...this.items])
     return () => {
       this.listeners.delete(cb)
     }
@@ -162,16 +165,31 @@ class ErrorHub {
     const buffered = this.buffered
     this.buffered = []
 
-    // 去重：同 (level+message) 的合并计数，避免同一文案重复弹出
-    const byKey = new Map<string, { level: ErrorLevel; message: string; count: number; traceId?: string }>()
+    // 去重：同 (level+message) 的合并计数，避免同一文案重复弹出。
+    // source 不参与分组（同一句话可能从 api/download 同时出现），但必须带着走：
+    // 单条时保留真实来源；分组内来源不一致时归并为 other，不能一律冒充 api。
+    const byKey = new Map<
+      string,
+      { level: ErrorLevel; message: string; count: number; source: ErrorSource; mixedSource: boolean; traceId?: string }
+    >()
     for (const it of buffered) {
       const key = `${it.level}\u0000${it.message}`
       const ex = byKey.get(key)
       if (ex) {
         ex.count += 1
+        if (ex.source !== it.source) ex.mixedSource = true
         // b124：合并时取最近一次请求的追踪号（同一文案的多次失败里最新那条最可定位）
         if (it.traceId) ex.traceId = it.traceId
-      } else byKey.set(key, { level: it.level, message: it.message, count: 1, traceId: it.traceId })
+      } else {
+        byKey.set(key, {
+          level: it.level,
+          message: it.message,
+          count: 1,
+          source: it.source,
+          mixedSource: false,
+          traceId: it.traceId
+        })
+      }
     }
     const entries = [...byKey.values()]
 
@@ -181,17 +199,20 @@ class ErrorHub {
       const suffix = e.count > 1 ? t('error.monitor.multi', { count: e.count }) : ''
       // 单条目提示带上追踪号：用户看到的弹窗与监控列表里是同一个 ID，报障时可直接抄
       const trace = e.traceId ? t('error.monitor.traceSuffix', { id: e.traceId }) : ''
-      this.render(e.level, 'api', e.count, `${e.message}${suffix}${trace}`)
+      this.render(e.level, e.mixedSource ? 'other' : e.source, e.count, `${e.message}${suffix}${trace}`)
       return
     }
 
-    // 多条 → 聚合为一条，按最高严重度展示
+    // 多条 → 聚合为一条，按最高严重度展示；多来源混合时 source 归并为 other
     const topLevel = [...entries].sort((a, b) => levelRank[b.level] - levelRank[a.level])[0].level
     const errors = entries.filter((e) => e.level === 'error').reduce((s, e) => s + e.count, 0)
     const warnings = entries.filter((e) => e.level === 'warning').reduce((s, e) => s + e.count, 0)
     const total = entries.reduce((s, e) => s + e.count, 0)
+    const sources = new Set(entries.map((e) => e.source))
+    const allSingleSource = entries.every((e) => !e.mixedSource) && sources.size === 1
+    const source: ErrorSource = allSingleSource ? entries[0].source : 'other'
     const message = t('error.monitor.aggregated', { errors, warnings, total })
-    this.render(topLevel, 'api', total, message)
+    this.render(topLevel, source, total, message)
   }
 
   private render(level: ErrorLevel, source: ErrorSource, count: number, message: string): void {
