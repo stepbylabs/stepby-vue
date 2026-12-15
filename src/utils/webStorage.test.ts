@@ -69,11 +69,11 @@ describe('webStorage · 正常态', () => {
     expect(getItem('k', 'local')).toBe('v')
   })
 
-  it('removeItem 之后读不到，且删不存在的键不抛（幂等）', () => {
+  it('removeItem 之后读不到，返回确实已删除，且删不存在的键不抛（幂等）', () => {
     setItem('k', 'v')
-    removeItem('k')
+    expect(removeItem('k')).toBe(true)
     expect(getItem('k')).toBeNull()
-    expect(() => removeItem('never-existed')).not.toThrow()
+    expect(removeItem('never-existed')).toBe(true)
   })
 
   // b305：登出清理链按前缀清键族（search-persist:{pageKey} 动态键名无法逐键枚举）
@@ -102,6 +102,25 @@ describe('webStorage · 正常态', () => {
   it('removeByPrefix 对不存在的键族返回 0（幂等不抛）', () => {
     expect(() => removeByPrefix('never-exists:')).not.toThrow()
     expect(removeByPrefix('never-exists:')).toBe(0)
+  })
+
+  it('b511：removeByPrefix 中途抛错时只计已成功删除的条目', () => {
+    localStorage.setItem('partial:a', '1')
+    localStorage.setItem('partial:b', '2')
+    localStorage.setItem('partial:c', '3')
+    const original = Storage.prototype.removeItem
+    let calls = 0
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key: string) {
+      calls += 1
+      if (calls === 2) throw new Error('blocked')
+      original.call(this, key)
+    })
+    expect(removeByPrefix('partial:')).toBe(1)
+    expect(localStorage.getItem('partial:a')).toBeNull()
+    expect(localStorage.getItem('partial:b')).toBe('2')
+    expect(localStorage.getItem('partial:c')).toBe('3')
+    vi.restoreAllMocks()
   })
 
   it('JSON 往返', () => {
@@ -140,7 +159,7 @@ describe('webStorage · 三种故障都必须降级而不是抛', () => {
     expect(() => getItem('k')).not.toThrow()
     expect(getItem('k')).toBeNull()
     expect(setItem('k', 'v')).toBe(false)
-    expect(() => removeItem('k')).not.toThrow()
+    expect(removeItem('k')).toBe(false)
     expect(getJSON('k')).toBeNull()
     // 会话那一侧没坏：按类型隔离，不得连坐（同 b72 F71"一个桶打满即饿死全站"的判据方向）
     expect(setItem('k', 'v', 'session')).toBe(true)
@@ -182,9 +201,9 @@ describe('webStorage · 三种故障都必须降级而不是抛', () => {
     ).toContain('配额已满')
   })
 
-  it('② removeItem 抛时不得穿到调用点（原实现里它是**唯一**一处守卫都没有的操作）', () => {
+  it('② removeItem 抛时不得穿到调用点，并明确返回 false（b511 一次性凭据依赖它）', () => {
     makeWriteThrow('localStorage')
-    expect(() => removeItem('anything')).not.toThrow()
+    expect(removeItem('anything')).toBe(false)
   })
 
   it('脏 JSON：返回 null 并把那一行清掉（否则每次访问都重新抛一遍）', () => {

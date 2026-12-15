@@ -84,6 +84,29 @@ describe('utils/progress 顶部进度条状态机', () => {
     expect(nprogressMock.done).toHaveBeenCalledTimes(1)
   })
 
+  it('b511：较早请求的保险到期不得把较晚发起的在途请求提前 done', () => {
+    vi.useFakeTimers()
+    progress.startProgress() // t=0，到期 t=35s
+    vi.advanceTimersByTime(20000)
+    progress.startProgress() // t=20s，到期 t=55s
+    vi.advanceTimersByTime(15000) // t=35s：首条到期退出，第二条仍在途
+    expect(nprogressMock.done).not.toHaveBeenCalled()
+    progress.doneProgress()
+    expect(nprogressMock.done).toHaveBeenCalledTimes(1)
+  })
+
+  it('b511：先发出的请求完成后，保险重排到剩余待完成条目的到期时刻', () => {
+    vi.useFakeTimers()
+    progress.startProgress() // t=0，到期 t=35s
+    vi.advanceTimersByTime(10000)
+    progress.startProgress() // t=10s，到期 t=45s
+    progress.doneProgress() // 消耗第一条，队列只剩 t=45s 到期的那条
+    vi.advanceTimersByTime(25000) // t=35s：旧全局保险若未重排会在此误杀
+    expect(nprogressMock.done).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(10000) // t=45s：第二条到期
+    expect(nprogressMock.done).toHaveBeenCalledTimes(1)
+  })
+
   it('保险超时归零后再次 startProgress 能重新拉起进度条并重设定时器', () => {
     vi.useFakeTimers()
     progress.startProgress()

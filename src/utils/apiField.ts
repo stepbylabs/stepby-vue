@@ -30,7 +30,7 @@ export function requireField<T>(value: T | null | undefined, label: string): T {
  */
 export const UNKNOWN_METRIC = '-'
 
-/** 数字指标的可空渲染：取不到给 `UNKNOWN_METRIC`，取到了给原值（`0` 也是取到了）。 */
-export function formatMetric(value: number | null): string {
-  return value === null ? UNKNOWN_METRIC : String(value)
+/** 数字指标的可空渲染：取不到（null/undefined）给 UNKNOWN_METRIC，取到了给原值（`0` 也是取到了）。 */
+export function formatMetric(value: number | null | undefined): string {
+  return value === null || value === undefined ? UNKNOWN_METRIC : String(value)
 }

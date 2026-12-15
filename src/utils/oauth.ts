@@ -12,9 +12,12 @@ const PENDING_HANDOFF_KEY = 'oauth_pending_handoff'
  */
 export function takePendingHandoff(): string | null {
   const handoff = getItem(PENDING_HANDOFF_KEY, 'session')
-  if (handoff) {
-    removeItem(PENDING_HANDOFF_KEY, 'session')
-  }
+  if (!handoff) return null
+  // b511：handoff 是一次性凭据，只有**确认删除成功**才交出。存储层删除抛错或被策略
+  // 静默忽略时若照旧返回，值会留在 sessionStorage 里被下一次登录再次消费（重复绑定），
+  // 且调用方无从知道"这一次其实没有完成一次性消费"。删除后再读一次防止静默忽略。
+  if (!removeItem(PENDING_HANDOFF_KEY, 'session')) return null
+  if (getItem(PENDING_HANDOFF_KEY, 'session') !== null) return null
   return handoff
 }
 

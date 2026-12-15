@@ -69,6 +69,29 @@ describe('① 给了 Retry-After 必须真的锁住', () => {
     dispose()
   })
 
+  it('b511：后台节流一段时间后按墙钟截止时刻收敛，不把倒计时多锁一截', () => {
+    vi.useFakeTimers()
+    const { lock, dispose } = createLock()
+    lock.startSeconds(5)
+    // 模拟后台标签页被节流：系统墙钟已过去 6 秒，定时器才终于醒来一拍
+    vi.setSystemTime(Date.now() + 6000)
+    vi.advanceTimersByTime(1000)
+    expect(lock.remaining.value).toBe(0)
+    expect(lock.locked.value).toBe(false)
+    dispose()
+  })
+
+  it('b511：即使只醒来一拍，剩余秒数也来自墙钟差而不是旧值减一', () => {
+    vi.useFakeTimers()
+    const { lock, dispose } = createLock()
+    lock.startSeconds(10)
+    vi.setSystemTime(Date.now() + 3000)
+    vi.advanceTimersByTime(1000)
+    // 距起点已过 4 秒，距截止还有 6 秒；旧实现会显示 9
+    expect(lock.remaining.value).toBe(6)
+    dispose()
+  })
+
   it('上限夹到 86400，畸形大数不得把按钮锁死', () => {
     vi.useFakeTimers()
     const { lock, dispose } = createLock()

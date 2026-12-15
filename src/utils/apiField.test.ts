@@ -39,9 +39,10 @@ describe('requireField：只有缺席才算取不到', () => {
   })
 })
 
-describe('formatMetric：null 给未知标记，0 给 0', () => {
-  it('null ⇒ -；0 与负数照常显示', () => {
+describe('formatMetric：null/undefined 给未知标记，0 给 0', () => {
+  it('null/undefined ⇒ -；0 与负数照常显示', () => {
     expect(formatMetric(null)).toBe(UNKNOWN_METRIC)
+    expect(formatMetric(undefined)).toBe(UNKNOWN_METRIC)
     expect(formatMetric(0)).toBe('0')
     expect(formatMetric(-3)).toBe('-3')
     expect(formatMetric(15247)).toBe('15247')

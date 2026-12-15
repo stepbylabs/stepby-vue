@@ -29,12 +29,25 @@ export function isWebauthnSupported(): boolean {
  * 用户在认证器弹窗上取消、超时或主动中断时会抛 `NotAllowedError`（部分场景 `AbortError`），
  * 这属于正常交互而非故障，调用方应安静返回、不弹错误。
  */
+function errorNameOf(error: unknown): string {
+  if (typeof error !== 'object' || error === null) return ''
+  const name = (error as { name?: unknown }).name
+  return typeof name === 'string' ? name : ''
+}
+
+/**
+ * 判断是否为「用户取消 / 中断」类错误。
+ *
+ * 用户在认证器弹窗上取消、超时或主动中断时会抛 `NotAllowedError`（部分场景 `AbortError`），
+ * 这属于正常交互而非故障，调用方应安静返回、不弹错误。
+ *
+ * b511：按 `name` 判定而不是 `instanceof DOMException`——跨 realm（iframe/沙箱）
+ * 或部分 WebView 抛出的错误对象不是本 realm 的 DOMException 实例，`instanceof` 会漏判，
+ * 用户主动取消反被分类成 unknown 或误报故障。
+ */
 export function isUserCancelled(error: unknown): boolean {
-  return (
-    typeof DOMException !== 'undefined' &&
-    error instanceof DOMException &&
-    (error.name === 'NotAllowedError' || error.name === 'AbortError')
-  )
+  const name = errorNameOf(error)
+  return name === 'NotAllowedError' || name === 'AbortError'
 }
 
 /**
@@ -54,17 +67,21 @@ export function classifyWebauthnFailure(error: unknown): WebauthnFailureKind {
   if (isUserCancelled(error)) {
     return 'cancelled'
   }
-  if (typeof DOMException !== 'undefined' && error instanceof DOMException) {
-    if (error.name === 'NotSupportedError' || error.name === 'SecurityError') {
-      return 'unsupported'
-    }
-    // InvalidStateError（该认证器已注册过凭据）/ DataError 等：数据层面不可用
-    if (error.name === 'InvalidStateError' || error.name === 'DataError') {
-      return 'invalid'
-    }
-    return 'unknown'
+  const name = errorNameOf(error)
+  if (name === 'NotSupportedError' || name === 'SecurityError') {
+    return 'unsupported'
   }
-  if (error instanceof TypeError) {
+  // InvalidStateError（该认证器已注册过凭据）/ DataError / InvalidCharacterError
+  // （options 里的 base64url 无法解码，`atob` 抛出）/ 其他 DataError：数据层面不可用。
+  // 这些错误不经过请求拦截器，必须归入 invalid 才能让两个入口给出可见结局（b511）。
+  if (
+    name === 'InvalidStateError' ||
+    name === 'DataError' ||
+    name === 'InvalidCharacterError' ||
+    name === 'EncodingError' ||
+    error instanceof TypeError ||
+    name === 'TypeError'
+  ) {
     return 'invalid'
   }
   return 'unknown'

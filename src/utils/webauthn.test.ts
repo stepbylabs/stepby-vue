@@ -106,6 +106,12 @@ describe('isUserCancelled', () => {
     expect(isUserCancelled(undefined)).toBe(false)
     expect(isUserCancelled('NotAllowedError')).toBe(false)
   })
+
+  it('b511：跨 realm/非本 realm DOMException 的 error-like 对象按 name 识别', () => {
+    expect(isUserCancelled({ name: 'NotAllowedError' })).toBe(true)
+    expect(isUserCancelled({ name: 'AbortError' })).toBe(true)
+    expect(isUserCancelled({ name: 'SecurityError' })).toBe(false)
+  })
 })
 
 describe('toRequestOptions', () => {
@@ -297,6 +303,23 @@ describe('classifyWebauthnFailure（b126：非取消失败必须有结局）', (
     expect(classifyWebauthnFailure(new TypeError('bad options'))).toBe('invalid')
     expect(classifyWebauthnFailure(new DOMException('x', 'InvalidStateError'))).toBe('invalid')
     expect(classifyWebauthnFailure(new DOMException('x', 'DataError'))).toBe('invalid')
+  })
+
+  it('b511：跨 realm error-like 与非 base64url 参数不得落入静默的 unknown', () => {
+    expect(classifyWebauthnFailure({ name: 'NotAllowedError' })).toBe('cancelled')
+    expect(classifyWebauthnFailure({ name: 'SecurityError' })).toBe('unsupported')
+    expect(classifyWebauthnFailure({ name: 'TypeError' })).toBe('invalid')
+    expect(classifyWebauthnFailure(new DOMException('bad base64', 'InvalidCharacterError'))).toBe('invalid')
+    expect(classifyWebauthnFailure({ name: 'InvalidCharacterError' })).toBe('invalid')
+    // 真实转换链路：坏 challenge 抛出的 InvalidCharacterError 必须被归为 invalid
+    let thrown: unknown
+    try {
+      toRequestOptions({ challenge: 'not@base64!', rpId: 'example.com' })
+    } catch (e) {
+      thrown = e
+    }
+    expect(thrown).toBeDefined()
+    expect(classifyWebauthnFailure(thrown)).toBe('invalid')
   })
 
   it('接口错误与非异常值归为 unknown（交给请求层或不打扰）', () => {

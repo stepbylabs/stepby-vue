@@ -115,17 +115,23 @@ export function setItem(key: string, value: string, kind: StorageKind = 'local')
   }
 }
 
-/** 删。存储不可用或键不存在都按"目标态已达成"处理（幂等，不抛） */
-export function removeItem(key: string, kind: StorageKind = 'local'): void {
+/**
+ * 删。返回是否**确认执行了删除**（存储不可用或删除抛错 ⇒ `false`，键不存在仍算成功——幂等，不抛）。
+ * b511：一次性凭据（如 OAuth handoff）必须知道删除是否真的发生，否则删除静默失败时
+ * 调用方仍会把值交出去，下次登录还能再消费一次。
+ */
+export function removeItem(key: string, kind: StorageKind = 'local'): boolean {
   const s = storage(kind)
   if (!s) {
     warnOnce(kind, 'unavailable')
-    return
+    return false
   }
   try {
     s.removeItem(key)
+    return true
   } catch (e) {
     warnOnce(kind, 'failed', e)
+    return false
   }
 }
 
@@ -145,6 +151,7 @@ export function removeByPrefix(prefix: string, kind: StorageKind = 'local'): num
     return 0
   }
   const matched: string[] = []
+  let removed = 0
   try {
     for (let i = 0; i < s.length; i += 1) {
       const k = s.key(i)
@@ -154,11 +161,13 @@ export function removeByPrefix(prefix: string, kind: StorageKind = 'local'): num
     }
     for (const k of matched) {
       s.removeItem(k)
+      removed += 1
     }
-    return matched.length
+    return removed
   } catch (e) {
     warnOnce(kind, 'failed', e)
-    return matched.length
+    // b511：只计已成功删掉的条目；此前抛错时返回 matched.length，把尚未尝试的键也算成已删。
+    return removed
   }
 }
 

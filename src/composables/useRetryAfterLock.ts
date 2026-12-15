@@ -43,6 +43,7 @@ export function useRetryAfterLock(): RetryAfterLock {
   const remaining = ref(0)
   const locked = computed(() => remaining.value > 0)
   let timer: ReturnType<typeof setInterval> | null = null
+  let deadlineMs = 0
 
   const clearTimer = () => {
     if (timer !== null) {
@@ -52,19 +53,43 @@ export function useRetryAfterLock(): RetryAfterLock {
   }
   const stop = () => {
     clearTimer()
+    deadlineMs = 0
     remaining.value = 0
+  }
+
+  /**
+   * b511：剩余秒数以**墙钟截止时刻**为准，不再每次 tick 机械减一。
+   *
+   * 后台标签页的 setInterval 会被浏览器节流到分钟级：按拍减一意味着用户切回来时
+   * 服务端早已放行，按钮却还要再锁几十秒；`Retry-After` 承诺的剩余时间因此失真。
+   * 每次 tick（以及 back/forward cache 恢复后的补拍）都以 `deadlineMs - Date.now()`
+   * 重新求剩余秒数，节流与定时器漂移不再累积。
+   */
+  const syncRemaining = () => {
+    if (deadlineMs <= 0) {
+      remaining.value = 0
+      clearTimer()
+      return
+    }
+    const left = Math.ceil((deadlineMs - Date.now()) / 1000)
+    if (left <= 0) {
+      deadlineMs = 0
+      remaining.value = 0
+      clearTimer()
+      return
+    }
+    remaining.value = Math.min(left, MAX_LOCK_SECONDS)
   }
 
   /** 与 `startFrom` 同一判据的裸秒数入口（单测与"后端直接给秒数"的形态用它）。 */
   const startSeconds = (secs: number | undefined): boolean => {
     // `Number(null) === 0`、`Number.isFinite(NaN) === false`：先归一再判，方向不能反
     if (secs === undefined || !Number.isFinite(secs) || secs <= 0) return false
-    remaining.value = Math.min(Math.ceil(secs), MAX_LOCK_SECONDS)
+    const clamped = Math.min(Math.ceil(secs), MAX_LOCK_SECONDS)
+    remaining.value = clamped
+    deadlineMs = Date.now() + clamped * 1000
     if (timer === null) {
-      timer = setInterval(() => {
-        remaining.value -= 1
-        if (remaining.value <= 0) clearTimer()
-      }, 1000)
+      timer = setInterval(syncRemaining, 1000)
     }
     return true
   }
@@ -74,7 +99,10 @@ export function useRetryAfterLock(): RetryAfterLock {
     return startSeconds(typeof secs === 'number' ? secs : undefined)
   }
 
-  onScopeDispose(clearTimer)
+  onScopeDispose(() => {
+    clearTimer()
+    deadlineMs = 0
+  })
 
   return { remaining, locked, startFrom, startSeconds, stop }
 }
