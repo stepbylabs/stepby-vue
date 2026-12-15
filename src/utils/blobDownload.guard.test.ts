@@ -104,8 +104,8 @@ const CONSUMERS: Consumer[] = [
   },
   {
     file: 'views/monitor/operlog/index.vue',
-    fn: 'saveBlob',
-    why: '操作日志归档 JSONL：链式 .then 里保存失败没有任何出口（catch 只写 DEV 日志）'
+    fn: 'saveHttpBlob',
+    why: '操作日志归档 JSONL：HTTP 200 JSON/HTML 错误体原先会被存成打不开的 .jsonl（b493）'
   },
   {
     file: 'composables/useEchartsWidget.ts',

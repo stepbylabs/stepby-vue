@@ -503,7 +503,7 @@ import {
 import type { FormInstance } from 'element-plus'
 import modal from '@/plugins/modal'
 import { download } from '@/utils/request'
-import { saveBlob } from '@/utils/saveBlob'
+import { saveHttpBlob } from '@/utils/saveHttpBlob'
 import { addDateRange, cleanupRangeParams } from '@/utils/stepby'
 import { formatModuleTitle as resolveModuleTitle } from '@/utils/operModuleTitle'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
@@ -908,21 +908,22 @@ function handleArchiveList() {
   loadArchiveList()
 }
 
-/** 下载归档 JSONL：带 Bearer 的 blob 下载（fetch + a[download]） */
-function downloadArchive(row: LogArchiveAnchor) {
-  // b72：原链无 catch ⇒ 下载失败时抛 unhandledrejection（前端错误遥测被这类
-  // "已被拦截器提示过"的噪声污染）。这里显式收敛：失败提示由全局响应拦截器负责，
-  // 本处只保证不再产生未捕获拒绝，并把原因留在 DEV。
-  downloadArchiveFile(row.anchorId)
-    .then((blob) => {
-      // 保存失败必须可见（原先手搓 anchor + 同步 revoke，失败时页面毫无反应）
-      if (!saveBlob(blob, `anchor_${row.firstOperId}_${row.lastOperId}.jsonl`)) {
-        modal.msgError(t('common.downloadError'))
-      }
-    })
-    .catch((e: unknown) => {
-      if (import.meta.env.DEV) console.error('[operlog] 归档下载失败:', e)
-    })
+/**
+ * 下载归档 JSONL：带 Bearer 的 blob 下载。
+ *
+ * b493：归档端点成功分支固定 `application/octet-stream`，但 HTTP 200 仍可能带
+ * JSON/HTML 错误体（网关/SPA 回退页）。原先直接 `saveBlob` 只判空载荷，会把
+ * `{"code":500}` 或 `<html>502</html>` 存成打不开的 `.jsonl`；改走
+ * `saveHttpBlob` 后错误体不落盘，理由/追踪号由 errorHub 只报一次。
+ */
+async function downloadArchive(row: LogArchiveAnchor) {
+  try {
+    const blob = await downloadArchiveFile(row.anchorId)
+    await saveHttpBlob(blob, `anchor_${row.firstOperId}_${row.lastOperId}.jsonl`)
+  } catch (e) {
+    // HTTP/网络错误由全局响应拦截器提示；这里只防止未捕获拒绝污染错误遥测。
+    if (import.meta.env.DEV) console.error('[operlog] 归档下载失败:', e)
+  }
 }
 
 getList()

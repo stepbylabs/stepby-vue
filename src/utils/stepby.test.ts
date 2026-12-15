@@ -142,6 +142,11 @@ describe('blobValidate', () => {
     expect(blobValidate(blob)).toBe(false)
   })
 
+  it('application/problem+json 等 +json 结构化错误体返回 false（b493）', () => {
+    expect(blobValidate(new Blob(['{}'], { type: 'application/problem+json' }))).toBe(false)
+    expect(blobValidate(new Blob(['{}'], { type: 'application/vnd.api+json' }))).toBe(false)
+  })
+
   it('其他 blob 类型返回 true', () => {
     const blob = new Blob(['xlsx-data'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
     expect(blobValidate(blob)).toBe(true)

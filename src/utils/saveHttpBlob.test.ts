@@ -90,6 +90,20 @@ describe('saveHttpBlob', () => {
     })
   })
 
+  it('HTTP 200 + application/problem+json 错误体同样不得落盘（b493）', async () => {
+    const blob = blobOf(
+      JSON.stringify({ title: 'Bad Gateway', detail: 'upstream unavailable', trace_id: 'trace-493' }),
+      'application/problem+json; charset=utf-8'
+    )
+
+    await expect(saveHttpBlob(blob, 'anchor_1_9.jsonl')).resolves.toBe(false)
+
+    expect(saveAsMock, 'RFC 7807 错误体不能存成 .jsonl').not.toHaveBeenCalled()
+    expect(errorHub.issues).toHaveLength(1)
+    expect(errorHub.issues[0]?.message).toBe('upstream unavailable')
+    expect(errorHub.issues[0]?.traceId).toBe('trace-493')
+  })
+
   it('JSON 错误体没有 msg 时按业务码映射，不得报空理由', async () => {
     const blob = blobOf(JSON.stringify({ code: 500 }), 'application/json')
 

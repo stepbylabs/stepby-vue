@@ -68,12 +68,14 @@ vi.mock('@/plugins/modal', () => ({
   default: { msgSuccess: vi.fn(), msgError: vi.fn(), msgWarning: vi.fn(), msgInfo: vi.fn() }
 }))
 vi.mock('@/utils/request', () => ({ download: vi.fn() }))
-vi.mock('@/utils/saveBlob', () => ({ saveBlob: vi.fn() }))
+vi.mock('@/utils/saveHttpBlob', () => ({ saveHttpBlob: vi.fn() }))
 vi.mock('@/utils/stepby', () => ({ addDateRange: (p: unknown) => p }))
 vi.mock('@/utils/operModuleTitle', () => ({ formatModuleTitle: (x: unknown) => x }))
 vi.mock('@/utils/sortDirection', () => ({ applySortChange: vi.fn(), normalizeSortOrder: vi.fn() }))
 
 import Operlog from './index.vue'
+import { saveHttpBlob } from '@/utils/saveHttpBlob'
+import { downloadArchiveFile } from '@/api/monitor/operlog'
 
 const stubs = {
   // 不渲染默认 slot：归档列里有 `#default="{ row }"` 作用域插槽，透传会用 undefined 解构报错
@@ -191,5 +193,22 @@ describe('operlog 归档列表竞态（后发先回）', () => {
 
     expect(vm.archiveRows.map((r) => r.anchorId)).toEqual([999])
     expect(vm.archiveVisible).toBe(true)
+  })
+
+  it('归档下载把服务端 Blob 交给 saveHttpBlob，文件名由锚点区间构成（b493）', async () => {
+    const blob = new Blob(['{"operId":1}\n'], { type: 'application/octet-stream' })
+    vi.mocked(downloadArchiveFile).mockResolvedValue(blob)
+    vi.mocked(saveHttpBlob).mockResolvedValue(true)
+
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {
+      downloadArchive: (row: { anchorId: number; firstOperId: number; lastOperId: number }) => Promise<void>
+    }
+
+    await vm.downloadArchive({ anchorId: 7, firstOperId: 1, lastOperId: 9 })
+
+    expect(downloadArchiveFile).toHaveBeenCalledWith(7)
+    expect(saveHttpBlob).toHaveBeenCalledWith(blob, 'anchor_1_9.jsonl')
   })
 })

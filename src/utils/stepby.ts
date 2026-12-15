@@ -4,6 +4,7 @@
  */
 
 import i18n from '@/i18n'
+import { isJsonMime } from '@/utils/mime'
 import type { DictOption } from '@/types'
 
 /**
@@ -448,7 +449,8 @@ export function getNormalPath(p: string): string {
 
 // 验证是否为 blob 格式
 // 后端（或中间代理/网关）可能将 JSON 响应标记为 application/json;charset=utf-8，
-// 仅精确比较会漏判导致把 JSON 错误响应当作文件下载，故按前缀匹配。
+// 仅精确比较会漏判导致把 JSON 错误响应当作文件下载。b493 起统一按 MIME essence
+// 判断，并覆盖 application/problem+json / application/vnd.api+json 等 `+json` 变体。
 export function blobValidate(data: Blob): boolean {
-  return !data.type.toLowerCase().startsWith('application/json')
+  return !isJsonMime(data.type)
 }
