@@ -48,6 +48,11 @@ export function useSessionTimeout(): void {
   let intervalTimer: ReturnType<typeof setInterval> | null = null
   // P2 修复: 跟踪登出重定向定时器，组件卸载时清理，避免卸载后强制跳转
   let logoutRedirectTimer: ReturnType<typeof setTimeout> | null = null
+  // b498：卸载后 pending 的 confirm 仍会以 reject 结束；没有这两道闸时
+  // ① 卸载时关框 → catch 再发一次登出；② handleLogout 自己 close 警告框 →
+  // pending confirm 的 catch 又进一次 handleLogout（实测两次远程登出）。
+  let disposed = false
+  let loggingOut = false
 
   /** 获取当前超时阈值（毫秒），0 表示禁用 */
   function getTimeoutMs(): number {
@@ -68,6 +73,8 @@ export function useSessionTimeout(): void {
 
   /** 检查是否超时 */
   function checkTimeout(): void {
+    // 卸载后可能还有已排队的 interval 回调：不得再触发登出/警告
+    if (disposed) return
     // 未登录则跳过
     if (!userStore.token) return
 
@@ -113,10 +120,15 @@ export function useSessionTimeout(): void {
           showClose: false
         }
       )
+      // 卸载时 onBeforeUnmount 会 close 这个框；close 会让 confirm 以 reject 结束。
+      // disposed 闸保证那条迟到的 catch 不再发第二次登出。
+      if (disposed) return
       // 用户选择继续，重置活动时间
       lastActivity = Date.now()
       warningShown.value = false
     } catch {
+      // b498：宿主已卸载（跨页签登出等）时，关框触发的 reject 不是“用户选择登出”
+      if (disposed) return
       // 用户选择登出或关闭对话框
       handleLogout()
     }
@@ -124,6 +136,9 @@ export function useSessionTimeout(): void {
 
   /** 执行登出 */
   async function handleLogout(): Promise<void> {
+    // 超时登出是终态动作：卸载后不再发请求/跳转；同一次超时只允许一个登出在飞。
+    if (disposed || loggingOut) return
+    loggingOut = true
     if (intervalTimer) {
       clearInterval(intervalTimer)
       intervalTimer = null
@@ -138,6 +153,8 @@ export function useSessionTimeout(): void {
     } catch {
       // ignore
     }
+    // b498：登出请求在飞时宿主可能已经卸载（跨页签收场等）；此时不得再排一次跳转。
+    if (disposed) return
     // 跳转到登录页，带回跳参数
     if (logoutRedirectTimer) clearTimeout(logoutRedirectTimer)
     logoutRedirectTimer = setTimeout(() => {
@@ -156,6 +173,8 @@ export function useSessionTimeout(): void {
   })
 
   onBeforeUnmount(() => {
+    // b498：先落 disposed，再关框——close 触发的 confirm reject 会被上面的闸拦下。
+    disposed = true
     // 清理事件监听
     ACTIVITY_EVENTS.forEach((evt) => {
       window.removeEventListener(evt, handleUserActivity)
@@ -167,6 +186,11 @@ export function useSessionTimeout(): void {
     if (logoutRedirectTimer) {
       clearTimeout(logoutRedirectTimer)
       logoutRedirectTimer = null
+    }
+    // 警告框 append 在 body，路由切换/宿主卸载不会移除它；只有本组件知道它是否还开着。
+    if (warningShown.value) {
+      warningShown.value = false
+      ElMessageBox.close()
     }
   })
 }

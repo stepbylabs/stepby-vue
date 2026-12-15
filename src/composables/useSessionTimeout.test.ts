@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 
 // Shared, mutable mocks (vi.hoisted so vi.mock factories can reference them)
 const mocks = vi.hoisted(() => {
@@ -56,7 +56,7 @@ describe('composables/useSessionTimeout', () => {
     mocks.settingsStore.userPrefs.sessionTimeout = 2
     mocks.goLogin.mockClear()
     mocks.confirm.mockReset().mockReturnValue(new Promise(() => {})) // dialog stays open
-    mocks.close.mockClear() // b179
+    mocks.close.mockReset() // b179
     mocks.t.mockClear()
   })
 
@@ -148,6 +148,69 @@ describe('composables/useSessionTimeout', () => {
     expect(mocks.confirm).toHaveBeenCalledTimes(1) // 没有第二个框
   })
 
+  // b498：宿主（layout）因跨页签登出等原因卸载时，警告框 append 在 body 上不会自动消失；
+  // 但关闭它会让 pending 的 confirm Promise 以 reject 结束——若不加 disposed 闸，
+  // handleWarning 的 catch 会在卸载后再次 handleLogout，凭空多发一次登出并安排跳转。
+  it('unmount closes an open warning without a late logout/redirect (b498)', async () => {
+    let rejectWarning: ((reason?: unknown) => void) | null = null
+    mocks.confirm.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectWarning = reject
+        })
+    )
+    mocks.close.mockImplementation(() => {
+      rejectWarning?.('close')
+    })
+
+    mountComposable()
+    await vi.advanceTimersByTimeAsync(WARNING_MS)
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+    expect(mocks.close).not.toHaveBeenCalled()
+
+    wrapper!.unmount()
+    wrapper = null
+    await flushPromises()
+
+    expect(mocks.close).toHaveBeenCalledTimes(1)
+    expect(mocks.userStore.logOut).not.toHaveBeenCalled()
+    expect(mocks.goLogin).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(mocks.userStore.logOut).not.toHaveBeenCalled()
+    expect(mocks.goLogin).not.toHaveBeenCalled()
+  })
+
+  // b498：handleLogout 先 close() 再 await logOut()，而 close() 会让 pending 的 confirm
+  // 以 reject 结束 ⇒ handleWarning 的 catch 又调一次 handleLogout。旧实现没有
+  // “登出已开始”的闸，真实环境会发两次远程登出、排两次跳转。这里让 close 真的触发
+  // reject，钉住“一次超时只允许一次登出/一次跳转”。
+  it('timeout logout is not re-entered by closing its own warning dialog (b498)', async () => {
+    let rejectWarning: ((reason?: unknown) => void) | null = null
+    mocks.confirm.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectWarning = reject
+        })
+    )
+    mocks.close.mockImplementation(() => {
+      rejectWarning?.('close')
+    })
+
+    mountComposable()
+    await vi.advanceTimersByTimeAsync(WARNING_MS)
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(DEFAULT_MS - WARNING_MS + 1000)
+    await flushPromises()
+
+    expect(mocks.close).toHaveBeenCalled()
+    expect(mocks.userStore.logOut).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mocks.goLogin).toHaveBeenCalledTimes(1)
+  })
+
   it('resetting activity via a user event delays the timeout', async () => {
     mountComposable()
     // Advance most of the way to the warning threshold.
@@ -192,6 +255,30 @@ describe('composables/useSessionTimeout', () => {
     await vi.advanceTimersByTimeAsync(500)
     expect(mocks.userStore.logOut).toHaveBeenCalledTimes(1)
     expect(mocks.goLogin).toHaveBeenCalledTimes(1)
+  })
+
+  // b498：登出请求在飞时宿主卸载，onBeforeUnmount 清不到“尚未排期”的跳转；
+  // handleLogout 恢复后必须再看一次 disposed，否则会在卸载后把用户强行送去登录页。
+  it('does not schedule a redirect when the host unmounts during an in-flight logout (b498)', async () => {
+    const gate: { resolve?: () => void } = {}
+    mocks.userStore.logOut.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          gate.resolve = resolve
+        })
+    )
+
+    mountComposable()
+    await vi.advanceTimersByTimeAsync(DEFAULT_MS + 1000)
+    expect(mocks.userStore.logOut).toHaveBeenCalledTimes(1)
+
+    wrapper!.unmount()
+    wrapper = null
+    gate.resolve?.()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(mocks.goLogin).not.toHaveBeenCalled()
   })
 
   it('uses the default 30-minute threshold when sessionTimeout is undefined', async () => {
