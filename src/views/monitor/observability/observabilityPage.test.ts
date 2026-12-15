@@ -399,4 +399,64 @@ describe('运行监控页：失败态不骗人', () => {
     expect(vm.redisError).toBe(false)
     expect(vm.statsErrorBar).toBe(false)
   })
+
+  it('Redis 指标缺字段显示「—」而非 0/0s/0%；合法零值与时长正确显示（b510）', async () => {
+    resolveAll()
+    hoisted.redisStats.mockResolvedValueOnce({
+      data: {
+        storeKind: 'redis',
+        uptimeSeconds: '',
+        connectedClients: '',
+        usedMemoryBytes: '',
+        keyspaceHits: '',
+        keyspaceMisses: ''
+      }
+    })
+    const w = await mountPage()
+    const vm = w.vm as unknown as ObsVm
+    expect(
+      w
+        .findAll('.stat-value')
+        .map((n) => n.text())
+        .slice(6)
+    ).toEqual(['—', '—', '—', '—'])
+
+    hoisted.redisStats.mockResolvedValueOnce({
+      data: {
+        storeKind: 'redis',
+        uptimeSeconds: '3661',
+        connectedClients: '0',
+        usedMemoryBytes: '1536',
+        keyspaceHits: '3',
+        keyspaceMisses: '1'
+      }
+    })
+    await vm.getRedisStats()
+    await flushPromises()
+    expect(
+      w
+        .findAll('.stat-value')
+        .map((n) => n.text())
+        .slice(6)
+    ).toEqual(['1h 1m', '1.5 KB', '0', '75.0%'])
+
+    hoisted.redisStats.mockResolvedValueOnce({
+      data: {
+        storeKind: 'redis',
+        uptimeSeconds: '1',
+        connectedClients: '2',
+        usedMemoryBytes: '0',
+        keyspaceHits: '0',
+        keyspaceMisses: '0'
+      }
+    })
+    await vm.getRedisStats()
+    await flushPromises()
+    expect(
+      w
+        .findAll('.stat-value')
+        .map((n) => n.text())
+        .slice(6)
+    ).toEqual(['1s', '0 B', '2', '0%'])
+  })
 })

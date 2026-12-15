@@ -25,6 +25,12 @@ export type ConfigErrorReason = 'count' | 'id' | 'title' | 'card' | 'size' | 'so
 /** 图表类型白名单（与后端 ChartType serde 枚举一致） */
 const CHART_TYPES: readonly string[] = ['line', 'bar', 'pie']
 
+const TEXT_ENCODER = new TextEncoder()
+
+function utf8ByteLength(text: string): number {
+  return TEXT_ENCODER.encode(text).length
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -60,7 +66,10 @@ export function parseConfig(raw: unknown): ReportBoardConfig | null {
  */
 function cardFieldError(card: unknown): 'id' | 'title' | 'card' | 'size' | null {
   if (!isRecord(card)) return 'card'
-  if (typeof card.id !== 'string' || card.id.length === 0 || card.id.length > MAX_FIELD_LEN) return 'id'
+  // b510：后端 `validate_config` 对 id 用 `card.id.len()` 判上限（UTF-8 字节），
+  // 旧实现用 JS `.length`（UTF-16 code unit）——同一串中文 22 字(66 字节)前端放行、
+  // 后端 400，17 个 emoji(68 字节)也一样。按后端同一把尺计算字节数。
+  if (typeof card.id !== 'string' || card.id.length === 0 || utf8ByteLength(card.id) > MAX_FIELD_LEN) return 'id'
   if (typeof card.title !== 'string' || card.title.length === 0 || [...card.title].length > MAX_FIELD_LEN) {
     return 'title'
   }

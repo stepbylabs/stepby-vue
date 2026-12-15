@@ -25,18 +25,35 @@ export interface AllRowsResult<T> {
   truncated: boolean
 }
 
+function normalizePageSize(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return SERVER_MAX_PAGE_SIZE
+  return Math.min(Math.max(1, Math.floor(value)), SERVER_MAX_PAGE_SIZE)
+}
+
+function normalizeMaxRows(value: number | undefined, pageSize: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return Math.max(pageSize, FETCH_ALL_MAX_ROWS)
+  }
+  return Math.max(pageSize, Math.floor(value))
+}
+
 /**
  * 按 `total` 逐页拉全量（用于统计与本地筛选的下拉）。
  *
  * 中途任何一页失败都会 reject：全量统计/全量候选不允许拿半份数据冒充全量——
  * 部分结果比没有结果更危险（统计数字会看起来完全正常）。
+ *
+ * b510：`pageSize` / `maxRows` 归一为有限正整数。此前 `pageSize: NaN` 会原样发给
+ * 后端（序列化成 `pageSize=NaN`），`pageSize: 10.5` 也会发出小数；`maxRows: NaN`
+ * 则让第一页后的循环条件恒 false，悄悄只取一页并可能误标截断。非有限/小数一律
+ * 按整数收敛，非有限 `maxRows` 回默认硬上限。
  */
 export async function fetchAllPages<T>(
   fetchPage: (pageNum: number, pageSize: number) => Promise<PageRows<T>>,
   options: { pageSize?: number; maxRows?: number } = {}
 ): Promise<AllRowsResult<T>> {
-  const pageSize = Math.min(Math.max(1, options.pageSize ?? SERVER_MAX_PAGE_SIZE), SERVER_MAX_PAGE_SIZE)
-  const maxRows = Math.max(pageSize, options.maxRows ?? FETCH_ALL_MAX_ROWS)
+  const pageSize = normalizePageSize(options.pageSize)
+  const maxRows = normalizeMaxRows(options.maxRows, pageSize)
 
   const first = await fetchPage(1, pageSize)
   const rows: T[] = [...(first.rows ?? [])]

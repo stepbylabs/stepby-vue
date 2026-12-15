@@ -222,6 +222,54 @@ describe('apiCache', () => {
       // 失败 1 次 + 成功 1 次（第二次的并发去重）
       expect(mockFn).toHaveBeenCalledTimes(2)
     })
+
+    // b510：fn 同步抛错（适配层参数校验等）时包装器必须返回 rejected Promise，
+    // 且不能绕开 pendingMap 清理链——原实现直接同步抛出，pendingMap 永久残留该 key。
+    it('原函数同步抛错 → 返回 rejected Promise 且清理 pending，后续调用可恢复', async () => {
+      const throwing = (() => {
+        throw new Error('sync boom')
+      }) as unknown as () => Promise<string>
+      const cached = cachedApi('test:syncThrow', throwing)
+
+      let result!: Promise<string>
+      expect(() => {
+        result = cached()
+      }).not.toThrow()
+      await expect(result).rejects.toThrow('sync boom')
+
+      const recovered = vi.fn().mockResolvedValue('ok')
+      const cachedNext = cachedApi('test:syncThrow', recovered)
+      expect(await cachedNext()).toBe('ok')
+      expect(recovered).toHaveBeenCalledTimes(1)
+    })
+
+    it('非法 TTL（0/负数/NaN/Infinity）按不缓存处理，不产生脏定时器', async () => {
+      for (const ttl of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+        const fn = vi.fn().mockResolvedValue('v')
+        const cached = cachedApi(`test:badTtl:${String(ttl)}`, fn, ttl)
+        expect(await cached()).toBe('v')
+        expect(await cached()).toBe('v')
+        expect(fn, `ttl=${String(ttl)} 不得缓存`).toHaveBeenCalledTimes(2)
+      }
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('超大 TTL 超过单次定时器上限时分片续排，到期前不得被提前清理（b510）', async () => {
+      const longTtl = 3_000_000_000
+      const fn = vi.fn().mockResolvedValueOnce('long-1').mockResolvedValueOnce('long-2')
+      const cached = cachedApi('test:longTtl', fn, longTtl)
+      expect(await cached()).toBe('long-1')
+
+      // 第一次定时器在上限处触发：尚未到期，应重排而不是误删缓存
+      vi.advanceTimersByTime(2_147_483_647)
+      expect(await cached()).toBe('long-1')
+      expect(fn).toHaveBeenCalledTimes(1)
+
+      // 跨过真正到期时刻后重新请求
+      vi.advanceTimersByTime(longTtl - 2_147_483_647 + 1000)
+      expect(await cached()).toBe('long-2')
+      expect(fn).toHaveBeenCalledTimes(2)
+    })
   })
 
   // ==========================================================================

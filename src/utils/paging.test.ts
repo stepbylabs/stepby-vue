@@ -86,4 +86,49 @@ describe('fetchAllPages：按 total 拉全量并如实标注截断（b134）', (
     })
     await expect(fetchAllPages(fetchPage)).rejects.toThrow('network down')
   })
+
+  it('非法/小数 pageSize 与 maxRows 归一为有限正整数（b510）', async () => {
+    const p1 = vi.fn(async () => page(['a'], 1))
+    await fetchAllPages(p1, { pageSize: Number.NaN })
+    expect(p1).toHaveBeenCalledWith(1, SERVER_MAX_PAGE_SIZE)
+
+    const p2 = vi.fn(async () => page(['a'], 1))
+    await fetchAllPages(p2, { pageSize: 10.9 })
+    expect(p2).toHaveBeenCalledWith(1, 10)
+
+    const p3 = vi.fn(async () => page(['a'], 1))
+    await fetchAllPages(p3, { pageSize: -5 })
+    expect(p3).toHaveBeenCalledWith(1, 1)
+
+    const p4 = vi.fn(async () => page(['a'], 1))
+    await fetchAllPages(p4, { pageSize: 0 })
+    expect(p4).toHaveBeenCalledWith(1, 1)
+  })
+
+  it('非有限 maxRows 回默认硬上限，不得只取第一页或绕过上限（b510）', async () => {
+    const pages = [
+      page(
+        Array.from({ length: 100 }, (_, i) => i),
+        250
+      ),
+      page(
+        Array.from({ length: 100 }, (_, i) => 100 + i),
+        250
+      ),
+      page(
+        Array.from({ length: 50 }, (_, i) => 200 + i),
+        250
+      )
+    ]
+    for (const maxRows of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const fetchPage = vi.fn(async (pageNum: number) => pages[pageNum - 1])
+      const res = await fetchAllPages(fetchPage, { maxRows })
+      expect(fetchPage).toHaveBeenCalledTimes(3)
+      expect(res.rows).toHaveLength(250)
+      expect(res.truncated).toBe(false)
+    }
+    const exact = vi.fn(async () => page(['a'], 1))
+    await fetchAllPages(exact, { maxRows: 250.9 })
+    expect(exact).toHaveBeenCalledTimes(1)
+  })
 })

@@ -101,6 +101,15 @@ describe('validateConfig（白名单/结构校验）', () => {
     expect(validateConfig({ cards: [card({ title: '汉'.repeat(64) })] }, ALLOWED)).toBeNull()
   })
 
+  it('id 上限按 UTF-8 字节对齐后端（中文 21 字合法 / 22 字拒绝，emoji 16 合法 / 17 拒绝，b510）', () => {
+    expect(validateConfig({ cards: [card({ id: '汉'.repeat(21) })] }, ALLOWED)).toBeNull()
+    expect(validateConfig({ cards: [card({ id: '汉'.repeat(22) })] }, ALLOWED)).toBe('id')
+    expect(validateConfig({ cards: [card({ id: '😀'.repeat(16) })] }, ALLOWED)).toBeNull()
+    expect(validateConfig({ cards: [card({ id: '😀'.repeat(17) })] }, ALLOWED)).toBe('id')
+    expect(validateConfig({ cards: [card({ id: 'a'.repeat(64) })] }, ALLOWED)).toBeNull()
+    expect(validateConfig({ cards: [card({ id: 'a'.repeat(65) })] }, ALLOWED)).toBe('id')
+  })
+
   it('尺寸越界 → size', () => {
     expect(validateConfig({ cards: [card({ size: { w: 3, h: 1 } as unknown as CardSize })] }, ALLOWED)).toBe('size')
     expect(validateConfig({ cards: [card({ size: { w: 1, h: 0 } as unknown as CardSize })] }, ALLOWED)).toBe('size')

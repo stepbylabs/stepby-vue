@@ -2,7 +2,7 @@
  * utils/theme.ts 主题色计算链覆盖测试（批六十四覆盖率工程）。
  * 覆盖：亮/暗两态的 CSS 变量设置、light-1..9/dark-1..9 梯度、非法色容错。
  */
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DEFAULT_PRIMARY_COLOR, handleThemeStyle, normalizeThemeColor } from './theme'
 
 function cssVar(name: string): string {
@@ -64,6 +64,19 @@ describe('utils/theme handleThemeStyle', () => {
     for (let i = 1; i <= 9; i++) {
       expect(cssVar(`--el-color-primary-light-${i}`)).not.toContain('NaN')
     }
+  })
+
+  it('无 document 环境（SSR/预渲染）静默返回，不抛 ReferenceError（b510）', () => {
+    vi.stubGlobal('document', undefined)
+    try {
+      expect(() => handleThemeStyle('#409EFF')).not.toThrow()
+      expect(() => handleThemeStyle('not-a-color')).not.toThrow()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    // 恢复后仍可正常写入（证明上面的 stub 没污染后续用例）
+    handleThemeStyle('#409EFF')
+    expect(cssVar('--el-color-primary')).toBe('#409EFF')
   })
 })
 

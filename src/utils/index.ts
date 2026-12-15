@@ -217,11 +217,21 @@ export function escapeHtml(s: unknown): string {
  * "0 B" / "-"。同一业务概念不该有六种显示。
  *
  * @param bytes 字节数（number 或后端传来的数字字符串，兼容 observability 的 string 入参）
- * @returns 形如 "1.5 MB" / "800 KB" 的字符串；0 → "0 B"；非有限值或负数 → "—"（不可读的坏值
- *   不得伪装成 0 或 NaN，否则监控页把"取不到"显示成"零占用"）
+ * @returns 形如 "1.5 MB" / "800 KB" 的字符串；0 → "0 B"；空串/null/undefined/非有限值或负数 → "—"
+ *   （不可读的坏值不得伪装成 0 或 NaN，否则监控页把"取不到"显示成"零占用"）
  */
-export function formatFileSize(bytes: number | string): string {
-  const n = typeof bytes === 'number' ? bytes : Number(bytes)
+export function formatFileSize(bytes: number | string | null | undefined): string {
+  let n: number
+  if (typeof bytes === 'number') {
+    n = bytes
+  } else if (typeof bytes === 'string') {
+    // 空串/纯空白是「没取到值」，不是 0 字节：Number('') === 0 会把监控页的缺失读数
+    // 伪装成「0 B」（b510）。显式回落哨兵，与 NaN/负数同档。
+    if (bytes.trim() === '') return '—'
+    n = Number(bytes)
+  } else {
+    return '—'
+  }
   if (!Number.isFinite(n)) return '—'
   if (n === 0) return '0 B'
   if (n < 0) return '—'

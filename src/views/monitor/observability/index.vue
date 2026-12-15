@@ -532,26 +532,43 @@ function getRedisStats(): Promise<boolean> {
     })
 }
 
+/** 解析 Redis INFO 数值字段：空串/非数字/负数视为「取不到」（不得伪装成 0，b510） */
+function parseMetricNumber(raw: string | undefined): number | null {
+  const text = (raw ?? '').trim()
+  if (text === '') return null
+  const n = Number(text)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
 /** 格式化运行秒数为可读时长 */
-function formatUptime(seconds: string): string {
-  const s = Number(seconds) || 0
-  if (s <= 0) return '0s'
+function formatUptime(seconds: string | undefined): string {
+  const s = parseMetricNumber(seconds)
+  if (s === null) return '—'
+  if (s === 0) return '0s'
   const d = Math.floor(s / 86400)
   const h = Math.floor((s % 86400) / 3600)
   const m = Math.floor((s % 3600) / 60)
   if (d > 0) return `${d}d ${h}h`
   if (h > 0) return `${h}h ${m}m`
-  return `${m}m`
+  if (m > 0) return `${m}m`
+  return `${Math.floor(s)}s`
 }
 
-/** 键命中率（%） */
+/** 键命中率（%）；任一计数缺失显示「—」而不是误导性的 0% */
 const hitRate = computed(() => {
-  const hits = Number(redis.value?.keyspaceHits) || 0
-  const misses = Number(redis.value?.keyspaceMisses) || 0
+  const hits = parseMetricNumber(redis.value?.keyspaceHits)
+  const misses = parseMetricNumber(redis.value?.keyspaceMisses)
+  if (hits === null || misses === null) return '—'
   const total = hits + misses
   if (total <= 0) return '0%'
   return `${((hits / total) * 100).toFixed(1)}%`
 })
+
+/** 已连接客户端数：缺失显示「—」，合法 0 仍显示 0 */
+function formatConnectedClients(raw: string | undefined): string {
+  const n = parseMetricNumber(raw)
+  return n === null ? '—' : String(n)
+}
 
 /** 共享态存储档位是否为 redis（服务端单点判定下发 storeKind；local 档无 Redis 指标） */
 const isRedisStore = computed(() => redis.value?.storeKind === 'redis')
@@ -578,17 +595,17 @@ const statCards = computed(() => [
   // Redis 专属指标：local 档（无 Redis）显示「—」而非误导性的 0s/0 B/0
   {
     label: t('observability.stat.uptime'),
-    value: isRedisStore.value ? formatUptime(redis.value?.uptimeSeconds ?? '') : '—',
+    value: isRedisStore.value ? formatUptime(redis.value?.uptimeSeconds) : '—',
     tone: ''
   },
   {
     label: t('observability.stat.usedMemory'),
-    value: isRedisStore.value ? formatFileSize(redis.value?.usedMemoryBytes ?? '') : '—',
+    value: isRedisStore.value ? formatFileSize(redis.value?.usedMemoryBytes) : '—',
     tone: ''
   },
   {
     label: t('observability.stat.connectedClients'),
-    value: isRedisStore.value ? redis.value?.connectedClients || '0' : '—',
+    value: isRedisStore.value ? formatConnectedClients(redis.value?.connectedClients) : '—',
     tone: ''
   },
   { label: t('observability.stat.hitRate'), value: isRedisStore.value ? hitRate.value : '—', tone: '' }

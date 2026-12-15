@@ -68,7 +68,14 @@ export function findOversizedPageSizes(masked: string): { line: number; value: n
 export function findRequestValueThresholds(masked: string): { line: number; snippet: string }[] {
   const hits: { line: number; snippet: string }[] = []
   for (const m of masked.matchAll(/\b[\w$]+(?:\??\.[\w$]+)*\??\.length\s*>=\s*(\d{2,})\b/g)) {
-    if (Number(m[1]) >= 50) hits.push({ line: lineOf(masked, m.index ?? 0), snippet: m[0] })
+    if (Number(m[1]) < 50) continue
+    // b510：`if (arr.length >= 500) break` 是普通集合上限（如用户偏好列白名单截断），
+    // 不是“按请求 pageSize 判分页截断”；只看单行 `if (...) break/continue` 帽式形态，
+    // 不能放过块语句或赋值形态里的真实分页误判。
+    const lineEnd = masked.indexOf('\n', m.index ?? 0)
+    const line = masked.slice(m.index ?? 0, lineEnd === -1 ? masked.length : lineEnd)
+    if (/\)\s*(?:break|continue)\s*;?\s*$/.test(line)) continue
+    hits.push({ line: lineOf(masked, m.index ?? 0), snippet: m[0] })
   }
   for (const m of masked.matchAll(
     /\b[\w$]+(?:\??\.[\w$]+)*\??\.length\s*>=\s*([A-Z][A-Z0-9_]*(?:PAGE_SIZE|LIMIT|MAX|SIZE)[A-Z0-9_]*)\b/g
@@ -188,6 +195,9 @@ describe('候选源分页口径守卫（b134）', () => {
     expect(findRequestValueThresholds(muteNonCode('if (rows.length < total) {}')).length).toBe(0)
     expect(findRequestValueThresholds(muteNonCode('if (pwd.length >= 13) {}')).length).toBe(0)
     expect(findRequestValueThresholds(muteNonCode('if (list.length >= 1) {}')).length).toBe(0)
+    // b510：集合上限帽式不是分页截断判据；同行块语句/赋值仍必须被抓
+    expect(findRequestValueThresholds(muteNonCode('if (columns.length >= 500) break')).length).toBe(0)
+    expect(findRequestValueThresholds(muteNonCode('if (rows.length >= 100) { truncated = true }')).length).toBe(1)
   })
 
   it('L3 合成：按请求值判截断必抓、total/枚举结果放行', () => {

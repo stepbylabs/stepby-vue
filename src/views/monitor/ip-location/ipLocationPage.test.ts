@@ -141,6 +141,20 @@ describe('ip-location 刷新提示必须等结局', () => {
     expect(hoisted.msgSuccess).not.toHaveBeenCalled()
   })
 
+  it('状态未取到/大小缺失显示「—」，不得把缺失伪装成 0 B（b510）', async () => {
+    hoisted.getIpLocationStatus.mockResolvedValue({ data: { ...statusVo, mmdbSize: undefined } })
+    hoisted.getIpLocationConfig.mockResolvedValue({ data: configVo })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const sizeItem = wrapper.find('.desc-item[data-label="ipLocation.field.mmdbSize"]')
+    expect(sizeItem.text()).toBe('—')
+    const sizeCard = wrapper.findAll('.stat-card').find((c) => c.text().includes('ipLocation.stat.fileSize'))!
+    expect(sizeCard.text()).toContain('—')
+    expect(sizeCard.text()).not.toContain('0 B')
+  })
+
   it('重试两路都成功：弹一次成功且错误条消失', async () => {
     hoisted.getIpLocationStatus
       .mockRejectedValueOnce(new Error('first failed'))

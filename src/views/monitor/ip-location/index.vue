@@ -124,7 +124,7 @@
         <el-card shadow="hover" class="stat-card mb-4 text-center transition-all duration-200 hover:-translate-y-1">
           <div class="stat-title text-sm text-text-secondary mb-2">{{ t('ipLocation.stat.fileSize') }}</div>
           <div class="stat-value text-xl font-semibold text-text-primary mb-2 min-h-7">
-            {{ formatFileSize(status?.mmdbSize || 0) }}
+            {{ formatFileSize(status?.mmdbSize) }}
           </div>
           <div class="stat-desc text-xs text-text-placeholder">{{ t('ipLocation.stat.sizeDesc') }}</div>
         </el-card>
@@ -152,7 +152,7 @@
           {{ status?.mmdbPath || '-' }}
         </el-descriptions-item>
         <el-descriptions-item :label="t('ipLocation.field.mmdbSize')">
-          {{ formatFileSize(status?.mmdbSize || 0) }}
+          {{ formatFileSize(status?.mmdbSize) }}
         </el-descriptions-item>
         <el-descriptions-item :label="t('ipLocation.field.mmdbModified')">
           {{ parseTime(status?.mmdbModified || 0) || '-' }}

@@ -174,6 +174,13 @@ describe('utils/index formatFileSize（b233 F1 单一实现）', () => {
     expect(formatFileSize(-1)).toBe('—')
     expect(formatFileSize('garbage')).toBe('—')
   })
+  it('缺失/空白值 → —，不得把 Number("")=0 伪装成 0 B（b510）', () => {
+    expect(formatFileSize('')).toBe('—')
+    expect(formatFileSize('   ')).toBe('—')
+    expect(formatFileSize(null)).toBe('—')
+    expect(formatFileSize(undefined)).toBe('—')
+    expect(formatFileSize(' 1536 ')).toBe('1.5 KB')
+  })
   it('超出 TB 仍钳到 TB 单位（不产生 undefined）', () => {
     expect(formatFileSize(1024 ** 5)).not.toContain('undefined')
   })
