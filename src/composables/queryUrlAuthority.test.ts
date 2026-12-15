@@ -50,6 +50,23 @@ describe('urlQuerySignature：键序无关的规范签名', () => {
     const q = { name: 'a=b' }
     expect(urlQuerySignature(q)).toBe(urlQuerySignature({ ...q }))
   })
+
+  it('分隔符不得碰撞：值里的 & / = 不能伪造出另一组键值', () => {
+    expect(urlQuerySignature({ name: 'a&b=c' })).not.toBe(urlQuerySignature({ name: 'a', b: 'c' }))
+  })
+
+  it('数组元素先编码：元素内的逗号与数组分隔符可区分', () => {
+    expect(urlQuerySignature({ tag: ['a,b'] })).not.toBe(urlQuerySignature({ tag: ['a', 'b'] }))
+  })
+
+  it('原型键不参与签名（用户可用 URL 注入）', () => {
+    const evil = JSON.parse('{"__proto__":{"polluted":true}}') as Record<string, unknown>
+    expect(urlQuerySignature(evil)).toBe('')
+  })
+
+  it('孤立代理项不得让签名抛错（表单可短暂持有非法 UTF-16）', () => {
+    expect(() => urlQuerySignature({ q: '\uD800' })).not.toThrow()
+  })
 })
 
 describe('authorityDecision：三种 URL 变化、三种相反结局', () => {

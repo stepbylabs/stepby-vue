@@ -1,5 +1,5 @@
 import { getCurrentScope, onActivated, onBeforeUnmount, watch } from 'vue'
-import { hasOwnUrlQuery } from '@/utils/queryUrl'
+import { hasOwnUrlQuery, isQueryPrototypeKey } from '@/utils/queryUrl'
 
 /**
  * 「这一页所对应的 URL 变了」的权威通道（b155）。
@@ -40,6 +40,25 @@ import { hasOwnUrlQuery } from '@/utils/queryUrl'
 export type UrlQueryRecord = Record<string, unknown>
 
 /**
+ * 单个签名片段：百分号编码后再拼分隔符。
+ *
+ * 旧实现直接 `${k}=${String(v)}`，于是值里的 `&` / `=` 会与键值分隔符同形：
+ * `{ name: 'a&b=c' }` 与 `{ name: 'a', b: 'c' }` 得到同一个签名，真正的深链变化
+ * 会被判成“自己刚写出的那一份”而 skip。数组按逗号并，但元素先编码，
+ * `['a,b']` 与 `['a','b']` 也必须可区分。
+ */
+function encodeSignaturePart(value: unknown): string {
+  const text = String(value)
+  try {
+    return encodeURIComponent(text)
+  } catch {
+    // 表单可以短暂持有孤立代理项（粘贴/程序化写入）；encodeURIComponent 对它会抛
+    // URIError。签名只是比较用的派生值，替换成 U+FFFD 即可，不能让它打断路由同步。
+    return encodeURIComponent(text.replace(/[\uD800-\uDFFF]/g, '\uFFFD'))
+  }
+}
+
+/**
  * URL 查询串的规范签名：键序无关、`null/undefined` 与空串一律视为"没带"、数组按逗号并。
  *
  * 键序必须归一：`router.replace` 写出的对象与路由解析回来的对象**不保证同序**，
@@ -47,8 +66,11 @@ export type UrlQueryRecord = Record<string, unknown>
  */
 export function urlQuerySignature(q: UrlQueryRecord | null | undefined): string {
   return Object.entries(q ?? {})
-    .filter(([, v]) => v !== undefined && v !== null && v !== '')
-    .map(([k, v]) => `${k}=${Array.isArray(v) ? v.map((x) => String(x)).join(',') : String(v)}`)
+    .filter(([k, v]) => !isQueryPrototypeKey(k) && v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => {
+      const value = Array.isArray(v) ? v.map(encodeSignaturePart).join(',') : encodeSignaturePart(v)
+      return `${encodeSignaturePart(k)}=${value}`
+    })
     .sort()
     .join('&')
 }

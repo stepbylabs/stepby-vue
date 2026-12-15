@@ -54,6 +54,36 @@ describe('composables/useSearchPersistence', () => {
     expect(savedQuery.value).toEqual({ userName: 'admin', status: '0' })
   })
 
+  it('加载时丢弃原型键并保留合法嵌套参数（存储是用户可改输入面）', () => {
+    const evil = JSON.parse(
+      '{"__proto__":{"polluted":true},"userName":"admin","params":{"__proto__":{"x":1},"beginTime":"2026-01-01"}}'
+    )
+    localStorage.setItem('search-persist:proto-load', JSON.stringify({ data: evil, timestamp: Date.now() - HOUR }))
+    const { savedQuery } = useSearchPersistence('proto-load')
+    expect(savedQuery.value).toEqual({ userName: 'admin', params: { beginTime: '2026-01-01' } })
+    expect(Object.getPrototypeOf(savedQuery.value)).toBe(Object.prototype)
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+  })
+
+  it('保存时同样丢弃原型键，内存镜像与落盘数据保持一致', () => {
+    const { savedQuery, saveQuery } = useSearchPersistence('proto-save')
+    const evil = JSON.parse('{"__proto__":{"polluted":true},"kw":"ok"}') as Record<string, unknown>
+    expect(saveQuery(evil)).toBe(true)
+    expect(savedQuery.value).toEqual({ kw: 'ok' })
+    const raw = JSON.parse(localStorage.getItem('search-persist:proto-save')!)
+    expect(Object.prototype.hasOwnProperty.call(raw.data, '__proto__')).toBe(false)
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+  })
+
+  it('updateQueryField 拒绝危险字段名，既不改内存也不落盘', () => {
+    const { savedQuery, saveQuery, updateQueryField } = useSearchPersistence('proto-field')
+    expect(saveQuery({ kw: 'ok' })).toBe(true)
+    expect(updateQueryField('__proto__', { polluted: true })).toBe(false)
+    expect(savedQuery.value).toEqual({ kw: 'ok' })
+    expect(JSON.parse(localStorage.getItem('search-persist:proto-field')!).data).toEqual({ kw: 'ok' })
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+  })
+
   it('clears and returns null when the entry has expired', () => {
     localStorage.setItem(
       'search-persist:expired',

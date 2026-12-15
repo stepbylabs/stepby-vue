@@ -27,9 +27,40 @@ const STORAGE_PREFIX = 'search-persist:'
 const DEFAULT_EXPIRE_HOURS = 24
 /** 未来时间戳容忍窗口：系统时钟回拨/跨机同步可能让写入时间略大于当前时间 */
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000
+/** 与 utils/queryUrl 同一组原型键：localStorage 和 URL 一样是用户可改的输入面 */
+const PROTO_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+/**
+ * 把任意持久化查询值收敛成可安全合并的数据：只保留 JSON 可表达的值，
+ * 丢弃 `__proto__` / `constructor` 等原型键。`readUrlQueryInto` 的读侧还会
+ * 再按目标自有键过滤一次，但 `savedQuery.value` 本身也不能携带脏键——
+ * 调用方（以及未来的第二个调用方）可能直接展开它。
+ */
+function sanitizeQueryValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sanitizeQueryValue).filter((item) => item !== undefined)
+  }
+  if (isPlainRecord(value)) return sanitizeQueryRecord(value)
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined
+  if (typeof value === 'string' || typeof value === 'boolean' || value === null) return value
+  return undefined
+}
+
+function sanitizeQueryRecord(value: unknown): Record<string, unknown> | null {
+  if (!isPlainRecord(value)) return null
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value)) {
+    if (PROTO_KEYS.has(k)) continue
+    const safe = sanitizeQueryValue(v)
+    if (safe !== undefined) out[k] = safe
+  }
+  return out
 }
 
 /**
@@ -63,6 +94,11 @@ export function useSearchPersistence(key: string, expireHours: number = DEFAULT_
       if (raw !== null) cache.local.remove(storageKey)
       return null
     }
+    const data = sanitizeQueryRecord(raw.data)
+    if (!data) {
+      cache.local.remove(storageKey)
+      return null
+    }
     const timestamp = raw.timestamp
     if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) {
       cache.local.remove(storageKey)
@@ -82,7 +118,7 @@ export function useSearchPersistence(key: string, expireHours: number = DEFAULT_
       cache.local.remove(storageKey)
       return null
     }
-    return raw.data
+    return data
   }
 
   /**
@@ -96,7 +132,8 @@ export function useSearchPersistence(key: string, expireHours: number = DEFAULT_
   function saveQuery(data: Record<string, unknown>): boolean {
     // 快照而不是引用：调用方通常在后续输入中继续改同一个 queryParams 对象，
     // 直接挂引用会让内存镜像在没落盘时也跟着漂移（刷新后条件又"变回去"）。
-    const snapshot = { ...data }
+    const snapshot = sanitizeQueryRecord(data)
+    if (!snapshot) return false
     const payload: SavedQueryData = { data: snapshot, timestamp: Date.now() }
     return (
       commitIfPersisted(storageKey, cache.local.setJSON(storageKey, payload), () => {
@@ -113,6 +150,9 @@ export function useSearchPersistence(key: string, expireHours: number = DEFAULT_
 
   /** 更新单个字段（合并保存），返回值同 `saveQuery` */
   function updateQueryField(field: string, value: unknown): boolean {
+    // 字段名同样来自调用方：`__proto__` 赋值会改掉副本的原型而不是写一个字段，
+    // 后面的 sanitize 也看不到它。危险键在入口直接拒绝，返回 false 表示没有落盘。
+    if (PROTO_KEYS.has(field)) return false
     // 必须先复制：`current` 若是 savedQuery.value 的同一引用，写失败时字段已经进了内存，
     // 界面/后续读会看到一条从未落盘的条件（b502）。
     const current: Record<string, unknown> = { ...(savedQuery.value || {}) }

@@ -288,6 +288,28 @@ describe('readUrlQueryInto：URL query → 查询条件的唯一口径（b155 �
     expect(n).toBe(4)
     expect(target).toEqual({ pageNum: 2, pageSize: 10, userName: '张三', status: 0 })
   })
+
+  it('只认自有键：继承的 toString / constructor 不是本页查询条件', () => {
+    const target: Record<string, unknown> = { userName: '' }
+    expect(readUrlQueryInto(target, { toString: 'x', constructor: 'y' })).toBe(0)
+    expect(Object.prototype.hasOwnProperty.call(target, 'toString')).toBe(false)
+    expect(Object.prototype.hasOwnProperty.call(target, 'constructor')).toBe(false)
+  })
+
+  it('原型键不得改写查询对象原型（localStorage / URL 都可被用户改）', () => {
+    const target: Record<string, unknown> = { userName: '' }
+    const before = Object.getPrototypeOf(target)
+    const evil = JSON.parse('{"__proto__":{"polluted":true},"prototype":{"x":1}}') as Record<string, unknown>
+    expect(readUrlQueryInto(target, evil)).toBe(0)
+    expect(Object.getPrototypeOf(target)).toBe(before)
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+  })
+
+  it('写侧不搬原型键：已有 URL 与查询对象里的危险键都丢弃', () => {
+    const src = JSON.parse('{"__proto__":{"polluted":true},"userName":"alice"}') as Record<string, unknown>
+    const existing = JSON.parse('{"constructor":"x","tab":"basic"}') as Record<string, unknown>
+    expect(buildUrlQuery(src, existing)).toEqual({ tab: 'basic', userName: 'alice' })
+  })
 })
 
 describe('hasOwnUrlQuery：深链优先级与权威通道共用的同一个谓词', () => {
@@ -307,6 +329,13 @@ describe('hasOwnUrlQuery：深链优先级与权威通道共用的同一个谓�
     expect(hasOwnUrlQuery(target(), { pageNum: '2' })).toBe(true)
   })
 
+  it('继承属性不算"本页认识"：toString / 原型键不得触发 apply', () => {
+    const inherited = Object.create({ inherited: 'old' }) as Record<string, unknown>
+    expect(hasOwnUrlQuery(inherited, { inherited: 'new' })).toBe(false)
+    const evil = JSON.parse('{"__proto__":{"polluted":true}}') as Record<string, unknown>
+    expect(hasOwnUrlQuery({}, evil)).toBe(false)
+  })
+
   it('接线反查：判定"这一次带的键是不是本页认识的"只有一份实现', () => {
     // 深链优先级（用户页 restoreFromLocation）与权威通道（queryUrlAuthority react）问的是
     // 同一个问题；两处各写一份就有两个严格度，而漂移的后果是"第二跳"与"首次进页"给出不同筛选。
@@ -318,6 +347,8 @@ describe('hasOwnUrlQuery：深链优先级与权威通道共用的同一个谓�
     // 两处都不得自带第二份"键是否属于本页"的判断（`k in target` 只允许住在 utils/queryUrl.ts）
     expect(body).not.toContain('in hooks.target()')
     expect(userPage).not.toContain('Object.keys(urlQuery).length > 0')
+    // 本地保存的筛选条件与 URL 共用同一把锁：Object.assign 会复活已下线字段和原型键
+    expect(userPage).not.toContain('Object.assign(queryParams.value, savedQuery.value)')
   })
 })
 

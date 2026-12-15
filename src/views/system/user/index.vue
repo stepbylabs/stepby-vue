@@ -717,7 +717,12 @@ function restoreFromLocation(): void {
     readUrlQueryInto(target, urlQuery)
     return
   }
-  if (savedQuery.value) Object.assign(queryParams.value, savedQuery.value)
+  if (savedQuery.value) {
+    // 与 URL 读侧同一把闸：只注入当前查询对象仍存在的自有键。
+    // 旧写法 `Object.assign` 会把已下线字段、原型键一起复活，甚至把
+    // `__proto__` 写到 queryParams 的原型上（localStorage 是用户可改输入面）。
+    readUrlQueryInto(target, savedQuery.value)
+  }
 }
 
 restoreFromLocation()
