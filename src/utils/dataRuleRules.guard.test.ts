@@ -4,7 +4,8 @@
  * 后端 `service/data_rule_service.rs::validate_dto` 是权威：
  * - `is_valid_identifier`：非空、不以数字开头、仅 `[a-z0-9_]`；
  * - `OPS` 白名单、`VALUE_TYPES` 白名单、`RULE_VALUE_MAX = 500`、规则名 64；
- * - `fixed` 或 `in` 时规则值必填。
+ * - `fixed` 或 `in` 时规则值必填；`like` 只允许 `fixed` 值类型；
+ * - 规则名与规则值按 Unicode 码点计数（后端 `chars().count()`）。
  *
  * 四条腿：
  * - L1 前端白名单/上限常量必须逐项等于后端源码里的集合与数字（集合相等，非仅包含）；
@@ -123,5 +124,61 @@ describe('数据权限规则校验单一事实源（b234）', () => {
       err = e
     })
     expect(err, 'op=in 且填了值必须放行').toBeUndefined()
+  })
+
+  it('L5：ruleName 纯空白拒绝、Unicode 字符按码点计数（与后端 chars().count() 同尺）', () => {
+    const rules = buildDataRuleRules(
+      (k) => k,
+      () => ({ op: 'eq', valueType: 'fixed' })
+    )
+    const run = (rule: { validator?: (r: unknown, v: string, cb: (e?: Error) => void) => void }, value: string) => {
+      let err: Error | undefined
+      rule.validator!({}, value, (e) => {
+        err = e
+      })
+      return err
+    }
+    const nameRules = rules.ruleName as unknown as Array<{
+      required?: boolean
+      validator?: (r: unknown, v: string, cb: (e?: Error) => void) => void
+    }>
+    expect(nameRules[0].required).toBe(true)
+    expect(run(nameRules[1], '   ')?.message, '纯空白规则名必须前端拦截').toBe('dataRule.validation.nameRequired')
+    expect(run(nameRules[1], '😀'.repeat(RULE_NAME_MAX))).toBeUndefined()
+    expect(run(nameRules[1], '😀'.repeat(RULE_NAME_MAX + 1))?.message).toBe('dataRule.validation.nameMax')
+
+    const valueRules = rules.ruleValue as unknown as Array<{
+      validator?: (r: unknown, v: string, cb: (e?: Error) => void) => void
+    }>
+    expect(run(valueRules[0], '😀'.repeat(RULE_VALUE_MAX))).toBeUndefined()
+    expect(run(valueRules[0], '😀'.repeat(RULE_VALUE_MAX + 1))?.message).toBe('dataRule.validation.valueMax')
+  })
+
+  it('L6：like 操作符要求 fixed 值类型（与后端 like_requires_fixed 同源）', () => {
+    const axumText = readFileSync(AXUM_SRC, 'utf-8')
+    expect(axumText, '后端 like_requires_fixed 判据丢失').toMatch(
+      /dto\.op\s*==\s*"like"\s*&&\s*dto\.value_type\s*!=\s*"fixed"/
+    )
+    const makeRules = (op: string, valueType: string) =>
+      buildDataRuleRules(
+        (k) => k,
+        () => ({ op, valueType })
+      )
+    const runValueType = (rules: ReturnType<typeof makeRules>, value: string) => {
+      const rule = (
+        rules.valueType as unknown as Array<{ validator: (r: unknown, v: string, cb: (e?: Error) => void) => void }>
+      )[0]
+      let err: Error | undefined
+      rule.validator({}, value, (e) => {
+        err = e
+      })
+      return err
+    }
+    const bad = makeRules('like', 'current_user')
+    expect(runValueType(bad, 'current_user')?.message).toBe('dataRule.validation.likeRequiresFixed')
+    const good = makeRules('like', 'fixed')
+    expect(runValueType(good, 'fixed')).toBeUndefined()
+    const eq = makeRules('eq', 'current_user')
+    expect(runValueType(eq, 'current_user')).toBeUndefined()
   })
 })

@@ -90,6 +90,8 @@ export function useTreeTableSort<T extends { children?: T[] }>(options: UseTreeT
 
   /** 保存排序：递归收集变更项，批量调用 sortApi */
   function handleSaveSort(): void {
+    // 保存期间忽略重复点击：否则会并发发出多份排序请求，且先完成的响应会提前清掉 loading。
+    if (sortLoading.value) return
     const changedIds: (string | number)[] = []
     const changedOrderNums: (string | number)[] = []
 
@@ -114,10 +116,20 @@ export function useTreeTableSort<T extends { children?: T[] }>(options: UseTreeT
     }
 
     sortLoading.value = true
-    sortApi({
-      ids: changedIds.join(','),
-      orderNums: changedOrderNums.join(',')
-    })
+    // sortApi 若同步抛错，也统一转成 rejected Promise，走同一条 catch 回滚 + finally
+    // 复位 loading 的链，避免 sortLoading 永久卡在 true；同时保持正常路径同步发起请求。
+    let request: Promise<unknown>
+    try {
+      request = Promise.resolve(
+        sortApi({
+          ids: changedIds.join(','),
+          orderNums: changedOrderNums.join(',')
+        })
+      )
+    } catch (e) {
+      request = Promise.reject(e)
+    }
+    request
       .then(() => {
         modal.msgSuccess(t(sortSavedKey))
         recordOriginalOrders(listRef.value)

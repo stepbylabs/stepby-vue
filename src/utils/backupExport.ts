@@ -8,6 +8,8 @@
  */
 export function formatTruncatedTables(tables: readonly string[], max = 3): string {
   if (tables.length === 0) return ''
-  const visible = tables.slice(0, Math.max(1, max))
+  // 非有限 max（NaN/Infinity）回落默认 3：`slice(0, NaN)` 会得到空数组，误显示成只剩省略号。
+  const limit = Number.isFinite(max) ? Math.max(1, Math.floor(max)) : 3
+  const visible = tables.slice(0, limit)
   return tables.length > visible.length ? `${visible.join(', ')}…` : visible.join(', ')
 }

@@ -134,6 +134,13 @@ describe('validateConfig（白名单/结构校验）', () => {
     expect(validateConfig({ cards }, ALLOWED)).toBe('count')
     expect(validateConfig({ cards: cards.slice(0, MAX_CARDS) }, ALLOWED)).toBeNull()
   })
+
+  it('畸形配置（null/缺 cards/非数组）→ card 且不抛异常', () => {
+    expect(validateConfig(null, ALLOWED)).toBe('card')
+    expect(validateConfig(undefined, ALLOWED)).toBe('card')
+    expect(validateConfig({} as unknown as { cards: ReportCard[] }, ALLOWED)).toBe('card')
+    expect(validateConfig({ cards: 'x' } as unknown as { cards: ReportCard[] }, ALLOWED)).toBe('card')
+  })
 })
 
 describe('addCard / removeCard（不可变增删）', () => {

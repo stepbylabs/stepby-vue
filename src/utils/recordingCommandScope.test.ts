@@ -13,6 +13,10 @@ describe('commandMatchesScope', () => {
     expect(commandMatchesScope('/tool/recording', '/tool/recording')).toBe(true)
     expect(commandMatchesScope('/system', '/system/user')).toBe(true)
     expect(commandMatchesScope('/system/', '/system/user')).toBe(true)
+    expect(commandMatchesScope('/system/', '/system')).toBe(true)
+    expect(commandMatchesScope('/system//', '/system')).toBe(true)
+    expect(commandMatchesScope('/', '/system/user')).toBe(true)
+    expect(commandMatchesScope('/tool/', '/toolbox')).toBe(false)
   })
 
   it('does not match a different segment prefix (no false positive)', () => {

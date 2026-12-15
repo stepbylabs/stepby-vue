@@ -156,6 +156,20 @@ describe('composables/useCrudTable', () => {
       expect(ctx.loading.value).toBe(false)
     })
 
+    it('listApi 同步抛错也进入失败态并复位 loading', async () => {
+      const { ctx, listApi } = makeCtx()
+      listApi.mockImplementationOnce(() => {
+        throw new Error('sync boom')
+      })
+      ctx.getList()
+      expect(ctx.loading.value).toBe(true)
+      await flush()
+      expect(ctx.loading.value).toBe(false)
+      expect(ctx.dataList.value).toEqual([])
+      expect(ctx.total.value).toBe(0)
+      expect(ctx.loadError.value).toBe(true)
+    })
+
     it('并发请求丢弃旧响应（版本号守卫）', async () => {
       const { ctx, listApi } = makeCtx()
       const d1 = deferred<{ rows: Row[]; total: number }>()
@@ -494,6 +508,23 @@ describe('composables/useCrudTable', () => {
       expect(form.value).toEqual({ postId: undefined, postName: '' })
     })
 
+    it('getApi 同步抛错时释放互斥锁且不打开弹窗', async () => {
+      const { ctx, getApi, form } = makeCtx()
+      getApi.mockImplementationOnce(() => {
+        throw new Error('sync detail boom')
+      })
+      ctx.handleUpdate({ postId: 3 })
+      await flush()
+      expect(ctx.open.value).toBe(false)
+      expect(form.value).toEqual({ postId: undefined, postName: '' })
+      // 锁已释放：下一次正常点击可加载
+      ctx.handleUpdate({ postId: 4 })
+      await flush()
+      expect(getApi).toHaveBeenCalledTimes(2)
+      expect(ctx.open.value).toBe(true)
+      expect(form.value).toEqual({ postId: 4, postName: 'fetched' })
+    })
+
     it('详情在途时重复点击只发一次请求（b106 同步闸；行内与工具栏两个入口都可达）', async () => {
       const { ctx, getApi, form } = makeCtx()
       const d = deferred<{ data: Row }>()
@@ -810,6 +841,20 @@ describe('composables/useCrudTable', () => {
     it('取消确认后闸必须释放（否则删除按钮永久失灵）', async () => {
       const { ctx, deleteApi } = makeCtx()
       modal.confirm.mockRejectedValueOnce('cancel')
+      ctx.handleDelete({ postId: 7 })
+      await flush()
+      expect(deleteApi).not.toHaveBeenCalled()
+      modal.confirm.mockResolvedValueOnce({})
+      ctx.handleDelete({ postId: 7 })
+      await flush()
+      expect(deleteApi).toHaveBeenCalledWith(7)
+    })
+
+    it('confirm 同步抛错时释放 deleteBusy，后续删除仍可执行', async () => {
+      const { ctx, deleteApi } = makeCtx()
+      modal.confirm.mockImplementationOnce(() => {
+        throw new Error('sync confirm boom')
+      })
       ctx.handleDelete({ postId: 7 })
       await flush()
       expect(deleteApi).not.toHaveBeenCalled()

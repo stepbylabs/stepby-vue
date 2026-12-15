@@ -5,7 +5,8 @@
  * 仅允许以单个正斜杠 `/` 开头的相对路径，拒绝：
  *  - 不以 `/` 开头（绝对 URL、协议 scheme 等）
  *  - `//` 开头的协议相对路径（如 `//evil.com`）
- *  - `/\` 或 `/\\` 开头的反斜杠变体（部分浏览器会归一化为 `//host`）
+ *  - 任何位置的反斜杠（浏览器会把 `\` 规范化为 `/`，`/\evil.com` 等变体会变成协议相对 URL）
+ *  - 控制字符（浏览器 URL 解析会剥离 Tab/换行/回车，`/\t/evil.com` 会塌缩成 `//evil.com`）
  *
  * @param path 待校验的重定向目标
  * @returns 安全返回 true，否则 false（调用方应回落到 `/`）
@@ -18,9 +19,16 @@ export function isSafeRedirect(path: string | undefined | null): path is string 
   if (!path.startsWith('/')) {
     return false
   }
-  const rest = path.slice(1)
-  // 第二个字符不能是 / 或 \（防御 // 协议相对路径与 /\\ 反斜杠变体）
-  if (rest.length > 0 && (rest[0] === '/' || rest[0] === '\\')) {
+  // 拒绝控制字符（C0 + DEL）与任意位置的反斜杠：二者都会被浏览器 URL 解析器归一化，
+  // 可能把看似单斜杠开头的路径折叠成 `//host` 的协议相对跳转。
+  for (let i = 0; i < path.length; i++) {
+    const code = path.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f || path[i] === '\\') {
+      return false
+    }
+  }
+  // 第二个字符不能是 /（防御 // 协议相对路径）
+  if (path.length > 1 && path[1] === '/') {
     return false
   }
   return true

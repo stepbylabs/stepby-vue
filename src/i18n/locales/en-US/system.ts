@@ -204,6 +204,7 @@ export default {
       identifier: '{field} may only contain lowercase letters, digits and underscores, and cannot start with a digit',
       opInvalid: 'Invalid operator',
       valueTypeInvalid: 'Invalid value type',
+      likeRequiresFixed: 'The like operator requires the fixed value type',
       valueRequired: 'A value is required for fixed values and the in operator',
       valueMax: 'Rule value is at most {max} characters'
     }

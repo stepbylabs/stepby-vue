@@ -538,7 +538,15 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     // `listApi` 都是"换一批行"语义，清空同样是正确的。
     clearSelection()
     // 排序参数（supportsSort 开启时）已直接写入 queryParams，随请求自然透传
-    listApi(queryParams.value)
+    // 页面注入的 listApi 若同步抛错，也转成 rejected Promise 走同一失败/收尾链，
+    // 避免 loading 永久为 true 且加载失败态不显示。
+    let request: Promise<unknown>
+    try {
+      request = Promise.resolve(listApi(queryParams.value))
+    } catch (e) {
+      request = Promise.reject(e)
+    }
+    request
       .then((response) => {
         if (!listGuard.isCurrent(ticket)) return // discard stale response
         const resp = response as { rows: T[]; total: number }
@@ -757,7 +765,14 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     // b185/b258：详情身份与列表分离——旧身份已由上面的 invalidateDetail() 统一作废，
     // 这里只开新票；落地处（含 finally）只认最新一张。
     const ticket = detailGuard.begin()
-    getApi(targetId)
+    // getApi 若同步抛错，也转成 rejected Promise 走统一 catch + finally 判票释放锁。
+    let request: Promise<unknown>
+    try {
+      request = Promise.resolve(getApi(targetId))
+    } catch (e) {
+      request = Promise.reject(e)
+    }
+    request
       .then((response) => {
         if (!detailGuard.isCurrent(ticket)) return
         const resp = response as { data?: T } | null | undefined
@@ -855,8 +870,14 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     const tipValues = deleteTipParams
       ? deleteTipParams(Array.isArray(targetIds) ? targetIds : [targetIds])
       : { ids: targetIds }
-    modal
-      .confirm(t(deleteTipKey, tipValues))
+    let confirmed: Promise<unknown>
+    try {
+      confirmed = Promise.resolve(modal.confirm(t(deleteTipKey, tipValues)))
+    } catch (e) {
+      // confirm 同步抛错同样必须释放 deleteBusy，否则删除按钮永久失灵。
+      confirmed = Promise.reject(e)
+    }
+    confirmed
       .then(() => deleteApi(targetIds))
       .then(() => {
         getList()

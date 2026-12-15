@@ -93,7 +93,12 @@ export function isCardWellFormed(card: unknown): card is ReportCard {
  * @param allowedSources 数据源白名单（来自后端 /sources，白名单外 → 'source'）
  * @returns 合法返回 null；非法返回原因码
  */
-export function validateConfig(config: ReportBoardConfig, allowedSources: readonly string[]): ConfigErrorReason | null {
+export function validateConfig(
+  config: ReportBoardConfig | null | undefined,
+  allowedSources: readonly string[]
+): ConfigErrorReason | null {
+  // 外部/异常配置可能缺 cards 或不是数组：不得在这里抛 TypeError，落到明确错误码。
+  if (!isRecord(config) || !Array.isArray(config.cards)) return 'card'
   if (config.cards.length > MAX_CARDS) return 'count'
   const seenIds = new Set<string>()
   for (const card of config.cards) {

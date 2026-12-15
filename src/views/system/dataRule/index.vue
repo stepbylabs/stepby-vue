@@ -82,7 +82,9 @@
     >
       <el-form ref="formRef" :model="form" :rules="rules" label-width="110px">
         <el-form-item :label="t('dataRule.name')" prop="ruleName">
-          <el-input v-model="form.ruleName" :maxlength="RULE_NAME_MAX" />
+          <!-- 原生 maxlength 按 UTF-16 code unit 计数；Unicode 字符最多占 2 个 code unit，
+               因此原生上限放宽为 2 倍，真正的 64 字符上限由 dataRuleRules 按码点校验。 -->
+          <el-input v-model="form.ruleName" :maxlength="RULE_NAME_MAX * 2" />
         </el-form-item>
         <el-form-item :label="t('dataRule.table')" prop="tableName">
           <el-input v-model="form.tableName" placeholder="sys_user" />
@@ -102,7 +104,8 @@
         </el-form-item>
         <!-- 可见性与必填判据同源（b234）：op=in 也必须填规则值，输入框不能再只认 fixed。 -->
         <el-form-item v-if="ruleValueRequired(form.valueType, form.op)" :label="t('dataRule.value')" prop="ruleValue">
-          <el-input v-model="form.ruleValue" :maxlength="RULE_VALUE_MAX" />
+          <!-- 同上：原生上限按 code unit 计，放宽 2 倍；500 字符上限由 validator 按码点校验。 -->
+          <el-input v-model="form.ruleValue" :maxlength="RULE_VALUE_MAX * 2" />
         </el-form-item>
         <el-form-item :label="t('dataRule.role')">
           <el-select

@@ -24,6 +24,15 @@ describe('isSafeRedirect', () => {
   it('拒绝协议相对路径与反斜杠变体', () => {
     expect(isSafeRedirect('//evil.test')).toBe(false)
     expect(isSafeRedirect('/\\evil.test')).toBe(false)
+    expect(isSafeRedirect('/foo\\bar')).toBe(false)
+  })
+
+  it('拒绝控制字符（浏览器解析会剥离 Tab/换行后塌缩成 //host）', () => {
+    expect(isSafeRedirect('/\t/evil.test')).toBe(false)
+    expect(isSafeRedirect('/\n/evil.test')).toBe(false)
+    expect(isSafeRedirect('/\r/evil.test')).toBe(false)
+    expect(isSafeRedirect('/system\u0000/user')).toBe(false)
+    expect(isSafeRedirect('/system\u007f/user')).toBe(false)
   })
 })
 

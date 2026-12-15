@@ -161,6 +161,51 @@ describe('composables/useTreeTableSort', () => {
       await flushPromises()
       expect(modalMock.msgSuccess).not.toHaveBeenCalled()
       expect(sortLoading.value).toBe(false)
+      expect(tree[0].orderNum).toBe(1)
+    })
+
+    it('restores order and clears loading when sortApi throws synchronously', async () => {
+      sortApi.mockImplementationOnce(() => {
+        throw new Error('sync boom')
+      })
+      const tree: Node[] = [{ id: 1, orderNum: 1, children: [{ id: 2, orderNum: 2 }] }]
+      const { handleSaveSort, recordOriginalOrders, sortLoading } = useTreeTableSort(makeOptions(tree))
+      recordOriginalOrders(tree)
+      tree[0].orderNum = 10
+      tree[0].children![0].orderNum = 20
+
+      handleSaveSort()
+      expect(sortLoading.value).toBe(true)
+      await flushPromises()
+
+      expect(sortLoading.value).toBe(false)
+      expect(modalMock.msgSuccess).not.toHaveBeenCalled()
+      expect(tree[0].orderNum).toBe(1)
+      expect(tree[0].children![0].orderNum).toBe(2)
+    })
+
+    it('ignores reentrant save clicks while a save is in flight', async () => {
+      let resolveSave: ((value: unknown) => void) | null = null
+      sortApi.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSave = resolve
+          })
+      )
+      const tree: Node[] = [{ id: 1, orderNum: 1 }]
+      const { handleSaveSort, recordOriginalOrders, sortLoading } = useTreeTableSort(makeOptions(tree))
+      recordOriginalOrders(tree)
+      tree[0].orderNum = 2
+
+      handleSaveSort()
+      handleSaveSort()
+      expect(sortLoading.value).toBe(true)
+      expect(sortApi).toHaveBeenCalledTimes(1)
+
+      resolveSave!({})
+      await flushPromises()
+      expect(sortLoading.value).toBe(false)
+      expect(modalMock.msgSuccess).toHaveBeenCalledTimes(1)
     })
 
     it('supports a custom orderField', async () => {

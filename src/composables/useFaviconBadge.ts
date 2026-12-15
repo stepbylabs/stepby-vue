@@ -29,6 +29,8 @@ const FAVICON_SIZE = 32
 const BADGE_RADIUS = 9
 const BADGE_OFFSET_X = 23
 const BADGE_OFFSET_Y = 9
+/** 原始 favicon 图片加载超时（ms）：超时按加载失败降级，避免 refreshPromise 永久挂起。 */
+const LOAD_TIMEOUT_MS = 3000
 
 // 模块级缓存：原始 favicon 的 ImageData（跨组件实例共享，favicon 是全局唯一的）
 let originalImageData: ImageData | null = null
@@ -52,6 +54,20 @@ async function loadOriginalFavicon(): Promise<ImageData | null> {
   return new Promise((resolve) => {
     const img = new Image()
     img.crossOrigin = 'anonymous'
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const finish = (data: ImageData | null): void => {
+      if (settled) return
+      settled = true
+      if (timer !== null) clearTimeout(timer)
+      img.onload = null
+      img.onerror = null
+      resolve(data)
+    }
+    timer = setTimeout(() => {
+      if (import.meta.env.DEV) console.warn('[FaviconBadge] favicon image load timeout')
+      finish(null)
+    }, LOAD_TIMEOUT_MS)
     img.onload = () => {
       try {
         const canvas = document.createElement('canvas')
@@ -59,12 +75,12 @@ async function loadOriginalFavicon(): Promise<ImageData | null> {
         canvas.height = FAVICON_SIZE
         const ctx = canvas.getContext('2d')
         if (!ctx) {
-          resolve(null)
+          finish(null)
           return
         }
         ctx.drawImage(img, 0, 0, FAVICON_SIZE, FAVICON_SIZE)
         originalImageData = ctx.getImageData(0, 0, FAVICON_SIZE, FAVICON_SIZE)
-        resolve(originalImageData)
+        finish(originalImageData)
       } catch (e) {
         // 跨域或其他错误，降级为空 canvas
         if (import.meta.env.DEV) console.warn('[FaviconBadge] Failed to load original favicon, using blank canvas:', e)
@@ -77,12 +93,12 @@ async function loadOriginalFavicon(): Promise<ImageData | null> {
           ctx.fillRect(0, 0, FAVICON_SIZE, FAVICON_SIZE)
           originalImageData = ctx.getImageData(0, 0, FAVICON_SIZE, FAVICON_SIZE)
         }
-        resolve(originalImageData)
+        finish(originalImageData)
       }
     }
     img.onerror = () => {
       if (import.meta.env.DEV) console.warn('[FaviconBadge] favicon image load failed')
-      resolve(null)
+      finish(null)
     }
     img.src = href
   })
@@ -185,6 +201,12 @@ async function refreshAggregatedBadge(): Promise<void> {
   return refreshPromise
 }
 
+/** 归一徽标数字：仅接受有限非负整数，非法值按 0（隐藏红点）处理。 */
+function normalizeBadgeCount(count: number): number {
+  if (!Number.isFinite(count)) return 0
+  return Math.max(0, Math.floor(count))
+}
+
 /**
  * Favicon 红点 composable
  *
@@ -201,8 +223,9 @@ export function useFaviconBadge() {
 
   /** 更新红点数字（0 表示隐藏红点） */
   async function updateBadge(count: number): Promise<void> {
-    currentCount.value = count
-    instanceTracker.count = count
+    const normalized = normalizeBadgeCount(count)
+    currentCount.value = normalized
+    instanceTracker.count = normalized
     await refreshAggregatedBadge()
   }
 

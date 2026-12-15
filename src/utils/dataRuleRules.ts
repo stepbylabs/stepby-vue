@@ -6,7 +6,9 @@
  * - 目标表 `table_name` / 目标列 `field_name`：后端 `is_valid_identifier` —— 非空、不以数字
  *   开头、仅 `[a-z0-9_]`；
  * - 操作符 `op`：后端 `OPS` 白名单；值类型 `valueType`：后端 `VALUE_TYPES` 白名单；
- * - `fixed` 值类型或 `in` 操作符时，`rule_value` trim 后必填；长度 <= 500 字符。
+ * - `like` 操作符要求值类型必须为 `fixed`（后端 `like_requires_fixed`）；
+ * - `fixed` 值类型或 `in` 操作符时，`rule_value` trim 后必填；长度 <= 500 字符；
+ * - 规则名与规则值长度按 Unicode 码点计数（对齐后端 `chars().count()`，不能用 UTF-16 `length`/`max`）。
  *
  * 为什么集中在这里：此前 dataRule 弹窗的 `<el-form>` 无 `:rules`、五个 `el-form-item`
  * 无 `prop`、`submitRule` 直接发请求——用户填完点保存才收到后端 400，且没有字段级红字
@@ -38,6 +40,11 @@ export const RULE_VALUE_MAX = 500
 
 export type TFunction = (key: string, params?: Record<string, unknown>) => string
 
+/** 按 Unicode 码点计数（对齐后端 Rust `chars().count()`，避免 emoji 等增补平面字符被算成 2）。 */
+function unicodeLength(value: unknown): number {
+  return [...String(value ?? '')].length
+}
+
 /** 条件必填判据：与后端 `value_type == "fixed" || op == "in"` 同形。 */
 export function ruleValueRequired(valueType: string, op: string): boolean {
   return valueType === 'fixed' || op === 'in'
@@ -46,8 +53,8 @@ export function ruleValueRequired(valueType: string, op: string): boolean {
 /**
  * 生成 Element Plus 表单规则。判据全部取自本模块常量，不在页面内重写正则/长度数字。
  *
- * `getForm` 回调用于在 `ruleValue` 的 validator 里读取当前 valueType/op——Element Plus 的
- * validator 签名拿不到整个表单，用一个读取闭包避免规则对象与表单实例双向引用。
+ * `getForm` 回调用于在 `ruleValue`/`valueType` 的 validator 里读取当前 op/valueType——
+ * Element Plus 的 validator 签名拿不到整个表单，用一个读取闭包避免规则对象与表单实例双向引用。
  */
 export function buildDataRuleRules(t: TFunction, getForm: () => { op: string; valueType: string }) {
   return {
@@ -58,9 +65,17 @@ export function buildDataRuleRules(t: TFunction, getForm: () => { op: string; va
         message: () => t('dataRule.validation.nameRequired')
       },
       {
-        max: RULE_NAME_MAX,
-        trigger: 'blur' as const,
-        message: () => t('dataRule.validation.nameMax', { max: RULE_NAME_MAX })
+        validator: (_rule: unknown, value: string, callback: (e?: Error) => void) => {
+          const text = String(value ?? '')
+          if (!text.trim()) {
+            callback(new Error(t('dataRule.validation.nameRequired')))
+          } else if (unicodeLength(text) > RULE_NAME_MAX) {
+            callback(new Error(t('dataRule.validation.nameMax', { max: RULE_NAME_MAX })))
+          } else {
+            callback()
+          }
+        },
+        trigger: 'blur' as const
       }
     ],
     tableName: [
@@ -104,6 +119,9 @@ export function buildDataRuleRules(t: TFunction, getForm: () => { op: string; va
         validator: (_rule: unknown, value: string, callback: (e?: Error) => void) => {
           if (!DATA_RULE_VALUE_TYPES.includes(value as (typeof DATA_RULE_VALUE_TYPES)[number])) {
             callback(new Error(t('dataRule.validation.valueTypeInvalid')))
+          } else if (getForm().op === 'like' && value !== 'fixed') {
+            // 与后端 like_requires_fixed 同判据：like 是字面子串匹配，只允许 fixed 值。
+            callback(new Error(t('dataRule.validation.likeRequiresFixed')))
           } else {
             callback()
           }
@@ -113,9 +131,14 @@ export function buildDataRuleRules(t: TFunction, getForm: () => { op: string; va
     ],
     ruleValue: [
       {
-        max: RULE_VALUE_MAX,
-        trigger: 'blur' as const,
-        message: () => t('dataRule.validation.valueMax', { max: RULE_VALUE_MAX })
+        validator: (_rule: unknown, value: string, callback: (e?: Error) => void) => {
+          if (unicodeLength(value) > RULE_VALUE_MAX) {
+            callback(new Error(t('dataRule.validation.valueMax', { max: RULE_VALUE_MAX })))
+          } else {
+            callback()
+          }
+        },
+        trigger: 'blur' as const
       },
       {
         validator: (_rule: unknown, value: string, callback: (e?: Error) => void) => {

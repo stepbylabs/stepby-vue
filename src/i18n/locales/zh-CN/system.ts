@@ -199,6 +199,7 @@ export default {
       identifier: '{field}只能包含小写字母、数字与下划线，且不以数字开头',
       opInvalid: '操作符不合法',
       valueTypeInvalid: '值类型不合法',
+      likeRequiresFixed: 'like 操作符只能使用 fixed 值类型',
       valueRequired: '固定值与 in 操作符必须填写规则值',
       valueMax: '规则值最多 {max} 个字符'
     }

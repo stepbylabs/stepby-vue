@@ -99,6 +99,7 @@ describe('composables/useFaviconBadge', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -307,5 +308,56 @@ describe('composables/useFaviconBadge', () => {
 
     // 聚合必须在 await 之后重算，画的是在途期间写入的最新值 12，而不是快照的 5
     expect(ctxStub.fillText).toHaveBeenLastCalledWith('12', 23, 10)
+  })
+
+  it('非法计数归一为 0，小数向下取整', async () => {
+    const { api } = withBadge(useFaviconBadge)
+
+    await api.updateBadge(Number.NaN)
+    expect(api.currentCount.value).toBe(0)
+    expect(getLink().href).toBe(originalHrefValue)
+
+    await api.updateBadge(-5)
+    expect(api.currentCount.value).toBe(0)
+    expect(getLink().href).toBe(originalHrefValue)
+
+    await api.updateBadge(Number.POSITIVE_INFINITY)
+    expect(api.currentCount.value).toBe(0)
+    expect(getLink().href).toBe(originalHrefValue)
+
+    await api.updateBadge(2.9)
+    expect(api.currentCount.value).toBe(2)
+    expect(ctxStub.fillText).toHaveBeenLastCalledWith('2', 23, 10)
+    expect(getLink().href).toBe(DATA_URL)
+  })
+
+  it('favicon 图片加载超时后释放刷新锁并保持原样，后续更新仍可生效', async () => {
+    vi.useFakeTimers()
+    class HangingImage {
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      crossOrigin = ''
+      set src(_v: string) {
+        // 永不触发 onload/onerror，模拟网络挂起
+      }
+    }
+    vi.stubGlobal('Image', HangingImage)
+
+    const { api } = withBadge(useFaviconBadge)
+    let settled = false
+    const pending = api.updateBadge(5).then(() => {
+      settled = true
+    })
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(3000)
+    await pending
+    expect(settled).toBe(true)
+    expect(getLink().href).toBe(originalHrefValue)
+
+    // 锁已释放：恢复可用 Image 后再次更新可以正常绘制
+    installImage('load')
+    await api.updateBadge(7)
+    expect(getLink().href).toBe(DATA_URL)
+    expect(ctxStub.fillText).toHaveBeenLastCalledWith('7', 23, 10)
   })
 })
