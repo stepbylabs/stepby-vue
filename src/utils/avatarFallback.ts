@@ -49,6 +49,16 @@
 export const AVATAR_FALLBACK_FLAG = 'avatarFallback'
 
 /**
+ * 最近一次触发回退/终止的归一地址（b513）。
+ *
+ * 仅凭布尔标记无法区分「回退图再次失败」与「元素后来换成了新的头像地址」：
+ * 旧实现把标记永久粘在元素上，用户上传新头像后若新地址偶发加载失败，
+ * 会直接摘掉 src 变空图，而不是再走一次回退。记录触发地址后，
+ * 非空的新地址可获得一轮新的回退机会，同时同一地址反复 error 仍立即终止。
+ */
+export const AVATAR_FAILED_SRC_FLAG = 'avatarFallbackSrc'
+
+/**
  * 把任意 URL 归一到「同源时可比较」的形态。
  *
  * 只做两件事：剥掉 origin 前缀、剥掉查询串。目的是让
@@ -85,22 +95,33 @@ function normalizeUrl(raw: string): string {
  * ```
  */
 export function createAvatarErrorHandler(fallback: string): (e: Event | { target: EventTarget | null }) => void {
+  const fallbackUrl = normalizeUrl(fallback)
   return (e) => {
     const img = (e as Event)?.target as HTMLImageElement | null
     if (!img || typeof img.getAttribute !== 'function') return
 
-    // ① 已回退过 ⇒ 说明回退图也失败了，立刻终止（移除 src，走空图占位）
+    const current = normalizeUrl(img.getAttribute('src') || img.src || '')
+
     if (img.dataset[AVATAR_FALLBACK_FLAG] === '1') {
-      if (img.hasAttribute('src')) img.removeAttribute('src')
-      return
+      // ① src 已被摘除（终态）⇒ 不再参与任何回退，保持确定停止
+      if (!img.hasAttribute('src')) return
+      // ② 同一地址再次 error ⇒ 立刻终止（回退图失败/重入自激的兜底）
+      const failedSrc = img.dataset[AVATAR_FAILED_SRC_FLAG] ?? ''
+      if (current === failedSrc) {
+        img.removeAttribute('src')
+        return
+      }
+      // ③ 上一轮结束后元素换成了新的非空地址（如用户上传新头像）且该地址首次失败：
+      //    允许为新地址重新走一轮回退，不能沿用旧标记直接摘空（b513）。
     }
 
-    // ② 首次失败：标记 + 赋回退值。标记必须**先**写，否则赋值本身触发的
-    //    第二次 error 会在标记落盘前重入（同步抛错路径）。
+    // 首次失败：标记 + 触发地址必须**先**写，否则赋值本身触发的第二次 error
+    // 会在标记落盘前重入（同步抛错路径）。
     img.dataset[AVATAR_FALLBACK_FLAG] = '1'
+    img.dataset[AVATAR_FAILED_SRC_FLAG] = current
 
-    // ③ 当前地址与回退地址归一后相同 ⇒ 回退值也取不到，直接终止
-    if (normalizeUrl(img.getAttribute('src') || img.src) === normalizeUrl(fallback)) {
+    // 当前地址与回退地址归一后相同 ⇒ 回退值也取不到，直接终止
+    if (current === fallbackUrl) {
       img.removeAttribute('src')
       return
     }
@@ -112,4 +133,5 @@ export function createAvatarErrorHandler(fallback: string): (e: Event | { target
 /** 仅供测试：重置某元素的回退标记 */
 export function __resetAvatarFallback(img: HTMLImageElement): void {
   delete img.dataset[AVATAR_FALLBACK_FLAG]
+  delete img.dataset[AVATAR_FAILED_SRC_FLAG]
 }

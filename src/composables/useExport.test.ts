@@ -147,4 +147,23 @@ describe('composables/useExport', () => {
     handleExport({ pageNum: 2 })
     expect(download).toHaveBeenCalledTimes(2)
   })
+
+  it('download 同步抛错时复位 loading 闸、记录 DEV 日志并允许再次导出（b513）', () => {
+    download.mockImplementationOnce(() => {
+      throw new Error('sync boom')
+    })
+    const { downloadLoading, handleExport } = useExport('/u', 'pre', { successKey: 'export.ok' })
+
+    expect(() => handleExport({ pageNum: 1 })).not.toThrow()
+    expect(downloadLoading.value).toBe(false)
+    expect(consoleError).toHaveBeenCalledWith('[useExport] /u export failed:', expect.any(Error))
+    expect(modal.msgSuccess).not.toHaveBeenCalled()
+    expect(modal.msgError).not.toHaveBeenCalled()
+
+    // 闸已复位：下一份导出可以正常发出并成功提示
+    download.mockResolvedValueOnce(true)
+    handleExport({ pageNum: 2 })
+    expect(download).toHaveBeenCalledTimes(2)
+    expect(downloadLoading.value).toBe(true)
+  })
 })

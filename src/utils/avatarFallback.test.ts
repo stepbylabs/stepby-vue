@@ -115,6 +115,27 @@ describe('createAvatarErrorHandler', () => {
     expect(a.assignments).toHaveLength(1)
     expect(b.assignments).toHaveLength(1)
   })
+
+  it('上一轮回退终止后换成新头像地址，仍可获得一轮新的回退（b513）', () => {
+    const { img, assignments, attrs } = makeImg('/static/old-broken.png')
+    const handler = createAvatarErrorHandler('/static/profile.webp')
+
+    handler({ target: img }) // 旧地址失败 → 赋回退图
+    handler({ target: img }) // 回退图失败 → 摘除 src 终止
+    expect(attrs.src).toBeUndefined()
+
+    // 用户换了新头像地址：新地址加载失败时不得直接沿用旧终态变空图
+    img.src = '/static/new-avatar.png'
+    assignments.length = 0
+    handler({ target: img })
+    expect(assignments, '新地址失败应重新回退一次').toEqual(['/static/profile.webp'])
+    expect(attrs.src).toBe('/static/profile.webp')
+
+    // 新地址对应的回退图也失败 → 再次摘除并停止，不得自激
+    handler({ target: img })
+    expect(assignments).toHaveLength(1)
+    expect(attrs.src).toBeUndefined()
+  })
 })
 
 describe('avatarFallback 与错误上报的协作', () => {

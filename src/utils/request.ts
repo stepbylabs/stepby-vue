@@ -933,10 +933,12 @@ export function download(
   // 自定义键不转发给 axios（它会把未知键当配置项留着，虽无副作用但会让日志噪声变大）
   const { preferServerName = false, ...axiosConfig } = config ?? {}
   // 使用局部 loading 实例，避免并发下载时模块级变量互相覆盖导致 loading 卡死
-  const loadingInstance = ElLoading.service({ text: t('common.downloading'), background: 'rgba(0, 0, 0, 0.7)' })
-  // responseType:'blob' 时，响应拦截器返回 res.data（Blob），故断言为 Promise<Blob>
-  return (
-    service.post(url, params, {
+  let loadingInstance: ReturnType<typeof ElLoading.service> | undefined
+  let request: Promise<Blob>
+  try {
+    // responseType:'blob' 时，响应拦截器返回 res.data（Blob），故断言为 Promise<Blob>
+    loadingInstance = ElLoading.service({ text: t('common.downloading'), background: 'rgba(0, 0, 0, 0.7)' })
+    request = service.post(url, params, {
       transformRequest: [
         (params: unknown) => {
           return transParams(params as Record<string, unknown>)
@@ -949,7 +951,18 @@ export function download(
       timeout: FILE_DOWNLOAD_TIMEOUT,
       ...axiosConfig
     }) as Promise<Blob>
-  )
+  } catch (err) {
+    // b513：loading 构造或 service.post 在进入 Promise 链前同步抛错（如请求配置/转换器
+    // 构造异常）时，旧实现不会关闭 loading，也不会给出失败结局——遮罩永久残留且调用点
+    // 拿不到 false。这里保证 download() 结构上永远返回 Promise<boolean>。
+    if (import.meta.env.DEV) console.error('[download]', (err as { message?: string })?.message || err)
+    errorHub.report('error', 'download', t('common.downloadError'))
+    loadingInstance?.close()
+    return Promise.resolve(false)
+  }
+  const activeLoading = loadingInstance
+  if (!activeLoading) return Promise.resolve(false)
+  return request
     .then(async (data: Blob): Promise<boolean> => {
       // 结局只有两种：保存通道认账（true）／其余一切出口（false）。
       // 失败一律已在下方各分支报给 errorHub，调用点不再重复报。
@@ -983,7 +996,7 @@ export function download(
           errorHub.report('error', 'download', t('common.downloadError'))
         }
       }
-      loadingInstance.close()
+      activeLoading.close()
       return saved
     })
     .catch((r: unknown): boolean => {
@@ -995,7 +1008,7 @@ export function download(
       if (!isRequestLayerError(r)) {
         errorHub.report('error', 'download', t('common.downloadError'))
       }
-      loadingInstance.close()
+      activeLoading.close()
       // 拒绝同样折算成"没成"：调用点据此收回成功话 / 不关对话框。刻意不再 reject
       // ——未捕获的拒绝会被 ErrorBoundary 接管而卸载整页（b103/b110 那条），
       // 而下载失败的正确结局是"提示 + 页面留在原处"。

@@ -167,4 +167,36 @@ describe('cookieConsent：旧值兼容', () => {
     const m = await load()
     expect(m.readConsentState().decision).toBeNull()
   })
+
+  it('localStorage 损坏但 cookie 仍有效时，读取 cookie 的有效决策（b513）', async () => {
+    const m = await load()
+    m.rejectAllOptional()
+    // 本地键被写坏的各种形态：截断 JSON、合法但非对象、空数组、字段类型错误
+    for (const corrupt of [
+      '{not json',
+      'null',
+      '[]',
+      '"accepted"',
+      '123',
+      '{"decision":"maybe","decidedAt":0}',
+      '{}'
+    ]) {
+      store.map.set('stepby_cookie_consent', corrupt)
+      expect(m.readConsentState().decision, `corrupt=${corrupt}`).toBe('rejected')
+    }
+  })
+
+  it('本地与 cookie 都损坏时安全回落未决策（不抛）', async () => {
+    store.map.set('stepby_cookie_consent', '{bad-local')
+    cookieJar.set('stepby_cookie_consent', '{bad-cookie')
+    const m = await load()
+    expect(m.readConsentState().decision).toBeNull()
+  })
+
+  it('本地是字段齐全的合法未决策状态时，优先于旧 cookie（本地新状态不回退）', async () => {
+    store.map.set('stepby_cookie_consent', JSON.stringify({ decision: null, categories: {}, decidedAt: 0 }))
+    cookieJar.set('stepby_cookie_consent', 'accepted')
+    const m = await load()
+    expect(m.readConsentState().decision).toBeNull()
+  })
 })

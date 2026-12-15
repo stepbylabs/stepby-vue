@@ -94,6 +94,27 @@ describe('useDialogDirtyGuard', () => {
     expect(elMessageBoxConfirm).not.toHaveBeenCalled()
   })
 
+  it('初始 visible=true 挂载时也建立基准：未改动关闭不弹确认（b513）', async () => {
+    const open = ref(true)
+    const form = ref({ name: 'initial-open' })
+    const { beforeClose } = useDialogDirtyGuard(open, form)
+    const done = vi.fn()
+    await beforeClose(done)
+    expect(elMessageBoxConfirm).not.toHaveBeenCalled()
+    expect(done).toHaveBeenCalledTimes(1)
+
+    // 初始打开后再改动仍然按脏处理
+    elMessageBoxConfirm.mockResolvedValue('confirm')
+    const open2 = ref(true)
+    const form2 = ref({ name: 'initial' })
+    const guard2 = useDialogDirtyGuard(open2, form2)
+    form2.value.name = 'changed'
+    const done2 = vi.fn()
+    await guard2.beforeClose(done2)
+    expect(elMessageBoxConfirm).toHaveBeenCalledTimes(1)
+    expect(done2).toHaveBeenCalledTimes(1)
+  })
+
   it('基准取「打开那一刻」而不是建实例那一刻的值', async () => {
     const open = ref(false)
     const form = ref({ name: 'before-open' })

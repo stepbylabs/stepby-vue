@@ -55,21 +55,28 @@ export function useExport(url: string, filenamePrefix: string, options: UseExpor
     const query: Record<string, unknown> =
       params instanceof Event ? {} : ((params as Record<string, unknown> | undefined) ?? {})
     const finalFilename = typeof filename === 'string' && filename ? filename : `${filenamePrefix}_${Date.now()}.xlsx`
-    download(url, query, finalFilename)
-      .then((ok: boolean) => {
-        // 成功话只能由下载结局驱动：旧实现是"resolve 就说成功"，而 `download()` 在
-        // HTTP 200 + JSON 错误体、0 字节载荷、保存通道被拒三种失败上**同样 resolve**，
-        // 于是屏幕上同时有"失败原因"（errorHub）和"导出成功"（这里）。
-        if (ok && successKey) modal.msgSuccess(t(successKey))
-      })
-      .catch((err: unknown) => {
-        // 兜住"成功处理器内部的意外"（download 内部已把四类失败折算成 false，正常不会走到这里）。
-        // 不弹提示的理由见上方 `UseExportOptions` 注释——失败理由由 errorHub 单通道给。
-        if (import.meta.env.DEV) console.error(`[useExport] ${url} export failed:`, err)
-      })
-      .finally(() => {
-        downloadLoading.value = false
-      })
+    try {
+      download(url, query, finalFilename)
+        .then((ok: boolean) => {
+          // 成功话只能由下载结局驱动：旧实现是"resolve 就说成功"，而 `download()` 在
+          // HTTP 200 + JSON 错误体、0 字节载荷、保存通道被拒三种失败上**同样 resolve**，
+          // 于是屏幕上同时有"失败原因"（errorHub）和"导出成功"（这里）。
+          if (ok && successKey) modal.msgSuccess(t(successKey))
+        })
+        .catch((err: unknown) => {
+          // 兜住"成功处理器内部的意外"（download 内部已把四类失败折算成 false，正常不会走到这里）。
+          // 不弹提示的理由见上方 `UseExportOptions` 注释——失败理由由 errorHub 单通道给。
+          if (import.meta.env.DEV) console.error(`[useExport] ${url} export failed:`, err)
+        })
+        .finally(() => {
+          downloadLoading.value = false
+        })
+    } catch (err) {
+      // b513：download() 在构造 loading/请求前同步抛错时不会返回 Promise，
+      // 旧实现没有任何出口复位同步重入闸 ⇒ 本页导出永久失效且无提示。
+      downloadLoading.value = false
+      if (import.meta.env.DEV) console.error(`[useExport] ${url} export failed:`, err)
+    }
   }
 
   return {

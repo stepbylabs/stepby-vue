@@ -1055,6 +1055,23 @@ describe('composables/useCrudTable', () => {
       expect(download).not.toHaveBeenCalled()
       expect(ctx.exportLoading.value).toBe(false)
     })
+
+    it('download 同步抛错时复位 loading、不抛给模板并允许重试（b513）', async () => {
+      const { ctx } = makeCtx()
+      download.mockImplementationOnce(() => {
+        throw new Error('sync boom')
+      })
+      expect(() => ctx.handleExport('x.xlsx')).not.toThrow()
+      expect(ctx.exportLoading.value).toBe(false)
+      expect(consoleError).toHaveBeenCalledWith('[useCrudTable] handleExport:', expect.any(Error))
+
+      download.mockResolvedValueOnce(true)
+      ctx.handleExport('y.xlsx')
+      expect(download).toHaveBeenCalledTimes(2)
+      expect(ctx.exportLoading.value).toBe(true)
+      await flush()
+      expect(ctx.exportLoading.value).toBe(false)
+    })
   })
 })
 

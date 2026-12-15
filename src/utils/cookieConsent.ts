@@ -82,42 +82,67 @@ function defaultState(): ConsentState {
   return { decision: null, categories, decidedAt: 0 }
 }
 
+/**
+ * 解析单条存储原文。损坏/不可识别返回 null，由调用方回退到另一通道（b513）。
+ * 注意：合法 JSON 但非对象（null/数组/数字/字符串）以及字段类型错误的占位对象
+ * 都按损坏处理，不能当成"未决策"覆盖掉另一条仍然有效的存储腿。
+ */
+function parseConsentRaw(raw: string): ConsentState | null {
+  if (!raw) return null
+  // 兼容旧值：历史只存裸字符串 'accepted' / 'rejected'
+  if (raw === 'accepted' || raw === 'rejected') {
+    return { ...defaultState(), decision: raw, decidedAt: 0 }
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+  const obj = parsed as Record<string, unknown>
+  const hasDecision = obj.decision === 'accepted' || obj.decision === 'rejected' || obj.decision === null
+  const hasCategories = typeof obj.categories === 'object' && obj.categories !== null && !Array.isArray(obj.categories)
+  const hasDecidedAt = typeof obj.decidedAt === 'number' && Number.isFinite(obj.decidedAt)
+  if ('decision' in obj && !hasDecision) return null
+  if ('categories' in obj && !hasCategories) return null
+  if ('decidedAt' in obj && !hasDecidedAt) return null
+  if (!hasDecision && !hasCategories && !hasDecidedAt) return null
+
+  const out = defaultState()
+  if (obj.decision === 'accepted' || obj.decision === 'rejected') out.decision = obj.decision
+  if (hasCategories) {
+    const cats = obj.categories as Record<string, unknown>
+    for (const c of DECIDABLE_CATEGORIES) {
+      const v = cats[c.key]
+      // 只接受布尔；缺项回落默认（**默认关闭**，不得因缺项变开）
+      out.categories[c.key] = typeof v === 'boolean' ? v : c.defaultOn
+    }
+  }
+  if (hasDecidedAt) out.decidedAt = obj.decidedAt as number
+  return out
+}
+
+function readCookieRaw(): string | null {
+  try {
+    const m = document.cookie.match(new RegExp('(?:^|;\\s*)' + CONSENT_KEY + '=([^;]*)'))
+    return m ? decodeURIComponent(m[1]) : null
+  } catch {
+    return null
+  }
+}
+
 /** 从存储读取（localStorage 优先，cookie 兜底——部分国产浏览器会清 localStorage） */
 export function readConsentState(): ConsentState {
   const base = defaultState()
   // 统一走 webStorage 通道（b448）：裸 localStorage 访问被 webStorage.guard 判红——
   // 该守卫存在的理由正是"存储可能抛（隐私模式/配额满）"，绕过它就等于放弃那层降级。
-  let raw: string | null = getItem(CONSENT_KEY)
-  if (!raw) {
-    try {
-      const m = document.cookie.match(new RegExp('(?:^|;\\s*)' + CONSENT_KEY + '=([^;]*)'))
-      if (m) raw = decodeURIComponent(m[1])
-    } catch {
-      /* ignore */
-    }
-  }
-  if (!raw) return base
-
-  // 兼容旧值：历史只存裸字符串 'accepted' / 'rejected'
-  if (raw === 'accepted' || raw === 'rejected') {
-    return { ...base, decision: raw, decidedAt: 0 }
-  }
-  try {
-    const parsed = JSON.parse(raw) as Partial<ConsentState>
-    const out = defaultState()
-    if (parsed.decision === 'accepted' || parsed.decision === 'rejected') out.decision = parsed.decision
-    if (parsed.categories && typeof parsed.categories === 'object') {
-      for (const c of DECIDABLE_CATEGORIES) {
-        const v = (parsed.categories as Record<string, unknown>)[c.key]
-        // 只接受布尔；缺项回落默认（**默认关闭**，不得因缺项变开）
-        out.categories[c.key] = typeof v === 'boolean' ? v : c.defaultOn
-      }
-    }
-    if (typeof parsed.decidedAt === 'number') out.decidedAt = parsed.decidedAt
-    return out
-  } catch {
-    return base
-  }
+  const localState = parseConsentRaw(getItem(CONSENT_KEY) ?? '')
+  if (localState) return localState
+  // 本地键存在但内容损坏时仍要尝试 cookie，不能把用户已做出的有效决定丢回未决策（b513）
+  const cookieState = parseConsentRaw(readCookieRaw() ?? '')
+  if (cookieState) return cookieState
+  return base
 }
 
 /**

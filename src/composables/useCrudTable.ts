@@ -893,28 +893,39 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
     const name = explicitName ? (filename as string) : `${exportNamePrefix(exportUrl)}_${Date.now()}.xlsx`
     // 数据量较大时后端流式生成可能耗时数秒，先给"导出中"提示避免用户以为点了没反应
     const startedAt = Date.now()
-    const notifyStart = setTimeout(() => {
+    let notifyStart: ReturnType<typeof setTimeout> | null = setTimeout(() => {
       if (exportLoading.value) modal.msgInfo(t('common.exporting'))
     }, 300)
+    const finishExport = (): void => {
+      if (notifyStart !== null) {
+        clearTimeout(notifyStart)
+        notifyStart = null
+      }
+      exportLoading.value = false
+    }
     // b372：`exportParams` 缺省回落到当前查询对象；页面若把日期区间放在独立 ref 里，
     // 必须由它合并进来（见选项注释的立案）。参数在入口处已展开成新对象，避免下载
     // 改为异步后用户继续改筛选、请求体跟着变。
     // b422：页面**没有**指定名字时，优先用服务端 `download-filename`（本地化，如
     // 「操作日志.xlsx」）；页面显式覆写时以页面为准（`handleExport('x.xlsx')` 契约不变）。
-    download(exportUrl, params, name, { preferServerName: !explicitName })
-      .then((ok: boolean) => {
-        // 仅在耗时较长（>800ms）时补成功反馈，短耗时直接下载即可，避免提示噪音。
-        // `ok` 这一维不可省：`download()` 在四类失败上都会 resolve（旧签名 void ⇒ 这里
-        // 无条件报成功 = "导出成功"与后端失败理由同屏，b146 立案本体）。
-        if (ok && Date.now() - startedAt > 800) modal.msgSuccess(t('common.exportSuccess'))
-      })
-      .catch((e) => {
-        if (import.meta.env.DEV) console.error('[useCrudTable] handleExport:', e)
-      })
-      .finally(() => {
-        clearTimeout(notifyStart)
-        exportLoading.value = false
-      })
+    try {
+      download(exportUrl, params, name, { preferServerName: !explicitName })
+        .then((ok: boolean) => {
+          // 仅在耗时较长（>800ms）时补成功反馈，短耗时直接下载即可，避免提示噪音。
+          // `ok` 这一维不可省：`download()` 在四类失败上都会 resolve（旧签名 void ⇒ 这里
+          // 无条件报成功 = "导出成功"与后端失败理由同屏，b146 立案本体）。
+          if (ok && Date.now() - startedAt > 800) modal.msgSuccess(t('common.exportSuccess'))
+        })
+        .catch((e) => {
+          if (import.meta.env.DEV) console.error('[useCrudTable] handleExport:', e)
+        })
+        .finally(finishExport)
+    } catch (e) {
+      // b513：与 useExport 同族——download 同步抛错不会返回 Promise，
+      // 旧实现 exportLoading 永久为 true 且 300ms 后仍弹"导出中"。
+      if (import.meta.env.DEV) console.error('[useCrudTable] handleExport:', e)
+      finishExport()
+    }
   }
 
   /**

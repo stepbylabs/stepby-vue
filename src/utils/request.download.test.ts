@@ -18,7 +18,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
-import { ElMessage } from 'element-plus'
+import { ElLoading, ElMessage } from 'element-plus'
 import service, { download } from '@/utils/request'
 import { errorHub } from '@/utils/errorHub'
 import i18n from '@/i18n'
@@ -275,5 +275,46 @@ describe('request.download 失败结局', () => {
 
     await expect(download('/system/post/export', {}, 'post.xlsx')).resolves.toBe(false)
     expect(errorHub.issues[0]).toMatchObject({ source: 'download', message: t('common.downloadError') })
+  })
+
+  it('ElLoading.service 同步抛错同样折算为 false、报一条失败且不抛（b513）', async () => {
+    const loadingSpy = vi.spyOn(ElLoading, 'service').mockImplementationOnce(() => {
+      throw new Error('loading sync boom')
+    })
+    try {
+      await expect(download('/export/loading-throw', {}, 'loading.xlsx')).resolves.toBe(false)
+      expect(saveAsMock).not.toHaveBeenCalled()
+      expect(errorHub.issues).toHaveLength(1)
+      expect(errorHub.issues[0]).toMatchObject({
+        level: 'error',
+        source: 'download',
+        message: t('common.downloadError')
+      })
+    } finally {
+      loadingSpy.mockRestore()
+    }
+  })
+
+  it('service.post 同步抛错：关闭 loading、留一条失败并 resolve(false)（b513）', async () => {
+    const close = vi.fn()
+    const loadingSpy = vi.spyOn(ElLoading, 'service').mockReturnValue({ close } as never)
+    const postSpy = vi.spyOn(service, 'post').mockImplementationOnce(() => {
+      throw new Error('sync post boom')
+    })
+    try {
+      await expect(download('/export/sync-throw', {}, 'sync.xlsx')).resolves.toBe(false)
+      expect(loadingSpy).toHaveBeenCalledTimes(1)
+      expect(close).toHaveBeenCalledTimes(1)
+      expect(saveAsMock).not.toHaveBeenCalled()
+      expect(errorHub.issues).toHaveLength(1)
+      expect(errorHub.issues[0]).toMatchObject({
+        level: 'error',
+        source: 'download',
+        message: t('common.downloadError')
+      })
+    } finally {
+      postSpy.mockRestore()
+      loadingSpy.mockRestore()
+    }
   })
 })

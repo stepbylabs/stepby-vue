@@ -65,6 +65,10 @@ export function useDialogDirtyGuard<T>(
   // 异步载入的页面在赋值后补调 `snapshot()` 覆盖这次基准：不补的话基准是打开瞬间的旧值，
   // 恰好在「打开后什么都没改就关闭」时多问一次（方向与漏保护相反：多问，不丢数据）。
   let wasOpen = !!unref(visible)
+  // b513：组件以 visible=true 初始挂载（如父级 v-if 后再渲染弹窗）时不会经过
+  // false→true 的变更，旧实现基准保持空串 ⇒ 未改任何内容关闭也会弹确认框。
+  // 初始即打开时按挂载时的当前表单立刻拍一次基准。
+  if (wasOpen) snapshot()
   watch(
     () => !!unref(visible),
     (open: boolean) => {
