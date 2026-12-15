@@ -203,11 +203,15 @@ export function useComplianceReport(options: UseComplianceReportOptions) {
         // 用本地日期命名（toISOString 取 UTC，东八区凌晨导出会得到昨天的日期）。
         const filename = `${t('auditDashboard.report.title')}_${parseTime(new Date(), '{y}-{m}-{d}')}`
         const { exportElementToPdf } = (await import('@/utils/pdf')) as PdfExporter
-        await exportElementToPdf(reportEl, filename, {
+        const exported = await exportElementToPdf(reportEl, filename, {
           orientation: 'portrait',
           format: 'a4'
         })
-        ElMessage.success(t('auditDashboard.report.exportSuccess'))
+        if (exported) {
+          ElMessage.success(t('auditDashboard.report.exportSuccess'))
+        } else {
+          errorHub.report('error', 'other', t('auditDashboard.report.exportFail'))
+        }
       } finally {
         reportEl.remove()
       }

@@ -164,6 +164,41 @@ describe('utils/websocket（WebSocketService）', () => {
     expect(onPing).not.toHaveBeenCalled()
   })
 
+  it('心跳发送同步抛错不得冒成全局未捕获异常（连接状态竞争）', () => {
+    wsService.connect()
+    const ws = FakeWebSocket.instances[0]
+    ws.fireOpen()
+    ws.send = () => {
+      throw new Error('socket closing')
+    }
+    expect(() => vi.advanceTimersByTime(30000)).not.toThrow()
+  })
+
+  it('退避窗口内手动 connect 后旧重连定时器被撤销，不叠加孤儿重连', () => {
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+    try {
+      wsService.connect()
+      const first = FakeWebSocket.instances[0]
+      first.fireOpen()
+      first.fireClose()
+      expect(wsService.getReconnectInfo().count).toBe(1)
+
+      // 用户在退避窗口内手动重连，新连接又失败：旧 1s 定时器必须已被撤销
+      wsService.connect()
+      const second = FakeWebSocket.instances[1]
+      expect(second).toBeDefined()
+      second.fireClose()
+      expect(wsService.getReconnectInfo().count).toBe(2)
+
+      vi.advanceTimersByTime(1000)
+      expect(FakeWebSocket.instances, '旧 1s 定时器不得再开第三条连接').toHaveLength(2)
+      vi.advanceTimersByTime(1000)
+      expect(FakeWebSocket.instances, '新定时器按第 2 次退避 2s 触发').toHaveLength(3)
+    } finally {
+      randomSpy.mockRestore()
+    }
+  })
+
   it('onmessage：普通消息按 type 与 message 双派发', () => {
     wsService.connect()
     const ws = FakeWebSocket.instances[0]

@@ -111,6 +111,9 @@ class WebSocketService {
     })
 
     this.isManualClose = false
+    // 真正新建连接时撤销尚未触发的重连定时器：否则手动 connect 失败/重连链交错时
+    // 旧句柄会被覆盖成孤儿定时器，后续按原定节奏再开一轮连接并虚增重连计数。
+    this.clearReconnectTimer()
     try {
       // 通过 Sec-WebSocket-Protocol 子协议头传递 token（格式：bearer.<jwt>）
       // 浏览器会在握手请求中带上该头，服务端回显相同协议，避免 token 出现在 URL/日志中
@@ -218,7 +221,13 @@ class WebSocketService {
     this.stopHeartbeat()
     this.heartbeatTimer = setInterval(() => {
       if (this.ws?.readyState === WebSocket.OPEN) {
-        this.ws.send('ping')
+        try {
+          this.ws.send('ping')
+        } catch (err) {
+          // 连接在 readyState 检查与 send 之间转入 closing/已断时，send 可能同步抛错。
+          // 心跳定时器内未捕获异常会冒到全局错误处理，且不影响后续 onclose 重连。
+          if (import.meta.env.DEV) console.warn('[WS] Heartbeat send failed:', err)
+        }
       }
     }, 30000)
   }
@@ -242,12 +251,16 @@ class WebSocketService {
       this.emitter.emit('reconnectFailed')
       return
     }
+    this.clearReconnectTimer()
     const base = Math.min(1000 * Math.pow(2, this.reconnectCount), 30000)
     const jitter = Math.floor(Math.random() * this.reconnectJitterMs)
     const delay = base + jitter
     this.reconnectCount++
     if (import.meta.env.DEV) console.warn(`[WS] Reconnecting #${this.reconnectCount} in ${delay}ms...`)
-    this.reconnectTimer = setTimeout(() => this.connect(), delay)
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      this.connect()
+    }, delay)
   }
 
   /**
@@ -282,12 +295,16 @@ class WebSocketService {
     }
   }
 
-  private clearTimers(): void {
-    this.stopHeartbeat()
+  private clearReconnectTimer(): void {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
+  }
+
+  private clearTimers(): void {
+    this.stopHeartbeat()
+    this.clearReconnectTimer()
   }
 }
 

@@ -809,8 +809,12 @@ async function handlePrintPdf() {
   printLoading.value = true
   try {
     const { exportTableToPdf } = await import('@/utils/pdf')
-    await exportTableToPdf('.operlog-table', `${t('operlog.pdfFilename')}_${new Date().getTime()}`)
-    modal.msgSuccess(t('operlog.tip.pdfExportSuccess'))
+    const exported = await exportTableToPdf('.operlog-table', `${t('operlog.pdfFilename')}_${new Date().getTime()}`)
+    if (exported) {
+      modal.msgSuccess(t('operlog.tip.pdfExportSuccess'))
+    } else {
+      modal.msgError(t('operlog.tip.pdfExportFail'))
+    }
   } catch {
     modal.msgError(t('operlog.tip.pdfExportFail'))
   } finally {

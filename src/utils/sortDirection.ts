@@ -44,7 +44,11 @@ export interface SortEffect {
 
 /** 把任意来源的方向值（EP 原值 / `asc|desc` / URL 里的字符串）归一成 EP 风格；认不出返回 `undefined` */
 export function normalizeSortOrder(value: unknown): SortDirection | undefined {
-  const text = String(value ?? '')
+  // 只接受字符串：重复 query key 在 vue-router 里是 string[]，旧实现对数组做
+  // String(['asc','desc']) 得到 'asc,desc' 并命中 asc 前缀，会把非法输入误判成
+  // 当前方向，进而在同列点击时错误地取反。
+  if (typeof value !== 'string') return undefined
+  const text = value.trim()
   if (!text) return undefined
   if (/^asc/i.test(text)) return 'ascending'
   if (/^desc/i.test(text)) return 'descending'
@@ -66,7 +70,7 @@ export function resolveSortChange(
   const order = normalizeSortOrder(column.order)
   if (!prop || !order) return null
 
-  const sameColumn = String(current.prop ?? '') === prop
+  const sameColumn = typeof current.prop === 'string' && current.prop === prop
   const currentOrder = normalizeSortOrder(current.order)
   // 规则 3：重挂载洗掉了 EP 的状态，它报回来的方向与页面已在用的相同 ⇒ 用户这一次就是要反过来
   if (sameColumn && currentOrder === order) return { prop, order: flip(order) }

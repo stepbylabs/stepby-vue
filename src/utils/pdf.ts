@@ -35,15 +35,15 @@ const DEFAULT_OPTIONS: Required<PdfOptions> = {
   onBeforeExport: () => {}
 }
 
-/** 将单个 DOM 元素导出为 PDF */
+/** 将单个 DOM 元素导出为 PDF；目标不存在时返回 false（调用方不得报成功） */
 export async function exportElementToPdf(
   element: HTMLElement | null,
   filename: string,
   options: Omit<PdfOptions, 'filename'> = {}
-): Promise<void> {
+): Promise<boolean> {
   if (!element) {
     if (import.meta.env.DEV) console.warn('[PDF] Target element not found')
-    return
+    return false
   }
 
   const opts = { ...DEFAULT_OPTIONS, ...options, filename }
@@ -85,43 +85,81 @@ export async function exportElementToPdf(
       pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
     }
     await html2pdf().set(html2pdfOptions).from(clone).save()
+    return true
   } finally {
     document.body.removeChild(container)
   }
 }
 
-/** 将 el-table 表格导出为 PDF（自动横向、去除操作列） */
+/**
+ * 隐藏表头中判定为无意义的列（选择列/空表头/操作列），并按同一列下标同时隐藏
+ * body 的单元格与 colgroup 的 col。
+ *
+ * 旧实现只藏 `<th>`、body 侧留了一个空循环（注释写"简化：隐藏最后一列"但没有任何
+ * 实际动作）⇒ 表头少两列而表体仍是全部列，PDF 里数据整体错列。el-table 的表头和
+ * 表体是两张独立 `<table>`，必须按**列下标**分别落到 `th` / `td` / `col`；colspan 的
+ * 展开行（跨全部列）不按下标隐藏。
+ */
+function hideNonDataColumns(clone: HTMLElement, operationText: string): void {
+  const hiddenColumns = new Set<number>()
+  clone.querySelectorAll('thead tr').forEach((row) => {
+    let colIndex = 0
+    Array.from(row.children).forEach((cell) => {
+      if (cell.tagName !== 'TH') return
+      const th = cell as HTMLTableCellElement
+      const span = Math.max(1, th.colSpan || 1)
+      const text = th.textContent?.trim() || ''
+      if (text === operationText || text === '' || !!th.querySelector('.el-checkbox')) {
+        th.style.display = 'none'
+        for (let i = 0; i < span; i += 1) hiddenColumns.add(colIndex + i)
+      }
+      colIndex += span
+    })
+  })
+  if (hiddenColumns.size === 0) return
+
+  clone.querySelectorAll('colgroup').forEach((group) => {
+    Array.from(group.children).forEach((col, index) => {
+      if (hiddenColumns.has(index)) (col as HTMLElement).style.display = 'none'
+    })
+  })
+  clone.querySelectorAll('tbody tr').forEach((row) => {
+    let colIndex = 0
+    Array.from(row.children).forEach((cell) => {
+      if (cell.tagName !== 'TD') return
+      const td = cell as HTMLTableCellElement
+      const span = Math.max(1, td.colSpan || 1)
+      if (span === 1 && hiddenColumns.has(colIndex)) td.style.display = 'none'
+      colIndex += span
+    })
+  })
+}
+
+/** 将 el-table 表格导出为 PDF（自动横向、去除操作列与选择列）；未找到表格返回 false */
 export async function exportTableToPdf(
   tableSelector: string,
   filename: string,
   options: Omit<PdfOptions, 'filename' | 'orientation'> = {}
-): Promise<void> {
+): Promise<boolean> {
   const table = document.querySelector<HTMLElement>(tableSelector)
   if (!table) {
     if (import.meta.env.DEV) console.warn(`[PDF] Table selector ${tableSelector} matched no element`)
-    return
+    return false
   }
 
-  await exportElementToPdf(table, filename, {
+  return exportElementToPdf(table, filename, {
     orientation: 'landscape',
     ...options,
     onBeforeExport: (clone) => {
-      // 移除操作列、选择列（常见：第一列 checkbox、最后一列操作）
-      const operationThs = clone.querySelectorAll('th.el-table__cell')
-      const operationTds = clone.querySelectorAll('td.el-table__cell')
+      // 先摘除固定列副本：fixed 区域是 header/body 的克隆，留着会重复渲染
+      clone.querySelectorAll('.el-table__fixed, .el-table__fixed-right').forEach((el) => el.remove())
       // 隐藏包含"操作"文本的列（i18n：按当前语言匹配，避免英文环境下漏判）
       const operationText = i18n.global.t('common.column.operation')
-      operationThs.forEach((th) => {
-        const text = th.textContent?.trim() || ''
-        if (text === operationText || text === '' || th.querySelector('.el-checkbox')) {
-          ;(th as HTMLElement).style.display = 'none'
-        }
-      })
-      operationTds.forEach(() => {
-        // 简化：隐藏最后一列（通常是操作列）
-      })
-      // 移除表头的排序图标、固定列阴影等
-      clone.querySelectorAll('.caret-wrapper, .el-table__fixed, .el-table__fixed-right').forEach((el) => el.remove())
+      hideNonDataColumns(clone, operationText)
+      // 移除表头的排序图标等非数据装饰
+      clone.querySelectorAll('.caret-wrapper').forEach((el) => el.remove())
+      // 保留调用方传入的 onBeforeExport 钩子（旧实现把它覆盖丢弃）
+      options.onBeforeExport?.(clone)
     }
   })
 }

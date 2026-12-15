@@ -19,6 +19,19 @@ describe('sortDirection：表头点击的方向裁定', () => {
     expect(normalizeSortOrder(null)).toBeUndefined()
     expect(normalizeSortOrder('')).toBeUndefined()
     expect(normalizeSortOrder('weird')).toBeUndefined()
+    // 重复 query key 在 vue-router 里是 string[]；旧实现 String(['asc','desc']) 命中 asc 前缀
+    expect(normalizeSortOrder(['asc', 'desc'])).toBeUndefined()
+    expect(normalizeSortOrder(['asc'])).toBeUndefined()
+    expect(normalizeSortOrder(1)).toBeUndefined()
+  })
+
+  it('①b 重复 query 数组或数组列名不得伪装成"同列同向"而触发翻转', () => {
+    expect(
+      resolveSortChange({ prop: 'loginTime', order: 'ascending' }, { prop: 'loginTime', order: ['asc', 'desc'] })
+    ).toEqual({ prop: 'loginTime', order: 'ascending' })
+    expect(
+      resolveSortChange({ prop: 'loginTime', order: 'ascending' }, { prop: ['loginTime'], order: 'ascending' })
+    ).toEqual({ prop: 'loginTime', order: 'ascending' })
   })
 
   it('② 规则 1：EP 报"取消排序"或没有列名 ⇒ 清空（后端回退默认排序）', () => {
