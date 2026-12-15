@@ -51,11 +51,15 @@ export function listFiles(query: FileQueryParams): Promise<TableDataInfo<FileInf
 // 上传文件（multipart/form-data，字段名固定为 file）
 // 注意：FormData 上传不要手动设置 Content-Type，由浏览器自动设置 multipart/form-data; boundary=...，
 // 否则 boundary 丢失会导致后端解析失败（参考 user.ts 的 uploadAvatar 实现）
-export function uploadFile(data: FormData): Promise<AjaxResult<FileUploadResponse>> {
+//
+// b495：接收可选 `AbortSignal`。文件页在销毁/失活时用它中止 ≤8MB 的单请求上传；
+// 此前这条链没有取消入口，用户切页后请求仍会落盘成无人引用的文件。
+export function uploadFile(data: FormData, signal?: AbortSignal): Promise<AjaxResult<FileUploadResponse>> {
   return request({
     url: '/system/file/upload',
     method: 'post',
-    data
+    data,
+    signal
   })
 }
 
@@ -72,11 +76,14 @@ export function deleteFile(fileName: string): Promise<AjaxResult> {
 // 与 download.name 同鉴权链（带 Authorization 的同源代理请求），不引入 token 查询参数；
 // s3 后端下对象 URL 为跨域绝对地址，直连会被同源守卫拦截，故必须走代理端点。
 // b99：文件大小不受控（上传上限内的任意文件），走下载族长上限而不是全局 30s。
-export function downloadFileBlob(fileName: string): Promise<Blob> {
+// b495：可选 `AbortSignal`——PDF 预览在页面销毁时必须中止在途下载；否则响应回来后
+// 还会造出一枚没人回收的 objectURL（页面已经没了，`@closed` 也不会再触发）。
+export function downloadFileBlob(fileName: string, signal?: AbortSignal): Promise<Blob> {
   return request({
     url: `/common/download?fileName=${encodeURIComponent(fileName)}&delete=false`,
     method: 'get',
     responseType: 'blob',
-    timeout: FILE_DOWNLOAD_TIMEOUT
+    timeout: FILE_DOWNLOAD_TIMEOUT,
+    signal
   }) as unknown as Promise<Blob>
 }

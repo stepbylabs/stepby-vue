@@ -24,6 +24,7 @@ import { readBlobErrorBody, type BlobErrorBody } from '@/utils/blobError'
 import { resolveApiErrorMessage } from '@/utils/apiError'
 import { parseRetryAfterSeconds, RETRY_AFTER_HEADER } from '@/utils/retryAfter'
 import { captureStopReasonKey, maybeAutoDisarmCapture, maybeInjectCaptureHeader } from '@/utils/opRecordingCapture'
+import { isRequestAborted } from '@/utils/requestAbort'
 import { CONTROL_REQUEST_TIMEOUT, FILE_DOWNLOAD_TIMEOUT, LONG_TASK_TIMEOUT, UPLOAD_TIMEOUT } from '@/utils/timeouts'
 
 // b125：实现移到 utils/blobError（plugins/download 也要用），这里原样 re-export
@@ -492,6 +493,15 @@ service.interceptors.request.use(
     return config
   },
   (error: AxiosError) => {
+    // b495：取消不是失败。`AbortController.abort()` 在 axios 里是 `CanceledError`
+    // （`code=ERR_CANCELED`），没有 response，`classifyTransportFailure` 也认不出来。
+    // 不在这里直接收口的话，它会落到下方兜底的 `errorHub.report('error', ...)`，用户
+    // 切页/关弹窗后反而看到一条"canceled"——与"用户主动取消"的意图相反。
+    // 仍走 `doneProgress()`，避免进度条因为取消而卡住。
+    if (isRequestAborted(error)) {
+      doneProgress()
+      return Promise.reject(error)
+    }
     // b71：请求错误诊断收敛为 DEV 提示——生产环境的用户可见反馈由拦截器 errorHub 统一弹错承担，
     // 避免生产控制台打印全部请求错误（与全仓 console.warn 的 DEV 守卫约定对齐）
     if (import.meta.env.DEV) {
@@ -624,6 +634,10 @@ service.interceptors.response.use(
     if (import.meta.env.DEV) console.warn('[response error]', error)
     // TierA-1：错误响应也要完成进度条，避免进度条卡死
     doneProgress()
+    // b495：取消不是失败（见请求拦截器同名分支的立案）。这里必须早于 401/403/400 等
+    // 所有状态分支与最后的网络错误兜底：取消请求没有 response，任何一条都会把它
+    // 误判成失败；`errorHub.report` 一响，用户切页后就会在别的页面看到红条。
+    if (isRequestAborted(error)) return Promise.reject(error)
     // 处理 HTTP 状态码 401（与响应体 code=401 区分，P0-42）
     const httpStatus = error?.response?.status
     // 提取后端返回的具体错误信息（body.msg）

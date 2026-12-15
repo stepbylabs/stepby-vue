@@ -68,7 +68,7 @@ import { uploadViaRequest } from '@/utils/uploadRequest'
 // G-10 批次十八：分片上传 / 断点续传（>8MB 自动分流；后端总上限 1GB）
 import { shouldChunk, uploadFileChunked } from '@/api/upload'
 import { isUploadAborted } from '@/utils/uploadAbort'
-import { useChunkUploadAbort } from '@/composables/useChunkUploadAbort'
+import { useUploadAbort } from '@/composables/useUploadAbort'
 import type { UploadFileResult } from '@/types/api/common'
 
 const { t } = useI18n()
@@ -129,7 +129,7 @@ const emit = defineEmits(['update:modelValue'])
 const number = ref(0)
 // b494：分片上传必须真的可取消。组件销毁/缓存页失活时由 composable 统一 abort，
 // 否则 b310 的 signal 分支永远无人传入（上传会在弹窗关闭后继续跑完并留下孤儿文件）。
-const chunkUploads = useChunkUploadAbort()
+const chunkUploads = useUploadAbort()
 let sortableInstance: InstanceType<typeof Sortable> | null = null
 const uploadList = ref<UploadFileItem[]>([])
 const baseUrl = import.meta.env.VITE_APP_BASE_API

@@ -4,17 +4,22 @@
  * （adapter 内 throw AxiosError 模拟 axios 真实非 2xx 行为）、网络错误。
  * 断言放宽为 reject 语义（具体 msg 走 i18n 文案，不透传 body.msg）。
  */
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import axios, { AxiosError, AxiosHeaders } from 'axios'
 import service, { isRelogin } from './request'
+import { errorHub } from './errorHub'
 
-type Case = { status?: number; body?: unknown; network?: boolean }
+type Case = { status?: number; body?: unknown; network?: boolean; canceled?: boolean }
 
 let respond: Case | null = null
 
 // @ts-expect-error 测试注入自定义 adapter（覆盖默认 http adapter）——
 // HTTP 非 2xx 须 throw AxiosError 才与真实 adapter 行为一致（否则走不到 error 拦截器）
 service.defaults.adapter = async (config) => {
+  if (respond?.canceled) {
+    // 真实 axios 在 signal 中断时抛 CanceledError（name=CanceledError, code=ERR_CANCELED）
+    throw new axios.CanceledError('canceled', config)
+  }
   if (respond?.network) {
     throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
   }
@@ -110,6 +115,21 @@ describe('utils/request 响应拦截器分支覆盖', () => {
   it('网络错误 → reject 后端连接错误', async () => {
     respond = { network: true }
     await expect(service.get('/test/neterr')).rejects.toBeTruthy()
+  })
+
+  it('AbortSignal 取消 → 原样 reject，不弹失败提示（b495）', async () => {
+    const report = vi.spyOn(errorHub, 'report').mockImplementation(() => ({}) as never)
+    const record = vi.spyOn(errorHub, 'record').mockImplementation(() => ({}) as never)
+    try {
+      respond = { canceled: true }
+      const err = await service.get('/test/canceled').catch((e: unknown) => e)
+      expect((err as { code?: string }).code).toBe(AxiosError.ERR_CANCELED)
+      expect(report, '取消不是失败，不得进 errorHub 弹窗').not.toHaveBeenCalled()
+      expect(record, '取消也不得进前端问题面板').not.toHaveBeenCalled()
+    } finally {
+      report.mockRestore()
+      record.mockRestore()
+    }
   })
 
   it('导出截断头不改变正常 resolve 语义', async () => {

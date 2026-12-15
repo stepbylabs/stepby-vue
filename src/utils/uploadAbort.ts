@@ -6,20 +6,17 @@
  * 计数基线——而它们既不发请求、也不构成对外接口面。
  */
 
+/**
+ * 取消判据的实现已上移到 `utils/requestAbort.ts`（b495）：请求层与上传层必须共用
+ * 同一份实现，否则 axios 的 `CanceledError` / `ERR_CANCELED` 只要多认/少认一种形态，
+ * 就会出现"上传取消静默、普通请求取消弹错"或反过来。
+ *
+ * 本文件保留上传域命名（`uploadAbortError` 只属于上传链），并原样再导出判据，
+ * 既有调用点无需改动。
+ */
+export { isRequestAborted as isUploadAborted } from './requestAbort'
+
 /** 取消错误（与网络失败区分：取消不弹"上传失败"，也不计入失败率） */
 export function uploadAbortError(): DOMException {
   return new DOMException('upload aborted', 'AbortError')
-}
-
-/**
- * 是否为"取消"（而非失败）。
- *
- * 两种来源都要认：编排器自己抛的 `DOMException(AbortError)`，以及 axios 在信号中断时
- * 抛出的 `CanceledError`（`code = ERR_CANCELED`，`name = CanceledError`）。只认第一种会让
- * "点取消"在分片请求恰好中断的那一刻被当成失败弹红条。
- */
-export function isUploadAborted(e: unknown): boolean {
-  if (!e || typeof e !== 'object') return false
-  const err = e as { name?: string; code?: string }
-  return err.name === 'AbortError' || err.code === 'ERR_CANCELED' || err.name === 'CanceledError'
 }

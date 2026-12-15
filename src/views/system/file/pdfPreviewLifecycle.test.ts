@@ -33,6 +33,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 const hoisted = vi.hoisted(() => ({
   listFiles: vi.fn(),
+  uploadFile: vi.fn(),
   downloadFileBlob: vi.fn(),
   msgError: vi.fn(),
   msgSuccess: vi.fn(),
@@ -42,7 +43,7 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock('@/api/system/file', () => ({
   listFiles: (...a: unknown[]) => hoisted.listFiles(...a),
-  uploadFile: vi.fn(),
+  uploadFile: (...a: unknown[]) => hoisted.uploadFile(...a),
   deleteFile: vi.fn(),
   downloadFileBlob: (...a: unknown[]) => hoisted.downloadFileBlob(...a)
 }))
@@ -125,6 +126,7 @@ function fakeBlob(from: string): Blob {
 
 interface PageVm {
   handlePdfPreview: (row: { fileName: string }) => Promise<void>
+  handleUpload: (options: { file: File }) => Promise<void>
   pdfPreview: { open: boolean; loading: boolean; url: string; name: string }
 }
 
@@ -177,8 +179,8 @@ describe('文件页 PDF 预览：一次预览一份 objectURL，且只有"这次
     void vm.handlePdfPreview({ fileName: 'b.pdf' })
     await flushPromises()
 
-    expect(hoisted.downloadFileBlob).toHaveBeenCalledWith('a.pdf')
-    expect(hoisted.downloadFileBlob).toHaveBeenCalledWith('b.pdf')
+    expect(hoisted.downloadFileBlob).toHaveBeenCalledWith('a.pdf', expect.any(AbortSignal))
+    expect(hoisted.downloadFileBlob).toHaveBeenCalledWith('b.pdf', expect.any(AbortSignal))
     expect(vm.pdfPreview.name, '标题跟的是最后一次点击').toBe('b.pdf')
     expect(vm.pdfPreview.loading, '两次都在飞 ⇒ 仍是在加载').toBe(true)
 
@@ -229,6 +231,39 @@ describe('文件页 PDF 预览：一次预览一份 objectURL，且只有"这次
     finishB(fakeBlob('b.pdf'))
     await flushPromises()
     expect(vm.pdfPreview.loading).toBe(false)
+    expect(created).toEqual([{ url: 'blob:mock/1', from: 'b.pdf' }])
+
+    wrapper.unmount()
+  })
+
+  it('①c 连点两个文件：前一个在飞请求被 abort，不再后台下载整份 PDF', async () => {
+    const { wrapper, vm } = mountPage()
+    await flushPromises()
+
+    const signals: Record<string, AbortSignal | undefined> = {}
+    let finishA!: (b: Blob) => void
+    let finishB!: (b: Blob) => void
+    hoisted.downloadFileBlob.mockImplementation((name: string, signal?: AbortSignal) => {
+      signals[name] = signal
+      return name === 'a.pdf'
+        ? new Promise<Blob>((resolve) => (finishA = resolve))
+        : new Promise<Blob>((resolve) => (finishB = resolve))
+    })
+
+    void vm.handlePdfPreview({ fileName: 'a.pdf' })
+    await flushPromises()
+    void vm.handlePdfPreview({ fileName: 'b.pdf' })
+    await flushPromises()
+
+    expect(signals['a.pdf'], '第一份 PDF 也必须带 signal').toBeInstanceOf(AbortSignal)
+    expect(signals['a.pdf']?.aborted, '票已作废的旧请求不得继续占用带宽').toBe(true)
+    expect(signals['b.pdf']?.aborted, '当前这份不能被误伤').toBe(false)
+
+    // 旧响应即使到达也不得造句柄；新响应正常落地
+    finishA(fakeBlob('a.pdf'))
+    finishB(fakeBlob('b.pdf'))
+    await flushPromises()
+    expect(vm.pdfPreview.url).toBe('blob:mock/1')
     expect(created).toEqual([{ url: 'blob:mock/1', from: 'b.pdf' }])
 
     wrapper.unmount()
@@ -308,5 +343,55 @@ describe('文件页 PDF 预览：一次预览一份 objectURL，且只有"这次
     // 关页签（宿主卸载 ⇒ 缓存子树一起卸载）：`@closed` 一次都不会触发，只能由卸载通道收
     wrapper.unmount()
     expect(revoked).toEqual(['blob:mock/1'])
+  })
+
+  it('⑤ 在途时页面销毁：请求被 abort，响应到达也不再造句柄（b495）', async () => {
+    const { wrapper, vm } = mountPage()
+    await flushPromises()
+
+    let finish!: (b: Blob) => void
+    let signal: AbortSignal | undefined
+    hoisted.downloadFileBlob.mockImplementation((_name: string, s?: AbortSignal) => {
+      signal = s
+      return new Promise<Blob>((resolve) => (finish = resolve))
+    })
+
+    void vm.handlePdfPreview({ fileName: 'a.pdf' })
+    await flushPromises()
+    expect(signal).toBeInstanceOf(AbortSignal)
+
+    // 关闭页签 / 缓存被回收：onBeforeUnmount 必须先作废票再 abort
+    wrapper.unmount()
+    expect(signal?.aborted, '已经卸载的页面不得继续下载整份 PDF').toBe(true)
+
+    // 即使底层请求在 abort 之后仍把 blob 交回来，也不能在已销毁的组件里造 objectURL
+    finish(fakeBlob('a.pdf'))
+    await flushPromises()
+    expect(created, '没有观众的 blob 不得造句柄').toEqual([])
+    expect(revoked).toEqual([])
+  })
+
+  it('⑥ ≤8MB 单请求上传在页面销毁时 abort，且不再弹成功（b495）', async () => {
+    const { wrapper, vm } = mountPage()
+    await flushPromises()
+
+    let finish!: (v: { code: number; msg: string }) => void
+    let signal: AbortSignal | undefined
+    hoisted.uploadFile.mockImplementation((_data: unknown, s?: AbortSignal) => {
+      signal = s
+      return new Promise((resolve) => (finish = resolve))
+    })
+
+    void vm.handleUpload({ file: new File(['small'], 'small.txt', { type: 'text/plain' }) })
+    await flushPromises()
+    expect(signal, '小文件上传也必须接生命周期信号').toBeInstanceOf(AbortSignal)
+
+    wrapper.unmount()
+    expect(signal?.aborted, '页面销毁后不得继续上传整包').toBe(true)
+
+    // 即使底层请求在 abort 后仍返回成功，也不能把 toasts/getList 打到已销毁的页面
+    finish({ code: 200, msg: 'ok' })
+    await flushPromises()
+    expect(hoisted.msgSuccess).not.toHaveBeenCalled()
   })
 })

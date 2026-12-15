@@ -27,6 +27,9 @@ describe('api/system/file.ts 契约', () => {
     const fn = fnBody.slice(0, fnBody.indexOf('\n}'))
     expect(fn).not.toMatch(/Content-Type|headers/)
     expect(fn).toMatch(/method: 'post'/)
+    // b495：上传也要能随页面销毁中止
+    expect(fn).toMatch(/signal\?: AbortSignal/)
+    expect(fn).toMatch(/signal\b/)
   })
 
   it('listFiles 走 GET /system/file/list 分页参数', () => {
@@ -46,6 +49,9 @@ describe('api/system/file.ts 契约', () => {
     const fn = fnBody.slice(0, fnBody.indexOf('\n}'))
     expect(fn).toMatch(/\/common\/download\?fileName=/)
     expect(fn).toMatch(/responseType: 'blob'/)
+    // b495：PDF 预览销毁时中止在途下载
+    expect(fn).toMatch(/signal\?: AbortSignal/)
+    expect(fn).toMatch(/signal\b/)
   })
 })
 
@@ -66,10 +72,10 @@ describe('views/system/file/index.vue 接线守卫（b70 双轨漂移修复）',
     expect(PAGE_SRC).not.toMatch(/^interface FileInfo \{/m)
   })
 
-  it('handleUpload 走 uploadFile（formData 直传，不加工头）', () => {
+  it('handleUpload 走 uploadFile（formData 直传，不加工头；b495 带生命周期信号）', () => {
     const body = PAGE_SRC.slice(PAGE_SRC.indexOf('async function handleUpload'))
     const fn = body.slice(0, body.indexOf('\n}'))
-    expect(fn).toMatch(/await uploadFile\(formData\)/)
+    expect(fn).toMatch(/await uploadFile\(formData, uploadController\.signal\)/)
     // 负向断言盯「实际设头」而非注释文字：函数体内不得出现 headers 赋值
     expect(fn).not.toMatch(/headers\s*:/)
   })

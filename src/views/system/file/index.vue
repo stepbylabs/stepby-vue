@@ -207,7 +207,8 @@ import { listFiles, uploadFile, deleteFile, downloadFileBlob } from '@/api/syste
 import type { FileInfo } from '@/api/system/file'
 import { uploadFileChunked, shouldChunk } from '@/api/upload'
 import { isUploadAborted } from '@/utils/uploadAbort'
-import { useChunkUploadAbort } from '@/composables/useChunkUploadAbort'
+import { isRequestAborted } from '@/utils/requestAbort'
+import { useUploadAbort } from '@/composables/useUploadAbort'
 import { copyText as writeClipboard } from '@/utils/clipboard'
 
 const { t } = useI18n()
@@ -337,22 +338,24 @@ function endChunkedMask(): void {
   if (chunkedInFlight > 0 && --chunkedInFlight === 0) modal.closeLoading()
 }
 
-// b494：分片上传带生命周期信号。页面失活/销毁时统一 abort，避免用户以为切走就取消了，
-// 实际后端仍在收分片，最后留下无人引用的整文件。
-const chunkUploads = useChunkUploadAbort()
+// b494：分片上传带生命周期信号。b495：单请求上传（≤8MB）也接入同一个取消域——
+// 页面失活/销毁时统一 abort，避免用户以为切走就取消了，实际后端仍在收分片或整包，
+// 最后留下无人引用的文件。
+const uploads = useUploadAbort()
 
 async function handleUpload(options: UploadRequestOptions): Promise<void> {
   const file = options.file as File
   const chunked = shouldChunk(file.size)
-  let chunkController: AbortController | null = null
+  let uploadController: AbortController | null = null
   try {
+    // controller 必须在分支前创建：两条上传链都要在页面销毁时被 abort。
+    uploadController = uploads.begin()
     if (chunked) {
       // 分片链：单片请求体 ≤ 全局 body limit，>8MB 的整包单请求会被限长拒绝。
       // 进度只由服务端确认收下的片驱动（api/upload.ts 编排器），失败不谎报。
       beginChunkedMask()
-      chunkController = chunkUploads.begin()
       const result = await uploadFileChunked(file, {
-        signal: chunkController.signal,
+        signal: uploadController.signal,
         onProgress: (percent) => modal.updateLoading(t('fileUpload.uploadingProgress', { percent }))
       })
       if (result.code !== 200) throw new Error(result.msg || 'chunk upload failed')
@@ -360,8 +363,11 @@ async function handleUpload(options: UploadRequestOptions): Promise<void> {
       const formData = new FormData()
       formData.append('file', file)
       // 走类型化 api（不手动设 Content-Type：浏览器自动带 boundary，手动设会丢 boundary 致后端解析失败）
-      await uploadFile(formData)
+      await uploadFile(formData, uploadController.signal)
     }
+    // b495：取消可能恰好落在响应回来之后、写屏之前。此时服务端可能已经落盘，
+    // 但用户已经离开，不能再把"上传成功"弹到下一页；静默结束即可。
+    if (uploadController.signal.aborted) return
     modal.msgSuccess(t('common.uploadSuccess'))
     getList()
   } catch (err) {
@@ -370,11 +376,11 @@ async function handleUpload(options: UploadRequestOptions): Promise<void> {
     // 不弹这一句的话用户只看到遮罩消失、什么都不知道（b118）。
     // b494：页面失活/销毁触发的 abort 是取消，不是失败——不再补一条红条。
     // signal 也要看：错误可能先于 abort 发生、catch 后到，此时错误形状不是 AbortError。
-    if (chunked && !isUploadAborted(err) && !chunkController?.signal.aborted) {
+    if (chunked && !isUploadAborted(err) && !uploadController?.signal.aborted) {
       modal.msgError(t('fileUpload.uploadFailed'))
     }
   } finally {
-    if (chunkController) chunkUploads.finish(chunkController)
+    if (uploadController) uploads.finish(uploadController)
     if (chunked) endChunkedMask()
   }
 }
@@ -396,6 +402,18 @@ const pdfPreview = reactive<{ open: boolean; loading: boolean; url: string; name
  */
 const previewGuard = createLatestGuard()
 
+/**
+ * b495：PDF 预览的在途请求控制器（同一时刻最多一个）。
+ *
+ * 改造前只靠 `previewGuard` 丢弃旧响应，请求本身不会被中止：用户关页签/切路由后，
+ * 整份 PDF 仍在后台下载；响应回来时 `previewGuard.isCurrent()` 仍为 true、`pdfPreview.open`
+ * 也还开着 ⇒ 会在已经卸载的组件里造出一枚 objectURL，`@closed` 与 `onBeforeUnmount`
+ * 都已经跑过，这枚 URL 永远没有人 revoke。
+ *
+ * 起手换文件时也 abort 上一枚：票已经作废，继续下载只是白占带宽。
+ */
+let previewController: AbortController | null = null
+
 function isPdf(ext?: string): boolean {
   return (ext || '').toLowerCase() === 'pdf'
 }
@@ -405,6 +423,10 @@ async function handlePdfPreview(row: FileInfo): Promise<void> {
   // 一直攥到文档卸载。最典型的孤儿来自"在途时用户已经关掉框"（见下面 open=false 那一支）：
   // `@closed` 那时 url 还是空串，一次 revoke 都没发生，而下一次预览又把句柄抹掉。
   revokePdfUrl()
+  // 上一枚预览的票已经作废：先中止它的网络请求，避免后台继续下载整份 PDF。
+  previewController?.abort()
+  const controller = new AbortController()
+  previewController = controller
   const ticket = previewGuard.begin()
   pdfPreview.open = true
   pdfPreview.loading = true
@@ -412,7 +434,7 @@ async function handlePdfPreview(row: FileInfo): Promise<void> {
   try {
     // 与 download.name 同鉴权链（带 Authorization 的同源代理请求），
     // blob → objectURL 交给 iframe 内嵌渲染，不引入 token 查询参数
-    const res = await downloadFileBlob(row.fileName)
+    const res = await downloadFileBlob(row.fileName, controller.signal)
     if (!previewGuard.isCurrent(ticket)) return
     // 落地时框已被用户关掉 ⇒ 这一份 blob 没有观众，也没有人再为它调 revoke（`@closed` 已经过去了，
     // 而下一次预览只会把句柄抹成空串）。正确动作是**根本不要造 objectURL**——造出来再回收
@@ -421,6 +443,9 @@ async function handlePdfPreview(row: FileInfo): Promise<void> {
     pdfPreview.url = URL.createObjectURL(res)
   } catch (err) {
     if (!previewGuard.isCurrent(ticket)) return
+    // 取消不是失败：页面销毁时 `onBeforeUnmount` 会先作废票并 abort，这里通常已被
+    // `!isCurrent` 拦下；保留信号判据是为了覆盖"错误先到、abort 后到"的竞态。
+    if (isRequestAborted(err) || controller.signal.aborted) return
     // b343：downloadFileBlob 走 request 层，HTTP 错误已由 errorHub 统一弹窗；
     // 此处再弹 previewFail = 同一次失败两条提示（双 toast 纪律同族）。关闭预览的收尾保留。
     if (import.meta.env.DEV) console.error('[FileMgr] PDF preview failed:', err)
@@ -428,6 +453,8 @@ async function handlePdfPreview(row: FileInfo): Promise<void> {
   } finally {
     // 关 loading 也必须判票：旧请求把新请求的骨架屏关掉是同一族缺陷的另一半（b119 义务 2）
     if (previewGuard.isCurrent(ticket)) pdfPreview.loading = false
+    // 只清自己这一枚：换文件时 previewController 已经指向新请求，不能被旧请求抹掉。
+    if (previewController === controller) previewController = null
   }
 }
 
@@ -441,7 +468,16 @@ function revokePdfUrl(): void {
 // 页面被销毁（关页签 / 缓存被回收）时框可能还开着：`@closed` 那条通道一次都不会触发，
 // 整份 PDF 的 blob 就永久挂在 objectURL 表上。失活（deactivated）**不**回收——
 // 用户回来时框还在、url 还得能用（与 b154 项2 同一口径：缓存页的"离开"不是"结束"）。
-onBeforeUnmount(revokePdfUrl)
+//
+// b495：只 revoke 已经生成的 URL 不够——在途请求回来时 `previewGuard.isCurrent()` 仍为 true、
+// `pdfPreview.open` 也还开着，会在已卸载的组件里再造一枚没人回收的 objectURL。
+// 所以先作废票（让任何后到的响应失去写权），再 abort（停止后台下载），最后回收在屏句柄。
+onBeforeUnmount(() => {
+  previewGuard.invalidate()
+  previewController?.abort()
+  previewController = null
+  revokePdfUrl()
+})
 
 /** 获取完整 URL（相对路径自动拼接 origin，s3 后端返回的已是绝对 URL） */
 function getFullUrl(url: string): string {

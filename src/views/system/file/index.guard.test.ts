@@ -33,13 +33,15 @@ describe('文件管理页下载走 /common/download 存储代理', () => {
   })
 })
 
-describe('文件管理页分片上传生命周期接线（b494）', () => {
-  it('上传调用传入 AbortSignal，且 controller 来自 useChunkUploadAbort', () => {
-    expect(SRC).toMatch(/useChunkUploadAbort/)
+describe('文件管理页上传生命周期接线（b494 分片 / b495 单请求）', () => {
+  it('两条上传链都传入 AbortSignal，controller 来自 useUploadAbort', () => {
+    expect(SRC).toMatch(/useUploadAbort/)
     const idx = SRC.indexOf('uploadFileChunked(file')
     expect(idx, 'handleUpload 必须仍调用分片编排器').toBeGreaterThan(-1)
     const body = SRC.slice(idx, idx + 400)
-    expect(body).toMatch(/signal:\s*chunkController\.signal/)
+    expect(body).toMatch(/signal:\s*uploadController\.signal/)
+    // 单请求链（≤8MB）也必须拿到同一个 controller 的 signal
+    expect(SRC).toMatch(/await uploadFile\(formData, uploadController\.signal\)/)
   })
 
   it('取消不补“上传失败”红条（用户切页/关页是取消，不是失败）', () => {
