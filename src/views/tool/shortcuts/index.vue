@@ -95,7 +95,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Key, Search, Compass, Setting, Monitor } from '@element-plus/icons-vue'
 import useSettingsStore, { DEFAULT_HOTKEYS } from '@/store/modules/settings'
-import { formatHotkey } from '@/composables/useGlobalHotkeys'
+import { formatHotkey } from '@/utils/hotkeys'
 import { errorHub } from '@/utils/errorHub'
 import { copyText as writeClipboard } from '@/utils/clipboard'
 

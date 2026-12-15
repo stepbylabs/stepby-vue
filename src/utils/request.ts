@@ -69,8 +69,20 @@ type Pending401 = {
   // 让"队列只收场一次"成为类型事实，而不是靠调用约定。
   reject: (e: unknown) => void
   traceId: string | undefined
+  // 60s 兜底定时器：正常 flush / 超时自身 / 测试复位都必须清掉，
+  // 否则模块级队列会留下 60s 的闭包与 timer 句柄（页面切走后仍占内存）。
+  timer?: ReturnType<typeof setTimeout>
 }
 let pending401Queue: Pending401[] = []
+// b499：兜底定时器的存活计数，只用于测试可观测性；正常 flush / 超时 / 复位都必须归零。
+let pending401TimerCount = 0
+
+function clear401Timer(item: Pending401): void {
+  if (item.timer === undefined) return
+  clearTimeout(item.timer)
+  item.timer = undefined
+  pending401TimerCount -= 1
+}
 // b186：对话框结果显式回传 'confirm' | 'cancel'，不再靠 promise 的 resolve/reject 猜——
 // 旧实现 `.catch(()=>{})` 吞掉取消 ⇒ 返回的 promise 永不 reject ⇒ 调用方"取消"分支是死代码，
 // 用户明确选择留在当前页却把队列请求以"会话已过期"(httpStatus=401) reject，语义相反。
@@ -188,7 +200,8 @@ function enqueue401Request(traceId: string | undefined): Promise<void> {
     // P1 修复：队列挂起超时兜底（60s）。若"重新登录"对话框弹出后用户既不确认也不取消
     // （或切换标签页导致对话框未处理），排队的请求将永久 pending，页面 loading 卡死。
     // 超时后自动将本请求移出队列并 reject，释放调用方。
-    setTimeout(() => {
+    item.timer = setTimeout(() => {
+      clear401Timer(item)
       const idx = pending401Queue.indexOf(item)
       if (idx >= 0) {
         pending401Queue.splice(idx, 1)
@@ -196,6 +209,7 @@ function enqueue401Request(traceId: string | undefined): Promise<void> {
         reject(attachTraceId(sessionExpiredError(t('common.sessionExpired')), item.traceId))
       }
     }, 60 * 1000)
+    pending401TimerCount += 1
   })
 }
 
@@ -220,6 +234,7 @@ function flush401Queue(makeError: (traceId: string | undefined) => Error): void 
   const queue = pending401Queue
   pending401Queue = []
   queue.forEach((item) => {
+    clear401Timer(item)
     // b186：按项挂回各自 traceId（见 queueRejectionFor 的共享对象说明）。
     item.reject(makeError(item.traceId))
   })
@@ -995,8 +1010,13 @@ export function download(
  */
 export const __testables = {
   pending401Count: (): number => pending401Queue.length,
+  /** b499：正常 flush / 超时 / 复位后必须为 0，避免 60s 闭包与 timer 句柄泄漏 */
+  pending401TimerCount: (): number => pending401TimerCount,
   resetReloginState: (): void => {
+    pending401Queue.forEach((item) => clear401Timer(item))
     pending401Queue = []
+    // 计数只服务测试；兜底归零，避免某次异常路径把观测值永久留成非 0
+    pending401TimerCount = 0
     reloginPromise = null
     isRelogin.show = false
   },

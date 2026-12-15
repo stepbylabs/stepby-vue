@@ -1823,6 +1823,15 @@ export default {
     watermarkTip: 'Overlay username watermark on all pages to prevent screenshot leaks',
     sessionTimeout: 'Session Timeout',
     sessionTimeoutTip: 'minutes (0 means disabled, auto logout when idle)',
+    shortcuts: 'Keyboard Shortcuts',
+    shortcutTip:
+      'Click a field and press the new combination (must include Ctrl, Alt or Cmd); changes apply immediately after saving.',
+    shortcutPlaceholder: 'Click, then press keys',
+    shortcutAria: 'Change shortcut: {action}',
+    shortcutRequireModifier: 'A shortcut must include at least Ctrl, Alt or Cmd',
+    shortcutReserved: 'That combination is reserved by the browser; choose another',
+    shortcutConflict: 'That combination is already used by “{action}”',
+    resetShortcut: 'Reset',
     cancel: 'Cancel',
     save: 'Save',
     saveSuccess: 'Preferences saved'

@@ -30,13 +30,24 @@ const hoisted = vi.hoisted(() => ({
       watermarkEnabled: false,
       sessionTimeout: 0,
       timezone: 'Asia/Shanghai',
-      tableColumns: {}
+      tableColumns: {},
+      customHotkeys: {}
     }
   }
 }))
 
 vi.mock('@/store/modules/settings', () => ({
-  default: () => ({ ...hoisted.store, updateUserPrefs: hoisted.updateUserPrefs })
+  default: () => ({ ...hoisted.store, updateUserPrefs: hoisted.updateUserPrefs }),
+  DEFAULT_HOTKEYS: {
+    help: 'shift_slash',
+    search: 'ctrl_k',
+    fullscreen: 'ctrl_shift_f',
+    lockScreen: 'ctrl_shift_l',
+    toggleDark: 'ctrl_shift_d',
+    settings: 'ctrl_shift_s',
+    toggleSidebar: 'ctrl_shift_comma',
+    cycleTheme: 'alt_t'
+  }
 }))
 
 vi.mock('@/plugins/modal', () => ({
@@ -73,6 +84,10 @@ const stubs = {
   'el-radio': { template: '<label><slot /></label>' },
   'el-switch': { template: '<span />' },
   'el-input-number': { template: '<input />' },
+  'el-input': {
+    props: ['modelValue', 'placeholder', 'readonly'],
+    template: '<input :value="modelValue" :placeholder="placeholder" :readonly="readonly" />'
+  },
   'el-button': {
     props: ['loading', 'type'],
     emits: ['click'],
@@ -141,5 +156,51 @@ describe('用户偏好保存：持久化结局必须可见（b141）', () => {
     expect(payload.defaultPageSize).toBe(10)
     expect(payload.timezone).toBe('Asia/Shanghai')
     expect(w.findComponent({ name: 'ElDialogStub' }).props('modelValue')).toBe(false)
+  })
+
+  it('快捷键录入写入 customHotkeys 并随整份偏好保存', async () => {
+    hoisted.updateUserPrefs.mockReturnValue(true)
+    const w = await mountOpen()
+
+    const input = w.find('input[aria-label="userPrefs.shortcutAria"]')
+    await input.trigger('keydown', {
+      key: 'J',
+      code: 'KeyJ',
+      ctrlKey: true,
+      metaKey: false,
+      shiftKey: false,
+      altKey: false
+    })
+    await saveButton(w).trigger('click')
+    await flushPromises()
+
+    const payload = hoisted.updateUserPrefs.mock.calls[0][0] as { customHotkeys: Record<string, string> }
+    expect(payload.customHotkeys.search).toBe('ctrl_j')
+  })
+
+  it('冲突的组合键（同主键）被拒绝：提示冲突且第二个动作不写入', async () => {
+    hoisted.updateUserPrefs.mockReturnValue(true)
+    const w = await mountOpen()
+    const inputs = w.findAll('input[aria-label="userPrefs.shortcutAria"]')
+
+    const first = {
+      key: 'J',
+      code: 'KeyJ',
+      ctrlKey: true,
+      metaKey: false,
+      shiftKey: false,
+      altKey: false
+    }
+    // ctrl_j 与 ctrl_shift_j 在 useMagicKeys 下会同时触发，必须按冲突处理
+    const overlapping = { ...first, shiftKey: true }
+    await inputs[0].trigger('keydown', first)
+    await inputs[1].trigger('keydown', overlapping)
+    expect(hoisted.msgWarning).toHaveBeenCalledWith('userPrefs.shortcutConflict')
+
+    await saveButton(w).trigger('click')
+    await flushPromises()
+    const payload = hoisted.updateUserPrefs.mock.calls[0][0] as { customHotkeys: Record<string, string> }
+    expect(payload.customHotkeys.search).toBe('ctrl_j')
+    expect(payload.customHotkeys.help).toBeUndefined()
   })
 })

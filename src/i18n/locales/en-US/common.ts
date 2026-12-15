@@ -232,7 +232,7 @@ export default {
       sidebarContent: 'Click menu items to navigate to pages. Click the collapse button to fold the sidebar.',
       navbarTitle: 'Top Navigation Bar',
       navbarContent:
-        'Contains breadcrumb, menu search (Ctrl+K), fullscreen toggle, theme switch, notification bell, user menu, etc.',
+        'Contains breadcrumb, menu search, fullscreen toggle, theme switch, notification bell, user menu, etc.',
       tagsViewTitle: 'Tabs',
       tagsViewContent: 'Visited pages are displayed as tabs. Right-click a tab to close/refresh/close others.',
       appMainTitle: 'Main Content Area',
@@ -242,7 +242,7 @@ export default {
       skipToContent: 'Skip to main content',
       enterFullscreen: 'Enter Fullscreen',
       exitFullscreen: 'Exit Fullscreen',
-      commandPalette: 'Command Palette (Ctrl+K)',
+      commandPalette: 'Command Palette',
       favorites: 'Favorite Menus',
       favEmpty: 'No favorite menus yet',
       favTip: 'Add favorites via the sidebar right-click menu',

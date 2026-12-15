@@ -248,6 +248,8 @@ import { useI18n } from 'vue-i18n'
 import { isExternal, isHttp } from '@/utils/validate'
 import { writeIf } from '@/utils/epModel'
 import cache from '@/plugins/cache'
+import useSettingsStore, { DEFAULT_HOTKEYS } from '@/store/modules/settings'
+import { formatHotkey } from '@/utils/hotkeys'
 import {
   QuestionFilled,
   Search,
@@ -265,6 +267,7 @@ import {
 const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
+const settingsStore = useSettingsStore()
 
 const scrollbarRef = ref<InstanceType<(typeof import('element-plus'))['ElScrollbar']> | null>(null)
 const searchKeyword = ref('')
@@ -298,14 +301,20 @@ watch(filteredSections, (val: typeof allSections) => {
 
 const permissionRoles = [{ name: 'admin' }, { name: 'manager' }, { name: 'common' }]
 
-const commonShortcuts = [
-  { action: 'search', keys: ['Ctrl', 'K'] },
-  { action: 'help', keys: ['?'] },
-  { action: 'fullscreen', keys: ['Ctrl', 'Shift', 'F'] },
-  { action: 'lockScreen', keys: ['Ctrl', 'Shift', 'L'] },
-  { action: 'toggleDark', keys: ['Ctrl', 'Shift', 'D'] },
-  { action: 'settings', keys: ['Ctrl', 'Shift', 'S'] }
-]
+// 帮助页展示的常用快捷键必须取当前生效配置（含用户偏好），不能维护第二份默认值；
+// 旧实现写死在页面里，用户改了 search 后帮助页仍显示 Ctrl+K（与 ? 帮助框同族的配置漂移）。
+const commonShortcuts = computed(() => {
+  const hotkeys = { ...DEFAULT_HOTKEYS, ...(settingsStore.userPrefs.customHotkeys || {}) }
+  const displayKeys = (keyName: string): string[] => (keyName ? formatHotkey(keyName).split(' + ') : ['—'])
+  return [
+    { action: 'search', keys: displayKeys(hotkeys.search) },
+    { action: 'help', keys: displayKeys(hotkeys.help) },
+    { action: 'fullscreen', keys: displayKeys(hotkeys.fullscreen) },
+    { action: 'lockScreen', keys: displayKeys(hotkeys.lockScreen) },
+    { action: 'toggleDark', keys: displayKeys(hotkeys.toggleDark) },
+    { action: 'settings', keys: displayKeys(hotkeys.settings) }
+  ]
+})
 
 const contactChannels = [
   { name: 'github', icon: Link, url: 'https://github.com/stepby/stepby' },

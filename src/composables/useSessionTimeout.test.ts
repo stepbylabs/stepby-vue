@@ -291,6 +291,20 @@ describe('composables/useSessionTimeout', () => {
     expect(mocks.confirm).toHaveBeenCalledTimes(1)
   })
 
+  // b499：非法阈值（NaN/Infinity/负数）在旧实现里算出 NaN 或负毫秒，两个比较都为 false
+  // ⇒ 超时被静默禁用。禁用只允许显式的 0；不可计算的存档值必须回落默认阈值。
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, -5, '', false])(
+    'falls back to the 30-minute default for invalid sessionTimeout=%s',
+    async (value) => {
+      mocks.settingsStore.userPrefs.sessionTimeout = value as unknown as number
+      mountComposable()
+      await vi.advanceTimersByTimeAsync(1740 * 1000 - 10 * 1000)
+      expect(mocks.confirm).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(20 * 1000)
+      expect(mocks.confirm).toHaveBeenCalledTimes(1)
+    }
+  )
+
   it('stops the interval after unmount (no warning/logout)', async () => {
     mountComposable()
     await vi.advanceTimersByTimeAsync(30 * 1000)

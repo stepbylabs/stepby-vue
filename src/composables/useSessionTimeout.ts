@@ -54,10 +54,25 @@ export function useSessionTimeout(): void {
   let disposed = false
   let loggingOut = false
 
-  /** 获取当前超时阈值（毫秒），0 表示禁用 */
+  /** 获取当前超时阈值（毫秒），0 表示禁用；非法值回退默认，不能静默关闭超时 */
   function getTimeoutMs(): number {
-    const minutes = settingsStore.userPrefs.sessionTimeout
-    if (minutes === undefined || minutes === null) {
+    const raw: unknown = settingsStore.userPrefs.sessionTimeout
+    if (raw === undefined || raw === null) {
+      return DEFAULT_TIMEOUT_MINUTES * 60 * 1000
+    }
+    // localStorage / 旧版本存档可能给出字符串或 NaN/Infinity；`minutes * 60000` 得到 NaN 时
+    // 后面的 `timeoutMs <= 0` 与 `elapsed >= timeoutMs` 都为 false ⇒ 会话超时被静默禁用。
+    // 负数同样不是"禁用"的合法表达（禁用只认 0），一律回落默认阈值。
+    // 空字符串、布尔值、对象也不是分钟数：Number('') / Number(false) 会得到 0，不能误判为禁用。
+    if (typeof raw !== 'number' && typeof raw !== 'string') {
+      return DEFAULT_TIMEOUT_MINUTES * 60 * 1000
+    }
+    const text = typeof raw === 'string' ? raw.trim() : ''
+    if (typeof raw === 'string' && text === '') {
+      return DEFAULT_TIMEOUT_MINUTES * 60 * 1000
+    }
+    const minutes = typeof raw === 'number' ? raw : Number(text)
+    if (!Number.isFinite(minutes) || minutes < 0) {
       return DEFAULT_TIMEOUT_MINUTES * 60 * 1000
     }
     return minutes * 60 * 1000

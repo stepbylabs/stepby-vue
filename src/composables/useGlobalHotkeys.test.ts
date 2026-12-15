@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { nextTick, reactive } from 'vue'
 
 const mocks = vi.hoisted(() => ({
   store: {
@@ -72,7 +73,7 @@ let handlers: Array<() => void>
 describe('composables/useGlobalHotkeys', () => {
   beforeEach(() => {
     handlers = []
-    mocks.store.userPrefs.customHotkeys = {}
+    mocks.store.userPrefs = reactive({ customHotkeys: {} })
     mocks.store.theme = '#409EFF'
     vi.clearAllMocks()
     // fresh mock impls after clearAllMocks
@@ -105,6 +106,27 @@ describe('composables/useGlobalHotkeys', () => {
     const options = mocks.alert.mock.calls[0][2] as { customClass: string; dangerouslyUseHTMLString: boolean }
     expect(options.customClass).toBe('hotkeys-help-dialog')
     expect(options.dangerouslyUseHTMLString).toBe(true)
+  })
+
+  it('bind("help") shows the user\'s effective custom hotkeys, not hard-coded defaults', () => {
+    mocks.store.userPrefs.customHotkeys = { search: 'ctrl_j', help: 'ctrl_shift_h' }
+    useGlobalHotkeys()
+    handlers[H.help]()
+
+    const html = mocks.alert.mock.calls[0][0] as string
+    expect(html).toContain('Ctrl + J')
+    expect(html).toContain('Ctrl + Shift + H')
+    expect(html).not.toContain('Ctrl + K')
+  })
+
+  it('bind("help") escapes custom key text before HTML rendering', () => {
+    mocks.store.userPrefs.customHotkeys = { search: 'ctrl_<img' }
+    useGlobalHotkeys()
+    handlers[H.help]()
+
+    const html = mocks.alert.mock.calls[0][0] as string
+    expect(html).not.toContain('<img')
+    expect(html).toContain('&lt;IMG')
   })
 
   it('bind("search") dispatches the command-palette event only (no HeaderSearch fallback)', () => {
@@ -245,6 +267,42 @@ describe('composables/useGlobalHotkeys', () => {
     const notDown = { ctrlKey: true, key: 'k', type: 'keyup', preventDefault: vi.fn() }
     opts.onEventFired(notDown)
     expect(notDown.preventDefault).not.toHaveBeenCalled()
+  })
+
+  it('onEventFired follows a custom search combo instead of the removed ctrl_k constant', () => {
+    mocks.store.userPrefs.customHotkeys = { search: 'ctrl_j' }
+    useGlobalHotkeys()
+    const opts = mocks.useMagicKeys.mock.calls[0][0]
+
+    const custom = { ctrlKey: true, key: 'j', type: 'keydown', preventDefault: vi.fn() }
+    opts.onEventFired(custom)
+    expect(custom.preventDefault).toHaveBeenCalled()
+
+    // 旧组合键已不是 search：不得再被当成需要拦截的组合
+    const oldDefault = { ctrlKey: true, key: 'k', type: 'keydown', preventDefault: vi.fn() }
+    opts.onEventFired(oldDefault)
+    expect(oldDefault.preventDefault).not.toHaveBeenCalled()
+  })
+
+  it('rebinds when customHotkeys changes without reloading the page', async () => {
+    const stops: Array<ReturnType<typeof vi.fn>> = []
+    mocks.whenever.mockImplementation((_ref: unknown, handler: () => void) => {
+      handlers.push(handler)
+      const stop = vi.fn()
+      stops.push(stop)
+      return stop
+    })
+
+    useGlobalHotkeys()
+    expect(handlers).toHaveLength(8)
+    const firstBatch = [...stops]
+
+    mocks.store.userPrefs.customHotkeys = { search: 'ctrl_j' }
+    await nextTick()
+
+    // 旧绑定全部撤销，再按新配置重新注册一组（不是"旧键继续生效、新键没绑"）
+    expect(firstBatch.every((stop) => stop.mock.calls.length === 1)).toBe(true)
+    expect(stops.length).toBe(16)
   })
 
   it('skips binding when the resolved key ref is missing', () => {

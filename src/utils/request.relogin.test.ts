@@ -192,11 +192,14 @@ describe('401 重新登录对话框：登出动作由 user store 注入', () => 
     await vi.waitFor(() => expect(isRelogin.show).toBe(true))
     const queued = request401()
     await vi.waitFor(() => expect(__testables.pending401Count()).toBe(1))
+    // b499：入队时挂 60s 兜底；正常收口后必须清掉，不能把闭包和 timer 句柄留到一分钟。
+    expect(__testables.pending401TimerCount()).toBe(1)
 
     release('cancel')
     await dialog
     // 旧实现此处仍是 1，直到 60s 超时才会 reject；新的单一收口应在对话框落定同拍清空。
     await vi.waitFor(() => expect(__testables.pending401Count()).toBe(0), { timeout: 500 })
+    expect(__testables.pending401TimerCount()).toBe(0)
     const err = await queued
     expect(err.message).toBe(i18n.global.t('common.reloginCanceled'))
     expect(h.confirm).toHaveBeenCalledTimes(1)

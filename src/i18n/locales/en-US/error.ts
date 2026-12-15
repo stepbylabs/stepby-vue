@@ -127,7 +127,7 @@ export default {
       f8: 'IP location library + anomaly login detection',
       f9: 'i18n internationalization (zh/en)',
       f10: 'Dark mode + theme color customization',
-      f11: 'Ctrl+K command palette + 9 shortcut groups',
+      f11: 'Command palette + 9 shortcut groups',
       f12: 'WebSocket real-time communication'
     },
     refreshSuccess: 'Info refreshed',
@@ -176,8 +176,7 @@ export default {
         step1Desc:
           'Login with the credentials provided by your administrator. Change your password and bind TOTP immediately after first login.',
         step2Title: '2. Browse Menus',
-        step2Desc:
-          'The left sidebar groups features by module. Press Ctrl+K to open the command palette for quick navigation.',
+        step2Desc: 'The left sidebar groups features by module. Open the command palette for quick navigation.',
         step3Title: '3. Personalize',
         step3Desc: 'Adjust layout, theme color, dark mode and other preferences in the top-right Settings drawer.',
         step4Title: '4. Bookmark Frequently Used Features',

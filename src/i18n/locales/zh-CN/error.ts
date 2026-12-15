@@ -126,7 +126,7 @@ export default {
       f8: 'IP 定位库 + 异常登录检测',
       f9: 'i18n 国际化（中/英）',
       f10: '暗色模式 + 主题色定制',
-      f11: 'Ctrl+K 命令面板 + 9 组快捷键',
+      f11: '命令面板 + 9 组快捷键',
       f12: 'WebSocket 实时通信'
     },
     refreshSuccess: '信息已刷新',
@@ -170,7 +170,7 @@ export default {
         step1Title: '1. 登录系统',
         step1Desc: '使用管理员分配的账号密码登录，首次登录建议立即修改密码并绑定 TOTP。',
         step2Title: '2. 浏览菜单',
-        step2Desc: '左侧菜单按功能模块分组，可通过 Ctrl+K 唤出命令面板快速跳转。',
+        step2Desc: '左侧菜单按功能模块分组，可通过命令面板快速跳转。',
         step3Title: '3. 个性化设置',
         step3Desc: '在右上角「设置」中调整布局、主题色、暗黑模式等偏好。',
         step4Title: '4. 收藏常用功能',

@@ -6,6 +6,7 @@
     width="min(90%, 540px)"
     append-to-body
     destroy-on-close
+    class="user-prefs-dialog"
   >
     <el-form :model="form" label-width="140px" label-position="right">
       <el-divider content-position="left">{{ t('userPrefs.listDisplay') }}</el-divider>
@@ -69,6 +70,22 @@
         />
         <span class="form-tip ml-2 text-text-secondary text-xs">{{ t('userPrefs.sessionTimeoutTip') }}</span>
       </el-form-item>
+
+      <el-divider content-position="left">{{ t('userPrefs.shortcuts') }}</el-divider>
+      <el-form-item v-for="item in shortcutItems" :key="item.action" :label="t(`shortcuts.actions.${item.action}`)">
+        <div class="flex items-center gap-2">
+          <el-input
+            :model-value="formatHotkey(effectiveHotkey(item.action))"
+            readonly
+            class="w-[190px]"
+            :placeholder="t('userPrefs.shortcutPlaceholder')"
+            :aria-label="t('userPrefs.shortcutAria', { action: t(`shortcuts.actions.${item.action}`) })"
+            @keydown="handleShortcutKeydown(item.action, $event)"
+          />
+          <el-button text @click="resetShortcut(item.action)">{{ t('userPrefs.resetShortcut') }}</el-button>
+        </div>
+      </el-form-item>
+      <p class="form-tip shortcut-tip">{{ t('userPrefs.shortcutTip') }}</p>
     </el-form>
     <template #footer>
       <el-button @click="cancel">{{ t('userPrefs.cancel') }}</el-button>
@@ -80,20 +97,39 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import useSettingsStore from '@/store/modules/settings'
+import useSettingsStore, { DEFAULT_HOTKEYS } from '@/store/modules/settings'
 import modal from '@/plugins/modal'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { formatHotkey, hotkeyFromKeyboardEvent, hotkeysOverlap, isReservedHotkey } from '@/utils/hotkeys'
 
 const { t } = useI18n()
 
 const settingsStore = useSettingsStore()
 const visible = ref(false)
-const form = ref({ ...settingsStore.userPrefs })
+// customHotkeys 是对象：浅拷贝会让表单编辑直接改到 store（未点保存就已生效）。
+// 这里只深拷贝这一层；其余偏好均为标量。
+const clonePrefs = (prefs: typeof settingsStore.userPrefs) => ({
+  ...prefs,
+  customHotkeys: { ...(prefs.customHotkeys || {}) }
+})
+const form = ref(clonePrefs(settingsStore.userPrefs))
 const submitLoading = ref(false)
+
+const SHORTCUT_ACTIONS = [
+  'search',
+  'help',
+  'fullscreen',
+  'lockScreen',
+  'toggleDark',
+  'settings',
+  'toggleSidebar',
+  'cycleTheme'
+] as const
+const shortcutItems = SHORTCUT_ACTIONS.map((action) => ({ action }))
 
 watch(visible, (v: boolean) => {
   if (v) {
-    form.value = { ...settingsStore.userPrefs }
+    form.value = clonePrefs(settingsStore.userPrefs)
   }
 })
 
@@ -118,6 +154,59 @@ function handleBooleanPref(
   value: string | number | boolean
 ): void {
   form.value[key] = value === true
+}
+
+/** 当前动作生效的组合键：自定义优先，否则默认值 */
+function effectiveHotkey(action: string): string {
+  return form.value.customHotkeys[action] ?? DEFAULT_HOTKEYS[action] ?? ''
+}
+
+/**
+ * 在只读输入框里抓取新组合键。
+ * - 纯修饰键按下不提示（用户还在组合中），Esc 取消本次录入；
+ * - 必须包含 Ctrl/Alt/Meta，避免把普通字符绑定成全局快捷键；
+ * - 冲突 / 浏览器保留组合直接拒绝，不写进表单，保存前仍可按取消放弃。
+ */
+function handleShortcutKeydown(action: string, event: KeyboardEvent): void {
+  // Tab 不拦截：否则键盘用户无法离开这个输入框
+  if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.repeat || event.key === 'Escape') return
+  if (['Control', 'Shift', 'Alt', 'Meta'].includes(event.key)) return
+
+  const hotkey = hotkeyFromKeyboardEvent(event)
+  if (!hotkey) {
+    modal.msgWarning(t('userPrefs.shortcutRequireModifier'))
+    return
+  }
+  if (isReservedHotkey(hotkey)) {
+    modal.msgWarning(t('userPrefs.shortcutReserved'))
+    return
+  }
+  const conflict = shortcutItems.find(
+    (item) => item.action !== action && hotkeysOverlap(effectiveHotkey(item.action), hotkey)
+  )
+  if (conflict) {
+    modal.msgWarning(t('userPrefs.shortcutConflict', { action: t(`shortcuts.actions.${conflict.action}`) }))
+    return
+  }
+  form.value.customHotkeys = { ...form.value.customHotkeys, [action]: hotkey }
+}
+
+/** 恢复单项默认：从自定义表删除，而不是写入默认值（后续平台改默认仍能生效） */
+function resetShortcut(action: string): void {
+  const defaultKey = DEFAULT_HOTKEYS[action] ?? ''
+  const conflict = shortcutItems.find(
+    (item) => item.action !== action && hotkeysOverlap(effectiveHotkey(item.action), defaultKey)
+  )
+  if (defaultKey && conflict) {
+    modal.msgWarning(t('userPrefs.shortcutConflict', { action: t(`shortcuts.actions.${conflict.action}`) }))
+    return
+  }
+  const next = { ...form.value.customHotkeys }
+  delete next[action]
+  form.value.customHotkeys = next
 }
 
 // b354 轮批次（b355）：timezone 死旋钮移除——偏好对话框曾提供 9 个时区选择并持久化，
@@ -152,5 +241,16 @@ defineExpose({
   margin-left: 8px;
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+
+.shortcut-tip {
+  margin: 0 0 4px 140px;
+  line-height: 1.5;
+}
+
+:global(.user-prefs-dialog .el-dialog__body) {
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+  padding-right: 12px;
 }
 </style>
