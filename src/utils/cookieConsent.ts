@@ -120,14 +120,41 @@ export function readConsentState(): ConsentState {
   }
 }
 
-/** 写入（localStorage + cookie 双写；任一成功即视为已落盘） */
+/**
+ * 校验目标 cookie 是否真的出现在 `document.cookie` 中。
+ *
+ * 设置 `document.cookie` 在禁用存储、第三方上下文或配额受限时可能**静默忽略**
+ * 而不抛错；只靠赋值不抛错就判成功会形成假成功（用户以为选择已记住，下次又弹）。
+ */
+function hasCookieValue(encoded: string, rawPayload: string): boolean {
+  try {
+    const prefix = `${CONSENT_KEY}=`
+    for (const part of (document.cookie || '').split(';')) {
+      const trimmed = part.trim()
+      if (!trimmed.startsWith(prefix)) continue
+      const value = trimmed.slice(prefix.length)
+      if (value === encoded || value === rawPayload) return true
+      try {
+        if (decodeURIComponent(value) === rawPayload) return true
+      } catch {
+        /* 非法编码值不匹配 */
+      }
+    }
+  } catch {
+    /* 读取 cookie 抛错按未写入处理 */
+  }
+  return false
+}
+
+/** 写入（localStorage + cookie 双写；任一通道真正落盘即视为成功） */
 export function writeConsentState(state: ConsentState): boolean {
   const payload = JSON.stringify(state)
+  const encoded = encodeURIComponent(payload)
   // 写返回是否真的落进去；cookie 腿是独立的第二通道（部分国产浏览器清 localStorage）
   let ok = setItem(CONSENT_KEY, payload)
   try {
-    document.cookie = `${CONSENT_KEY}=${encodeURIComponent(payload)}; path=/; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`
-    ok = true
+    document.cookie = `${CONSENT_KEY}=${encoded}; path=/; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`
+    if (hasCookieValue(encoded, payload)) ok = true
   } catch {
     /* ignore */
   }

@@ -135,6 +135,26 @@ describe('② 降级通道：结果必须是真的', () => {
     expect(document.querySelectorAll('textarea'), '降级用的 textarea 必须被移除').toHaveLength(0)
     expect(document.activeElement, '键盘焦点必须还原').toBe(input)
   })
+
+  it('body 不存在或挂载抛错 ⇒ 返回 false，不 reject 且不留残留节点', async () => {
+    installClipboard(undefined)
+    installExecCommand(vi.fn(() => true))
+
+    const body = document.body
+    body.remove()
+    try {
+      await expect(copyText('no body')).resolves.toBe(false)
+    } finally {
+      document.documentElement.appendChild(body)
+    }
+
+    const append = vi.spyOn(document.body, 'appendChild').mockImplementation(() => {
+      throw new Error('append failed')
+    })
+    await expect(copyText('append fails')).resolves.toBe(false)
+    append.mockRestore()
+    expect(document.querySelectorAll('textarea')).toHaveLength(0)
+  })
 })
 
 describe('③ 入参边界', () => {

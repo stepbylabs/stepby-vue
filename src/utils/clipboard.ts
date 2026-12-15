@@ -41,23 +41,34 @@ export async function copyText(text: unknown): Promise<boolean> {
 function legacyCopy(value: string): boolean {
   if (typeof document === 'undefined' || typeof document.execCommand !== 'function') return false
   const active = document.activeElement as HTMLElement | null
-  const ta = document.createElement('textarea')
-  ta.value = value
-  ta.setAttribute('readonly', '')
-  ta.style.position = 'fixed'
-  ta.style.top = '-9999px'
-  ta.style.opacity = '0'
-  document.body.appendChild(ta)
+  let ta: HTMLTextAreaElement | null = null
   let ok: boolean
   try {
+    // body 可能尚未就绪（或在测试/受限文档里不存在）：整个创建与挂载过程都不允许抛穿
+    if (!document.body) return false
+    ta = document.createElement('textarea')
+    ta.value = value
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.top = '-9999px'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
     ta.select()
     ta.setSelectionRange(0, value.length)
     ok = document.execCommand('copy') === true
   } catch {
     ok = false
   } finally {
-    ta.remove()
-    active?.focus?.()
+    try {
+      ta?.remove()
+    } catch {
+      /* 清理失败不得覆盖真实结果 */
+    }
+    try {
+      active?.focus?.()
+    } catch {
+      /* 焦点复原失败不得抛穿 */
+    }
   }
   return ok
 }

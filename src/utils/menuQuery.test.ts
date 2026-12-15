@@ -48,4 +48,18 @@ describe('utils/menuQuery parseMenuQuery', () => {
     expect(parseMenuQuery(undefined)).toBeUndefined()
     expect(parseMenuQuery(null)).toBeUndefined()
   })
+
+  it('非有限数字（1e999 → Infinity）与含非有限数字的数组整体拒绝', () => {
+    expect(parseMenuQuery('{"page":1e999}')).toBeUndefined()
+    expect(parseMenuQuery('{"page":-1e999}')).toBeUndefined()
+    expect(parseMenuQuery('{"ids":[1,1e999]}')).toBeUndefined()
+  })
+
+  it('原型相关键被剔除，不污染返回对象也不破坏其它合法键', () => {
+    const parsed = parseMenuQuery('{"__proto__":"x","constructor":"y","prototype":"z","ok":1}')
+    expect(parsed).toEqual({ ok: 1 })
+    expect(Object.keys(parsed ?? {})).toEqual(['ok'])
+    expect(Object.getPrototypeOf(parsed)).toBe(Object.prototype)
+    expect(parseMenuQuery('{"__proto__":{"polluted":true}}')).toEqual({})
+  })
 })

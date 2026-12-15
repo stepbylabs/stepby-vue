@@ -65,4 +65,20 @@ describe('utils/cronPreview', () => {
     expect(nextFireTimes('* * * * * *', 1, FROM)).toHaveLength(1)
     expect(nextFireTimes('* * * * * *', 7, FROM)).toHaveLength(7)
   })
+
+  it('invalid from or non-positive/non-finite count never scans or throws', () => {
+    expect(nextFireTimes('* * * * * *', 5, new Date(NaN))).toBeNull()
+    expect(nextFireTimes('* * * * * *', 5, null as unknown as Date)).toBeNull()
+    expect(nextFireTimes('* * * * * *', Number.NaN, FROM)).toEqual([])
+    expect(nextFireTimes('* * * * * *', Infinity, FROM)).toEqual([])
+    expect(nextFireTimes('* * * * * *', 0, FROM)).toEqual([])
+    expect(nextFireTimes('* * * * * *', -1, FROM)).toEqual([])
+    // 小数向下取整；极大值钳到预览上限，避免 5 年窗口内枚举百万级触发点
+    expect(nextFireTimes('* * * * * *', 2.9, FROM)).toHaveLength(2)
+    expect(nextFireTimes('* * * * * *', 10000, FROM)).toHaveLength(100)
+  })
+
+  it('rejects non-string expression at runtime without throwing', () => {
+    expect(nextFireTimes(null as unknown as string, 5, FROM)).toBeNull()
+  })
 })

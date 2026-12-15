@@ -89,26 +89,34 @@ export function isAbsoluteUrl(url: string): boolean {
 
 // ==================== 图片 magic bytes 校验（FE-002）====================
 
-/** 图片类型签名（magic bytes）定义 */
+/** 图片类型签名（magic bytes）定义（jpg 与 jpeg 归一为 jpeg） */
 const IMAGE_MAGIC_BYTES: Record<string, number[]> = {
   // JPEG: FF D8 FF
   jpeg: [0xff, 0xd8, 0xff],
-  jpg: [0xff, 0xd8, 0xff],
   // PNG: 89 50 4E 47 0D 0A 1A 0A
   png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
   // GIF: 47 49 46 38 (GIF8)
   gif: [0x47, 0x49, 0x46, 0x38]
 }
 
-/** 允许的图片扩展名白名单 */
+/** 允许的图片扩展名白名单（用于默认参数与文档口径） */
 const IMAGE_EXTENSION_WHITELIST = ['jpg', 'jpeg', 'png', 'gif']
+
+/** 把扩展名/类型名归一为 magic 表键：大小写、前导点与 jpg/jpeg 别名统一 */
+function canonicalImageType(type: string): string | null {
+  const normalized = type.trim().toLowerCase().replace(/^\./, '')
+  if (normalized === 'jpg' || normalized === 'jpeg') return 'jpeg'
+  if (normalized === 'png' || normalized === 'gif') return normalized
+  return null
+}
 
 /**
  * 通过 magic bytes 校验图片真实类型（FE-002）
  *
  * 浏览器的 file.type 基于扩展名推断，可被伪造。
  * 本函数读取文件头前几个字节，与预定义的 magic bytes 比对，判断真实类型。
- * 同时校验扩展名是否在白名单内，实现双重防护。
+ * 同时校验扩展名是否在白名单内，且必须属于调用方传入的 `allowedTypes`，
+ * 实现扩展名、允许类型与真实内容三者一致的双重防护。
  *
  * @param file 待校验的文件
  * @param allowedTypes 允许的类型列表（如 ['jpeg', 'png', 'gif']），默认全部白名单
@@ -118,39 +126,65 @@ export async function verifyImageMagicBytes(
   file: File,
   allowedTypes: string[] = IMAGE_EXTENSION_WHITELIST
 ): Promise<boolean> {
-  // 1. 扩展名白名单校验
+  // 1. 扩展名白名单校验 + 统一到 canonical 类型
   const ext = file.name.split('.').pop()?.toLowerCase() || ''
   if (!IMAGE_EXTENSION_WHITELIST.includes(ext)) {
     return false
   }
+  const fileType = canonicalImageType(ext)
+  if (!fileType) return false
 
-  // 2. magic bytes 校验
+  // allowedTypes 与扩展名必须一致：否则「a.jpg 里放 PNG，却只允许 png」会被误放行
+  const allowed = new Set<string>()
+  for (const type of allowedTypes) {
+    const canonical = canonicalImageType(type)
+    if (canonical) allowed.add(canonical)
+  }
+  if (!allowed.has(fileType)) return false
+
+  // 2. magic bytes 校验：按扩展名对应的 canonical 类型比对真实内容
   // 读取前 8 字节足够覆盖所有支持的图片类型签名
   const header = await readFileHeader(file, 8)
-  const isValid = allowedTypes.some((type) => {
-    const signature = IMAGE_MAGIC_BYTES[type]
-    if (!signature) return false
-    return signature.every((byte, idx) => header[idx] === byte)
-  })
-
-  return isValid
+  const signature = IMAGE_MAGIC_BYTES[fileType]
+  if (!signature) return false
+  return signature.every((byte, idx) => header[idx] === byte)
 }
 
 /**
- * 读取文件头部指定长度的字节
+ * 读取文件头部指定长度的字节（读取失败、中止或同步抛错统一回落空数组，绝不 reject）
  */
 function readFileHeader(file: File, length: number): Promise<number[]> {
   return new Promise((resolve) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      const buf = new Uint8Array(reader.result as ArrayBuffer)
-      const header: number[] = []
-      for (let i = 0; i < Math.min(length, buf.length); i++) {
-        header.push(buf[i])
-      }
+    let settled = false
+    const settle = (header: number[]) => {
+      if (settled) return
+      settled = true
       resolve(header)
     }
-    reader.onerror = () => resolve([])
-    reader.readAsArrayBuffer(file.slice(0, length))
+    try {
+      const reader = new FileReader()
+      reader.onload = () => {
+        try {
+          const result = reader.result
+          if (!(result instanceof ArrayBuffer)) {
+            settle([])
+            return
+          }
+          const buf = new Uint8Array(result)
+          const header: number[] = []
+          for (let i = 0; i < Math.min(length, buf.length); i++) {
+            header.push(buf[i])
+          }
+          settle(header)
+        } catch {
+          settle([])
+        }
+      }
+      reader.onerror = () => settle([])
+      reader.onabort = () => settle([])
+      reader.readAsArrayBuffer(file.slice(0, length))
+    } catch {
+      settle([])
+    }
   })
 }

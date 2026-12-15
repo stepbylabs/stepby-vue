@@ -284,6 +284,49 @@ describe('verifyImageMagicBytes', () => {
     const file = makeFile([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'a.png')
     expect(await verifyImageMagicBytes(file, ['bmp'])).toBe(false)
   })
+
+  it('扩展名与 allowedTypes 不一致时即使 magic 命中另一允许类型也返回 false', async () => {
+    stubFileReader()
+    // 文件名 .jpg 不在 allowedTypes（只允许 png），即使内容是真 PNG 也不得放行
+    const pngBytesInJpg = makeFile([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'a.jpg')
+    expect(await verifyImageMagicBytes(pngBytesInJpg, ['png'])).toBe(false)
+    // 反过来：内容为 JPEG 但文件名 .png 且只允许 png 同样拒绝（magic 不匹配）
+    const jpegBytesInPng = makeFile([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46], 'a.png')
+    expect(await verifyImageMagicBytes(jpegBytesInPng, ['png'])).toBe(false)
+  })
+
+  it('allowedTypes 支持大小写、前导点与 jpg/jpeg 别名归一', async () => {
+    stubFileReader()
+    const jpeg = makeFile([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46], 'a.jpeg')
+    expect(await verifyImageMagicBytes(jpeg, ['.JPG'])).toBe(true)
+    const jpg = makeFile([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46], 'a.jpg')
+    expect(await verifyImageMagicBytes(jpg, ['JPEG'])).toBe(true)
+  })
+
+  it('FileReader 读取同步抛错或中止时返回 false 且不 reject', async () => {
+    class ThrowingFileReader {
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      onabort: (() => void) | null = null
+      readAsArrayBuffer(): void {
+        throw new Error('boom')
+      }
+    }
+    vi.stubGlobal('FileReader', ThrowingFileReader)
+    const png = makeFile([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'a.png')
+    await expect(verifyImageMagicBytes(png)).resolves.toBe(false)
+
+    class AbortFileReader {
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      onabort: (() => void) | null = null
+      readAsArrayBuffer(): void {
+        this.onabort?.()
+      }
+    }
+    vi.stubGlobal('FileReader', AbortFileReader)
+    await expect(verifyImageMagicBytes(png)).resolves.toBe(false)
+  })
 })
 
 // ============================================================================

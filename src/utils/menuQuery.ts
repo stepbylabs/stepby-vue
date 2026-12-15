@@ -20,11 +20,19 @@
  * 返回类型即消费方契约 `LocationQueryRaw | undefined`（type-only import，零运行时依赖）；
  * 唯一一次类型放宽在守卫之后（运行时守卫保证 number/boolean 值经 vue-router
  * `String()` 化后语义正确，如 `{"page":1}` ⇒ `?page=1`），三处消费方零断言。
+ *
+ * 额外纵深（与 utils/queryUrl 同一组原型键纪律）：JSON.parse 会把 `"__proto__"`
+ * 变成 own 数据属性，原样交给 vue-router 会污染查询对象/序列化出垃圾键；解析时
+ * 跳过 `__proto__` / `prototype` / `constructor`，非有限数字（`1e999` ⇒ Infinity）
+ * 与普通对象一样视为非法值整体拒绝。
  */
 import type { LocationQueryRaw } from 'vue-router'
+import { isQueryPrototypeKey } from '@/utils/queryUrl'
 
 function isScalarQueryValue(v: unknown): boolean {
-  return v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+  if (v === null) return true
+  if (typeof v === 'string' || typeof v === 'boolean') return true
+  return typeof v === 'number' && Number.isFinite(v)
 }
 
 function isQueryValue(v: unknown): boolean {
@@ -42,11 +50,13 @@ export function parseMenuQuery(raw: string | undefined | null): LocationQueryRaw
       return undefined
     }
     const obj = parsed as Record<string, unknown>
-    // 值域层：嵌套对象值产出 [object Object] 垃圾参数，整体拒绝
-    if (!Object.values(obj).every(isQueryValue)) {
-      return undefined
+    const out: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(obj)) {
+      if (isQueryPrototypeKey(key)) continue
+      if (!isQueryValue(value)) return undefined
+      out[key] = Array.isArray(value) ? [...value] : value
     }
-    return obj as LocationQueryRaw
+    return out as LocationQueryRaw
   } catch {
     return undefined
   }

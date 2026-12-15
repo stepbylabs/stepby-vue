@@ -52,9 +52,9 @@ describe('utils/passwordRule 密码强度规则', () => {
   })
 
   describe('pwdValidator（默认密码校验）', () => {
-    it('包含必填、长度、字符三条规则，消息来自 i18n', () => {
+    it('包含必填、长度、字符集、复杂度四条规则，消息来自 i18n', () => {
       const rules = mod.usePasswordRule().pwdValidator.value
-      expect(rules).toHaveLength(3)
+      expect(rules).toHaveLength(4)
       expect(rules[0]).toMatchObject({ required: true, message: 'T:passwordRule.required', trigger: 'blur' })
       expect(rules[1]).toMatchObject({
         min: FIELD_LIMITS.password.min,
@@ -63,6 +63,11 @@ describe('utils/passwordRule 密码强度规则', () => {
         trigger: 'blur'
       })
       expect(rules[2].message).toBe('T:passwordRule.illegalChars')
+      // 后端 validate_password_complexity 要求同时包含字母与数字：前端同判据提前拦截
+      expect(rules[3].message).toBe('T:passwordRule.lettersAndDigits')
+      expect(rules[3].pattern.test('abcdef')).toBe(false)
+      expect(rules[3].pattern.test('123456')).toBe(false)
+      expect(rules[3].pattern.test('abc123')).toBe(true)
     })
 
     it('chrtype=1 → 纯数字正则', () => {
@@ -135,21 +140,23 @@ describe('utils/passwordRule 密码强度规则', () => {
 
     it('b275 AJ-1：恰好 min 位的合法密码必须放行（后端 garde 5..20 接受；写死 6 会误拦）', () => {
       const fn = mod.usePasswordRule().pwdPromptValidator
-      // 用 FIELD_LIMITS 推导而非写死 'abc12'：后端 min 调整为 7 时本用例自动跟随，
+      // 用 FIELD_LIMITS 推导而非写死：后端 min 调整为 7 时本用例自动跟随，
       // 若 passwordRule 仍写死 6 则 min-1/max 边界断言与这里同时红（可证伪）。
-      expect(fn('a'.repeat(FIELD_LIMITS.password.min))).toBe(true)
+      const minPassword = 'a'.repeat(FIELD_LIMITS.password.min - 1) + '1'
+      expect(fn(minPassword)).toBe(true)
     })
 
-    it('固定使用 rules[0]，不随 pwdChrType 变化', () => {
-      mod.setPwdChrType('1') // 即便全局策略是纯数字
+    it('始终执行后端复杂度下限（字母 + 数字），不随 pwdChrType 变化', () => {
+      mod.setPwdChrType('1') // 即便全局策略是纯数字，后端仍会拒绝纯数字弱口令
       const fn = mod.usePasswordRule().pwdPromptValidator
-      // 纯数字对 rules[0] 是合法的（无非法字符）
-      expect(fn('123456')).toBe(true)
+      expect(fn('123456')).toBe('T:passwordRule.lettersAndDigits')
+      expect(fn('abcdef')).toBe('T:passwordRule.lettersAndDigits')
+      expect(fn('abc123')).toBe(true)
     })
   })
 
   describe('infoPwdValidator（个人中心密码校验）', () => {
-    it('使用 new 前缀消息与当前 chrtype 的正则', () => {
+    it('使用 new 前缀消息与当前 chrtype 的正则，并带后端复杂度下限', () => {
       mod.setPwdChrType('3')
       const rules = mod.usePasswordRule().infoPwdValidator.value
       expect(rules[0]).toMatchObject({ required: true, message: 'T:passwordRule.newRequired', trigger: 'blur' })
@@ -161,6 +168,8 @@ describe('utils/passwordRule 密码强度规则', () => {
       })
       expect(rules[2].pattern.test('abc123')).toBe(true)
       expect(rules[2].pattern.test('abcdef')).toBe(false)
+      expect(rules[3].pattern.test('abcdef')).toBe(false)
+      expect(rules[3].pattern.test('abc123')).toBe(true)
     })
   })
 
@@ -179,6 +188,7 @@ describe('utils/passwordRule 密码强度规则', () => {
       expect(rules[2].pattern.test('123456')).toBe(false)
       expect(rules[2].pattern.test('abcdef')).toBe(false)
       expect(rules[2].pattern.test('abc123')).toBe(true)
+      expect(rules[3].pattern.test('abcdef')).toBe(false)
     })
   })
 
@@ -189,9 +199,11 @@ describe('utils/passwordRule 密码强度规则', () => {
     // 下面这几条编译期断言把两个方向都钉住：键在**该出现的那一条**上一定是 RegExp，
     // 在**不该出现的那两条**上一定不存在。将来有人放开注解或给某条加多余键 ⇒ 本文件红在编译，
     // 而不是等到界面上少一条规则没人发现。
-    it('第 3 条的 pattern 在类型上就是 RegExp（不是 RegExp | undefined）', () => {
+    it('第 3、4 条的 pattern 在类型上就是 RegExp（不是 RegExp | undefined）', () => {
       expect<PwdCharSetRule['pattern'] extends RegExp ? true : false>(true)
-      expect(mod.usePasswordRule().pwdValidator.value[2].pattern).toBeInstanceOf(RegExp)
+      const rules = mod.usePasswordRule().pwdValidator.value
+      expect(rules[2].pattern).toBeInstanceOf(RegExp)
+      expect(rules[3].pattern).toBeInstanceOf(RegExp)
     })
 
     it('第 1、2 条在类型上不存在 pattern ⇒ 读它会编译失败（归一化推断时代不会）', () => {
@@ -202,8 +214,8 @@ describe('utils/passwordRule 密码强度规则', () => {
       expect<'required' extends keyof PwdRequiredRule ? true : false>(true)
     })
 
-    it('元组长度是 3（写成数组就丢了位置契约）', () => {
-      expect<PwdFormRules['length']>(3)
+    it('元组长度是 4（写成数组就丢了位置契约）', () => {
+      expect<PwdFormRules['length']>(4)
     })
   })
 })

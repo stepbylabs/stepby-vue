@@ -86,16 +86,20 @@ function parseField(expr: string, min: number, max: number, normalize?: (n: numb
   return { values: [...values].sort((a, b) => a - b), restricted: true }
 }
 
+/** 单次预览返回上限：防止外部传入极大 count 时在 5 年窗口内枚举数百万个触发点 */
+const MAX_PREVIEW_COUNT = 100
+
 /**
  * 计算表达式未来的触发时间
  *
  * @param expression 6 字段（秒 分 时 日 月 周）cron 表达式，可选第 7 位年
- * @param count 最多返回的触发次数（默认 5）
+ * @param count 最多返回的触发次数（默认 5；非正数/非有限数返回空数组，上限 100）
  * @param from 起始时刻（默认当前时间，返回的触发时间严格晚于该时刻）
- * @returns 解析失败返回 null；表达式合法但区间内无触发返回空数组
+ * @returns 表达式或起始时刻非法返回 null；表达式合法但区间内无触发返回空数组
  */
 export function nextFireTimes(expression: string, count = 5, from: Date = new Date()): Date[] | null {
-  if (count < 1) return []
+  if (typeof expression !== 'string') return null
+  if (!(from instanceof Date) || Number.isNaN(from.getTime())) return null
   const parts = expression.trim().split(/\s+/)
   if (parts.length < 6 || parts.length > 7) return null
 
@@ -115,6 +119,11 @@ export function nextFireTimes(expression: string, count = 5, from: Date = new Da
     if (!yearField) return null
     years = yearField.values
   }
+
+  // 非正数/NaN/Infinity 不能进入循环：NaN 会让 `result.length >= count` 永不成立，
+  // 从而把 5 年内所有匹配点全部 push 进数组。小数向下取整，超大值钳到预览上限。
+  if (typeof count !== 'number' || !Number.isFinite(count) || count < 1) return []
+  const limit = Math.min(Math.floor(count), MAX_PREVIEW_COUNT)
 
   const start = new Date(from.getTime())
   start.setMilliseconds(0)
@@ -148,7 +157,7 @@ export function nextFireTimes(expression: string, count = 5, from: Date = new Da
             continue
           }
           result.push(new Date(y, mo - 1, dayNum, h, mi, s))
-          if (result.length >= count) return result
+          if (result.length >= limit) return result
         }
       }
     }

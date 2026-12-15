@@ -96,6 +96,34 @@ describe('cookieConsent：沉默 = 保持最低权限（核心修复）', () => 
     expect(m.readConsentState().decision).toBe('rejected')
   })
 
+  it('localStorage 写失败但 cookie 真正落盘时返回 true，且可从 cookie 读回', async () => {
+    store.setItem = () => {
+      throw new Error('quota')
+    }
+    const m = await load()
+    const state = { decision: 'rejected' as const, categories: {}, decidedAt: Date.now() }
+    expect(m.writeConsentState(state)).toBe(true)
+    expect(store.map.size).toBe(0)
+    expect(m.readConsentState().decision).toBe('rejected')
+  })
+
+  it('两条通道都未真正落盘时返回 false（cookie 静默忽略不得假成功）', async () => {
+    store.setItem = () => {
+      throw new Error('quota')
+    }
+    vi.stubGlobal('document', {
+      get cookie() {
+        return ''
+      },
+      set cookie(_v: string) {
+        /* 模拟浏览器静默忽略 cookie 写入（不抛错但值不存在） */
+      }
+    })
+    const m = await load()
+    const state = { decision: 'accepted' as const, categories: {}, decidedAt: Date.now() }
+    expect(m.writeConsentState(state)).toBe(false)
+  })
+
   it('撤回同意后回到未决策态（可重新征询）', async () => {
     const m = await load()
     m.rejectAllOptional()

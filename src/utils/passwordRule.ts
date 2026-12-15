@@ -10,6 +10,7 @@
  *   4 - 字母 + 数字 + 特殊字符（必须同时包含，特殊字符：~!@#$%^&*()-=_+）
  */
 
+import { computed, ref, type Ref } from 'vue'
 import cache from '@/plugins/cache'
 import i18n from '@/i18n'
 import { reportPersistWrite } from '@/utils/persistResult'
@@ -43,16 +44,32 @@ export interface PwdCharSetRule {
   message: string
   trigger: string
 }
+/** 第 4 条：后端密码复杂度下限（必须同时含 ASCII 字母与数字，与后端同判据）。 */
+export type PwdComplexityRule = PwdCharSetRule
 /**
- * 三条规则的**位置契约**（0 必填 → 1 长度 → 2 字符集，数组顺序即 el-form 的执行顺序）。
+ * 四条规则的**位置契约**（0 必填 → 1 长度 → 2 字符集 → 3 复杂度，数组顺序即 el-form 的执行顺序）。
  *
- * 为什么不靠推断：不写返回类型时，TS 把三条不同形状的字面量**归一成一个"每个属性都可选"的
+ * 为什么不靠推断：不写返回类型时，TS 把多条不同形状的字面量**归一成一个"每个属性都可选"的
  * 对象类型**（实测：`rules[1].required` 与 `rules[0].pattern` 都照常编译，而第 3 条的
  * `pattern` 是 `RegExp | undefined`）。于是消费方拿到的尺比生产码真实产出的形状松——
  * 少写一条规则不会红，读到不该存在的键也不会红（AGENTS ㉓ 的镜像：类型也必须等于产出形状）。
- * 元组把"第 3 条一定带 pattern"签进类型，测试与页面都不必再靠断言或 `as` 说服编译器。
+ * 元组把"第 3、4 条一定带 pattern"签进类型，测试与页面都不必再靠断言或 `as` 说服编译器。
  */
-export type PwdFormRules = [PwdRequiredRule, PwdLengthRule, PwdCharSetRule]
+export type PwdFormRules = [PwdRequiredRule, PwdLengthRule, PwdCharSetRule, PwdComplexityRule]
+
+/**
+ * 后端 `validate_password_complexity` 的结构性下限：至少一个 ASCII 字母 + 一个 ASCII 数字。
+ * 弱口令黑名单由后端权威判定，前端只镜像稳定的结构规则，避免两份黑名单漂移。
+ */
+const COMPLEXITY_PATTERN = /^(?=.*[A-Za-z])(?=.*[0-9])/
+
+function complexityRule(): PwdComplexityRule {
+  return {
+    pattern: COMPLEXITY_PATTERN,
+    message: i18n.global.t('passwordRule.lettersAndDigits'),
+    trigger: 'blur'
+  }
+}
 
 // 密码限制类型（模块级 ref，初次从 cache 读取；后续登录后通过 setPwdChrType 同步）
 const pwdChrType: Ref<string> = ref(cache.session.get('pwdChrtype') || '0')
@@ -112,7 +129,8 @@ export function usePasswordRule() {
         message: i18n.global.t('passwordRule.lengthRange', { min: PWD_MIN, max: PWD_MAX }),
         trigger: 'blur'
       },
-      { pattern: rule.pattern, message: rule.message, trigger: 'blur' }
+      { pattern: rule.pattern, message: rule.message, trigger: 'blur' },
+      complexityRule()
     ]
   })
   // 校验prompt的inputValidator函数
@@ -128,6 +146,9 @@ export function usePasswordRule() {
     if (!rule.pattern.test(value)) {
       return rule.message
     }
+    if (!COMPLEXITY_PATTERN.test(value)) {
+      return i18n.global.t('passwordRule.lettersAndDigits')
+    }
     return true
   }
   // 个人中心密码校验
@@ -142,7 +163,8 @@ export function usePasswordRule() {
         message: i18n.global.t('passwordRule.newLengthRange', { min: PWD_MIN, max: PWD_MAX }),
         trigger: 'blur'
       },
-      { pattern: rule.pattern, message: rule.message, trigger: 'blur' }
+      { pattern: rule.pattern, message: rule.message, trigger: 'blur' },
+      complexityRule()
     ]
   })
   // 注册页面密码校验
@@ -159,7 +181,8 @@ export function usePasswordRule() {
         message: i18n.global.t('passwordRule.userLengthRange', { min: PWD_MIN, max: PWD_MAX }),
         trigger: 'blur'
       },
-      { pattern: rule.pattern, message: rule.message, trigger: 'blur' }
+      { pattern: rule.pattern, message: rule.message, trigger: 'blur' },
+      complexityRule()
     ]
   })
 
