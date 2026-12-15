@@ -25,12 +25,40 @@ function getStorageKey(): string {
   return `${STORAGE_KEY_PREFIX}${userId}`
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** 元素级归一：数组形状对不代表元素可信（null/数字/缺 path 都会让模板与 `.some` 崩溃） */
+function normalizeFavorite(value: unknown): FavoriteMenu | null {
+  if (!isPlainRecord(value)) return null
+  const path = typeof value.path === 'string' ? value.path.trim() : ''
+  if (!path) return null
+  const title = (typeof value.title === 'string' ? value.title.trim() : '') || path
+  const addedAt =
+    typeof value.addedAt === 'number' && Number.isFinite(value.addedAt) && value.addedAt > 0 ? value.addedAt : 0
+  const item: FavoriteMenu = { path, title, addedAt }
+  if (typeof value.icon === 'string' && value.icon) item.icon = value.icon
+  if (typeof value.i18nKey === 'string' && value.i18nKey) item.i18nKey = value.i18nKey
+  return item
+}
+
 /** 读取当前用户的收藏菜单列表 */
 function loadFavorites(): FavoriteMenu[] {
-  const key = getStorageKey()
   // b303：getJSONArray 校验数组形状——旧值若被写成对象（语法合法），裸 `as` 断言会把
   // truthy 对象穿透到 .filter() 崩溃；形状不符按"没存过"返回 []
-  return cache.local.getJSONArray(key) as FavoriteMenu[]
+  const raw = cache.local.getJSONArray(getStorageKey())
+  const seen = new Set<string>()
+  const list: FavoriteMenu[] = []
+  for (const value of raw) {
+    const item = normalizeFavorite(value)
+    if (!item || seen.has(item.path)) continue
+    seen.add(item.path)
+    list.push(item)
+  }
+  // b502：元素级脏值/重复项清洗后尽量写回；写回失败不影响本次可用列表（下次启动会再次清洗）。
+  if (list.length !== raw.length) saveFavorites(list)
+  return list
 }
 
 /** 保存收藏菜单列表（返回是否真的落进存储） */

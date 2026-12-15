@@ -156,6 +156,15 @@ describe('components/RightToolbar · 列显隐记忆', () => {
     w.unmount()
   })
 
+  it('脏记忆只接受真实布尔：字符串 "false" 不得被当成 truthy 显示该列（b502）', () => {
+    localStorage.setItem(KEY, JSON.stringify({ name: 'false', age: 0 }))
+    const columns = { name: { label: '名称', visible: true }, age: { label: '年龄', visible: true } }
+    const w = factory(columns)
+    expect(columns.name.visible).toBe(true)
+    expect(columns.age.visible).toBe(true)
+    w.unmount()
+  })
+
   it('读侧：存储不可用时把"读不出上次保存的列显隐"说出来，只说一次（㊷①）', () => {
     makeLocalUnavailable()
     const columns = { name: { label: '名称', visible: true } }

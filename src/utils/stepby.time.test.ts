@@ -25,6 +25,12 @@ describe('parseTime', () => {
     it('0（falsy）返回 null', () => {
       expect(parseTime(0)).toBeNull()
     })
+
+    it('非法日期串 / Invalid Date / 0000-00-00 返回 null，不渲染 NaN（b502）', () => {
+      expect(parseTime('not-a-date')).toBeNull()
+      expect(parseTime('0000-00-00')).toBeNull()
+      expect(parseTime(new Date('invalid'))).toBeNull()
+    })
   })
 
   describe('Date 对象', () => {

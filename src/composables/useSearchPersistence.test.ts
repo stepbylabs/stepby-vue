@@ -83,6 +83,30 @@ describe('composables/useSearchPersistence', () => {
     expect(savedQuery.value).toBeNull()
   })
 
+  it('payload.data 不是对象时按脏数据清掉，不把字符串/数组铺进查询条件（b502）', () => {
+    localStorage.setItem('search-persist:bad-data', JSON.stringify({ data: 'admin', timestamp: Date.now() }))
+    const { savedQuery } = useSearchPersistence('bad-data')
+    expect(savedQuery.value).toBeNull()
+    expect(localStorage.getItem('search-persist:bad-data')).toBeNull()
+  })
+
+  it('timestamp 非法（缺失/NaN 字符串/0）时清掉，不能退化成永不过期（b502）', () => {
+    localStorage.setItem('search-persist:bad-ts', JSON.stringify({ data: { a: 1 }, timestamp: 'NaN' }))
+    expect(useSearchPersistence('bad-ts').savedQuery.value).toBeNull()
+    expect(localStorage.getItem('search-persist:bad-ts')).toBeNull()
+    localStorage.setItem('search-persist:zero-ts', JSON.stringify({ data: { a: 1 }, timestamp: 0 }))
+    expect(useSearchPersistence('zero-ts').savedQuery.value).toBeNull()
+  })
+
+  it('远期未来时间戳按脏数据清掉，避免 elapsed 恒负导致永不过期（b502）', () => {
+    localStorage.setItem(
+      'search-persist:future-ts',
+      JSON.stringify({ data: { a: 1 }, timestamp: Date.now() + 24 * HOUR })
+    )
+    expect(useSearchPersistence('future-ts').savedQuery.value).toBeNull()
+    expect(localStorage.getItem('search-persist:future-ts')).toBeNull()
+  })
+
   it('persists data + timestamp and updates savedQuery on saveQuery', () => {
     const { savedQuery, saveQuery } = useSearchPersistence('list')
     saveQuery({ kw: 'abc' })
@@ -90,6 +114,14 @@ describe('composables/useSearchPersistence', () => {
     const raw = JSON.parse(localStorage.getItem('search-persist:list')!)
     expect(raw.data).toEqual({ kw: 'abc' })
     expect(typeof raw.timestamp).toBe('number')
+  })
+
+  it('saveQuery 成功后外部对象继续变化，不得污染内存镜像（b502）', () => {
+    const { savedQuery, saveQuery } = useSearchPersistence('snapshot')
+    const input = { kw: 'abc' }
+    expect(saveQuery(input)).toBe(true)
+    input.kw = 'mutated-after-save'
+    expect(savedQuery.value).toEqual({ kw: 'abc' })
   })
 
   it('removes the entry and resets savedQuery on clearQuery', () => {
@@ -127,6 +159,17 @@ describe('composables/useSearchPersistence', () => {
     expect(errorHub.issues).toHaveLength(1)
     expect(errorHub.issues[0].level).toBe('warning')
     expect(localStorage.getItem('search-persist:fail')).toBeNull()
+  })
+
+  it('updateQueryField 写失败时不得先把字段塞进内存镜像（b502）', () => {
+    const { savedQuery, saveQuery, updateQueryField } = useSearchPersistence('update-fail')
+    expect(saveQuery({ page: 1 })).toBe(true)
+    makeLocalWriteThrow()
+
+    expect(updateQueryField('size', 20)).toBe(false)
+    // 旧实现 `current = savedQuery.value` 是同一引用：字段先被写进内存，再因落盘失败返回 false
+    expect(savedQuery.value).toEqual({ page: 1 })
+    expect(JSON.parse(localStorage.getItem('search-persist:update-fail')!).data).toEqual({ page: 1 })
   })
 
   it('写失败只说一次：同一键连续保存不产生第二句（防 Toast 风暴）', () => {

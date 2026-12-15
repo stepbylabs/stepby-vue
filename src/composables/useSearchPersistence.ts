@@ -25,6 +25,12 @@ import { commitIfPersisted } from '@/utils/persistResult'
 
 const STORAGE_PREFIX = 'search-persist:'
 const DEFAULT_EXPIRE_HOURS = 24
+/** 未来时间戳容忍窗口：系统时钟回拨/跨机同步可能让写入时间略大于当前时间 */
+const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 
 /**
  * 登出清理：按前缀清掉**全部页面的**搜索条件（b305）。
@@ -52,16 +58,31 @@ export function useSearchPersistence(key: string, expireHours: number = DEFAULT_
 
   /** 从 localStorage 加载保存的查询条件（`cache.local` 不抛错，读不到就是 null） */
   function loadQuery(): Record<string, unknown> | null {
-    const saved = cache.local.getJSON(storageKey) as SavedQueryData | null
-    if (!saved || typeof saved !== 'object') return null
-    // 检查过期时间
-    const elapsed = Date.now() - saved.timestamp
-    if (elapsed > expireHours * 60 * 60 * 1000) {
+    const raw = cache.local.getJSON(storageKey)
+    if (!isPlainRecord(raw) || !isPlainRecord(raw.data)) {
+      if (raw !== null) cache.local.remove(storageKey)
+      return null
+    }
+    const timestamp = raw.timestamp
+    if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) {
+      cache.local.remove(storageKey)
+      return null
+    }
+    const now = Date.now()
+    // 远期未来时间戳（时钟被篡改/手工写入）会让 `elapsed` 恒为负，永远不过期；按脏数据清掉。
+    if (timestamp > now + MAX_FUTURE_SKEW_MS) {
+      cache.local.remove(storageKey)
+      return null
+    }
+    // 过期窗口非法（NaN/Infinity/负数）时回退默认值，不能静默变成"永不过期"。
+    const hours = Number.isFinite(expireHours) && expireHours >= 0 ? expireHours : DEFAULT_EXPIRE_HOURS
+    const elapsed = now - timestamp
+    if (elapsed > hours * 60 * 60 * 1000) {
       // 已过期，清除
       cache.local.remove(storageKey)
       return null
     }
-    return saved.data
+    return raw.data
   }
 
   /**
@@ -73,10 +94,13 @@ export function useSearchPersistence(key: string, expireHours: number = DEFAULT_
    * @returns 是否真的落进存储（false 时由 `persistResult` 给那一句，内存保持原样）
    */
   function saveQuery(data: Record<string, unknown>): boolean {
-    const payload: SavedQueryData = { data, timestamp: Date.now() }
+    // 快照而不是引用：调用方通常在后续输入中继续改同一个 queryParams 对象，
+    // 直接挂引用会让内存镜像在没落盘时也跟着漂移（刷新后条件又"变回去"）。
+    const snapshot = { ...data }
+    const payload: SavedQueryData = { data: snapshot, timestamp: Date.now() }
     return (
       commitIfPersisted(storageKey, cache.local.setJSON(storageKey, payload), () => {
-        savedQuery.value = data
+        savedQuery.value = snapshot
       }) === 'ok'
     )
   }
@@ -89,7 +113,9 @@ export function useSearchPersistence(key: string, expireHours: number = DEFAULT_
 
   /** 更新单个字段（合并保存），返回值同 `saveQuery` */
   function updateQueryField(field: string, value: unknown): boolean {
-    const current = savedQuery.value || {}
+    // 必须先复制：`current` 若是 savedQuery.value 的同一引用，写失败时字段已经进了内存，
+    // 界面/后续读会看到一条从未落盘的条件（b502）。
+    const current: Record<string, unknown> = { ...(savedQuery.value || {}) }
     current[field] = value
     return saveQuery(current)
   }

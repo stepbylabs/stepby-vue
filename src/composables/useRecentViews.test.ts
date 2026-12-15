@@ -71,6 +71,22 @@ describe('composables/useRecentViews', () => {
     expect(recentViews.value[0].title).toBe('A')
   })
 
+  it('drops element-level dirty values and dedupes before they reach the template (b502)', () => {
+    localMock.setJSON('recent-views-1', [
+      null,
+      42,
+      { path: '  /ok  ', title: '  ', fullPath: '  ', visitedAt: 5 },
+      { path: '/ok' }
+    ])
+    const { recentViews, recordVisit } = useRecentViews()
+    expect(recentViews.value).toEqual([{ path: '/ok', fullPath: '/ok', title: '/ok', visitedAt: 5 }])
+    expect(() => recordVisit({ path: '/next', fullPath: '/next', title: 'Next' })).not.toThrow()
+    expect(localMock.setJSON).toHaveBeenLastCalledWith(
+      'recent-views-1',
+      expect.arrayContaining([expect.objectContaining({ path: '/ok' })])
+    )
+  })
+
   it('records a visit with a timestamp and prepends it', () => {
     const { recentViews, recordVisit } = useRecentViews()
     recordVisit({ path: '/dash', fullPath: '/dash', title: 'Dashboard' })

@@ -51,9 +51,36 @@ function saveVisitedViews(views: View[]) {
   reportPersistWrite(TAGS_VIEW_PERSIST_KEY, cache.local.setJSON(TAGS_VIEW_PERSIST_KEY, toSave))
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** 元素级归一：标签缓存同样可能被写成 `[null]`，不能让脏元素进 `visitedViews` 崩模板（b502） */
+function normalizeView(value: unknown): View | null {
+  if (!isPlainRecord(value)) return null
+  const path = typeof value.path === 'string' ? value.path.trim() : ''
+  if (!path) return null
+  const meta = isPlainRecord(value.meta) ? value.meta : {}
+  const view: Record<string, unknown> = { ...value, path, meta }
+  for (const key of ['name', 'fullPath', 'title', 'keepAliveName']) {
+    if (typeof view[key] !== 'string') delete view[key]
+  }
+  if (view.query !== undefined && !isPlainRecord(view.query)) delete view.query
+  return view as unknown as View
+}
+
 function loadVisitedViews(): View[] {
   // b303：getJSONArray 校验数组形状（对象形状不再穿透到 .filter()/.some() 崩溃）
-  return cache.local.getJSONArray(TAGS_VIEW_PERSIST_KEY) as View[]
+  const raw = cache.local.getJSONArray(TAGS_VIEW_PERSIST_KEY)
+  const views: View[] = []
+  for (const value of raw) {
+    const view = normalizeView(value)
+    if (!view) continue
+    // b131：同一 path 的历史重复项**必须保留顺序**交给 `addVisitedView` 折叠，
+    // 后者会用最后一条更新 fullPath；在这里提前去重会留下最早的状态。
+    views.push(view)
+  }
+  return views
 }
 
 function clearVisitedViews() {

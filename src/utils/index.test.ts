@@ -28,6 +28,12 @@ describe('utils/index formatDate', () => {
   it('ISO 字符串 → 日期字符串', () => {
     expect(formatDate('2026-10-14T08:00:00Z')).toContain('2026-10-14')
   })
+  it('非法日期 / 空白串 → 空串，不渲染 NaN-NaN-NaN（b502）', () => {
+    expect(formatDate('not-a-date')).toBe('')
+    expect(formatDate('0000-00-00')).toBe('')
+    expect(formatDate('   ')).toBe('')
+    expect(formatDate(new Date('invalid'))).toBe('')
+  })
 })
 
 describe('utils/index formatTime（相对时间语义）', () => {
@@ -40,6 +46,13 @@ describe('utils/index formatTime（相对时间语义）', () => {
     // 未来时间 diff<30 → 相对时间档（"刚刚"）
     expect(formatTime(future)).toBeTruthy()
     expect(formatTime(future, '{y}-{m}-{d}')).toBeTruthy()
+  })
+  it('非法时间（脏串/NaN/Invalid ISO）→ 空串，不返回含 NaN 的相对时间（b502）', () => {
+    expect(formatTime('not-a-time')).toBe('')
+    expect(formatTime(Number.NaN)).toBe('')
+    expect(formatTime('   ')).toBe('')
+    expect(formatTime('2026-99-99T99:99:99Z')).toBe('')
+    expect(formatTime('garbage', '{y}-{m}-{d}')).toBe('')
   })
 })
 

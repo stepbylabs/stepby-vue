@@ -56,6 +56,10 @@ export function parseTime(
     }
     date = new Date(time)
   }
+  // Invalid Date（`0000-00-00`、任意脏串、失效 Date 对象）不得渲染成 `NaN-NaN-NaN`
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+    return null
+  }
   return formatDateValue(date, format, tz)
 }
 
@@ -145,6 +149,10 @@ export function formatZonedWallclock(
 
 /** `parseTime` 的渲染内核（抽出供 `formatZonedWallclock` 复用同一套占位符与补零） */
 function formatDateValue(date: Date, format: string, tz: boolean): string {
+  // 防御性闸门：本函数是导出格式化路径的唯一内核，任何调用方漏检都不得产出 NaN 串。
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+    return ''
+  }
   const formatObj: Record<string, number> = {
     y: date.getFullYear(),
     m: date.getMonth() + 1,

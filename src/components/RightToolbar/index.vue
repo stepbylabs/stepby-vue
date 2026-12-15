@@ -251,11 +251,13 @@ if (props.storageKey) {
     const columns = props.columns as ColumnsProp
     if (Array.isArray(columns)) {
       columns.forEach((col: TableColumnItem, index: number) => {
-        if (saved[index] !== undefined) col.visible = saved[index] as boolean
+        // b502：只接受真实布尔。`"false"` / 0 / 对象都是脏值，as boolean 会把
+        // 字符串 "false" 当 truthy，导致用户明明取消过勾选、下次却仍显示该列。
+        if (typeof saved[index] === 'boolean') col.visible = saved[index]
       })
     } else {
       Object.keys(columns).forEach((key) => {
-        if (saved[key] !== undefined) columns[key].visible = saved[key] as boolean
+        if (typeof saved[key] === 'boolean') columns[key].visible = saved[key]
       })
     }
   } else {

@@ -294,6 +294,15 @@ describe('store/modules/tagsView', () => {
     expect(store.visitedViews[0].fullPath).toBe('/p?pageNum=2&pageSize=10')
   })
 
+  it('loadPersistedViews drops element-level dirty values before they reach visitedViews (b502)', () => {
+    hoisted.cacheBacking.value = [null, 42, 'oops', { path: '  /ok  ', meta: null } as unknown as View, { path: '/ok' }]
+    const store = useTagsViewStore()
+    expect(() => store.loadPersistedViews()).not.toThrow()
+    expect(store.visitedViews.map((v: View) => v.path)).toEqual(['/ok'])
+    expect(store.visitedViews[0].meta).toEqual({})
+    expect(store.visitedViews[0].title).toBe('no-name')
+  })
+
   it('persistence is skipped when tagsViewPersist is disabled', () => {
     hoisted.settings.tagsViewPersist = false
     const store = useTagsViewStore()

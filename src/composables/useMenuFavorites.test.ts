@@ -108,6 +108,17 @@ describe('composables/useMenuFavorites', () => {
     expect(favorites.value).toEqual([])
   })
 
+  it('drops element-level dirty values instead of letting null/number reach the menu list (b502)', () => {
+    localStorage.setItem(
+      'menu-favorites-1',
+      JSON.stringify([null, 42, 'oops', { path: '  /ok  ', title: '  ', addedAt: Number.NaN }, { path: '/ok' }])
+    )
+    const { favorites, isFavorite } = useMenuFavorites()
+    expect(favorites.value).toEqual([{ path: '/ok', title: '/ok', addedAt: 0 }])
+    expect(() => isFavorite('/ok')).not.toThrow()
+    expect(readStore().map((f) => f.path)).toEqual(['/ok'])
+  })
+
   it('reloads favorites for the new user when the id changes', async () => {
     const { addFavorite, favorites } = useMenuFavorites()
     addFavorite({ path: '/u1', title: 'User1 fav' })
