@@ -42,6 +42,36 @@ describe('saveHttpBlob', () => {
     expect(errorHub.issues).toHaveLength(0)
   })
 
+  it('HTTP 200 + text/html 网关错误页不得落盘，且只报一次通用失败', async () => {
+    const blob = blobOf('<!doctype html><html><body>502 Bad Gateway</body></html>', 'text/html')
+
+    await expect(saveHttpBlob(blob, 'audit.csv')).resolves.toBe(false)
+
+    expect(saveAsMock, 'HTML 错误页绝不能变成 .csv').not.toHaveBeenCalled()
+    expect(errorHub.issues).toHaveLength(1)
+    expect(errorHub.issues[0]).toMatchObject({
+      level: 'error',
+      source: 'download',
+      message: 'common.downloadError'
+    })
+  })
+
+  it('XHTML 或带 charset 的 HTML MIME 都要按 essence 拦截', async () => {
+    const html = blobOf('<html><body>error</body></html>', 'text/html; charset=UTF-8')
+    const xhtml = blobOf('<html xmlns="http://www.w3.org/1999/xhtml"></html>', 'application/xhtml+xml')
+
+    await expect(saveHttpBlob(html, 'ai_history.xlsx')).resolves.toBe(false)
+    expect(errorHub.issues).toHaveLength(1)
+    expect(errorHub.issues[0]?.message).toBe('common.downloadError')
+
+    // errorHub 会按指纹合并同一失败；分两次清空以分别验证两个 MIME 分支。
+    errorHub.clear()
+    await expect(saveHttpBlob(xhtml, 'backup-1.sql')).resolves.toBe(false)
+    expect(saveAsMock).not.toHaveBeenCalled()
+    expect(errorHub.issues).toHaveLength(1)
+    expect(errorHub.issues[0]?.message).toBe('common.downloadError')
+  })
+
   it('HTTP 200 + JSON 错误体不得落盘，理由与追踪号进入监控', async () => {
     const blob = blobOf(
       JSON.stringify({ code: 500, msg: '导出任务失败（export:excel）', trace_id: 'trace-490' }),
