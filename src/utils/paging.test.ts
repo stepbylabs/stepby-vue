@@ -52,6 +52,18 @@ describe('fetchAllPages：按 total 拉全量并如实标注截断（b134）', (
     expect(fetchPage).toHaveBeenCalledTimes(3)
   })
 
+  it('显式 maxRows 小于 pageSize ⇒ 按硬上限截断，不被抬回整页（b520）', async () => {
+    const fetchPage = vi.fn(async () =>
+      page(
+        Array.from({ length: 100 }, (_, i) => i),
+        500
+      )
+    )
+    const res = await fetchAllPages(fetchPage, { pageSize: 100, maxRows: 5 })
+    expect(fetchPage).toHaveBeenCalledTimes(1)
+    expect(res).toEqual({ rows: [0, 1, 2, 3, 4], total: 500, truncated: true })
+  })
+
   it('中途出现空页 ⇒ 立即止损（total 与服务端不一致时不死循环）', async () => {
     const fetchPage = vi.fn(async (pageNum: number) => (pageNum === 1 ? page(['a'], 250) : page([], 250)))
     const res = await fetchAllPages(fetchPage)

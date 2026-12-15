@@ -2,7 +2,8 @@
  * 录制导出文件名的 slug 安全化（单源）——与后端
  * `stepby-axum/src/service/op_recording.rs::sanitize_filename` **逐输入同语义**：
  *
- * 1. 保留 Unicode 字母/数字字符（Rust `char::is_alphanumeric` ≙ JS `/\p{L}|\p{N}/u`），
+ * 1. 保留 Unicode 字母/数字字符（Rust `char::is_alphanumeric` ≙ JS `/\p{Alphabetic}|\p{N}/u`，
+ *    其中 Other_Alphabetic 组合记号如梵文元音符 U+093F 在两端都保留），
  *    其余字符折叠成单个 `-`（首尾 `-` 由 trim 去掉）；
  * 2. 折叠结果为空 ⇒ 兜底 `"recording"`（后端同款——此前前端兜底是"省略 slug 段"，
  *    下载名 `recording-7.sh` ≠ 后端 Content-Disposition 名 `recording-7-recording.sh`）；
@@ -50,7 +51,7 @@ export function slugifyFilename(raw: string): string {
   let out = ''
   let lastDash = false
   for (const ch of raw) {
-    if (/\p{L}|\p{N}/u.test(ch)) {
+    if (/\p{Alphabetic}|\p{N}/u.test(ch)) {
       out += ch
       lastDash = false
     } else if (!lastDash) {

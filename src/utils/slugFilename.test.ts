@@ -52,4 +52,12 @@ describe('utils/slugFilename slugifyFilename', () => {
     expect(slugifyFilename('😀'.repeat(15))).toBe(SLUG_FALLBACK)
     expect(slugifyFilename('a😀b')).toBe('a-b')
   })
+
+  it('Other_Alphabetic 组合记号按 \\p{Alphabetic} 保留，普通组合附标仍折叠（b520）', () => {
+    // 梵文元音符 U+093F / 泰文元音符 U+0E31 属 Other_Alphabetic：Rust char::is_alphanumeric 保留
+    expect(slugifyFilename('कि')).toBe('कि')
+    expect(slugifyFilename('ก\u0e31')).toBe('ก\u0e31')
+    // U+0301 不是 Alphabetic 字符，两端都折叠成 -
+    expect(slugifyFilename('a\u0301b')).toBe('a-b')
+  })
 })

@@ -34,7 +34,7 @@ function normalizeMaxRows(value: number | undefined, pageSize: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return Math.max(pageSize, FETCH_ALL_MAX_ROWS)
   }
-  return Math.max(pageSize, Math.floor(value))
+  return Math.max(1, Math.floor(value))
 }
 
 /**
@@ -47,6 +47,9 @@ function normalizeMaxRows(value: number | undefined, pageSize: number): number {
  * 后端（序列化成 `pageSize=NaN`），`pageSize: 10.5` 也会发出小数；`maxRows: NaN`
  * 则让第一页后的循环条件恒 false，悄悄只取一页并可能误标截断。非有限/小数一律
  * 按整数收敛，非有限 `maxRows` 回默认硬上限。
+ *
+ * b520：显式 `maxRows` 小于 `pageSize` 时也必须按硬上限截断，不再被
+ * `Math.max(pageSize, …)` 抬回一整页（承诺"硬上限"却返回 pageSize 行）。
  */
 export async function fetchAllPages<T>(
   fetchPage: (pageNum: number, pageSize: number) => Promise<PageRows<T>>,
