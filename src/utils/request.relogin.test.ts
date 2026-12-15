@@ -23,7 +23,7 @@ vi.mock('element-plus', () => ({
 }))
 vi.mock('@/utils/navigation', () => ({ goLogin: h.goLogin }))
 
-import service, { isRelogin, __testables } from '@/utils/request'
+import service, { isRelogin, notifySessionExpired, __testables } from '@/utils/request'
 import { registerReloginHandler } from '@/utils/reloginHandler'
 import { errorHub } from '@/utils/errorHub'
 import i18n from '@/i18n'
@@ -172,5 +172,33 @@ describe('401 重新登录对话框：登出动作由 user store 注入', () => 
     // 各自带各自的追踪号（第一项 TRACE1、排队项 TRACE2），不得串成同一个
     expect(e1?.traceId).toBe(TRACE1)
     expect(e2?.traceId).toBe(TRACE2)
+  })
+
+  it('blobRequest/分片入口先触发对话框时，排队的 axios 401 也必须收口(b497)', async () => {
+    // b497 立案：`notifySessionExpired()`（blobRequest 下载 / 分片上传 401）只负责弹框，
+    // 旧实现把「flush 队列」放在 axios 拦截器的 `.then` 里。若对话框由非 axios 入口先触发，
+    // 随后入队的 axios 401 没有任何时机被 flush，只能等 60s 兜底超时——页面 loading
+    // 卡住、用户已经确认重登却还要等一分钟。
+    let release!: (v: unknown) => void
+    h.confirm.mockImplementation(
+      () =>
+        new Promise((_res, rej) => {
+          release = rej
+        })
+    )
+    registerReloginHandler(async () => {})
+
+    const dialog = notifySessionExpired()
+    await vi.waitFor(() => expect(isRelogin.show).toBe(true))
+    const queued = request401()
+    await vi.waitFor(() => expect(__testables.pending401Count()).toBe(1))
+
+    release('cancel')
+    await dialog
+    // 旧实现此处仍是 1，直到 60s 超时才会 reject；新的单一收口应在对话框落定同拍清空。
+    await vi.waitFor(() => expect(__testables.pending401Count()).toBe(0), { timeout: 500 })
+    const err = await queued
+    expect(err.message).toBe(i18n.global.t('common.reloginCanceled'))
+    expect(h.confirm).toHaveBeenCalledTimes(1)
   })
 })

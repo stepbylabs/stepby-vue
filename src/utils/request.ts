@@ -59,11 +59,14 @@ export const isRelogin = { show: false }
 // U19 优化：401 并发请求 Promise 队列
 // 当首个 401 触发"重新登录"对话框时，后续并发 401 请求不再立即 reject，
 // 而是挂起等待对话框决策，避免并发请求错误处理不一致。
-// 对话框确认/取消后，统一 resolve/reject 队列中的所有请求。
+// 对话框确认/取消后，统一按决策 reject 队列中的所有请求（b497：队列只拒绝，
+// 不存在"确认后继续原请求"的 resolve 通道）。
 // b186：每个排队项带着自己的 traceId——flush 时按项挂回，不能让并发 401 的错误丢失追踪号
 // （单发 401 的分支都 attachTraceId，队列分支过去全丢，破坏"每个失败出口都带 ID"契约）。
 type Pending401 = {
-  resolve: (v: void) => void
+  // b497：队列项只会被拒绝（确认 = sessionExpired / 取消 = reloginCanceled），
+  // 旧 `resolve` 分支的所有调用点都传 rejectAll=true，实际不可达；删掉它，
+  // 让"队列只收场一次"成为类型事实，而不是靠调用约定。
   reject: (e: unknown) => void
   traceId: string | undefined
 }
@@ -125,6 +128,17 @@ function triggerReloginDialog(): Promise<ReloginDecision> {
       // b186：用户取消是显式结果，不再吞成 resolve——调用方据此把队列以 reloginCanceled 收场
       return 'cancel'
     })
+    .then((decision): ReloginDecision => {
+      // b497：401 队列的唯一收口点必须放在对话框生命周期内部，而不是 axios 拦截器的
+      // `.then` 里。通知入口有三条——axios 拦截器、blobRequest 下载、分片上传
+      // （后两者都走 `notifySessionExpired()`）。旧实现只有 axios 拦截器会 flush：
+      // 若对话框由下载/分片先触发，随后入队的 axios 401 没有任何时机被收场，只能等
+      // 60s 兜底超时；而 `reloginPromise` 在 `.finally` 里先置空、外层 flush 尚未跑的
+      // 微任务窗口里，新 401 还会再弹一次对话框。这里把"决策 → 清队列 → 释放状态"
+      // 收成一个连续动作，三条入口共用同一结局。
+      flush401Queue(queueRejectionFor(decision))
+      return decision
+    })
     .finally(() => {
       isRelogin.show = false
       reloginPromise = null
@@ -143,6 +157,8 @@ export function notifySessionExpired(): Promise<void> {
   // b186：显式把对话框决策映射回 void——公开契约仍是 Promise<void>（blobRequest / 下载
   // 通道的调用方只 await 不读结果，两个 mock 也都是 mockResolvedValue(undefined)），
   // 不能因为内部改成回传决策就把签名泄露出去。
+  // b497：这里只需等待同一份对话框；队列的 flush 已在 triggerReloginDialog 内部完成，
+  // 所以下载/分片先触发对话框时，并发入队的 axios 401 也会被同一次决策收场。
   return triggerReloginDialog().then(() => undefined)
 }
 
@@ -166,8 +182,8 @@ function sessionExpiredError(message: string): Error & { httpStatus?: number } {
 
 /** U19 优化：将一个 401 请求加入等待队列，返回挂起 Promise */
 function enqueue401Request(traceId: string | undefined): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const item: Pending401 = { resolve, reject, traceId }
+  return new Promise((_resolve, reject) => {
+    const item: Pending401 = { reject, traceId }
     pending401Queue.push(item)
     // P1 修复：队列挂起超时兜底（60s）。若"重新登录"对话框弹出后用户既不确认也不取消
     // （或切换标签页导致对话框未处理），排队的请求将永久 pending，页面 loading 卡死。
@@ -199,17 +215,13 @@ function queueRejectionFor(decision: ReloginDecision): (traceId: string | undefi
   }
 }
 
-/** U19 优化：清空 401 等待队列，按结果统一 resolve/reject（错误逐项构造，traceId 不串项） */
-function flush401Queue(rejectAll: boolean, makeError: (traceId: string | undefined) => Error): void {
+/** U19 优化：清空 401 等待队列，按结果统一拒绝（错误逐项构造，traceId 不串项） */
+function flush401Queue(makeError: (traceId: string | undefined) => Error): void {
   const queue = pending401Queue
   pending401Queue = []
   queue.forEach((item) => {
-    if (rejectAll) {
-      // b186：按项挂回各自 traceId（见 queueRejectionFor 的共享对象说明）。
-      item.reject(makeError(item.traceId))
-    } else {
-      item.resolve()
-    }
+    // b186：按项挂回各自 traceId（见 queueRejectionFor 的共享对象说明）。
+    item.reject(makeError(item.traceId))
   })
 }
 
@@ -578,11 +590,8 @@ service.interceptors.response.use(
       }
       // U19 优化：首个 401 触发对话框，后续并发 401 进入队列等待统一处理
       if (!isRelogin.show && !reloginPromise) {
-        triggerReloginDialog().then((decision) => {
-          // b186：按显式决策收场——取消不再被吞成"会话已过期"(httpStatus=401)，
-          // 用户选择留在当前页就用 reloginCanceled（不带 httpStatus）reject 队列。
-          flush401Queue(true, queueRejectionFor(decision))
-        })
+        // b497：对话框自己负责 flush 队列；这里只需启动，不得再挂第二个收口点。
+        void triggerReloginDialog()
       }
       if (reloginPromise) {
         // 队列等待：挂起当前请求，等对话框决策后由 flush401Queue 统一 reject（已按项挂 traceId）
@@ -684,10 +693,8 @@ service.interceptors.response.use(
       // 其他页面的 401 是 token 过期，弹出"重新登录"对话框
       // U19 优化：首个 401 触发对话框，后续并发 401 进入队列等待统一处理
       if (!isRelogin.show && !reloginPromise) {
-        triggerReloginDialog().then((decision) => {
-          // b186：同 response 拦截器——显式决策收场，取消用 reloginCanceled（不带 httpStatus）
-          flush401Queue(true, queueRejectionFor(decision))
-        })
+        // b497：同 response 成功分支——唯一 flush 点在 triggerReloginDialog 内部。
+        void triggerReloginDialog()
       }
       if (reloginPromise) {
         // 队列等待：挂起当前请求，等对话框决策后由 flush401Queue 统一 reject（按项挂 traceId）
@@ -1003,6 +1010,6 @@ export default service
 // M3: HMR 热更新时清理 401 等待队列，避免模块级 pending401Queue 跨实例残留导致挂起请求泄漏
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
-    flush401Queue(true, () => new Error('HMR'))
+    flush401Queue(() => new Error('HMR'))
   })
 }
