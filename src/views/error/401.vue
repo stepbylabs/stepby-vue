@@ -28,6 +28,7 @@
 <script setup lang="ts">
 const { t } = useI18n()
 import errImage from '@/assets/401_images/401.gif'
+import { hasUrlQueryValue } from '@/utils/queryUrl'
 
 const route = useRoute()
 const router = useRouter()
@@ -36,7 +37,7 @@ const router = useRouter()
 const errGif: string = errImage
 
 function back(): void {
-  if (route.query.noGoBack) {
+  if (hasUrlQueryValue(route.query.noGoBack)) {
     router.push({ path: '/' })
   } else {
     router.go(-1)

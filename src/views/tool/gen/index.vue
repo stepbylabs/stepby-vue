@@ -223,6 +223,7 @@ import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
 import downloadPlugin from '@/plugins/download'
 import { addDateRange } from '@/utils/stepby'
+import { readUrlQueryScalar } from '@/utils/queryUrl'
 import { toPositiveInt } from '@/utils/validate'
 import type { GenTable, GenQueryParams } from '@/types/api/tool/gen'
 import type { FormInstance } from 'element-plus'
@@ -288,8 +289,7 @@ void isMobileFilter
 const tableNames = ref<string[]>([])
 
 onActivated(() => {
-  const raw = route.query.t
-  const time = Array.isArray(raw) ? raw[0] : raw
+  const time = readUrlQueryScalar(route.query.t)
   if (time != null && time !== uniqueId.value) {
     uniqueId.value = time
     const backPageNum = toPositiveInt(route.query.pageNum)

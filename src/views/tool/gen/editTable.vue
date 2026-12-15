@@ -181,6 +181,7 @@ import { optionselect as getDictOptionselect } from '@/api/system/dict/type'
 import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
 import { toPositiveInt } from '@/utils/validate'
+import { readUrlQueryScalar } from '@/utils/queryUrl'
 import { clonePlain } from '@/utils/clone'
 import type { TabPaneName } from 'element-plus'
 import type { GenTable, GenTableColumn, GenTableInfoResult } from '@/types/api/tool/gen'
@@ -289,7 +290,8 @@ function getFormPromise(form: unknown): Promise<boolean> {
 }
 
 function close(): void {
-  const obj = { path: '/tool/gen', query: { t: Date.now(), pageNum: route.query.pageNum } }
+  // 回列表要带回来源页的 pageNum：只透传单个标量，重复键（数组）不能原样塞回 query
+  const obj = { path: '/tool/gen', query: { t: Date.now(), pageNum: readUrlQueryScalar(route.query.pageNum) } }
   tab.closeOpenPage(obj)
 }
 

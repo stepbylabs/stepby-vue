@@ -36,6 +36,7 @@ import useLockStore from '@/store/modules/lock'
 import defaultSettings from '@/settings'
 import { stashPendingHandoff } from '@/utils/oauth'
 import { isSafeRedirect } from '@/utils/redirect'
+import { readUrlQueryScalar } from '@/utils/queryUrl'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -45,6 +46,12 @@ const footerContent = defaultSettings.footerContent
 
 const status = ref('')
 const showLoginLink = ref(false)
+
+/** 回跳目标只接受单个标量；重复 redirect 在 vue-router 里是数组，不能靠 as string 蒙混 */
+function redirectTarget(): string {
+  const target = readUrlQueryScalar(route.query.redirect)
+  return isSafeRedirect(target) ? target : '/'
+}
 
 async function land() {
   try {
@@ -59,10 +66,10 @@ async function land() {
 
 async function resolveLanding() {
   // 查询值是外部输入且可为数组（?handoff=a&handoff=b），统一按 string 归一后再用
-  const error = typeof route.query.error === 'string' ? route.query.error : ''
+  const error = readUrlQueryScalar(route.query.error) ?? ''
   // vue-router 已对查询串解码过一次，这里再 decodeURIComponent 会二次改写值（%25 → %），
   // 且畸形片段（如 %E4%BF）直接抛 URIError 让整条链路 reject。信任 router 的解码结果。
-  const handoff = typeof route.query.handoff === 'string' ? route.query.handoff : ''
+  const handoff = readUrlQueryScalar(route.query.handoff) ?? ''
 
   // 1. 授权失败
   if (error) {
@@ -78,7 +85,7 @@ async function resolveLanding() {
       try {
         await bindOauth(handoff)
         ElMessage.success(t('oauth.tip.bindSuccess'))
-        const redirect = isSafeRedirect(route.query.redirect as string) ? (route.query.redirect as string) : '/'
+        const redirect = redirectTarget()
         await router.replace(redirect)
         return
       } catch {
@@ -103,18 +110,18 @@ async function resolveLanding() {
   }
 
   // 3. 登录成功（后端已签发 token）
-  const token = typeof route.query.token === 'string' ? route.query.token : ''
+  const token = readUrlQueryScalar(route.query.token) ?? ''
   if (!token) {
     status.value = t('oauth.error.loadFailed')
     showLoginLink.value = true
     return
   }
-  const username = typeof route.query.username === 'string' ? route.query.username : undefined
+  const username = readUrlQueryScalar(route.query.username)
   setToken(token)
   userStore.token = token
   useLockStore().unlockScreen()
   useNotificationStore().init()
-  const redirect = isSafeRedirect(route.query.redirect as string) ? (route.query.redirect as string) : '/'
+  const redirect = redirectTarget()
   await router.replace({ path: redirect, query: { oauthWelcome: username || undefined } })
 }
 

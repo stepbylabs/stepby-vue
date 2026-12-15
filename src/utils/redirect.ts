@@ -10,7 +10,7 @@
  * @param path 待校验的重定向目标
  * @returns 安全返回 true，否则 false（调用方应回落到 `/`）
  */
-export function isSafeRedirect(path: string | undefined | null): boolean {
+export function isSafeRedirect(path: string | undefined | null): path is string {
   if (typeof path !== 'string' || path.length === 0) {
     return false
   }
@@ -41,7 +41,7 @@ const BACKEND_LOGIN_TARGETS = ['/sso/authorize', '/sso/logout'] as const
  * - `spa`：以**字符串**形式导航，保留 target 内嵌的 query/hash。
  */
 export function resolveLoginTarget(redirect: string | undefined | null): { kind: 'spa' | 'backend'; target: string } {
-  const target = isSafeRedirect(redirect) ? (redirect as string) : '/'
+  const target = isSafeRedirect(redirect) ? redirect : '/'
   const targetPath = target.split('?')[0].split('#')[0]
   const kind = (BACKEND_LOGIN_TARGETS as readonly string[]).includes(targetPath) ? 'backend' : 'spa'
   return { kind, target }

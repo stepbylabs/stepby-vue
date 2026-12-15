@@ -76,6 +76,7 @@ import { useFaviconBadge } from '@/composables/useFaviconBadge'
 import { useSessionTimeout } from '@/composables/useSessionTimeout'
 import { MOBILE_BREAKPOINT } from '@/composables/useMobileFilter'
 import { safeT } from '@/utils/safeI18n'
+import { hasUrlQueryValue } from '@/utils/queryUrl'
 import Tour from '@/components/Tour/index.vue'
 import type { TourStep } from '@/components/Tour/index.vue'
 import cache from '@/plugins/cache'
@@ -138,7 +139,7 @@ async function decideAutoTour(): Promise<void> {
   const seen = await resolveTourSeen()
   if (seen === TOUR_VERSION) return
   // 等待期间用户可能已经手动打开（`?tour`），或组件已卸载
-  if (tourVisible.value || route.query.tour) return
+  if (tourVisible.value || hasUrlQueryValue(route.query.tour)) return
   tourTimer.value = setTimeout(() => {
     tourVisible.value = true
   }, 1000)
@@ -175,7 +176,7 @@ function onTourDone(): void {
 watch(
   () => route.query.tour,
   (v) => {
-    if (v) tourVisible.value = true
+    if (hasUrlQueryValue(v)) tourVisible.value = true
   }
 )
 
@@ -186,7 +187,7 @@ watch(
  * （返回键不该回到引导态）。
  */
 function clearTourQuery(): void {
-  if (!route.query.tour) return
+  if (!hasUrlQueryValue(route.query.tour)) return
   const rest = { ...route.query }
   delete rest.tour
   router.replace({ path: route.path, query: rest })
@@ -320,7 +321,7 @@ onMounted(() => {
   // 初始化系统暗色模式监听（用户偏好设置中开启时生效）
   settingsStore.initSystemDarkWatcher()
   // 新手引导：`?tour=<非空>` 是显式重看，直接开；否则按"这个用户看过哪一版"决定。
-  if (route.query.tour) {
+  if (hasUrlQueryValue(route.query.tour)) {
     tourVisible.value = true
   } else {
     void decideAutoTour()

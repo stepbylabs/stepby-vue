@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { buildUrlQuery, hasOwnUrlQuery, readUrlQueryInto, readUrlQueryScalar } from './queryUrl'
+import { buildUrlQuery, hasOwnUrlQuery, hasUrlQueryValue, readUrlQueryInto, readUrlQueryScalar } from './queryUrl'
 
 describe('buildUrlQuery：查询条件 → URL query 的唯一口径', () => {
   it('非原始值不同步（真机缺陷形状：addDateRange 注入的 params 曾被写成 [object Object]）', () => {
@@ -389,6 +389,20 @@ describe('readUrlQueryScalar：页面级单值读取只接受标量', () => {
   })
 })
 
+describe('hasUrlQueryValue：标记型 query 只认单个非空标量', () => {
+  it('标量（含 "0"/false）算带了，空串/数组/对象算没带', () => {
+    expect(hasUrlQueryValue('1')).toBe(true)
+    expect(hasUrlQueryValue('0')).toBe(true)
+    expect(hasUrlQueryValue(0)).toBe(true)
+    expect(hasUrlQueryValue(false)).toBe(true)
+    expect(hasUrlQueryValue('')).toBe(false)
+    expect(hasUrlQueryValue(['a', 'b'])).toBe(false)
+    expect(hasUrlQueryValue({ value: 'x' })).toBe(false)
+    expect(hasUrlQueryValue(undefined)).toBe(false)
+    expect(hasUrlQueryValue(null)).toBe(false)
+  })
+})
+
 describe('hasOwnUrlQuery：深链优先级与权威通道共用的同一个谓词', () => {
   const target = () => ({ pageNum: 1, userName: '' })
 
@@ -460,6 +474,21 @@ describe('两条读 URL 路径都必须经 readUrlQueryInto（接线反查 + 可
     expect(operlog).toContain('readUrlQueryScalar(q.businessType)')
     expect(operlog).not.toContain('String(q.businessType)')
     expect(readSource('src/views/system/user/profile/index.vue')).toContain('readUrlQueryScalar(route.query.activeTab)')
+  })
+
+  it('剩余页面级读取同尺：oauthlogin/401/tour/gen/recording 不直读 query', () => {
+    expect(readSource('src/views/oauthlogin.vue')).toContain('readUrlQueryScalar(route.query.redirect)')
+    expect(readSource('src/views/oauthlogin.vue')).not.toContain('route.query.redirect as string')
+    expect(readSource('src/views/error/401.vue')).toContain('hasUrlQueryValue(route.query.noGoBack)')
+    expect(readSource('src/layout/index.vue')).toContain('hasUrlQueryValue(route.query.tour)')
+    expect(readSource('src/views/tool/gen/index.vue')).toContain('readUrlQueryScalar(route.query.t)')
+    expect(readSource('src/views/tool/recording/index.vue')).toContain('readUrlQueryScalar(route.query.recordingId)')
+    const editTable = readSource('src/views/tool/gen/editTable.vue')
+    expect(editTable).toContain('pageNum: readUrlQueryScalar(route.query.pageNum)')
+    expect(editTable).not.toContain('query: { t: Date.now(), pageNum: route.query.pageNum }')
+    const login = readSource('src/views/login.vue')
+    expect(login).toContain('redirect.value = readUrlQueryScalar(newRoute.query.redirect)')
+    expect(login).not.toContain('as string | undefined')
   })
 
   it('反证：修复前用户页的形状（手写循环 + 只判 !Number.isNaN）必须判否', () => {

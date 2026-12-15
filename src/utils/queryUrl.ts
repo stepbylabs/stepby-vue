@@ -41,6 +41,18 @@ export function readUrlQueryScalar(value: unknown): string | undefined {
 }
 
 /**
+ * 标记型 query（`?tour`、`?noGoBack`）的唯一判据：只有**单个非空标量**才算带了。
+ *
+ * 不能直接写 `if (route.query.tour)`：重复键在 vue-router 里是数组，数组恒 truthy，
+ * 一个畸形的 `?tour=a&tour=b` 也会启动新手引导；空串/`null` 则应当按“没带”处理。
+ * 与 `readUrlQueryScalar` 共用同一把尺，避免页面层再出现 `Array.isArray` 或 `String()`
+ * 的第三种严格度。
+ */
+export function hasUrlQueryValue(value: unknown): boolean {
+  return readUrlQueryScalar(value) !== undefined
+}
+
+/**
  * 「查询条件 ↔ URL query」的唯一实现（写侧 b131，读侧 b155）。
  *
  * 此前两条写路径各写一份：`useCrudTable.syncUrlQuery` 已过滤非原始值，而

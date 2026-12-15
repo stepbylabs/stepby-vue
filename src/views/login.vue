@@ -233,6 +233,7 @@ import {
 } from '@/utils/webauthn'
 import { takePendingHandoff } from '@/utils/oauth'
 import { resolveLoginTarget } from '@/utils/redirect'
+import { readUrlQueryScalar } from '@/utils/queryUrl'
 import { useRetryAfterLock } from '@/composables/useRetryAfterLock'
 import { FIELD_LIMITS } from '@/utils/fieldLimits'
 import Cookies from 'js-cookie'
@@ -384,7 +385,7 @@ function handleOauthLogin(providerCode: string): void {
 watch(
   route,
   (newRoute: RouteLocationNormalized) => {
-    redirect.value = (newRoute.query && newRoute.query.redirect) as string | undefined
+    redirect.value = readUrlQueryScalar(newRoute.query.redirect)
   },
   { immediate: true }
 )

@@ -657,6 +657,8 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { writeReactiveField, writeRefField } from '@/utils/epModel'
 import { slugifyFilename } from '@/utils/slugFilename'
+import { readUrlQueryScalar } from '@/utils/queryUrl'
+import { toPositiveInt } from '@/utils/validate'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { checkPermi } from '@/utils/permission'
@@ -1443,9 +1445,9 @@ getList()
 const route = useRoute()
 const router = useRouter()
 onMounted(async () => {
-  const raw = route.query.recordingId
-  const id = Number(Array.isArray(raw) ? raw[0] : raw)
-  if (!Number.isInteger(id) || id <= 0) return
+  const raw = readUrlQueryScalar(route.query.recordingId)
+  const id = toPositiveInt(raw)
+  if (!id) return
   clearDeepLinkQuery()
   try {
     const res = await getRecording(id)
