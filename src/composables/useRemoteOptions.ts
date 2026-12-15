@@ -36,6 +36,11 @@ export interface RemoteOptions<T> {
   reset: () => void
 }
 
+function normalizePageSize(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return SERVER_MAX_PAGE_SIZE
+  return Math.min(Math.max(1, Math.floor(value)), SERVER_MAX_PAGE_SIZE)
+}
+
 /**
  * 远程搜索型下拉的单一实现（b134）。
  *
@@ -47,7 +52,7 @@ export function useRemoteOptions<T>(
   fetchPage: (keyword: string, pageNum: number, pageSize: number) => Promise<OptionPage<T>>,
   config: { pageSize?: number } = {}
 ): RemoteOptions<T> {
-  const pageSize = Math.min(Math.max(1, config.pageSize ?? SERVER_MAX_PAGE_SIZE), SERVER_MAX_PAGE_SIZE)
+  const pageSize = normalizePageSize(config.pageSize)
   const options = ref<T[]>([]) as Ref<T[]>
   const loading = ref(false)
   const loadError = ref(false)
@@ -69,10 +74,18 @@ export function useRemoteOptions<T>(
     try {
       const res = await fetchPage(kw, 1, pageSize)
       if (!guard.isCurrent(ticket)) return
+      if (!res || typeof res !== 'object') {
+        throw new Error('useRemoteOptions: invalid response')
+      }
+      if (res.rows !== undefined && res.rows !== null && !Array.isArray(res.rows)) {
+        throw new Error('useRemoteOptions: invalid rows')
+      }
       const rows = res.rows ?? []
       const declared = res.total
+      const safeDeclared =
+        typeof declared === 'number' && Number.isFinite(declared) && declared >= 0 ? Math.floor(declared) : rows.length
       options.value = rows
-      total.value = typeof declared === 'number' && declared >= 0 ? declared : rows.length
+      total.value = Math.max(safeDeclared, rows.length)
       truncated.value = total.value > rows.length
     } catch {
       if (!guard.isCurrent(ticket)) return

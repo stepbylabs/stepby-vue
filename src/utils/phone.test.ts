@@ -2,10 +2,23 @@ import { describe, it, expect } from 'vitest'
 import { normalizePhoneNumber, isValidPhoneByRegion } from './phone'
 
 describe('normalizePhoneNumber', () => {
-  it('去除分隔符仅保留数字与 +', () => {
+  it('去除分隔符仅保留数字与开头的 +', () => {
     expect(normalizePhoneNumber('138 0013 8000')).toBe('13800138000')
     expect(normalizePhoneNumber('+86 138-0013-8000')).toBe('+8613800138000')
     expect(normalizePhoneNumber('(010) 1234-5678')).toBe('01012345678')
+  })
+
+  it('中间的 + 与重复 + 不得残留；只有首字符（忽略前导空白）的单个 + 生效', () => {
+    expect(normalizePhoneNumber('138+0013+8000')).toBe('13800138000')
+    expect(normalizePhoneNumber('++86 138-0013-8000')).toBe('+8613800138000')
+    expect(normalizePhoneNumber('  +86 138 0013 8000')).toBe('+8613800138000')
+    expect(normalizePhoneNumber('86+138')).toBe('86138')
+  })
+
+  it('纯空白与无数字输入归一为空串（不得留下孤立 +）', () => {
+    expect(normalizePhoneNumber('   ')).toBe('')
+    expect(normalizePhoneNumber('+')).toBe('')
+    expect(normalizePhoneNumber('---')).toBe('')
   })
 })
 

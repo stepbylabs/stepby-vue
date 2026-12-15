@@ -78,7 +78,9 @@ export function scheduleInject(): void {
   if (rafId !== null) return
   rafId = requestAnimationFrame(() => {
     rafId = null
-    document.querySelectorAll('.el-table:not(.no-mobile-cards)').forEach(injectLabelsIntoTable)
+    // 必须包含已挂 no-mobile-cards 的表：合并表头可能因列显隐/展开行消失，
+    // 若把它们排除在采集面外，跳过标记会永久粘住、普通表再也拿不到卡片映射。
+    document.querySelectorAll('.el-table').forEach(injectLabelsIntoTable)
   })
 }
 

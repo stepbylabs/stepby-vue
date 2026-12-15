@@ -215,6 +215,13 @@ describe('isHttp', () => {
     expect(isHttp('//')).toBe(true)
     expect(isHttp('///')).toBe(true)
   })
+
+  it('协议必须位于串首且大小写不敏感：串中嵌 http:// 不得算外链', () => {
+    expect(isHttp('HTTPS://EXAMPLE.COM/a')).toBe(true)
+    expect(isHttp('foohttp://example.com')).toBe(false)
+    expect(isHttp('javascript:alert(http://x)')).toBe(false)
+    expect(isHttp('/redirect?to=https://example.com')).toBe(false)
+  })
 })
 
 // ============================================================================
@@ -277,6 +284,14 @@ describe('verifyImageMagicBytes', () => {
     stubFileReader()
     const file = makeFile([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'photo.')
     expect(await verifyImageMagicBytes(file)).toBe(false)
+  })
+
+  it('无扩展名或仅以点开头的隐藏文件名不得把文件名片段当扩展名放行', async () => {
+    stubFileReader()
+    const noExt = makeFile([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'png')
+    expect(await verifyImageMagicBytes(noExt)).toBe(false)
+    const hidden = makeFile([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], '.png')
+    expect(await verifyImageMagicBytes(hidden)).toBe(false)
   })
 
   it('allowedTypes 含未知类型（不在 magic 表）时返回 false', async () => {

@@ -51,6 +51,10 @@ function sanitizeWidth(raw: unknown): number | null {
   return w
 }
 
+function isSafeColumnKey(key: unknown): key is string {
+  return typeof key === 'string' && key.length > 0 && key.length <= 128 && !UNSAFE_RECORD_KEYS.has(key)
+}
+
 /**
  * 读一页的列宽表（从偏好存档消毒）。任何异常形态（undefined/坏形状/值域外）
  * 一律返回空表——读失败退化成"没存过"：列宽丢失是体验退化而非数据损坏，
@@ -62,7 +66,7 @@ export function sanitizeColumnWidths(raw: unknown): ColumnWidthMap {
   const out: ColumnWidthMap = {}
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     const w = sanitizeWidth(v)
-    if (w !== null && k.length > 0 && k.length <= 128 && !UNSAFE_RECORD_KEYS.has(k)) out[k] = w
+    if (w !== null && isSafeColumnKey(k)) out[k] = w
   }
   return out
 }
@@ -73,6 +77,7 @@ export function sanitizeColumnWidths(raw: unknown): ColumnWidthMap {
  */
 export function mergeColumnWidth(pageWidths: ColumnWidthMap | undefined, id: string, width: number): ColumnWidthMap {
   const merged: ColumnWidthMap = { ...(pageWidths ?? {}) }
+  if (!isSafeColumnKey(id)) return merged
   const w = sanitizeWidth(width)
   if (w !== null) merged[id] = w
   return merged
@@ -83,12 +88,8 @@ export function mergeColumnWidth(pageWidths: ColumnWidthMap | undefined, id: str
  * （操作列/序号列通常无 property）。两者皆无（编程式渲染的空列）返回 null 跳过。
  */
 export function columnId(property: unknown, label: unknown): string | null {
-  if (typeof property === 'string' && property.length > 0 && property.length <= 128) {
-    return property
-  }
-  if (typeof label === 'string' && label.length > 0 && label.length <= 128) {
-    return label
-  }
+  if (isSafeColumnKey(property)) return property
+  if (isSafeColumnKey(label)) return label
   return null
 }
 

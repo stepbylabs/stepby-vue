@@ -41,6 +41,13 @@ describe('columnId（列标识）', () => {
     expect(columnId('', '')).toBeNull()
     expect(columnId('', '操作')).toBe('操作')
   })
+
+  it('原型危险键与超长标识不得成为列标识（property 非法时回落合法 label）', () => {
+    expect(columnId('__proto__', '操作')).toBe('操作')
+    expect(columnId('constructor', undefined)).toBeNull()
+    expect(columnId('x'.repeat(129), '操作')).toBe('操作')
+    expect(columnId('userName', '用户名称')).toBe('userName')
+  })
 })
 
 describe('sanitizeColumnWidths（读消毒）', () => {
@@ -94,6 +101,16 @@ describe('mergeColumnWidth（合并纯函数）', () => {
     expect(once).toEqual({ userName: 220 })
     expect(base).toEqual({ userName: 180 })
     expect(mergeColumnWidth(once, 'userName', 240)).toEqual({ userName: 240 })
+  })
+
+  it('空/超长/原型危险列标识拒绝合并（不得改原型或污染键表）', () => {
+    const base = { userName: 180 }
+    expect(mergeColumnWidth(base, '', 120)).toEqual({ userName: 180 })
+    expect(mergeColumnWidth(base, 'x'.repeat(129), 120)).toEqual({ userName: 180 })
+    const unsafe = mergeColumnWidth(base, '__proto__', 120) as Record<string, unknown>
+    expect(unsafe).toEqual({ userName: 180 })
+    expect(Object.getPrototypeOf(unsafe)).toBe(Object.prototype)
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
   })
 })
 

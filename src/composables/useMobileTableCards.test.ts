@@ -41,14 +41,23 @@ import { injectLabelsIntoTable, scheduleInject, useMobileTableCards } from './us
 const SRC = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'useMobileTableCards.ts'), 'utf-8')
 
 let rafSeq = 0
+const rafCallbacks = new Map<number, FrameRequestCallback>()
+function flushRaf(): void {
+  const pending = [...rafCallbacks.values()]
+  rafCallbacks.clear()
+  for (const cb of pending) cb(performance.now())
+}
 beforeEach(() => {
-  // rAF 同步化（jsdom 自带异步 rAF；同步 flush 让 scheduleInject 立即完成）。
-  // **必须放 beforeEach**：文件顶层 stubGlobal 在 jsdom 环境下不生效（b381 实测）。
+  // 捕获 rAF 回调并显式 flush（异步语义与真实浏览器一致，也能避免同步回调把 rafId 留在非空态）。
+  rafCallbacks.clear()
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-    cb(performance.now())
-    return ++rafSeq
+    const id = ++rafSeq
+    rafCallbacks.set(id, cb)
+    return id
   })
-  vi.stubGlobal('cancelAnimationFrame', () => {})
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+    rafCallbacks.delete(id)
+  })
   document.body.innerHTML = ''
   mockWidth.value = MOBILE_BREAKPOINT - 1
   prefsStore.mobileTableCards = true
@@ -58,6 +67,7 @@ afterEach(() => {
   // 复位开关让本用例注册的 watch 走关闭臂（observer 断开、标记类清理）
   prefsStore.mobileTableCards = false
   mockWidth.value = 1366
+  rafCallbacks.clear()
   vi.unstubAllGlobals()
 })
 
@@ -151,16 +161,31 @@ describe('composables/useMobileTableCards（b381 幂等重注入）', () => {
     expect(tds[1].getAttribute('data-label')).toBe('列二')
   })
 
-  it('scheduleInject 走全表注入（rAF 同步 stub 后立即可断言）', () => {
+  it('scheduleInject 走全表注入（rAF flush 后立即可断言）', () => {
     const t1 = makeTable(['甲', '乙'], ['1', '2'])
     const t2 = makeTable(['丙'], ['3'])
     document.body.appendChild(t1)
     document.body.appendChild(t2)
 
     scheduleInject()
+    flushRaf()
 
     expect(t1.querySelector('td')!.getAttribute('data-label')).toBe('甲')
     expect(t2.querySelector('td')!.getAttribute('data-label')).toBe('丙')
+  })
+
+  it('scheduleInject 重评已挂 no-mobile-cards 的表：合并表头消失后摘除标记并注入', () => {
+    const table = makeTable(['列一', '列二'], ['a', 'b'])
+    table.classList.add('no-mobile-cards')
+    document.body.appendChild(table)
+
+    scheduleInject()
+    flushRaf()
+
+    expect(table.classList.contains('no-mobile-cards')).toBe(false)
+    const tds = table.querySelectorAll('td')
+    expect(tds[0].getAttribute('data-label')).toBe('列一')
+    expect(tds[1].getAttribute('data-label')).toBe('列二')
   })
 
   it('关闭开关：标记类全部摘除（回落横滚）', async () => {
@@ -192,8 +217,9 @@ describe('composables/useMobileTableCards（b381 幂等重注入）', () => {
 
     // 回调接线：MutationObserver 回调必须走 scheduleInject（变化 → 一帧一次注入）
     expect(SRC).toMatch(/new MutationObserver\(\(\) => scheduleInject\(\)\)/)
-    // 注入排除面必须与跳过标记一致（no-mobile-cards 表不重复注入）
-    expect(SRC).toContain('.el-table:not(.no-mobile-cards)')
+    // 注入采集面必须覆盖全部 .el-table（含已挂 no-mobile-cards 的表，合并消失时可重评摘标记）
+    expect(SRC).toContain("document.querySelectorAll('.el-table').forEach(injectLabelsIntoTable)")
+    expect(SRC).not.toContain('.el-table:not(.no-mobile-cards)')
   })
 
   it('形状锁：开启臂挂 mobile-table-cards-on + 调 startObserver（watch 接线不脱落）', () => {

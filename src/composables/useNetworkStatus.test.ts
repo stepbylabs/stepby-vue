@@ -57,6 +57,15 @@ describe('composables/useNetworkStatus', () => {
     expect(recovered.value).toBe(false)
   })
 
+  it('在线状态下收到重复/迟到 online 事件：不得误报「网络已恢复」', () => {
+    vi.useFakeTimers()
+    const { online, recovered } = useNetworkStatus()
+    expect(online.value).toBe(true)
+    window.dispatchEvent(new Event('online'))
+    expect(online.value).toBe(true)
+    expect(recovered.value).toBe(false)
+  })
+
   it('恢复提示未收起时再次断网：立刻收起恢复提示（不得让用户读反）', () => {
     vi.useFakeTimers()
     const { online, recovered } = useNetworkStatus()

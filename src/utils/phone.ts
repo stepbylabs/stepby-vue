@@ -36,7 +36,11 @@ export const REGION_OPTIONS: { value: RegionCode; labelKey: string }[] = [
  */
 export function normalizePhoneNumber(raw: string): string {
   if (!raw) return raw
-  return raw.replace(/[^\d+]/g, '')
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  const digits = trimmed.replace(/\D/g, '')
+  if (!digits) return ''
+  return (trimmed.startsWith('+') ? '+' : '') + digits
 }
 
 /**

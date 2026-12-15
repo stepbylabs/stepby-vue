@@ -92,6 +92,54 @@ describe('useRemoteOptions：远程候选源的四条义务（b134）', () => {
     expect(src.loading.value).toBe(false)
   })
 
+  it('pageSize 配置归一为 1..100 的有限整数（NaN/小数/0/超限不得原样发给后端）', async () => {
+    const cases: Array<[number | undefined, number]> = [
+      [undefined, SERVER_MAX_PAGE_SIZE],
+      [Number.NaN, SERVER_MAX_PAGE_SIZE],
+      [Number.POSITIVE_INFINITY, SERVER_MAX_PAGE_SIZE],
+      [0, 1],
+      [-5, 1],
+      [10.9, 10],
+      [500, SERVER_MAX_PAGE_SIZE]
+    ]
+    for (const [configured, expected] of cases) {
+      const fetchPage = vi.fn(async () => ({ rows: ['a'], total: 1 }))
+      const src = useRemoteOptions<string>(fetchPage, { pageSize: configured })
+      await src.search('x')
+      expect(fetchPage, `pageSize=${String(configured)}`).toHaveBeenCalledWith('x', 1, expected)
+    }
+  })
+
+  it('total 必须是有限非负数，且不小于实际行数（Infinity/负数/偏小声明不得误导截断与计数）', async () => {
+    const infinity = useRemoteOptions<number>(vi.fn(async () => ({ rows: [1, 2], total: Number.POSITIVE_INFINITY })))
+    await infinity.search()
+    expect(infinity.total.value).toBe(2)
+    expect(infinity.truncated.value).toBe(false)
+
+    const negative = useRemoteOptions<number>(vi.fn(async () => ({ rows: [1, 2], total: -3 })))
+    await negative.search()
+    expect(negative.total.value).toBe(2)
+    expect(negative.truncated.value).toBe(false)
+
+    const tooSmall = useRemoteOptions<number>(vi.fn(async () => ({ rows: [1, 2], total: 1 })))
+    await tooSmall.search()
+    expect(tooSmall.total.value).toBe(2)
+    expect(tooSmall.truncated.value).toBe(false)
+  })
+
+  it('响应形状损坏（空响应/非数组 rows）⇒ 按失败处理，不冒充空候选', async () => {
+    const emptyResponse = useRemoteOptions<string>(vi.fn(async () => null as never))
+    await emptyResponse.search('x')
+    expect(emptyResponse.loadError.value).toBe(true)
+    expect(emptyResponse.options.value).toEqual([])
+
+    const badRows = useRemoteOptions<string>(vi.fn(async () => ({ rows: 'abc' as never, total: 1 })))
+    await badRows.search('x')
+    expect(badRows.loadError.value).toBe(true)
+    expect(badRows.options.value).toEqual([])
+    expect(badRows.loading.value).toBe(false)
+  })
+
   // ---------- b393：remote-method 输入流防抖 ----------
 
   beforeEach(() => {

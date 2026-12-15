@@ -56,7 +56,7 @@ export function toPositiveInt(raw: unknown): number {
  */
 export function isHttp(url: string): boolean {
   if (!url || typeof url !== 'string') return false
-  return url.indexOf('http://') !== -1 || url.indexOf('https://') !== -1 || url.startsWith('//')
+  return /^(https?:\/\/|\/\/)/i.test(url)
 }
 
 /**
@@ -126,8 +126,9 @@ export async function verifyImageMagicBytes(
   file: File,
   allowedTypes: string[] = IMAGE_EXTENSION_WHITELIST
 ): Promise<boolean> {
-  // 1. 扩展名白名单校验 + 统一到 canonical 类型
-  const ext = file.name.split('.').pop()?.toLowerCase() || ''
+  // 1. 扩展名白名单校验 + 统一到 canonical 类型（必须真有扩展名，不能把裸文件名当扩展名）
+  const dot = file.name.lastIndexOf('.')
+  const ext = dot > 0 ? file.name.slice(dot + 1).toLowerCase() : ''
   if (!IMAGE_EXTENSION_WHITELIST.includes(ext)) {
     return false
   }

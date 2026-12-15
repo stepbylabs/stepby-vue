@@ -47,7 +47,9 @@ function handleOffline(): void {
 
 function handleOnline(): void {
   clearHideTimer()
+  const wasOffline = !online.value
   online.value = true
+  if (!wasOffline) return
   recovered.value = true
   hideTimer = setTimeout(() => {
     recovered.value = false
