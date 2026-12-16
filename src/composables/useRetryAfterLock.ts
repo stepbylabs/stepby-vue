@@ -44,6 +44,7 @@ export function useRetryAfterLock(): RetryAfterLock {
   const locked = computed(() => remaining.value > 0)
   let timer: ReturnType<typeof setInterval> | null = null
   let deadlineMs = 0
+  let disposed = false
 
   const clearTimer = () => {
     if (timer !== null) {
@@ -83,6 +84,9 @@ export function useRetryAfterLock(): RetryAfterLock {
 
   /** 与 `startFrom` 同一判据的裸秒数入口（单测与"后端直接给秒数"的形态用它）。 */
   const startSeconds = (secs: number | undefined): boolean => {
+    // 作用域销毁后不能再起新表：异步失败回调若在卸载后才回来，旧实现会在
+    // onScopeDispose 之后重建 setInterval，timer 永远没人清，还会持续写已卸载 ref。
+    if (disposed) return false
     // `Number(null) === 0`、`Number.isFinite(NaN) === false`：先归一再判，方向不能反
     if (secs === undefined || !Number.isFinite(secs) || secs <= 0) return false
     const clamped = Math.min(Math.ceil(secs), MAX_LOCK_SECONDS)
@@ -100,6 +104,7 @@ export function useRetryAfterLock(): RetryAfterLock {
   }
 
   onScopeDispose(() => {
+    disposed = true
     clearTimer()
     deadlineMs = 0
   })

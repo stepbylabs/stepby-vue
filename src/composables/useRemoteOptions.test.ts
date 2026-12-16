@@ -221,4 +221,27 @@ describe('useRemoteOptions：远程候选源的四条义务（b134）', () => {
     expect(fetchPage).toHaveBeenCalledTimes(1)
     expect(src.options.value).toEqual(['fresh'])
   })
+
+  it('b551：作用域销毁后在飞响应失去写权，迟到调用不得再起请求或防抖定时器', async () => {
+    const pending = deferred<{ rows: string[]; total: number }>()
+    const fetchPage = vi.fn().mockReturnValueOnce(pending.promise)
+    const scope = effectScope()
+    const src = scope.run(() => useRemoteOptions<string>(fetchPage))!
+    const p = src.search('inflight')
+    expect(fetchPage).toHaveBeenCalledTimes(1)
+    scope.stop()
+    pending.resolve({ rows: ['late'], total: 1 })
+    await p
+    expect(src.options.value).toEqual([])
+    expect(src.total.value).toBe(0)
+    expect(src.truncated.value).toBe(false)
+
+    await src.search('after-dispose')
+    await src.retry()
+    const debounced = src.searchDebounced('later')
+    await vi.advanceTimersByTimeAsync(600)
+    await debounced
+    expect(fetchPage).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
 })

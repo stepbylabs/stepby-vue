@@ -69,6 +69,7 @@ export function useRemoteOptions<T>(
   // pending，否则任何 await searchDebounced 的调用方都会挂死。
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
   let debouncePendingResolvers: Array<() => void> = []
+  let disposed = false
   function cancelPendingDebounce(): void {
     if (debounceTimer !== null) {
       clearTimeout(debounceTimer)
@@ -78,9 +79,16 @@ export function useRemoteOptions<T>(
     debouncePendingResolvers = []
     for (const resolve of waiting) resolve()
   }
-  onScopeDispose(cancelPendingDebounce)
+  // b551：作用域销毁不仅取消 pending 防抖，还要让在飞请求失去写权，并阻止
+  // 迟到的 search/searchDebounced 调用在卸载后重新发请求/起定时器。
+  onScopeDispose(() => {
+    disposed = true
+    guard.invalidate()
+    cancelPendingDebounce()
+  })
 
   async function search(next?: string): Promise<void> {
+    if (disposed) return
     // 立即搜索（含 retry）会取代尚未触发的防抖请求：不撤旧 timer 时，
     // 手动刷新/重试后到点还会再发一条同关键字请求，形成重复查询与竞态。
     cancelPendingDebounce()
@@ -143,6 +151,7 @@ export function useRemoteOptions<T>(
   }
 
   function searchDebounced(next?: string): Promise<void> {
+    if (disposed) return Promise.resolve()
     if (next !== undefined) keyword.value = next.trim()
     cancelPendingDebounce()
     return new Promise<void>((resolve) => {
