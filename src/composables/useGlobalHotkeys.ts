@@ -255,29 +255,29 @@ export function useGlobalHotkeys() {
     window.dispatchEvent(new CustomEvent('stepby:open-command-palette'))
   })
 
-  // Ctrl+Shift+F：切换全屏
+  // Ctrl+Shift+F（macOS 为 Cmd+Shift+F）：切换全屏
   // b112：全屏是**会 reject 的通道**——被 iframe 策略拒绝 / 目标不可见 / 非用户手势时
   // 旧实现只写 `?.()`（挡不住拒绝），用户按了快捷键毫无反应且留下 unhandledrejection。
-  bind('fullscreen', async () => {
+  bindWithMeta('fullscreen', async () => {
     const ok = await toggleFullscreen()
     if (!ok) modal.msgWarning(i18n.global.t('common.fullscreenFail'))
   })
 
-  // Ctrl+Shift+L：锁屏
-  bind('lockScreen', () => {
+  // Ctrl+Shift+L（macOS 为 Cmd+Shift+L）：锁屏
+  bindWithMeta('lockScreen', () => {
     if (userStore.id) {
       lockStore.lockScreen(location.pathname + location.search)
       navigate('/lock')
     }
   })
 
-  // Ctrl+Shift+D：切换暗黑模式
-  bind('toggleDark', () => {
+  // Ctrl+Shift+D（macOS 为 Cmd+Shift+D）：切换暗黑模式
+  bindWithMeta('toggleDark', () => {
     settingsStore.toggleTheme()
   })
 
-  // Ctrl+Shift+S：打开设置面板
-  bind('settings', () => {
+  // Ctrl+Shift+S（macOS 为 Cmd+Shift+S）：打开设置面板
+  bindWithMeta('settings', () => {
     const settingsBtn = document.querySelector(
       '.setting-trigger, .el-drawer__container[data-setting="true"], #setting-drawer'
     ) as HTMLElement
@@ -288,8 +288,8 @@ export function useGlobalHotkeys() {
     }
   })
 
-  // Ctrl+Shift+,：切换侧边栏折叠
-  bind('toggleSidebar', () => {
+  // Ctrl+Shift+,（macOS 为 Cmd+Shift+,）：切换侧边栏折叠
+  bindWithMeta('toggleSidebar', () => {
     appStore.toggleSideBar()
   })
 

@@ -318,6 +318,48 @@ describe('composables/useGlobalHotkeys', () => {
     // toggleSidebar is skipped, other 7 still bind
     expect(handlers).toHaveLength(7)
   })
+
+  it('binds meta_* variants for every ctrl_* action on macOS (b543)', () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window.navigator, 'userAgent')
+    Object.defineProperty(window.navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+      configurable: true
+    })
+    try {
+      const seenKeys = new Set<string>()
+      mocks.useMagicKeys.mockImplementation(
+        () =>
+          new Proxy(
+            {},
+            {
+              get: (_t, k: string) => {
+                if (typeof k === 'string') seenKeys.add(k)
+                return { value: false }
+              }
+            }
+          )
+      )
+      useGlobalHotkeys()
+      for (const key of [
+        'meta_k',
+        'meta_shift_f',
+        'meta_shift_l',
+        'meta_shift_d',
+        'meta_shift_s',
+        'meta_shift_comma'
+      ]) {
+        expect(seenKeys.has(key), `macOS 必须绑定 ${key}`).toBe(true)
+      }
+      // 8 个默认动作 + 6 个 ctrl_* 动作的 Cmd 变体
+      expect(handlers).toHaveLength(14)
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(window.navigator, 'userAgent', originalDescriptor)
+      } else {
+        Reflect.deleteProperty(window.navigator, 'userAgent')
+      }
+    }
+  })
 })
 
 describe('useGlobalHotkeys/formatHotkey', () => {
