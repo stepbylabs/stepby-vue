@@ -408,6 +408,39 @@ describe('apiCache', () => {
       expect(() => invalidateByPrefix('never-used-prefix:')).not.toThrow()
     })
 
+    it('b532：空前缀/非字符串不得清空全部缓存或递增代次', async () => {
+      const fnA = vi.fn().mockResolvedValue('A')
+      const fnB = vi.fn().mockResolvedValue('B')
+      const a = cachedApi('keep:a', fnA)
+      const b = cachedApi('keep:b', fnB)
+      await a()
+      await b()
+
+      expect(() => invalidateByPrefix('')).not.toThrow()
+      expect(() => invalidateByPrefix(undefined as unknown as string)).not.toThrow()
+
+      expect(await a()).toBe('A')
+      expect(await b()).toBe('B')
+      expect(fnA).toHaveBeenCalledTimes(1)
+      expect(fnB).toHaveBeenCalledTimes(1)
+
+      // 在途请求仍按原代次回写缓存（epoch 未被空前缀误递增）
+      let resolveC!: (v: string) => void
+      const fnC = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveC = resolve
+          })
+      )
+      const c = cachedApi('keep:c', fnC)
+      const p = c()
+      invalidateByPrefix('')
+      resolveC('C')
+      await p
+      expect(await c()).toBe('C')
+      expect(fnC).toHaveBeenCalledTimes(1)
+    })
+
     // b257：纯在途（无 cacheMap 条目）的前缀 key 也必须被失效——原实现只遍历 cacheMap，
     // 在途项漏删且代次不变 ⇒ 下次调用命中旧 pending + 旧响应写回（配置改完拿旧口令形态）。
     it('前缀失效覆盖纯在途 key，旧响应不写回', async () => {

@@ -236,6 +236,12 @@ export function clearAllApiCache(): void {
  * @param prefix  缓存 key 前缀
  */
 export function invalidateByPrefix(prefix: string): void {
+  // b532：空前缀会匹配全部 key 并递增全局代次（等于一次隐式 clearAllApiCache 且让
+  // 所有在途请求失去回写资格）；前缀失效必须要求非空前缀，不能成为绕过显式清空的
+  // 误清入口。非字符串同样拒绝（JS 调用方/脏配置可传 undefined）。
+  if (typeof prefix !== 'string' || prefix.length === 0) {
+    return
+  }
   // b257：代次 +1，令命中前缀的在途响应 resolve 时不写回旧值（配置改完仍拿旧口令的受害者）。
   sessionEpoch++
   // 采集面必须取 cacheMap ∪ pendingMap：纯在途的 key 不在 cacheMap 里，原实现只遍历

@@ -13,9 +13,17 @@ describe('csvEscape', () => {
     expect(csvEscape(undefined)).toBe('')
   })
 
-  it.each(['=1+1', '+1+1', '-1+1', '@SUM(A1)', '\tcmd', '\r=1'])('危险起始字符 %j 被前缀单引号中和', (raw) => {
-    // 需要引号的形态（\r 开头）整体被双引号包住，撇号紧跟其后
-    expect(csvEscape(raw)).toMatch(/^"?'/)
+  it.each(['=1+1', '+1+1', '-1+1', '@SUM(A1)', '\tcmd', '\r=1', '\n=1+1'])(
+    '危险起始字符 %j 被前缀单引号中和',
+    (raw) => {
+      // 需要引号的形态（\r / \n 开头）整体被双引号包住，撇号紧跟其后
+      expect(csvEscape(raw)).toMatch(/^"?'/)
+    }
+  )
+
+  it('b532：LF 开头的公式单元格与后端同口径，前缀在引号内', () => {
+    expect(csvEscape('\n=1+1')).toBe('"\'\n=1+1"')
+    expect(csvEscape('\ncmd')).toBe('"\'\ncmd"')
   })
 
   it('公式单元格同时需要引号时，前缀在引号内且引号翻倍', () => {

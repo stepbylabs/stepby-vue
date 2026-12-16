@@ -7,8 +7,8 @@
  * 同一个人，所以必须在落盘前中和，而不是指望数据源干净。
  */
 
-/** 危险起始字符（与后端 `audit::handler::csv_escape` 的六类一致） */
-const DANGEROUS_PREFIX = /^[=+\-@\t\r]/
+/** 危险起始字符（与后端 `audit::handler::csv_escape` 的危险前缀一致，含 CR/LF） */
+const DANGEROUS_PREFIX = /^[=+\-@\t\r\n]/
 
 /** 形似纯十进制数值的字符集白名单（可选符号 / 数字 / 小数点 / 指数），与后端同源 */
 const NUMERIC_SHAPE = /^[+-]?[0-9.eE]+$/
