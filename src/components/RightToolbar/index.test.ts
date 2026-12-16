@@ -177,6 +177,52 @@ describe('components/RightToolbar · 列显隐记忆', () => {
     w2.unmount()
   })
 
+  it('数组列（字符串 key）按数组下标切换显隐而非按 col.key 查找（b558）', () => {
+    const columns = [
+      { key: 'userName', label: '用户名', visible: true },
+      { key: 'status', label: '状态', visible: true }
+    ]
+    const w = mount(RightToolbar, {
+      props: { columns, storageKey: '', search: true, showColumnsType: 'checkbox' },
+      global: { plugins: [i18n], stubs: EP_STUBS }
+    })
+    const vm = w.vm as unknown as {
+      checkboxChange: (event: boolean, key: string | number) => void
+      dataChange: (data: Array<string | number>) => void
+    }
+    vm.checkboxChange(false, 1)
+    expect(columns[0].visible).toBe(true)
+    expect(columns[1].visible).toBe(false)
+    vm.checkboxChange(true, '0')
+    expect(columns[0].visible).toBe(true)
+    // 显式传列 key 仍可兜底命中
+    vm.checkboxChange(false, 'status')
+    expect(columns[1].visible).toBe(false)
+    w.unmount()
+  })
+
+  it('穿梭框模式数组列按 transferData 下标隐藏/显示（b558）', () => {
+    const columns = [
+      { key: 'userName', label: '用户名', visible: true },
+      { key: 'status', label: '状态', visible: true }
+    ]
+    const w = mount(RightToolbar, {
+      props: { columns, storageKey: '', search: true, showColumnsType: 'transfer' },
+      global: { plugins: [i18n], stubs: EP_STUBS }
+    })
+    const vm = w.vm as unknown as { dataChange: (data: Array<string | number>) => void }
+    vm.dataChange([1])
+    expect(columns[0].visible).toBe(true)
+    expect(columns[1].visible).toBe(false)
+    vm.dataChange([0])
+    expect(columns[0].visible).toBe(false)
+    expect(columns[1].visible).toBe(true)
+    vm.dataChange([])
+    expect(columns[0].visible).toBe(true)
+    expect(columns[1].visible).toBe(true)
+    w.unmount()
+  })
+
   it('没传 storageKey 时不记忆、也不提示（不给自己造一个不存在的承诺）', () => {
     const w = mount(RightToolbar, {
       props: { columns: { name: { label: '名称', visible: true } }, storageKey: '' },

@@ -131,6 +131,7 @@
 import type { ComponentInternalInstance, PropType } from 'vue'
 import type { TreeInstance, TreeKey } from 'element-plus'
 import cache from '@/plugins/cache'
+import { parseSavedTreeWidth } from './widthStorage'
 
 /** 树节点数据结构（最小约束：label 用于过滤，children 用于层级） */
 interface TreeNodeData {
@@ -365,8 +366,8 @@ const getSavedWidth = (): number | null => {
   try {
     const savedWidth = cache.local.get(props.storageKey)
     if (savedWidth) {
-      const width = parseInt(savedWidth, 10)
-      if (!isNaN(width) && width >= props.minWidth && width <= props.maxWidth) {
+      const width = parseSavedTreeWidth(savedWidth, props.minWidth, props.maxWidth)
+      if (width !== null) {
         return width
       }
     }

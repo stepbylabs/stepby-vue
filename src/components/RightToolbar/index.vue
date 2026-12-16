@@ -225,10 +225,15 @@ function handlePrint(): void {
 function dataChange(data: Array<string | number>): void {
   const columns = props.columns as ColumnsProp
   if (Array.isArray(columns)) {
-    for (const item in columns) {
-      const key = columns[item].key
-      columns[item].visible = !data.includes(parseInt(String(key)))
-    }
+    // b558：transferData 的 key 恒为数组下标（见下方 computed），data 里存的是下标；
+    // 旧实现拿 `col.key` 去 parseInt 后比较——当列 key 是字符串（如 'userName'）时
+    // parseInt 得 NaN，data.includes(NaN) 恒 false，穿梭框勾选隐藏不了任何数组列。
+    const hiddenIndexes = new Set(
+      data.filter((item): item is number => typeof item === 'number' && Number.isInteger(item))
+    )
+    columns.forEach((col: TableColumnItem, index: number) => {
+      col.visible = !hiddenIndexes.has(index)
+    })
   } else {
     Object.keys(columns).forEach((key, index) => {
       columns[key].visible = !data.includes(index)
@@ -269,16 +274,12 @@ if (props.showColumnsType === 'transfer') {
   // transfer穿梭显隐列初始默认隐藏列
   const columns = props.columns as ColumnsProp
   if (Array.isArray(columns)) {
-    for (const item in columns) {
-      if (columns[item].visible === false) {
-        value.value.push(parseInt(item))
-      }
-    }
+    columns.forEach((col: TableColumnItem, index: number) => {
+      if (col.visible === false) value.value.push(index)
+    })
   } else {
     Object.keys(columns).forEach((key, index) => {
-      if (columns[key].visible === false) {
-        value.value.push(index)
-      }
+      if (columns[key].visible === false) value.value.push(index)
     })
   }
 }
@@ -287,7 +288,17 @@ if (props.showColumnsType === 'transfer') {
 function checkboxChange(event: boolean, key: string | number): void {
   const columns = props.columns as ColumnsProp
   if (Array.isArray(columns)) {
-    const col = columns.filter((item: TableColumnItem) => String(item.key) === String(key))[0]
+    // b558：v-for 遍历数组时 key 是下标而非列的 `key` 字段；旧实现按
+    // `String(item.key) === String(index)` 查找，字符串键列永远匹配不到 ⇒ 勾选无反应。
+    // 优先把入参当下标解释（内部模板走这条），越界/显式传列 key 时再按字段值兜底。
+    let col: TableColumnItem | undefined
+    if (typeof key === 'number' && Number.isInteger(key) && columns[key]) {
+      col = columns[key]
+    } else if (typeof key === 'string' && /^\d+$/.test(key) && columns[Number(key)]) {
+      col = columns[Number(key)]
+    } else {
+      col = columns.find((item: TableColumnItem) => String(item.key) === String(key))
+    }
     if (col) {
       col.visible = event
     }
