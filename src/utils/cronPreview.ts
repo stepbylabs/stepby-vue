@@ -89,11 +89,14 @@ function parseField(expr: string, min: number, max: number, normalize?: (n: numb
       const stepStr = seg.slice(slashIdx + 1)
       if (!/^\d+$/.test(stepStr)) return null
       step = Number(stepStr)
-      if (step < 1) return null
+      // croner 用 u16 解析步长：0、溢出 65535 或非安全整数都会被后端拒绝。
+      if (!Number.isSafeInteger(step) || step < 1 || step > 65535) return null
     }
     let start = min
     let end = max
-    if (body !== '*' && body !== '') {
+    // body 为空只可能是 `/5` 这类缺起点的形态：croner 的 handle_stepping 会按
+    // 单值分支 parse::<u16>() 空串失败并拒绝，预览不得把它当 `*/5` 静默宽恕。
+    if (body !== '*') {
       const dashIdx = body.indexOf('-')
       if (dashIdx >= 0) {
         const a = body.slice(0, dashIdx)

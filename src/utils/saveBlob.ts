@@ -68,7 +68,7 @@ export function saveDataUrl(dataUrl: string, fileName: string): boolean {
 }
 
 /** 非 base64 data URL 的百分号载荷按字节解码（不得先转字符串，否则 %FF 等原始字节会损坏或抛错） */
-function decodePercentEncodedData(payload: string): Uint8Array {
+function decodePercentEncodedData(payload: string): Uint8Array<ArrayBuffer> {
   const out: number[] = []
   const encoder = new TextEncoder()
   for (let i = 0; i < payload.length;) {

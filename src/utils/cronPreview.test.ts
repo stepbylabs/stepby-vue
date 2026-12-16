@@ -40,6 +40,18 @@ describe('utils/cronPreview', () => {
     expect(t3[0]).toEqual(new Date(2026, 2, 15, 10, 30, 21))
   })
 
+  it('rejects malformed slash forms and u16 step overflow like backend croner', () => {
+    // croner handle_stepping 对空起点 `/5` 按单值 u16 解析空串失败；步长 > u16::MAX 也失败
+    expect(nextFireTimes('/5 30 10 * * *', 1, FROM)).toBeNull()
+    expect(nextFireTimes('*/99999 30 10 * * *', 1, FROM)).toBeNull()
+    expect(nextFireTimes('*/65536 30 10 * * *', 1, FROM)).toBeNull()
+    expect(nextFireTimes('*/99999999999999999999 30 10 * * *', 1, FROM)).toBeNull()
+    // 正控：合法 `*/5`、`5/10` 与 u16 上限内步长仍可预览
+    expect(nextFireTimes('*/5 30 10 * * *', 1, FROM)![0]).toEqual(new Date(2026, 2, 15, 10, 30, 25))
+    expect(nextFireTimes('5/10 30 10 * * *', 1, FROM)![0]).toEqual(new Date(2026, 2, 15, 10, 30, 25))
+    expect(nextFireTimes('*/65535 30 10 * * *', 1, FROM)![0]).toEqual(new Date(2026, 2, 16, 10, 30, 0))
+  })
+
   it('Quartz day-of-week with ? shifts 1..7 to Sunday..Saturday like backend cron_compat', () => {
     // FROM 是周日（getDay()=0，10:30）：Quartz `1`=周日，下一次零点在下一个周日 2026-03-22
     const sun = nextFireTimes('0 0 0 ? * 1', 1, FROM)!
