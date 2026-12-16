@@ -17,7 +17,8 @@
  *
  * 逐条对应服务端实现：
  * - `split_emails`：按 `,` 拆分 → 每段 `trim()` → 丢掉空段；
- * - `is_valid_email`：必须含 `@`，且 `@` 不在首、不在尾，且**不含半角空格**。
+ * - `is_valid_email`：必须含 `@`，且 `@` 不在首、不在尾，且**不含任意空白或控制字符**
+ *   （仅拒半角空格会放行 Tab/CR/LF，导致 SMTP 收件头注入或落库后无法投递）。
  *   没有点号要求、没有 TLD 要求、允许多个 `@`（`a@b@c` 服务端接受，这里同样接受）。
  *
  * 一致性由 `emailRecipients.test.ts` 的**同一张用例表**在两侧各自验证，并由
@@ -34,12 +35,22 @@ export function splitRecipients(value: string | null | undefined): string[] {
     .filter((item) => item !== '')
 }
 
-/** 服务端 `is_valid_email`：含 @、@ 不在首尾、不含半角空格。除此之外不做任何要求。 */
+/** 空白或 C0/C1 控制字符（与服务端 `char::is_whitespace() || char::is_control()` 对齐）。 */
+function hasInvalidRecipientChar(email: string): boolean {
+  if (/\s/.test(email)) return true
+  for (let i = 0; i < email.length; i += 1) {
+    const code = email.charCodeAt(i)
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true
+  }
+  return false
+}
+
+/** 服务端 `is_valid_email`：含 @、@ 不在首尾、不含任意空白或控制字符。除此之外不做任何要求。 */
 export function isRecipientValid(email: string): boolean {
   const at = email.indexOf('@')
   if (at <= 0) return false
   if (at >= email.length - 1) return false
-  return !email.includes(' ')
+  return !hasInvalidRecipientChar(email)
 }
 
 /** 拆分后判定，返回**不合法的那几项**（表单文案要点名到具体收件人，而不是只说"格式不对"）。 */

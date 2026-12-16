@@ -8,7 +8,17 @@ import { invalidRecipients, isRecipientValid, recipientProblem, splitRecipients 
  */
 const VALID = ['a@example.com', 'ops@mail', 'root@localhost', 'a@b@c', 'x@y', 'a+b@domain', 'a@123', '用户@例え.jp']
 
-const INVALID = ['a b@example.com', '@example.com', 'a@', 'no-at-sign', '', '   ', 'a@b c.com']
+const INVALID = [
+  'a b@example.com',
+  '@example.com',
+  'a@',
+  'no-at-sign',
+  '',
+  '   ',
+  'a@b c.com',
+  'a\tb@example.com',
+  'a@example.com\r\nBcc: evil@example.com'
+]
 
 describe('splitRecipients：与服务端 split_emails 同语义', () => {
   it('按逗号拆分、逐段去空白、丢弃空段，且保持顺序', () => {
