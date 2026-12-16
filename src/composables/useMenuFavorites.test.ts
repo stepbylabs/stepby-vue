@@ -15,7 +15,7 @@ vi.mock('@/store/modules/user', async () => {
 import cache from '@/plugins/cache'
 import useUserStore from '@/store/modules/user'
 import { __resetStorageWarnDedupeForTest } from '@/utils/webStorage'
-import { useMenuFavorites, type FavoriteMenu } from './useMenuFavorites'
+import { useMenuFavorites, __resetMenuFavoritesForTest, type FavoriteMenu } from './useMenuFavorites'
 
 function readStore(id: string | number = useUserStore().id): FavoriteMenu[] {
   return (cache.local.getJSON(`menu-favorites-${id}`) as FavoriteMenu[] | null) || []
@@ -23,6 +23,7 @@ function readStore(id: string | number = useUserStore().id): FavoriteMenu[] {
 
 describe('composables/useMenuFavorites', () => {
   beforeEach(() => {
+    __resetMenuFavoritesForTest()
     localStorage.clear()
     useUserStore().id = 1
   })
@@ -100,6 +101,18 @@ describe('composables/useMenuFavorites', () => {
     expect(second.favorites.value).toHaveLength(1)
     expect(second.favorites.value[0].path).toBe('/p')
     expect(second.favorites.value[0].i18nKey).toBe('menu.p')
+  })
+
+  it('shares one live list across instances for add/remove/clear (b536)', () => {
+    const navbar = useMenuFavorites()
+    const workbench = useMenuFavorites()
+    expect(navbar.addFavorite({ path: '/a', title: 'A' })).toBe(true)
+    expect(workbench.favorites.value.map((f: FavoriteMenu) => f.path)).toEqual(['/a'])
+    expect(workbench.clearFavorites()).toBe(true)
+    expect(navbar.favorites.value).toEqual([])
+    expect(navbar.addFavorite({ path: '/b', title: 'B' })).toBe(true)
+    expect(workbench.favorites.value.map((f: FavoriteMenu) => f.path)).toEqual(['/b'])
+    expect(readStore().map((f: FavoriteMenu) => f.path)).toEqual(['/b'])
   })
 
   it('returns empty list and tolerates corrupted stored JSON', () => {

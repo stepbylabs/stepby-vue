@@ -48,10 +48,11 @@ vi.mock('@/store/modules/user', () => ({
 // Make the shared id reactive so the composable's watcher can track it.
 holder.state = reactive(holder.state)
 
-import { useRecentViews, type RecentView } from './useRecentViews'
+import { useRecentViews, __resetRecentViewsForTest, type RecentView } from './useRecentViews'
 
 describe('composables/useRecentViews', () => {
   beforeEach(() => {
+    __resetRecentViewsForTest()
     store.clear()
     holder.state.id = 1
     vi.clearAllMocks()
@@ -157,6 +158,18 @@ describe('composables/useRecentViews', () => {
     localMock.setJSON.mockReturnValueOnce(false)
     expect(removeRecentView('/a')).toBe(false)
     expect(recentViews.value.map((v: RecentView) => v.path)).toEqual(['/b', '/a'])
+  })
+
+  it('shares one live list across instances so a clear cannot be resurrected (b536)', () => {
+    const recorder = useRecentViews()
+    const panel = useRecentViews()
+    recorder.recordVisit({ path: '/a', fullPath: '/a', title: 'A' })
+    expect(panel.recentViews.value.map((v: RecentView) => v.path)).toEqual(['/a'])
+    expect(panel.clearRecentViews()).toBe(true)
+    expect(recorder.recentViews.value).toEqual([])
+    recorder.recordVisit({ path: '/b', fullPath: '/b', title: 'B' })
+    expect(panel.recentViews.value.map((v: RecentView) => v.path)).toEqual(['/b'])
+    expect(localMock.setJSON).toHaveBeenLastCalledWith('recent-views-1', [expect.objectContaining({ path: '/b' })])
   })
 
   it('reloads records for a different user when id changes (watch)', async () => {

@@ -5,6 +5,7 @@
  * 用途：在侧边栏右键收藏常用菜单，顶栏快速跳转
  * 存储：localStorage，按用户 ID 隔离
  */
+import { ref, watch } from 'vue'
 import cache from '@/plugins/cache'
 import useUserStore from '@/store/modules/user'
 
@@ -67,16 +68,50 @@ function saveFavorites(list: FavoriteMenu[]): boolean {
   return cache.local.setJSON(key, list)
 }
 
-export function useMenuFavorites() {
-  const favorites = ref<FavoriteMenu[]>(loadFavorites())
+/**
+ * b536：模块级共享快照。
+ *
+ * Navbar 与工作台各自调用 `useMenuFavorites()`；此前每个实例各持一份 `ref(loadFavorites())`，
+ * 一边清空/增删只改自己的内存态，另一边继续显示旧列表，甚至下一次写回时把已清空的旧项
+ * 重新写进 localStorage。共享一份 ref + 单个按用户 id 切换的 watcher，所有实例看到同一份
+ * 实时列表；单例 watcher 在测试/登出重建时可由 `__resetMenuFavoritesForTest` 停止。
+ */
+const sharedFavorites = ref<FavoriteMenu[]>([])
+let sharedUserId: string | number | null = null
+let stopUserWatcher: (() => void) | null = null
 
-  // 监听用户切换，重新加载
-  watch(
-    () => useUserStore().id,
-    () => {
-      favorites.value = loadFavorites()
-    }
-  )
+function currentUserId(): string | number {
+  return useUserStore().id || 0
+}
+
+function reloadSharedFavorites(): void {
+  sharedFavorites.value = loadFavorites()
+  sharedUserId = currentUserId()
+}
+
+function ensureSharedFavorites(): typeof sharedFavorites {
+  if (stopUserWatcher === null) {
+    stopUserWatcher = watch(
+      () => useUserStore().id,
+      () => reloadSharedFavorites()
+    )
+  }
+  if (sharedUserId !== currentUserId()) {
+    reloadSharedFavorites()
+  }
+  return sharedFavorites
+}
+
+/** 仅供测试：停止用户切换 watcher 并清空模块级共享快照（生产码不调用） */
+export function __resetMenuFavoritesForTest(): void {
+  stopUserWatcher?.()
+  stopUserWatcher = null
+  sharedUserId = null
+  sharedFavorites.value = []
+}
+
+export function useMenuFavorites() {
+  const favorites = ensureSharedFavorites()
 
   /** 添加收藏（`false` = 已存在或存储写入失败；两种都不改内存态） */
   function addFavorite(menu: Omit<FavoriteMenu, 'addedAt'>): boolean {

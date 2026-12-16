@@ -6,6 +6,7 @@
  * 存储：localStorage，按用户 ID 隔离
  * 触发：在路由 afterEach 钩子中调用 recordVisit()
  */
+import { ref, watch } from 'vue'
 import cache from '@/plugins/cache'
 import useUserStore from '@/store/modules/user'
 
@@ -73,15 +74,51 @@ function saveRecentViews(list: RecentView[]): boolean {
   return cache.local.setJSON(key, list)
 }
 
-export function useRecentViews() {
-  const recentViews = ref<RecentView[]>(loadRecentViews())
+/**
+ * b536：模块级共享快照。
+ *
+ * 布局层（router.afterEach 记录访问）、Navbar 与工作台各自调用 `useRecentViews()`；
+ * 此前每个实例各持一份 `ref(loadRecentViews())`：布局层录的新访问不会出现在已挂载的
+ * Navbar/工作台（Navbar 整个会话停在登录时的旧快照），而工作台清空后布局层下一次
+ * `recordVisit` 又会拿自己的旧列表整份写回，把刚清空的记录"复活"。
+ * 共享一份 ref + 单个按用户 id 切换的 watcher 后，所有实例读写同一列表。
+ */
+const sharedRecentViews = ref<RecentView[]>([])
+let sharedUserId: string | number | null = null
+let stopUserWatcher: (() => void) | null = null
 
-  watch(
-    () => useUserStore().id,
-    () => {
-      recentViews.value = loadRecentViews()
-    }
-  )
+function currentUserId(): string | number {
+  return useUserStore().id || 0
+}
+
+function reloadSharedRecentViews(): void {
+  sharedRecentViews.value = loadRecentViews()
+  sharedUserId = currentUserId()
+}
+
+function ensureSharedRecentViews(): typeof sharedRecentViews {
+  if (stopUserWatcher === null) {
+    stopUserWatcher = watch(
+      () => useUserStore().id,
+      () => reloadSharedRecentViews()
+    )
+  }
+  if (sharedUserId !== currentUserId()) {
+    reloadSharedRecentViews()
+  }
+  return sharedRecentViews
+}
+
+/** 仅供测试：停止用户切换 watcher 并清空模块级共享快照（生产码不调用） */
+export function __resetRecentViewsForTest(): void {
+  stopUserWatcher?.()
+  stopUserWatcher = null
+  sharedUserId = null
+  sharedRecentViews.value = []
+}
+
+export function useRecentViews() {
+  const recentViews = ensureSharedRecentViews()
 
   /** 记录一次访问（在路由 afterEach 调用）。写失败只影响下次启动，不打扰用户。 */
   function recordVisit(view: Omit<RecentView, 'visitedAt'>): void {
