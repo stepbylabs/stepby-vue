@@ -30,7 +30,10 @@ const POLL_INTERVAL_MS = 2000
 // 350 × 2s = 700s > 600s 预算 + 轮询间隔/网络余量。
 const MAX_POLLS = 350
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+interface ActiveCommandRun {
+  guard: ReturnType<typeof createLatestGuard>
+  wake: (() => void) | null
+}
 
 /** axios 错误里的 HTTP 状态（拦截器保留 response，见 request.ts） */
 function httpStatusOf(err: unknown): number | undefined {
@@ -84,7 +87,27 @@ export function useCommandRun() {
   // onClick 不触发；组件环境（菜单/工作台）正常跳转。
   const t = i18n.global.t
   const router = useRouter()
-  const guard = createLatestGuard()
+  // b535：在途运行按条独立持闸。旧实现整个 composable 共用一个 latest guard：
+  // 同一页面并发执行两条不同命令（runningCommandIds 本就按 commandId 分键允许并行）
+  // 时，后启动的 run 调 begin() 会把先启动的 run 作废——先启动的任务真实在服务端运行，
+  // 但轮询与终态提示被静默丢弃。现在每条 run 自持 guard，invalidate() 统一作废全部。
+  const activeRuns = new Set<ActiveCommandRun>()
+
+  function waitForNextPoll(run: ActiveCommandRun): Promise<void> {
+    return new Promise((resolve) => {
+      let settled = false
+      let timer: ReturnType<typeof setTimeout> | null = null
+      const finish = (): void => {
+        if (settled) return
+        settled = true
+        if (timer !== null) clearTimeout(timer)
+        if (run.wake === finish) run.wake = null
+        resolve()
+      }
+      timer = setTimeout(finish, POLL_INTERVAL_MS)
+      run.wake = finish
+    })
+  }
 
   function notifyOutcome(cmd: RecordingCommand, outcome: RunOutcome): void {
     const key =
@@ -151,60 +174,71 @@ export function useCommandRun() {
     onStarted?: (started: { runId: number; taskId: number; total: number }) => void,
     onProgress?: (status: string, detail: { succeeded: number; failed: number }) => void
   ): Promise<CommandRunResult> {
-    const ticket = guard.begin()
-    const started = await store.execute(cmd.commandId)
-    // b475：作废（invalidate）不是任务失败。原实现返回 outcome='error' ⇒ 用户切走页面/
-    // 关掉工作台后仍弹一条"执行出错"的 ElNotification（整卡可点跳录制页），把
-    // "自己走了"报成"任务挂了"，且这提示与在飞请求的实际结局无关。作废一律返回
-    // 无终态（outcome 缺省），runAndWatch 不会 notifyOutcome。
-    if (!guard.isCurrent(ticket)) return { started: false }
-    if (!started) {
-      ElMessage.error(t('recordingCommand.startFailed'))
-      return { started: false }
-    }
-    if (onStarted) {
-      invokeCallbackSafely('onStarted', () => onStarted(started))
-    }
-
-    // 有界轮询取终态：status 非 running 即收敛。单次失败容忍（连续 3 次才放弃），
-    // 与录制页 pollRun 同款容错，避免一次网络抖动就把"仍在跑"误报成失败。
-    let consecutiveErrors = 0
-    for (let i = 0; i < MAX_POLLS; i += 1) {
-      // 作废：任务已在跑（started=true），但本组件不再关心结局 ⇒ 无 outcome 静默收场
-      if (!guard.isCurrent(ticket)) return { started: true }
-      await sleep(POLL_INTERVAL_MS)
-      if (!guard.isCurrent(ticket)) return { started: true }
-      try {
-        const res = await getRun(cmd.recordingId, started.runId)
-        consecutiveErrors = 0
-        const data = res?.data
-        if (!data) continue
-        if (onProgress) {
-          invokeCallbackSafely('onProgress', () =>
-            onProgress(data.status, { succeeded: data.succeeded, failed: data.failed })
-          )
-        }
-        if (data.status !== 'running') {
-          // 显式映射，不走宽 else：后端新增状态串时宁可报"进度暂不可查"也不误报成败
-          const outcome: RunOutcome =
-            data.status === 'success' ? 'success' : data.status === 'failed' ? 'failed' : 'error'
-          return { started: true, outcome }
-        }
-      } catch (err) {
-        // b320 深审 #6：轮询端点（runs/{runId}）按 tool:recording:query 鉴权——
-        // 仅有 replay 权限的用户每次轮询都 403，3 次重试注定全败（不是网络抖动）。
-        // 快速退出，避免连发 3 个注定失败的请求；进度仍可经 WS 浮层查看。
-        if (httpStatusOf(err) === 403) return { started: true, outcome: 'error' }
-        consecutiveErrors += 1
-        if (consecutiveErrors >= 3) return { started: true, outcome: 'error' }
+    const run: ActiveCommandRun = { guard: createLatestGuard(), wake: null }
+    activeRuns.add(run)
+    try {
+      const guard = run.guard
+      const ticket = guard.begin()
+      const started = await store.execute(cmd.commandId)
+      // b475：作废（invalidate）不是任务失败。原实现返回 outcome='error' ⇒ 用户切走页面/
+      // 关掉工作台后仍弹一条"执行出错"的 ElNotification（整卡可点跳录制页），把
+      // "自己走了"报成"任务挂了"，且这提示与在飞请求的实际结局无关。作废一律返回
+      // 无终态（outcome 缺省），runAndWatch 不会 notifyOutcome。
+      if (!guard.isCurrent(ticket)) return { started: false }
+      if (!started) {
+        ElMessage.error(t('recordingCommand.startFailed'))
+        return { started: false }
       }
+      if (onStarted) {
+        invokeCallbackSafely('onStarted', () => onStarted(started))
+      }
+
+      // 有界轮询取终态：status 非 running 即收敛。单次失败容忍（连续 3 次才放弃），
+      // 与录制页 pollRun 同款容错，避免一次网络抖动就把"仍在跑"误报成失败。
+      let consecutiveErrors = 0
+      for (let i = 0; i < MAX_POLLS; i += 1) {
+        // 作废：任务已在跑（started=true），但本组件不再关心结局 ⇒ 无 outcome 静默收场
+        if (!guard.isCurrent(ticket)) return { started: true }
+        await waitForNextPoll(run)
+        if (!guard.isCurrent(ticket)) return { started: true }
+        try {
+          const res = await getRun(cmd.recordingId, started.runId)
+          consecutiveErrors = 0
+          const data = res?.data
+          if (!data) continue
+          if (onProgress) {
+            invokeCallbackSafely('onProgress', () =>
+              onProgress(data.status, { succeeded: data.succeeded, failed: data.failed })
+            )
+          }
+          if (data.status !== 'running') {
+            // 显式映射，不走宽 else：后端新增状态串时宁可报"进度暂不可查"也不误报成败
+            const outcome: RunOutcome =
+              data.status === 'success' ? 'success' : data.status === 'failed' ? 'failed' : 'error'
+            return { started: true, outcome }
+          }
+        } catch (err) {
+          // b320 深审 #6：轮询端点（runs/{runId}）按 tool:recording:query 鉴权——
+          // 仅有 replay 权限的用户每次轮询都 403，3 次重试注定全败（不是网络抖动）。
+          // 快速退出，避免连发 3 个注定失败的请求；进度仍可经 WS 浮层查看。
+          if (httpStatusOf(err) === 403) return { started: true, outcome: 'error' }
+          consecutiveErrors += 1
+          if (consecutiveErrors >= 3) return { started: true, outcome: 'error' }
+        }
+      }
+      return { started: true, outcome: 'timeout' }
+    } finally {
+      activeRuns.delete(run)
     }
-    return { started: true, outcome: 'timeout' }
   }
 
   /** 切换上下文/组件卸载时作废旧请求，避免迟到结论写回 */
   function invalidate(): void {
-    guard.invalidate()
+    for (const run of [...activeRuns]) {
+      run.guard.invalidate()
+      run.wake?.()
+    }
+    activeRuns.clear()
   }
 
   /** 命令是否在途（跨组件共享视图；工作台任务卡据此禁点 + 转圈） */

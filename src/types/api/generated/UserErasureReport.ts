@@ -25,9 +25,13 @@ fields: Array<string>,
  */
 patCount: number, 
 /**
- * 受影响的第三方登录绑定数（`sys_oauth_user`）
+ * 受影响的第三方登录绑定数（`sys_oauth_user`，执行时删除）
  */
 ssoBindingCount: number, 
+/**
+ * 受影响的 WebAuthn 通行密钥数（`sys_user_credential`，执行时删除）
+ */
+passkeyCount: number, 
 /**
  * 受影响的 Redis 在线会话数（best-effort；取不到按 0）
  */
@@ -35,7 +39,7 @@ onlineSessionCount: number,
 /**
  * 上述计数是否**有不完整项**（b475）。
  *
- * 三个计数都是 best-effort（DB/共享态读失败按 0），但"0 个 PAT 将被吊销"与
+ * 四个计数都是 best-effort（DB/共享态读失败按 0），但"0 个 PAT 将被吊销"与
  * "PAT 数读不出来"在界面上长得一模一样——操作员会据此认为影响面很小而放行。
  * 任一计数读取失败即置 `true`，前端必须在确认框里明示"计数不完整"。
  */

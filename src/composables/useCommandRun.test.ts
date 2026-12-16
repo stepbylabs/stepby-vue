@@ -230,6 +230,48 @@ describe('composables/useCommandRun', () => {
     }
   })
 
+  it('b535：同一实例并发执行两条不同命令互不作废，两条都收敛并各自提示', async () => {
+    mockExecute.mockResolvedValue({ data: { runId: 5, taskId: 7, total: 3 } } as never)
+    mockGetRun.mockResolvedValue({ data: { status: 'success', succeeded: 3, failed: 0 } } as never)
+    const cmdB: RecordingCommand = { ...cmd, commandId: 2, recordingId: 20, name: '第二条命令' }
+    const { runAndWatch, isRunning } = useCommandRun()
+    const pA = runAndWatch(cmd)
+    await flushStartupMicrotasks()
+    expect(isRunning(cmd.commandId)).toBe(true)
+    // 第一条命令已进入轮询等待，此时在同一工作台启动第二条命令
+    const pB = runAndWatch(cmdB)
+    await flushStartupMicrotasks()
+    expect(mockExecute).toHaveBeenCalledTimes(2)
+    expect(isRunning(cmd.commandId)).toBe(true)
+    expect(isRunning(cmdB.commandId)).toBe(true)
+
+    await vi.runAllTimersAsync()
+    // 旧实现共享一个 latest guard：pB 的 begin() 会把 pA 作废 ⇒ pA 静默无 outcome
+    await expect(pA).resolves.toEqual({ started: true, outcome: 'success' })
+    await expect(pB).resolves.toEqual({ started: true, outcome: 'success' })
+    expect(mockGetRun).toHaveBeenCalledTimes(2)
+    expect(mockMsgSuccess).toHaveBeenCalledTimes(2)
+    expect(isRunning(cmd.commandId)).toBe(false)
+    expect(isRunning(cmdB.commandId)).toBe(false)
+  })
+
+  it('b535：invalidate 立即唤醒轮询等待并释放命令互斥，无需等满一个轮询周期', async () => {
+    mockExecute.mockResolvedValueOnce({ data: { runId: 5, taskId: 7, total: 3 } } as never)
+    mockGetRun.mockResolvedValue({ data: { status: 'running', succeeded: 0, failed: 0 } } as never)
+    const { runAndWatch, invalidate, isRunning } = useCommandRun()
+    const p = runAndWatch(cmd)
+    await flushStartupMicrotasks()
+    expect(isRunning(cmd.commandId)).toBe(true)
+    expect(mockGetRun).not.toHaveBeenCalled()
+
+    invalidate()
+    await expect(p).resolves.toEqual({ started: true })
+    expect(isRunning(cmd.commandId)).toBe(false)
+    // 剩余轮询计时器已被清除，推进时钟也不会再发请求
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockGetRun).not.toHaveBeenCalled()
+  })
+
   it('在途互斥：同一命令执行中再点返回 duplicate（跨实例共享），完成后解除', async () => {
     mockExecute.mockResolvedValue({ data: { runId: 5, taskId: 7, total: 3 } } as never)
     mockGetRun.mockResolvedValue({ data: { status: 'success', succeeded: 3, failed: 0 } } as never)

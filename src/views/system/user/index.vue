@@ -1063,6 +1063,7 @@ async function handleAnonymize(row: SysUser): Promise<void> {
         fields: report.fields?.length ?? 0,
         pat: report.patCount ?? 0,
         sso: report.ssoBindingCount ?? 0,
+        passkeys: report.passkeyCount ?? 0,
         sessions: report.onlineSessionCount ?? 0
       })
       // b475：计数读取失败时后端返回 countsIncomplete=true——此时上面的数字可能是低估，
