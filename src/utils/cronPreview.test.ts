@@ -40,13 +40,26 @@ describe('utils/cronPreview', () => {
     expect(t3[0]).toEqual(new Date(2026, 2, 15, 10, 30, 21))
   })
 
-  it('matches day-of-week with 0=Sunday and 7 normalized to Sunday', () => {
-    // FROM 是周日（getDay()=0）：下一个周三是 2026-03-18
-    const wed = nextFireTimes('0 0 0 ? * 3', 1, FROM)!
-    expect(wed[0]).toEqual(new Date(2026, 2, 18, 0, 0, 0))
-    // 7 归一化为周日：下一个周日是 2026-03-22
-    const sun = nextFireTimes('0 0 0 ? * 7', 1, FROM)!
+  it('Quartz day-of-week with ? shifts 1..7 to Sunday..Saturday like backend cron_compat', () => {
+    // FROM 是周日（getDay()=0，10:30）：Quartz `1`=周日，下一次零点在下一个周日 2026-03-22
+    const sun = nextFireTimes('0 0 0 ? * 1', 1, FROM)!
     expect(sun[0]).toEqual(new Date(2026, 2, 22, 0, 0, 0))
+    // Quartz `2`=周一 → 2026-03-16；`3`=周二 → 2026-03-17（不是 croner 的周三）
+    expect(nextFireTimes('0 0 0 ? * 2', 1, FROM)![0]).toEqual(new Date(2026, 2, 16, 0, 0, 0))
+    expect(nextFireTimes('0 0 0 ? * 3', 1, FROM)![0]).toEqual(new Date(2026, 2, 17, 0, 0, 0))
+    // Quartz `7`=周六 → 2026-03-21
+    expect(nextFireTimes('0 0 0 ? * 7', 1, FROM)![0]).toEqual(new Date(2026, 2, 21, 0, 0, 0))
+    // 区间 2-6（周一至周五）=> 2026-03-16
+    expect(nextFireTimes('0 0 0 ? * 2-6', 1, FROM)![0]).toEqual(new Date(2026, 2, 16, 0, 0, 0))
+    // 不含 ? 的 croner 表达式不平移：3=周三、7=周日
+    expect(nextFireTimes('0 0 0 * * 3', 1, FROM)![0]).toEqual(new Date(2026, 2, 18, 0, 0, 0))
+    expect(nextFireTimes('0 0 0 * * 7', 1, FROM)![0]).toEqual(new Date(2026, 2, 22, 0, 0, 0))
+  })
+
+  it('rejects ? outside day-of-month/day-of-week fields', () => {
+    expect(nextFireTimes('0 ? 3 * * *', 1, FROM)).toBeNull()
+    expect(nextFireTimes('? 0 0 * * *', 1, FROM)).toBeNull()
+    expect(nextFireTimes('0 0 0 1,? * *', 1, FROM)).toBeNull()
   })
 
   it('filters by optional year field', () => {

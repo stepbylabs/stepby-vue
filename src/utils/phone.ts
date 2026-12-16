@@ -31,13 +31,18 @@ export const REGION_OPTIONS: { value: RegionCode; labelKey: string }[] = [
 ]
 
 /**
- * 归一化手机号：去除空格、连字符、括号、点号等分隔符，仅保留数字与开头的 + 号。
+ * 归一化手机号：仅去除空格、连字符、括号、点号与 `+` 等拨号分隔符，仅保留数字与开头的 + 号。
  * 例如 "138 0013 8000" -> "13800138000"，"+86 138-0013-8000" -> "+8613800138000"。
+ *
+ * 含字母或其他非法字符时返回空串（fail-closed）：不能先 `\D` 清洗再校验，否则
+ * "abc13800138000" 会被静默洗成合法号码并提交（与后端 `phone_chars_are_allowed` 同口径）。
  */
 export function normalizePhoneNumber(raw: string): string {
   if (!raw) return raw
   const trimmed = raw.trim()
   if (!trimmed) return ''
+  // 只允许 ASCII 数字与拨号分隔符；其余字符（字母/斜杠/全角数字等）直接判无效
+  if (!/^[0-9\s\-().+]+$/.test(trimmed)) return ''
   const digits = trimmed.replace(/\D/g, '')
   if (!digits) return ''
   return (trimmed.startsWith('+') ? '+' : '') + digits

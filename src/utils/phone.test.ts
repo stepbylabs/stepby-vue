@@ -20,6 +20,13 @@ describe('normalizePhoneNumber', () => {
     expect(normalizePhoneNumber('+')).toBe('')
     expect(normalizePhoneNumber('---')).toBe('')
   })
+
+  it('含字母或非法字符时 fail-closed 返回空串（不得静默清洗成合法号码）', () => {
+    for (const bad of ['abc13800138000', '13800138000x', '138/0013/8000', '13800138000#1', '１３８００１３８０００']) {
+      expect(normalizePhoneNumber(bad)).toBe('')
+      expect(isValidPhoneByRegion(bad, 'CN')).toBe(false)
+    }
+  })
 })
 
 describe('isValidPhoneByRegion - 各地区合法/非法样例', () => {

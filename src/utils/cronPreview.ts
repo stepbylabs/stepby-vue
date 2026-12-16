@@ -7,11 +7,13 @@
  * 存在以下已知局限（误差可接受，解析失败时前端明确提示"无法解析"）：
  *
  * 1. 仅支持 6 字段（秒 分 时 日 月 周）+ 可选第 7 位年字段；
- *    支持 `*` `,` `-` `/` 数字与 `?`（`?` 等价 `*`），不支持 L W # 与星期英文名；
- * 2. 日/周互斥未按 Quartz 语义处理：日与周均显式指定时取 AND（Quartz 为 OR，
- *    croner 要求其一为 `?`）——两者都指定的表达式预览可能与实际调度有偏差；
- * 3. 周字段按 0-6 = 周日..周六 解析，7 视为周日（croner 兼容此写法；
- *    Quartz 方言 1=周日 的表达式在此口径下会偏移一天）；
+ *    支持 `*` `,` `-` `/` 数字与 `?`（`?` 只允许出现在日/周字段，等价 `*`），不支持
+ *    L W # 与星期英文名；
+ * 2. 与后端 `common::cron_compat` 归一 + croner `dom_and_dow(true)` 同口径：日与周
+ *    都显式指定时取 AND（不是 Quartz 的 OR）；
+ * 3. 含 `?` 的 Quartz 表达式把周字段数字 1..=7（1=周日…7=周六）平移为 croner
+ *    0..=6；不含 `?` 的 croner 表达式保持 0..=6、7 视为周日不变——与后端调度器
+ *    解析同一表达式后的真实触发日必须一致（b528：此前预览未平移，周日任务预览成周一）；
  * 4. `n/step` 解释为"从 n 开始按步长到上限"（如 分 `5/10` = 5,15,25...59）。
  */
 
@@ -21,6 +23,35 @@ interface CronField {
   values: number[]
   /** 是否显式指定（非 `*`/`?`） */
   restricted: boolean
+}
+
+/**
+ * 与后端 `cron_compat::convert_quartz_dow_numbers` 同算法：把 Quartz 周字段数字
+ * 1..=7 平移为 croner 0..=6，`#` 后的序数与 `/` 后的步长不平移。
+ */
+function convertQuartzDowNumbers(field: string): string {
+  let out = ''
+  let i = 0
+  while (i < field.length) {
+    const ch = field[i]
+    if (ch >= '0' && ch <= '9') {
+      const start = i
+      while (i < field.length && field[i] >= '0' && field[i] <= '9') i++
+      const token = field.slice(start, i)
+      const prev = start > 0 ? field[start - 1] : ''
+      const valuePosition = start === 0 || (prev !== '#' && prev !== '/')
+      const n = Number(token)
+      if (valuePosition && n >= 1 && n <= 7) {
+        out += String(n - 1)
+      } else {
+        out += token
+      }
+    } else {
+      out += ch
+      i += 1
+    }
+  }
+  return out
 }
 
 /** 生成年区间 [min, max] 的完整取值 */
@@ -103,13 +134,27 @@ export function nextFireTimes(expression: string, count = 5, from: Date = new Da
   const parts = expression.trim().split(/\s+/)
   if (parts.length < 6 || parts.length > 7) return null
 
+  // `?` 只允许整字段出现在日/周两处（与后端 normalize_quartz_cron 同口径）；
+  // 其余位置或 `1,?` 这类形态后端 croner 会拒绝，预览也不得静默宽恕。
+  for (let i = 0; i < parts.length; i++) {
+    if (i === 3 || i === 5) {
+      if (parts[i].includes('?') && parts[i] !== '?') return null
+    } else if (parts[i].includes('?')) {
+      return null
+    }
+  }
+  const quartzDow = parts[3] === '?' || parts[5] === '?'
+  const domField = parts[3] === '?' ? '*' : parts[3]
+  const dowFieldRaw = parts[5] === '?' ? '*' : parts[5]
+  const dowField = quartzDow ? convertQuartzDowNumbers(dowFieldRaw) : dowFieldRaw
+
   const second = parseField(parts[0], 0, 59)
   const minute = parseField(parts[1], 0, 59)
   const hour = parseField(parts[2], 0, 23)
-  const day = parseField(parts[3], 1, 31)
+  const day = parseField(domField, 1, 31)
   const month = parseField(parts[4], 1, 12)
-  // 周：0-6 = 周日..周六，7 归一化为周日
-  const week = parseField(parts[5], 0, 7, (n) => (n === 7 ? 0 : n))
+  // Quartz 周字段平移后上限为 6；croner 语义保留 0..=7 并把 7 归一为周日。
+  const week = parseField(dowField, 0, quartzDow ? 6 : 7, quartzDow ? undefined : (n) => (n === 7 ? 0 : n))
   if (!second || !minute || !hour || !day || !month || !week) return null
 
   // 可选年字段：`*` 视为不限；解析失败或超出合理区间则整体无效
