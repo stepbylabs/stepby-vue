@@ -251,11 +251,30 @@ describe('errorHub', () => {
     })
 
     it('b533：issues 返回快照，外部改动不得污染内部记录', () => {
-      errorHub.record('error', 'api', '错误A')
+      const issue = errorHub.record('error', 'api', '错误A')
+      issue.message = '篡改返回值'
+      expect(errorHub.issues[0].message).toBe('错误A')
       const snapshot = errorHub.issues
       snapshot.push({ id: 'fake', level: 'info', source: 'other', message: '伪造', time: 0, count: 1 })
+      snapshot[0].message = '篡改快照'
       expect(errorHub.issues).toHaveLength(1)
       expect(errorHub.issues[0].message).toBe('错误A')
+    })
+
+    it('b552：每个订阅快照逐项隔离，订阅方 A 修改不影响订阅方 B', () => {
+      errorHub.record('error', 'api', '错误A')
+      const good = vi.fn()
+      const bad = vi.fn((list: MonitorIssue[]) => {
+        if (list[0]) list[0].message = '被A篡改'
+      })
+      const unsubBad = errorHub.subscribe(bad)
+      const unsubGood = errorHub.subscribe(good)
+      expect(good.mock.calls[0][0][0].message).toBe('错误A')
+
+      errorHub.record('warning', 'api', '错误B')
+      expect(good.mock.calls.at(-1)?.[0][0].message).toBe('错误B')
+      unsubBad()
+      unsubGood()
     })
   })
 

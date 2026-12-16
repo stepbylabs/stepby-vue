@@ -44,7 +44,13 @@ class ErrorReporter {
   report(err: unknown, context?: Record<string, unknown>): void {
     const tag = context?.type ?? 'Error'
     console.error(`[${tag}]`, err, context ?? {})
-    this.transport?.(err, context)
+    // transport（如 Sentry / 自定义上报）自身同步抛错不得中断错误处理主链：
+    // 否则全局 errorHandler 会再次抛错，且 errorHub 记录被整条跳过（b552）。
+    try {
+      this.transport?.(err, context)
+    } catch (transportErr) {
+      console.error('[errorReporter] transport failed', transportErr)
+    }
     // 写入前端错误监控中心（仅记录，不额外弹窗，避免与页面已有提示重复打扰；
     // 汇总展示由导航栏"问题监控"角标/抽屉承载）
     errorHub.record(

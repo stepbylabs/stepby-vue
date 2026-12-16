@@ -224,10 +224,12 @@ function flush(): void {
  * errorHub 管"界面上别刷屏"，本表管"落库别刷爆"，两层都不能省。
  *
  * 为什么按"资源 URL"而不是按 message 去重：message 里已经含 URL，等价；但用 URL 作键
- * 能让"同一 URL 的不同描述形态"（大写 IMG / 不同 query）也被合并，而 `normalizeAssetUrl`
- * 会剥掉 query 与 origin 前缀，正好对上"同一资源"的语义。
+ * 能让"同一 URL 的不同描述形态"（大写 IMG / 同源资源不同 query）也被合并，
+ * `normalizeAssetUrl` 对同源 URL 剥掉 query 与 origin 前缀、跨域保留完整 href，
+ * 既对上"同一资源"的语义，也不把不同 CDN 版本的资源误并。
  */
 const ASSET_DEDUPE_MS = 60 * 60 * 1000
+const MAX_REPORTED_ASSETS = 500
 const reportedAssets = new Map<string, number>()
 
 function normalizeAssetUrl(raw: string): string {
@@ -246,11 +248,20 @@ function shouldReportAsset(src: string, now = Date.now()): boolean {
   if (!key) return true
   const last = reportedAssets.get(key)
   if (last !== undefined && now - last < ASSET_DEDUPE_MS) return false
+  // 过期后重新上报时刷新插入顺序，使 Map 头部始终是最久未上报项
+  if (reportedAssets.has(key)) reportedAssets.delete(key)
   reportedAssets.set(key, now)
-  // 防止长跑页面里 Map 无限增长（资源种类通常很少，这里的上界只是兜底）
-  if (reportedAssets.size > 500) {
+  // 防止长跑页面里 Map 无限增长：先清过期项，仍超上限时按插入顺序淘汰最旧项。
+  // 此前只清过期项，短时间内出现 >500 个不同资源时表仍会无界增长（b552）。
+  if (reportedAssets.size > MAX_REPORTED_ASSETS) {
     for (const [k, t] of reportedAssets) {
+      if (reportedAssets.size <= MAX_REPORTED_ASSETS) break
       if (now - t >= ASSET_DEDUPE_MS) reportedAssets.delete(k)
+    }
+    while (reportedAssets.size > MAX_REPORTED_ASSETS) {
+      const oldest = reportedAssets.keys().next().value
+      if (oldest === undefined) break
+      reportedAssets.delete(oldest)
     }
   }
   return true
@@ -401,9 +412,12 @@ export const __testables = {
   calculateCls,
   calculateInp,
   isBenignError,
+  shouldReportAsset,
+  reportedAssetCount: (): number => reportedAssets.size,
   reset: (): void => {
     buffer = []
     lastVitalValues.clear()
+    reportedAssets.clear()
   }
 }
 

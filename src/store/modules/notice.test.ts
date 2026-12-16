@@ -431,4 +431,119 @@ describe('store/modules/notice', () => {
     expect(store.loadFailed).toBe(false)
     expect(store.topNotices).toHaveLength(1)
   })
+
+  it('b552: 旧会话刷新收尾不得熄灭新会话在途刷新的 loading', async () => {
+    let resolveOld!: (v: SysNoticeTopResult) => void
+    let resolveNew!: (v: SysNoticeTopResult) => void
+    mocked.listNoticeTop
+      .mockImplementationOnce(() => new Promise<SysNoticeTopResult>((r) => (resolveOld = r)))
+      .mockImplementationOnce(() => new Promise<SysNoticeTopResult>((r) => (resolveNew = r)))
+    const store = useNoticeStore()
+    const oldP = store.refreshTopNotices()
+    await Promise.resolve()
+    store.clearAll()
+    const newP = store.refreshTopNotices()
+    await Promise.resolve()
+    expect(store.loading).toBe(true)
+
+    resolveOld({ data: [], unreadCount: 99, totalCount: 100 } as unknown as SysNoticeTopResult)
+    await oldP
+    expect(store.loading).toBe(true)
+    expect(store.refreshPromise).not.toBeNull()
+
+    resolveNew({
+      data: [{ noticeId: 9, isRead: false }],
+      unreadCount: 1,
+      totalCount: 1
+    } as SysNoticeTopResult)
+    await newP
+    expect(store.loading).toBe(false)
+    expect(store.topNotices[0].noticeId).toBe(9)
+  })
+
+  it('b552: 乐观已读失败遇到期间刷新落地时不得用旧快照回滚', async () => {
+    mocked.listNoticeTop.mockResolvedValueOnce({
+      data: [{ noticeId: 5, isRead: false }],
+      unreadCount: 1,
+      totalCount: 2
+    } as SysNoticeTopResult)
+    let rejectMark!: (e: Error) => void
+    mocked.markNoticeRead.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectMark = reject
+        })
+    )
+    const store = useNoticeStore()
+    await store.refreshTopNotices()
+    const p = store.markRead(5)
+    await Promise.resolve()
+
+    mocked.listNoticeTop.mockResolvedValueOnce({
+      data: [
+        { noticeId: 5, isRead: true },
+        { noticeId: 6, isRead: false }
+      ],
+      unreadCount: 1,
+      totalCount: 2
+    } as SysNoticeTopResult)
+    await store.refreshTopNotices()
+
+    rejectMark(new Error('mark failed'))
+    await expect(p).rejects.toThrow('mark failed')
+    expect(store.isRead(5)).toBe(true)
+    expect(store.unreadCount).toBe(1)
+    expect(store.topNotices.map((n) => n.noticeId)).toEqual([5, 6])
+  })
+
+  it('b552: markBatchRead 去重且失败只回滚本批条目，不覆盖并发已读', async () => {
+    mocked.listNoticeTop.mockResolvedValue({
+      data: [
+        { noticeId: 1, isRead: false },
+        { noticeId: 2, isRead: false }
+      ],
+      unreadCount: 2,
+      totalCount: 2
+    } as SysNoticeTopResult)
+    let rejectBatch!: (e: Error) => void
+    mocked.markNoticeReadAll.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectBatch = reject
+        })
+    )
+    const store = useNoticeStore()
+    await store.refreshTopNotices()
+    const batchP = store.markBatchRead([1, 1])
+    await Promise.resolve()
+    expect(mocked.markNoticeReadAll).toHaveBeenCalledWith('1')
+
+    mocked.markNoticeRead.mockResolvedValue({} as AjaxResult)
+    await store.markRead(2)
+    rejectBatch(new Error('batch fail'))
+    await expect(batchP).rejects.toThrow('batch fail')
+
+    expect(store.readIds.has(1)).toBe(false)
+    expect(store.readIds.has(2)).toBe(true)
+    expect(store.topNotices.find((n) => n.noticeId === 1)?.isRead).toBe(false)
+    expect(store.topNotices.find((n) => n.noticeId === 2)?.isRead).toBe(true)
+    expect(store.unreadCount).toBe(1)
+  })
+
+  it('b552: 换号后旧账号 markAllUnreadRead 完成不得刷新新会话', async () => {
+    let resolveMark!: (v: AjaxResult<number>) => void
+    mocked.markAllUnreadNoticeRead.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveMark = resolve
+        })
+    )
+    const store = useNoticeStore()
+    const p = store.markAllUnreadRead()
+    await Promise.resolve()
+    store.clearAll()
+    resolveMark({ data: 3 } as AjaxResult<number>)
+    await expect(p).resolves.toBe(3)
+    expect(mocked.listNoticeTop).not.toHaveBeenCalled()
+  })
 })

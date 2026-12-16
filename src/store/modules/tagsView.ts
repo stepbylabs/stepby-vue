@@ -337,8 +337,14 @@ const useTagsViewStore = defineStore('tags-view', {
       for (let i = 0; i < this.visitedViews.length; i++) {
         if (viewKey(this.visitedViews[i]) === key) {
           Object.assign(this.visitedViews[i], view)
+          // 持久化条目必须同步（b552）：此前只改内存态，刷新/重启后恢复的是旧 fullPath/query/meta
+          saveVisitedViews(this.visitedViews)
           break
         }
+      }
+      const iframe = this.iframeViews.find((item: View) => viewKey(item) === key)
+      if (iframe) {
+        Object.assign(iframe, view)
       }
     },
 

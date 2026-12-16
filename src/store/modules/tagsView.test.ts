@@ -228,11 +228,27 @@ describe('store/modules/tagsView', () => {
     expect(hoisted.cache.local.remove).toHaveBeenCalledWith('tags-view-visited')
   })
 
-  it('updateVisitedView merges new fields into the matching view', () => {
+  it('updateVisitedView merges new fields into the matching view and persists it', () => {
     const store = useTagsViewStore()
-    store.addVisitedView(makeView({ path: '/u', name: 'U', fullPath: '/u', meta: { title: 'Old' } }))
-    store.updateVisitedView(makeView({ path: '/u', name: 'U', fullPath: '/u', meta: { title: 'New' } }))
+    store.addVisitedView(makeView({ path: '/u', name: 'U', fullPath: '/u?pageNum=1', meta: { title: 'Old' } }))
+    store.addIframeView(makeView({ path: '/u', fullPath: '/u', meta: { title: 'Old', link: 'http://x' } }))
+    hoisted.cache.local.setJSON.mockClear()
+    store.updateVisitedView(
+      makeView({ path: '/u', name: 'U', fullPath: '/u?pageNum=2&keyword=a', meta: { title: 'New' } })
+    )
     expect(store.visitedViews[0].meta.title).toBe('New')
+    expect(store.visitedViews[0].fullPath).toBe('/u?pageNum=2&keyword=a')
+    expect(store.iframeViews[0].meta.title).toBe('New')
+    expect(hoisted.cache.local.setJSON).toHaveBeenCalledWith(
+      'tags-view-visited',
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: '/u',
+          fullPath: '/u?pageNum=2&keyword=a',
+          meta: expect.objectContaining({ title: 'New' })
+        })
+      ])
+    )
     // non-matching key -> no change, no throw
     store.updateVisitedView(makeView({ path: '/other', fullPath: '/other' }))
     expect(store.visitedViews).toHaveLength(1)

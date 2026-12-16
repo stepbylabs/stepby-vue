@@ -244,4 +244,20 @@ describe('frontendErrorReporter', () => {
     expect(item.message).not.toContain('13800000000')
     expect(item.stack).not.toContain('13800000000')
   })
+
+  it('资源去重表有硬上界并淘汰最旧条目，reset 一并清空', () => {
+    const now = 1_000_000
+    for (let i = 0; i < 600; i++) {
+      expect(__testables.shouldReportAsset(`https://cdn.example.com/a${i}.png`, now)).toBe(true)
+    }
+    // 500 上限：刚上报的最新资源仍在窗口内被去重，最旧的已被淘汰可重新上报
+    expect(__testables.reportedAssetCount()).toBeLessThanOrEqual(500)
+    expect(__testables.shouldReportAsset('https://cdn.example.com/a599.png', now)).toBe(false)
+    expect(__testables.shouldReportAsset('https://cdn.example.com/a0.png', now)).toBe(true)
+    expect(__testables.reportedAssetCount()).toBeLessThanOrEqual(500)
+
+    __testables.reset()
+    expect(__testables.reportedAssetCount()).toBe(0)
+    expect(__testables.shouldReportAsset('https://cdn.example.com/a599.png', now)).toBe(true)
+  })
 })

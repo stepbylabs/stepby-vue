@@ -72,9 +72,13 @@ class ErrorHub {
     this.toastHandler = handler
   }
 
-  /** 只读访问当前会话内的问题列表（最新在前）；返回快照，外部改动不影响内部状态 */
+  /** 只读访问当前会话内的问题列表（最新在前）；返回逐项克隆的快照，外部改动不影响内部状态 */
   get issues(): MonitorIssue[] {
-    return [...this.items]
+    return this.cloneIssues()
+  }
+
+  private cloneIssues(): MonitorIssue[] {
+    return this.items.map((issue) => ({ ...issue }))
   }
 
   /**
@@ -85,7 +89,7 @@ class ErrorHub {
     this.listeners.add(cb)
     // 立即交付当前快照：组件可能在错误已经产生后才挂载（例如布局异步加载），
     // 只登记监听而不补发会让首次进入页面时的角标/列表永久少掉挂载前的问题。
-    this.notify(cb, [...this.items])
+    this.notify(cb, this.cloneIssues())
     return () => {
       this.listeners.delete(cb)
     }
@@ -132,7 +136,7 @@ class ErrorHub {
         top.traceId = traceId
       }
       this.emit()
-      return top
+      return { ...top }
     }
     const issue: MonitorIssue = {
       id: genId(),
@@ -150,7 +154,7 @@ class ErrorHub {
       this.items.length = MAX_ISSUES
     }
     this.emit()
-    return issue
+    return { ...issue }
   }
 
   private scheduleFlush(): void {
@@ -246,9 +250,9 @@ class ErrorHub {
     // 首次是引用变更（能渲染），之后的 unshift/计数递增都在同一个数组上原地发生 ⇒
     // 赋值的是同一个引用 ⇒ Vue 不触发更新，监控弹层的列表就冻结在第一条
     // （实测：record 两条不同错误，issues 里 2 条而 DOM 只渲染 1 条）。
-    const snapshot = [...this.items]
+    // 每个订阅方拿到独立快照：订阅方 A 就地排序/改字段不得影响订阅方 B 看到的内容
     for (const cb of this.listeners) {
-      this.notify(cb, snapshot)
+      this.notify(cb, this.cloneIssues())
     }
   }
 }

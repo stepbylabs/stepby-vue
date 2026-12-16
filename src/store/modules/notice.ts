@@ -49,6 +49,12 @@ interface NoticeState {
   /** 在途期间又来了"代表新事件"的刷新请求（WS 公告帧），当前轮结束后必须补一轮 */
   refreshQueued: boolean
   /**
+   * 会话内服务端状态版本（b552）：每次 refreshTopNotices 成功落地服务端返回的
+   * topNotices/unreadCount/readIds 时递增。乐观已读在途期间若已有更新的服务端快照落地，
+   * 失败回滚必须放弃旧快照（否则把更新后的列表/未读数倒回请求前）。
+   */
+  stateVersion: number
+  /**
    * 会话代次（b272，与 b253 dict.epoch / b257 apiCache.sessionEpoch 同族）：clearAll 在
    * 登出/换号时递增，令旧账号**在途**的 listNoticeTop 响应回写失效。clearAll 只能清
    * 已落地的状态字段，动不了在途闭包——旧账号的响应 resolve 后若不判代次，
@@ -68,6 +74,7 @@ const useNoticeStore = defineStore('notice', {
     loadFailed: false,
     refreshPromise: null,
     refreshQueued: false,
+    stateVersion: 0,
     sessionEpoch: 0
   }),
   getters: {
@@ -134,6 +141,7 @@ const useNoticeStore = defineStore('notice', {
               this.topNotices.filter((n: SysNotice) => n.isRead).map((n: SysNotice) => n.noticeId as number)
             )
             this.loadFailed = false
+            this.stateVersion++
           } while (this.refreshQueued && alive())
         } catch (e) {
           if (!alive()) {
@@ -145,11 +153,11 @@ const useNoticeStore = defineStore('notice', {
           this.loadFailed = true
           throw e
         } finally {
-          this.loading = false
-          // 只在会话未切换时收尾：clearAll 已把 refreshPromise 置 null（或新会话已发起
-          // 新一轮刷新）——旧闭包不得清掉不属于自己的 refreshPromise，否则新会话的
-          // 并发去重被静默拆掉。
+          // 只在会话未切换时收尾：clearAll 已把 refreshPromise/loading 置回空/关闭（或新会话
+          // 已发起新一轮刷新）——旧闭包不得清掉不属于自己的 refreshPromise，也不得把新会话
+          // 正在进行的请求 loading 提前熄灭（b552）。
           if (alive()) {
+            this.loading = false
             this.refreshPromise = null
             this.refreshQueued = false
           }
@@ -172,21 +180,24 @@ const useNoticeStore = defineStore('notice', {
       // readIds/unreadCount/topNotices 写回新会话（跨账号数据污染）。与 refreshTopNotices
       // 同口径：闭包开头记录代次，回滚前对表，代次已变则整体放弃写回（错误仍上抛给调用方）。
       const epochAtStart = this.sessionEpoch
+      const versionAtStart = this.stateVersion
       // 乐观更新
       const wasInTop = this.topNotices.findIndex((n: SysNotice) => n.noticeId === noticeId)
       const oldItem = wasInTop !== -1 ? { ...this.topNotices[wasInTop] } : null
+      const optimisticDelta = this.unreadCount > 0 ? 1 : 0
       this.readIds.add(noticeId)
-      this.unreadCount = Math.max(0, this.unreadCount - 1)
+      this.unreadCount -= optimisticDelta
       if (wasInTop !== -1 && oldItem) {
         this.topNotices[wasInTop] = { ...oldItem, isRead: true }
       }
       try {
         await markNoticeRead(noticeId)
       } catch (e) {
-        if (this.sessionEpoch === epochAtStart) {
-          // 回滚（仅当会话未切换）
+        // 仅在会话未切换且没有更新的服务端列表落地时回滚：否则旧回滚会覆盖
+        // 期间已刷新的 topNotices/unreadCount（b552 stale rollback）。
+        if (this.sessionEpoch === epochAtStart && this.stateVersion === versionAtStart) {
           this.readIds.delete(noticeId)
-          this.unreadCount += 1
+          this.unreadCount += optimisticDelta
           if (wasInTop !== -1 && oldItem) {
             this.topNotices[wasInTop] = oldItem
           }
@@ -203,25 +214,37 @@ const useNoticeStore = defineStore('notice', {
      */
     async markBatchRead(noticeIds: number[]): Promise<void> {
       if (noticeIds.length === 0) return
-      const unreadIds = noticeIds.filter((id) => !this.readIds.has(id))
+      // 同一 ID 重复传入只能算一次（否则 unreadCount 会被多扣、接口也收到重复列表）
+      const uniqueIds = [...new Set(noticeIds)]
+      const unreadIds = uniqueIds.filter((id) => !this.readIds.has(id))
       if (unreadIds.length === 0) return
       // b279 P1：与 markRead 同口径的会话代次判活——批量回滚不得污染换号后的新会话。
       const epochAtStart = this.sessionEpoch
+      const versionAtStart = this.stateVersion
       // 乐观更新
-      const oldTopNotices = this.topNotices.map((n: SysNotice) => ({ ...n }))
+      const unreadSet = new Set(unreadIds)
+      const oldTopById = new Map<number, SysNotice>(
+        this.topNotices
+          .filter((n: SysNotice) => unreadSet.has(n.noticeId as number))
+          .map((n: SysNotice) => [n.noticeId as number, { ...n }])
+      )
       unreadIds.forEach((id) => this.readIds.add(id))
-      this.unreadCount = Math.max(0, this.unreadCount - unreadIds.length)
+      const optimisticDelta = Math.min(this.unreadCount, unreadIds.length)
+      this.unreadCount -= optimisticDelta
       this.topNotices = this.topNotices.map((n: SysNotice) =>
-        unreadIds.includes(n.noticeId as number) ? { ...n, isRead: true } : n
+        unreadSet.has(n.noticeId as number) ? { ...n, isRead: true } : n
       )
       try {
         await markNoticeReadAll(unreadIds.join(','))
       } catch (e) {
-        if (this.sessionEpoch === epochAtStart) {
-          // 回滚（仅当会话未切换）
-          this.topNotices = oldTopNotices
+        // 仅回滚本批涉及的条目，保留在途期间其他公告的乐观/刷新结果（b552）。
+        if (this.sessionEpoch === epochAtStart && this.stateVersion === versionAtStart) {
+          this.topNotices = this.topNotices.map((n: SysNotice) => {
+            const old = oldTopById.get(n.noticeId as number)
+            return old ?? n
+          })
           unreadIds.forEach((id) => this.readIds.delete(id))
-          this.unreadCount += unreadIds.length
+          this.unreadCount += optimisticDelta
         }
         throw e
       }
@@ -236,8 +259,11 @@ const useNoticeStore = defineStore('notice', {
      * @returns 实际标记的条数
      */
     async markAllUnreadRead(): Promise<number> {
+      const epochAtStart = this.sessionEpoch
       const res = await markAllUnreadNoticeRead()
       const count = (res.data as number) || 0
+      // 换号/登出后在途的"全部已读"不得借新会话发起额外刷新
+      if (this.sessionEpoch !== epochAtStart) return count
       // 刷新顶部公告列表 + readIds + unreadCount
       await this.refreshTopNotices()
       return count
@@ -250,6 +276,7 @@ const useNoticeStore = defineStore('notice', {
       // 会话边界（b272）：代次 +1，令旧账号在途的 listNoticeTop 响应回写/失败归因
       // 全部失效——在途闭包持有了 store 引用，仅清字段挡不住它稍后写回。
       this.sessionEpoch++
+      this.stateVersion++
       this.topNotices = []
       this.unreadCount = 0
       this.totalCount = 0
