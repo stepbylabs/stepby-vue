@@ -7,7 +7,10 @@
  *   开头（允许 `_` 开头）、仅 `[a-z0-9_]`；
  * - 操作符 `op`：后端 `OPS` 白名单；值类型 `valueType`：后端 `VALUE_TYPES` 白名单；
  * - `like` 操作符要求值类型必须为 `fixed`（后端 `like_requires_fixed`）；
- * - `fixed` 值类型或 `in` 操作符时，`rule_value` trim 后必填；长度 <= 500 字符；
+ * - `current_dept_children` 仅支持 `in` 操作符（动态部门子树 IN）；`in` 仅支持
+ *   `fixed` 或 `current_dept_children`（后端 `dept_children_requires_in` /
+ *   `in_requires_fixed_or_dept_children`）；
+ * - `fixed` 值类型时，`rule_value` trim 后必填；长度 <= 500 字符；
  * - 规则名与规则值长度按 Unicode 码点计数（对齐后端 `chars().count()`，不能用 UTF-16 `length`/`max`）。
  *
  * 为什么集中在这里：此前 dataRule 弹窗的 `<el-form>` 无 `:rules`、五个 `el-form-item`
@@ -45,9 +48,11 @@ function unicodeLength(value: unknown): number {
   return [...String(value ?? '')].length
 }
 
-/** 条件必填判据：与后端 `value_type == "fixed" || op == "in"` 同形。 */
-export function ruleValueRequired(valueType: string, op: string): boolean {
-  return valueType === 'fixed' || op === 'in'
+/** 条件必填判据：与后端 `value_type == "fixed"` 同形。
+ * current_dept_children 的 in 列表来自服务端部门子树，不需要手填规则值。
+ */
+export function ruleValueRequired(valueType: string): boolean {
+  return valueType === 'fixed'
 }
 
 /**
@@ -117,11 +122,18 @@ export function buildDataRuleRules(t: TFunction, getForm: () => { op: string; va
     valueType: [
       {
         validator: (_rule: unknown, value: string, callback: (e?: Error) => void) => {
+          const op = getForm().op
           if (!DATA_RULE_VALUE_TYPES.includes(value as (typeof DATA_RULE_VALUE_TYPES)[number])) {
             callback(new Error(t('dataRule.validation.valueTypeInvalid')))
-          } else if (getForm().op === 'like' && value !== 'fixed') {
+          } else if (op === 'like' && value !== 'fixed') {
             // 与后端 like_requires_fixed 同判据：like 是字面子串匹配，只允许 fixed 值。
             callback(new Error(t('dataRule.validation.likeRequiresFixed')))
+          } else if (value === 'current_dept_children' && op !== 'in') {
+            // 与后端 dept_children_requires_in 同判据：子树是 IN 语义，标量比较会生成非法 SQL。
+            callback(new Error(t('dataRule.validation.deptChildrenRequiresIn')))
+          } else if (op === 'in' && value !== 'fixed' && value !== 'current_dept_children') {
+            // 与后端 in_requires_fixed_or_dept_children 同判据：标量动态类型 + in 语义漂移。
+            callback(new Error(t('dataRule.validation.inRequiresFixedOrDeptChildren')))
           } else {
             callback()
           }
@@ -143,7 +155,7 @@ export function buildDataRuleRules(t: TFunction, getForm: () => { op: string; va
       {
         validator: (_rule: unknown, value: string, callback: (e?: Error) => void) => {
           const f = getForm()
-          if (ruleValueRequired(f.valueType, f.op) && !String(value ?? '').trim()) {
+          if (ruleValueRequired(f.valueType) && !String(value ?? '').trim()) {
             callback(new Error(t('dataRule.validation.valueRequired')))
           } else {
             callback()

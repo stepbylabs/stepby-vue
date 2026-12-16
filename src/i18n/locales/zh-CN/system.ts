@@ -200,7 +200,9 @@ export default {
       opInvalid: '操作符不合法',
       valueTypeInvalid: '值类型不合法',
       likeRequiresFixed: 'like 操作符只能使用 fixed 值类型',
-      valueRequired: '固定值与 in 操作符必须填写规则值',
+      deptChildrenRequiresIn: 'current_dept_children 值类型只能使用 in 操作符',
+      inRequiresFixedOrDeptChildren: 'in 操作符只能使用 fixed 或 current_dept_children 值类型',
+      valueRequired: 'fixed 值类型必须填写规则值',
       valueMax: '规则值最多 {max} 个字符'
     }
   },

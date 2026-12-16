@@ -205,7 +205,9 @@ export default {
       opInvalid: 'Invalid operator',
       valueTypeInvalid: 'Invalid value type',
       likeRequiresFixed: 'The like operator requires the fixed value type',
-      valueRequired: 'A value is required for fixed values and the in operator',
+      deptChildrenRequiresIn: 'The current_dept_children value type only supports the in operator',
+      inRequiresFixedOrDeptChildren: 'The in operator only supports fixed or current_dept_children value types',
+      valueRequired: 'A value is required for fixed values',
       valueMax: 'Rule value is at most {max} characters'
     }
   },

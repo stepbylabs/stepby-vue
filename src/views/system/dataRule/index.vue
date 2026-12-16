@@ -93,7 +93,7 @@
           <el-input v-model="form.fieldName" placeholder="create_by" />
         </el-form-item>
         <el-form-item :label="t('dataRule.op')" prop="op">
-          <el-select v-model="form.op" class="w-full">
+          <el-select v-model="form.op" class="w-full" @change="revalidateValueType">
             <el-option v-for="op in DATA_RULE_OPS" :key="op" :value="op" :label="op" />
           </el-select>
         </el-form-item>
@@ -102,8 +102,9 @@
             <el-option v-for="vt in DATA_RULE_VALUE_TYPES" :key="vt" :value="vt" :label="vt" />
           </el-select>
         </el-form-item>
-        <!-- 可见性与必填判据同源（b234）：op=in 也必须填规则值，输入框不能再只认 fixed。 -->
-        <el-form-item v-if="ruleValueRequired(form.valueType, form.op)" :label="t('dataRule.value')" prop="ruleValue">
+        <!-- 可见性与必填判据同源（b560）：只有 fixed 需要手填规则值；
+             current_dept_children 的 in 列表由服务端按当前用户部门子树生成。 -->
+        <el-form-item v-if="ruleValueRequired(form.valueType)" :label="t('dataRule.value')" prop="ruleValue">
           <!-- 同上：原生上限按 code unit 计，放宽 2 倍；500 字符上限由 validator 按码点校验。 -->
           <el-input v-model="form.ruleValue" :maxlength="RULE_VALUE_MAX * 2" />
         </el-form-item>
@@ -220,6 +221,12 @@ const formRef = ref<FormInstance | null>(null)
 // computed 而非 setup 期求值：i18n 校验文案随语言切换重算（b206 同类）。
 const rules = computed(() => buildDataRuleRules(t, () => form))
 
+/** op 改变后联动复校 valueType：操作符/值类型存在组合约束，纠正 op 后旧红字须及时消失。 */
+function revalidateValueType() {
+  if (!formRef.value) return
+  void formRef.value.validateField('valueType').catch(() => {})
+}
+
 /** 关闭语义（b135）：填一半按 Esc / 点遮罩原先会静默丢弃 */
 const { beforeClose, cancel } = useDialogDirtyGuard(dialogVisible, form)
 
@@ -333,11 +340,12 @@ async function submitRule() {
       fieldName: form.fieldName,
       op: form.op,
       valueType: form.valueType,
-      // b235：规则值输入框仅在 fixed/in 时可见（同 ruleValueRequired 判据）。
-      // 从 fixed 切到 current_user 等非必填态时输入框隐藏，但 form 里可能还留着旧值——
+      // b560：规则值输入框仅在 fixed 时可见/必填（同 ruleValueRequired 判据）；
+      // current_dept_children 的 in 列表由服务端部门子树动态求值，不手填规则值。
+      // 从 fixed 切到非必填态时输入框隐藏，但 form 里可能还留着旧值——
       // 裸发 form.ruleValue 会把这段不可见的旧值写回库（编辑切回 fixed 时凭空冒出）。
       // 非必填态一律发 undefined（后端 Set(None) ⇒ NULL，清空语义），与可见性同源。
-      ruleValue: ruleValueRequired(form.valueType, form.op) ? form.ruleValue || undefined : undefined,
+      ruleValue: ruleValueRequired(form.valueType) ? form.ruleValue || undefined : undefined,
       status: form.enabled ? '0' : '1',
       // b181：始终发完整选择集（含空数组）。后端 role_ids=Some([]) 会 delete_many 清空
       // 全部绑定，正是"取消全选"的预期；传 undefined → None → 跳过覆盖 → 旧绑定残留，

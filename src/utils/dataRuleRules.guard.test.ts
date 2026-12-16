@@ -4,13 +4,14 @@
  * 后端 `service/data_rule_service.rs::validate_dto` 是权威：
  * - `is_valid_identifier`：非空、不以数字开头、仅 `[a-z0-9_]`；
  * - `OPS` 白名单、`VALUE_TYPES` 白名单、`RULE_VALUE_MAX = 500`、规则名 64；
- * - `fixed` 或 `in` 时规则值必填；`like` 只允许 `fixed` 值类型；
+ * - `fixed` 时规则值必填；`like` 只允许 `fixed` 值类型；
+ * - `current_dept_children` 只允许 `in`；`in` 只允许 `fixed` 或 `current_dept_children`；
  * - 规则名与规则值按 Unicode 码点计数（后端 `chars().count()`）。
  *
  * 四条腿：
  * - L1 前端白名单/上限常量必须逐项等于后端源码里的集合与数字（集合相等，非仅包含）；
  * - L2 表单页必须引用单一事实源并绑定 prop + :rules + validateForm（不得写死本地白名单）；
- * - L3 规则值输入框可见性与必填判据共用 `ruleValueRequired`（op=in 不能再隐藏必填框）；
+ * - L3 规则值输入框可见性与必填判据共用 `ruleValueRequired`（仅 fixed 需要手填）；
  * - L4 读不到后端源码直接失败（"取不到"不得读成"没有约束"）。
  */
 import { readFileSync } from 'node:fs'
@@ -91,16 +92,16 @@ describe('数据权限规则校验单一事实源（b234）', () => {
     expect(page, '仍写死本地 valueTypes 白名单').not.toMatch(/const\s+valueTypes\s*=\s*\[/)
   })
 
-  it('L3：规则值必填判据与可见性同源（fixed 或 in）', () => {
-    expect(ruleValueRequired('fixed', 'eq')).toBe(true)
-    expect(ruleValueRequired('current_user', 'eq')).toBe(false)
-    expect(ruleValueRequired('current_user', 'in')).toBe(true)
+  it('L3：规则值必填判据与可见性同源（仅 fixed）', () => {
+    expect(ruleValueRequired('fixed')).toBe(true)
+    expect(ruleValueRequired('current_user')).toBe(false)
+    expect(ruleValueRequired('current_dept_children')).toBe(false)
     const page = readFileSync(PAGE, 'utf-8')
-    expect(page, '输入框可见性未用单一判据').toContain('v-if="ruleValueRequired(form.valueType, form.op)"')
+    expect(page, '输入框可见性未用单一判据').toContain('v-if="ruleValueRequired(form.valueType)"')
     expect(page, '仍只认 fixed 显示规则值框').not.toContain('v-if="form.valueType === \'fixed\'"')
     // b235 L3b：提交时规则值必须与可见性同源——非必填态不得把隐藏的旧值写回库。
     expect(page, '提交规则值未走 ruleValueRequired 判据（隐藏旧值会落库）').toMatch(
-      /ruleValue:\s*ruleValueRequired\(form\.valueType,\s*form\.op\)/
+      /ruleValue:\s*ruleValueRequired\(form\.valueType\)/
     )
     expect(page, '提交仍裸发 form.ruleValue（隐藏旧值残留）').not.toMatch(
       /ruleValue:\s*form\.ruleValue\s*\|\|\s*undefined/
@@ -108,24 +109,39 @@ describe('数据权限规则校验单一事实源（b234）', () => {
   })
 
   it('L4：规则对象里 ruleValue 条件必填 validator 与判据同源', () => {
-    const rules = buildDataRuleRules(
+    const fixedRules = buildDataRuleRules(
       (k) => k,
-      () => ({ op: 'in', valueType: 'current_user' })
+      () => ({ op: 'in', valueType: 'fixed' })
     )
     const valueRule = (
-      rules.ruleValue as unknown as Array<{ validator?: (r: unknown, v: string, cb: (e?: Error) => void) => void }>
+      fixedRules.ruleValue as unknown as Array<{ validator?: (r: unknown, v: string, cb: (e?: Error) => void) => void }>
     )[1]
     expect(valueRule.validator, 'ruleValue 缺少条件必填 validator').toBeTypeOf('function')
     let err: Error | undefined
     valueRule.validator!({}, '', (e) => {
       err = e
     })
-    expect(err, 'op=in 时空值必须报错').toBeInstanceOf(Error)
+    expect(err, 'fixed 空值必须报错').toBeInstanceOf(Error)
     err = undefined
     valueRule.validator!({}, 'a,b', (e) => {
       err = e
     })
-    expect(err, 'op=in 且填了值必须放行').toBeUndefined()
+    expect(err, 'fixed 且填了值必须放行').toBeUndefined()
+
+    const childrenRules = buildDataRuleRules(
+      (k) => k,
+      () => ({ op: 'in', valueType: 'current_dept_children' })
+    )
+    const childrenValueRule = (
+      childrenRules.ruleValue as unknown as Array<{
+        validator?: (r: unknown, v: string, cb: (e?: Error) => void) => void
+      }>
+    )[1]
+    let childrenErr: Error | undefined
+    childrenValueRule.validator!({}, '', (e) => {
+      childrenErr = e
+    })
+    expect(childrenErr, 'current_dept_children + in 不要求手填规则值').toBeUndefined()
   })
 
   it('L5：ruleName 纯空白拒绝、Unicode 字符按码点计数（与后端 chars().count() 同尺）', () => {
@@ -182,5 +198,38 @@ describe('数据权限规则校验单一事实源（b234）', () => {
     expect(runValueType(good, 'fixed')).toBeUndefined()
     const eq = makeRules('eq', 'current_user')
     expect(runValueType(eq, 'current_user')).toBeUndefined()
+  })
+
+  it('L7：current_dept_children 只允许 in，in 只允许 fixed/current_dept_children（与后端同源）', () => {
+    const axumText = readFileSync(AXUM_SRC, 'utf-8')
+    expect(axumText, '后端 dept_children_requires_in 判据丢失').toMatch(
+      /dto\.value_type\s*==\s*"current_dept_children"\s*&&\s*dto\.op\s*!=\s*"in"/
+    )
+    expect(axumText, '后端 in_requires_fixed_or_dept_children 判据丢失').toMatch(
+      /dto\.op\s*==\s*"in"\s*&&\s*!matches!\(\s*dto\.value_type\.as_str\(\),\s*"fixed"\s*\|\s*"current_dept_children"\s*\)/
+    )
+    const runValueType = (op: string, valueType: string, value: string) => {
+      const rules = buildDataRuleRules(
+        (k) => k,
+        () => ({ op, valueType })
+      )
+      const rule = (
+        rules.valueType as unknown as Array<{ validator: (r: unknown, v: string, cb: (e?: Error) => void) => void }>
+      )[0]
+      let err: Error | undefined
+      rule.validator({}, value, (e) => {
+        err = e
+      })
+      return err
+    }
+    expect(runValueType('eq', 'current_dept_children', 'current_dept_children')?.message).toBe(
+      'dataRule.validation.deptChildrenRequiresIn'
+    )
+    expect(runValueType('in', 'current_dept_children', 'current_dept_children')).toBeUndefined()
+    expect(runValueType('in', 'current_user', 'current_user')?.message).toBe(
+      'dataRule.validation.inRequiresFixedOrDeptChildren'
+    )
+    expect(runValueType('in', 'fixed', 'fixed')).toBeUndefined()
+    expect(runValueType('eq', 'current_user', 'current_user')).toBeUndefined()
   })
 })
