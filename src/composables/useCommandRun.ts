@@ -203,6 +203,9 @@ export function useCommandRun() {
         if (!guard.isCurrent(ticket)) return { started: true }
         try {
           const res = await getRun(cmd.recordingId, started.runId)
+          // b546：等待取数期间也可能被 invalidate（切走页面/卸载/换上下文）。
+          // 迟到的响应同样不得回写进度或产出终态，否则又变成"人走了才弹通知"。
+          if (!guard.isCurrent(ticket)) return { started: true }
           consecutiveErrors = 0
           const data = res?.data
           if (!data) continue
@@ -218,6 +221,8 @@ export function useCommandRun() {
             return { started: true, outcome }
           }
         } catch (err) {
+          // b546：作废后在飞请求的失败同样不是任务失败，不得落成 error 通知。
+          if (!guard.isCurrent(ticket)) return { started: true }
           // b320 深审 #6：轮询端点（runs/{runId}）按 tool:recording:query 鉴权——
           // 仅有 replay 权限的用户每次轮询都 403，3 次重试注定全败（不是网络抖动）。
           // 快速退出，避免连发 3 个注定失败的请求；进度仍可经 WS 浮层查看。

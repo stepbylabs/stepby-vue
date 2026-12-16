@@ -13,10 +13,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { reactive } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 
-const hoisted = vi.hoisted(() => ({
-  previewDataset: vi.fn(),
-  setOption: vi.fn()
-}))
+const hoisted = vi.hoisted(() => {
+  const setOption = vi.fn()
+  return {
+    previewDataset: vi.fn(),
+    setOption,
+    getChart: vi.fn(async (_el?: unknown) => ({ setOption })),
+    dispose: vi.fn((_el?: unknown) => {})
+  }
+})
 
 vi.mock('@/api/report', () => ({
   previewDataset: (...a: unknown[]) => hoisted.previewDataset(...a)
@@ -25,9 +30,9 @@ vi.mock('@/api/report', () => ({
 vi.mock('@/composables/useChart', async (orig) => ({
   ...(await orig<typeof import('@/composables/useChart')>()), // b215：保留顶层纯函数 withDarkOption 真实实现
   useChart: () => ({
-    getChart: async () => ({ setOption: hoisted.setOption }),
+    getChart: (el: HTMLElement) => hoisted.getChart(el),
     resize: vi.fn(),
-    dispose: vi.fn()
+    dispose: (el?: HTMLElement) => hoisted.dispose(el)
   })
 }))
 // b215：ChartCard 的 isDark 重绘触发走 settingsStore；测试桩无 pinia，按全仓统一口径补 mock。
@@ -99,6 +104,8 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  hoisted.getChart.mockReset()
+  hoisted.getChart.mockImplementation(async () => ({ setOption: hoisted.setOption }))
   hoisted.previewDataset.mockResolvedValue({
     data: { columns: ['amount'], rows: [{ amount: 10 }] }
   })
@@ -224,6 +231,31 @@ describe('报表图表卡：展示字段与取数字段分开（b110）', () => 
     await flushPromises()
     expect(hoisted.previewDataset, '换字段不等于换数据源').toHaveBeenCalledTimes(1)
     expect(hoisted.setOption.mock.calls.length, '绑定变了必须重画').toBeGreaterThan(setOptionCalls)
+  })
+
+  it('b546：字段快改时旧重绘晚到不得覆盖新图（容器就绪 await 后复核最新票）', async () => {
+    const { chartObj } = await mountReactive()
+    hoisted.setOption.mockClear()
+    const slow = deferred<{ setOption: typeof hoisted.setOption }>()
+    hoisted.getChart.mockReturnValueOnce(slow.promise)
+
+    chartObj.yField = 'total'
+    await flushPromises()
+    expect(hoisted.setOption, '仍等容器就绪时尚未落图').not.toHaveBeenCalled()
+
+    // 第二次改字段触发新重绘并立即拿到容器：新图先落
+    chartObj.yField = 'amount'
+    await flushPromises()
+    expect(hoisted.setOption).toHaveBeenCalledTimes(1)
+    const latestOption = hoisted.setOption.mock.calls[0]?.[0] as {
+      series: Array<{ data: unknown[] }>
+    }
+    expect(latestOption.series[0]?.data).toEqual([10])
+
+    // 旧重绘的 getChart 此时才返回：不得再把 total 的旧 option 盖到新图上
+    slow.resolve({ setOption: hoisted.setOption })
+    await flushPromises()
+    expect(hoisted.setOption).toHaveBeenCalledTimes(1)
   })
 
   it('换数据集：必须重新取数（对照组，证明上面两条不是"什么都不听"）', async () => {

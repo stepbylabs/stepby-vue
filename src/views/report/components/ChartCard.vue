@@ -81,6 +81,8 @@ const { getChart, resize, dispose } = useChart()
 let loadedIdentity: string | null = null
 /** 刷新守卫：属性面板 deep 快改时只让最后一次请求的结局生效（b119 单一实现） */
 const guard = createLatestGuard()
+/** 重绘守卫：容器就绪等待跨 await，旧 option 晚到不得覆盖新 option（b546） */
+const renderGuard = createLatestGuard()
 
 const statValue = computed(() => buildStatValue(props.chart, rows.value))
 const staleHint = computed(() => t('common.staleDataHintAt', { time: formatClockTime(lastSuccessAt.value) }))
@@ -140,6 +142,7 @@ async function load() {
 }
 
 async function renderEcharts() {
+  const my = renderGuard.begin()
   // b339：容器是 `v-else` 分支的临时 DOM。从 echarts 切到 table/stat 再切回来时
   // `chartRef` 指向一个**新的 div**，旧实例/ResizeObserver 仍被 useChart 的 Map 持有
   // （只在组件卸载时全量释放）⇒ 设计器里反复切图型会持续创建实例与游离 DOM，
@@ -148,11 +151,14 @@ async function renderEcharts() {
     dispose(lastChartEl)
     lastChartEl = null
   }
+  const el = chartRef.value
   const option = buildChartOption(props.chart, rows.value)
-  if (!option || !chartRef.value) return
-  const inst = await getChart(chartRef.value)
-  if (!inst) return // 容器未就绪等场景：下次 watch 触发重渲染
-  lastChartEl = chartRef.value
+  if (!option || !el) return
+  const inst = await getChart(el)
+  // b546：等待容器就绪期间可能已有更新的字段改动/图型切换（或组件已卸载）。
+  // 迟到的旧 option 不得覆盖新图，也不得把已离开分支配到的旧容器记回来。
+  if (!inst || !renderGuard.isCurrent(my) || chartRef.value !== el) return
+  lastChartEl = el
   // b215：buildChartOption 是纯函数、不读 CSS 变量，暗色文字/背景必须渲染期注入。
   // 此前解构了 useChart 却漏了 withDark，切暗黑主题后坐标轴/图例保持深色不可读。
   inst.setOption(withDarkOption(option), true)
@@ -190,7 +196,10 @@ watch(
   }
 )
 onMounted(load)
-onBeforeUnmount(dispose)
+onBeforeUnmount(() => {
+  renderGuard.invalidate()
+  dispose()
+})
 
 defineExpose({ reload: load })
 </script>

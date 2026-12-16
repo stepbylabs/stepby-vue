@@ -272,6 +272,50 @@ describe('composables/useCommandRun', () => {
     expect(mockGetRun).not.toHaveBeenCalled()
   })
 
+  it('b546：invalidate 时 getRun 仍在途，迟到的终态响应不得落地或发通知', async () => {
+    mockExecute.mockResolvedValueOnce({ data: { runId: 5, taskId: 7, total: 3 } } as never)
+    let resolveRun!: (v: unknown) => void
+    mockGetRun.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRun = resolve
+      }) as never
+    )
+    const { runAndWatch, invalidate, isRunning } = useCommandRun()
+    const onProgress = vi.fn()
+    const p = runAndWatch(cmd, undefined, onProgress)
+    await flushStartupMicrotasks()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(mockGetRun).toHaveBeenCalledTimes(1)
+
+    invalidate()
+    resolveRun({ data: { status: 'success', succeeded: 3, failed: 0 } })
+    await expect(p).resolves.toEqual({ started: true })
+    expect(onProgress).not.toHaveBeenCalled()
+    expect(mockMsgSuccess).not.toHaveBeenCalled()
+    expect(mockNotify).not.toHaveBeenCalled()
+    expect(isRunning(cmd.commandId)).toBe(false)
+  })
+
+  it('b546：invalidate 时 getRun 仍在途，迟到的请求失败不得落成 error 通知', async () => {
+    mockExecute.mockResolvedValueOnce({ data: { runId: 5, taskId: 7, total: 3 } } as never)
+    let rejectRun!: (e: unknown) => void
+    mockGetRun.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        rejectRun = reject
+      }) as never
+    )
+    const { runAndWatch, invalidate } = useCommandRun()
+    const p = runAndWatch(cmd)
+    await flushStartupMicrotasks()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(mockGetRun).toHaveBeenCalledTimes(1)
+
+    invalidate()
+    rejectRun(new Error('net'))
+    await expect(p).resolves.toEqual({ started: true })
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+
   it('在途互斥：同一命令执行中再点返回 duplicate（跨实例共享），完成后解除', async () => {
     mockExecute.mockResolvedValue({ data: { runId: 5, taskId: 7, total: 3 } } as never)
     mockGetRun.mockResolvedValue({ data: { status: 'success', succeeded: 3, failed: 0 } } as never)
