@@ -45,11 +45,17 @@ function branchHasFeedback(body: string, needle: string): boolean {
 }
 
 describe('Editor 图片上传两入口契约（b315 F1+F2）', () => {
-  it('F1 正控：粘贴路径 magic bytes / size 两处失败都可见提示', () => {
-    const body = fnBody(SOURCE, 'insertImage')
-    expect(body, 'insertImage 函数体必须存在（承诺站点消失，本轮不作数）').not.toBe('')
-    expect(branchHasFeedback(body, 'if (!isValid)'), 'magic bytes 失败必须提示 imageFormatError').toBe(true)
-    expect(branchHasFeedback(body, 'file.size / 1024 / 1024 > fileSize'), 'size 超限必须提示').toBe(true)
+  it('F1 正控：粘贴路径 magic bytes / size 两处失败都可见提示（b555 两入口共用 uploadPolicy）', () => {
+    const pasteBody = fnBody(SOURCE, 'insertImage')
+    const toolbarBody = fnBody(SOURCE, 'handleBeforeUpload')
+    expect(pasteBody, 'insertImage 函数体必须存在（承诺站点消失，本轮不作数）').not.toBe('')
+    expect(toolbarBody, 'handleBeforeUpload 函数体必须存在').not.toBe('')
+    expect(branchHasFeedback(pasteBody, 'if (!isValid)'), 'magic bytes 失败必须提示 imageFormatError').toBe(true)
+    expect(branchHasFeedback(pasteBody, 'if (isFileTooLarge(file.size, fileSize))'), 'size 超限必须提示').toBe(true)
+    expect(
+      branchHasFeedback(toolbarBody, 'if (isFileTooLarge(file.size, fileSize))'),
+      '工具栏入口必须与粘贴共用同一 size 判据'
+    ).toBe(true)
   })
 
   it('F2 正控：handleUploadSuccess 拼 URL 前必须断言 fileName', () => {

@@ -56,6 +56,7 @@ import type { UploadFileResult } from '@/types/api/common'
 import { uploadViaRequest } from '@/utils/uploadRequest'
 import { isRequestAborted } from '@/utils/requestAbort'
 import { useUploadAbort } from '@/composables/useUploadAbort'
+import { isFileTooLarge } from '@/utils/uploadPolicy'
 
 const { t } = useI18n()
 
@@ -116,6 +117,8 @@ const number = ref(0)
 // 否则请求继续落盘成孤儿文件。单请求与 preview 无关，统一由本组件的取消域负责。
 const uploads = useUploadAbort()
 let sortableInstance: InstanceType<typeof Sortable> | null = null
+// b555：nextTick 重建回调按代次作废，避免过期回调在 disabled/下一次重建之后补建实例
+let sortableToken = 0
 const uploadList = ref<UploadImageItem[]>([])
 const dialogImageUrl = ref('')
 const dialogVisible = ref(false)
@@ -138,7 +141,8 @@ watch(
       fileList.value = list.map((item: string | UploadImageItem) => {
         let normalized: UploadImageItem
         if (typeof item === 'string') {
-          if (item.indexOf(baseUrl) === -1 && !isExternal(item)) {
+          // b555：只按前缀识别 baseUrl，不能用 indexOf 误判路径中间恰好含 baseUrl 的站内相对路径
+          if (!isExternal(item) && (!baseUrl || !item.startsWith(baseUrl))) {
             normalized = { name: baseUrl + item, url: baseUrl + item }
           } else {
             normalized = { name: item, url: item }
@@ -168,12 +172,9 @@ async function handleBeforeUpload(file: File): Promise<boolean> {
     modal.msgError(t('imageUpload.fileNameError'))
     return false
   }
-  if (props.fileSize) {
-    const isLt = file.size / 1024 / 1024 < props.fileSize
-    if (!isLt) {
-      modal.msgError(t('imageUpload.fileSizeExceeded', { size: props.fileSize }))
-      return false
-    }
+  if (isFileTooLarge(file.size, props.fileSize)) {
+    modal.msgError(t('imageUpload.fileSizeExceeded', { size: props.fileSize }))
+    return false
   }
   beginUploadMask()
   return true
@@ -286,36 +287,52 @@ function handlePictureCardPreview(file: ElUploadFile): void {
   dialogVisible.value = true
 }
 
+/** b555：只剥离开头的一段 baseUrl，绝不替换 URL 中间恰好相同的子串（外链/嵌套路径会被改坏） */
+function stripBaseUrl(url: string): string {
+  return baseUrl && url.startsWith(baseUrl) ? url.slice(baseUrl.length) : url
+}
+
 // 对象转成指定字符串分隔
 function listToString(list: UploadImageItem[], separator?: string): string {
   let strs = ''
   separator = separator || ','
   for (const i in list) {
     if (undefined !== list[i].url && list[i].url.indexOf('blob:') !== 0) {
-      strs += list[i].url.replace(baseUrl, '') + separator
+      strs += stripBaseUrl(list[i].url) + separator
     }
   }
   return strs !== '' ? strs.slice(0, -1) : ''
 }
 
-// 初始化或重建拖拽排序实例
-function setupSortable(): void {
-  // 先销毁旧实例
+/** 销毁当前实例并使已排队的 nextTick 重建回调失效（b555） */
+function destroySortable(): void {
+  sortableToken++
   if (sortableInstance) {
     sortableInstance.destroy()
     sortableInstance = null
   }
+}
+
+// 初始化或重建拖拽排序实例
+function setupSortable(): void {
+  destroySortable()
   if (!props.drag || props.disabled) return
+  const token = sortableToken
   nextTick(() => {
-    const element = imageUploadRef.value?.$el?.querySelector('.el-upload-list') as HTMLElement
-    if (element) {
+    if (token !== sortableToken || !props.drag || props.disabled) return
+    const element = imageUploadRef.value?.$el?.querySelector('.el-upload-list') as HTMLElement | null
+    if (element && element.isConnected) {
       sortableInstance = Sortable.create(element, {
         animation: 200,
         easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
         ghostClass: 'sortable-ghost',
         chosenClass: 'sortable-chosen',
         onEnd: (evt) => {
-          const movedItem = fileList.value.splice(evt.oldIndex, 1)[0]
+          if (evt.oldIndex === undefined || evt.newIndex === undefined || evt.oldIndex === evt.newIndex) {
+            return
+          }
+          const [movedItem] = fileList.value.splice(evt.oldIndex, 1)
+          if (!movedItem) return
           fileList.value.splice(evt.newIndex, 0, movedItem)
           emit('update:modelValue', listToString(fileList.value))
         }
@@ -336,12 +353,7 @@ onMounted(() => {
   setupSortable()
 })
 
-onBeforeUnmount(() => {
-  if (sortableInstance) {
-    sortableInstance.destroy()
-    sortableInstance = null
-  }
-})
+onBeforeUnmount(destroySortable)
 </script>
 
 <style scoped lang="scss">

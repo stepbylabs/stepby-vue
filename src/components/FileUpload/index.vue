@@ -69,6 +69,7 @@ import { uploadViaRequest } from '@/utils/uploadRequest'
 import { shouldChunk, uploadFileChunked } from '@/api/upload'
 import { isUploadAborted } from '@/utils/uploadAbort'
 import { useUploadAbort } from '@/composables/useUploadAbort'
+import { isAllowedFileExtension, isFileTooLarge } from '@/utils/uploadPolicy'
 import type { UploadFileResult } from '@/types/api/common'
 
 const { t } = useI18n()
@@ -132,6 +133,9 @@ const number = ref(0)
 // b496：单请求（<=8MB）也进同一个取消域——EP 的 http-request 没有销毁钩子。
 const uploads = useUploadAbort()
 let sortableInstance: InstanceType<typeof Sortable> | null = null
+// b555：setupSortable 的 nextTick 回调可能晚于下一次 drag/disabled 变更或卸载才执行；
+// 每次销毁/重建递增代次，过期回调直接丢弃，避免留下覆盖不到的第二实例。
+let sortableToken = 0
 const uploadList = ref<UploadFileItem[]>([])
 const baseUrl = import.meta.env.VITE_APP_BASE_API
 const fileList = ref<UploadFileItem[]>([])
@@ -170,28 +174,20 @@ watch(
 // 上限之内的 8MB+ 文件仍走分片链（能力没被砍，只是兑现了承诺）；总上限由后端
 // common_chunk_max_total_size（1GB）在 init 阶段裁决。
 function handleBeforeUpload(file: File): boolean {
-  // 校检文件类型
-  if (props.fileType.length > 0) {
-    const fileName = file.name.split('.')
-    const fileExt = fileName[fileName.length - 1]
-    const isTypeOk = props.fileType.indexOf(fileExt) >= 0
-    if (!isTypeOk) {
-      modal.msgError(t('fileUpload.fileFormatError', { types: props.fileType.join('/') }))
-      return false
-    }
+  // 校检文件类型（b555：统一走 uploadPolicy：大小写不敏感、配置可带点、裸文件名不当扩展名）
+  if (!isAllowedFileExtension(file.name, props.fileType)) {
+    modal.msgError(t('fileUpload.fileFormatError', { types: props.fileType.join('/') }))
+    return false
   }
   // 校检文件名是否包含特殊字符
   if (file.name.includes(',')) {
     modal.msgError(t('fileUpload.fileNameError'))
     return false
   }
-  // 校检文件大小（两条路径共用这一道闸）
-  if (props.fileSize) {
-    const isLt = file.size / 1024 / 1024 < props.fileSize
-    if (!isLt) {
-      modal.msgError(t('fileUpload.fileSizeExceeded', { size: props.fileSize }))
-      return false
-    }
+  // 校检文件大小（两条路径共用这一道闸；b555：提示「不超过」⇒ 闭区间，恰好等于上限放行）
+  if (isFileTooLarge(file.size, props.fileSize)) {
+    modal.msgError(t('fileUpload.fileSizeExceeded', { size: props.fileSize }))
+    return false
   }
   // 分流：在声明上限之内、但超过单请求阈值 ⇒ 走分片链
   if (shouldChunk(file.size)) {
@@ -362,18 +358,26 @@ function listToString(list: UploadFileItem[], separator?: string): string {
   return strs != '' ? strs.slice(0, strs.length - 1) : ''
 }
 
-// 初始化或重建拖拽排序实例
-function setupSortable(): void {
-  // 先销毁旧实例
+/** 销毁当前实例并使已排队的 nextTick 重建回调失效（b555） */
+function destroySortable(): void {
+  sortableToken++
   if (sortableInstance) {
     sortableInstance.destroy()
     sortableInstance = null
   }
+}
+
+// 初始化或重建拖拽排序实例
+function setupSortable(): void {
+  destroySortable()
   if (!props.drag || props.disabled) return
+  const token = sortableToken
   nextTick(() => {
+    // 回调执行前 drag/disabled 可能已变化、组件可能已卸载或再次重建 ⇒ 只认最新代次
+    if (token !== sortableToken || !props.drag || props.disabled) return
     // TransitionGroup 的模板 ref 是组件实例：Sortable 要的是它挂载后的根 DOM 节点
     const el = uploadFileListRef.value?.$el
-    const element = el instanceof HTMLElement ? el : null
+    const element = el instanceof HTMLElement && el.isConnected ? el : null
     if (element) {
       sortableInstance = Sortable.create(element, {
         animation: 200,
@@ -381,7 +385,11 @@ function setupSortable(): void {
         ghostClass: 'file-upload-darg',
         chosenClass: 'sortable-chosen',
         onEnd: (evt) => {
-          const movedItem = fileList.value.splice(evt.oldIndex, 1)[0]
+          if (evt.oldIndex === undefined || evt.newIndex === undefined || evt.oldIndex === evt.newIndex) {
+            return
+          }
+          const [movedItem] = fileList.value.splice(evt.oldIndex, 1)
+          if (!movedItem) return
           fileList.value.splice(evt.newIndex, 0, movedItem)
           emit('update:modelValue', listToString(fileList.value))
         }
@@ -402,12 +410,7 @@ onMounted(() => {
   setupSortable()
 })
 
-onBeforeUnmount(() => {
-  if (sortableInstance) {
-    sortableInstance.destroy()
-    sortableInstance = null
-  }
-})
+onBeforeUnmount(destroySortable)
 </script>
 <style scoped lang="scss">
 .file-upload-darg {

@@ -34,6 +34,7 @@ import request from '@/utils/request'
 import { isSessionExpiryError, uploadViaRequest } from '@/utils/uploadRequest'
 import { isRequestAborted } from '@/utils/requestAbort'
 import { useUploadAbort } from '@/composables/useUploadAbort'
+import { isFileTooLarge } from '@/utils/uploadPolicy'
 import modal from '@/plugins/modal'
 import { verifyImageMagicBytes } from '@/utils/validate'
 import type { UploadFileResult } from '@/types/api/common'
@@ -385,13 +386,10 @@ async function handleBeforeUpload(file: File) {
     modal.msgError(t('editor.imageFormatError'))
     return false
   }
-  // 校检文件大小
-  if (fileSize) {
-    const isLt = file.size / 1024 / 1024 < fileSize
-    if (!isLt) {
-      modal.msgError(t('editor.fileSizeExceeded', { size: fileSize }))
-      return false
-    }
+  // 校检文件大小（b555：与粘贴入口共用 uploadPolicy，闭区间 + fileSize=0 不限制）
+  if (isFileTooLarge(file.size, fileSize)) {
+    modal.msgError(t('editor.fileSizeExceeded', { size: fileSize }))
+    return false
   }
   return true
 }
@@ -479,7 +477,8 @@ async function insertImage(file: File) {
     modal.msgError(t('editor.imageFormatError'))
     return
   }
-  if (file.size / 1024 / 1024 > fileSize) {
+  // b555：与工具栏入口同口径（闭区间、fileSize=0 不限制），此前 > 与缺省 0 判断导致两入口互相矛盾
+  if (isFileTooLarge(file.size, fileSize)) {
     modal.msgError(t('editor.fileSizeExceeded', { size: fileSize }))
     return
   }
