@@ -32,7 +32,7 @@ import { constantRoutes } from '@/router'
 import { isHttp } from '@/utils/validate'
 import useAppStore from '@/store/modules/app'
 import useSettingsStore from '@/store/modules/settings'
-import usePermissionStore from '@/store/modules/permission'
+import usePermissionStore, { joinRoutePath } from '@/store/modules/permission'
 import { useMenuTitle } from '@/composables/useMenuTitle'
 import { safeT } from '@/utils/safeI18n'
 import { parseMenuQuery } from '@/utils/menuQuery'
@@ -81,12 +81,10 @@ const childrenMenus = computed(() => {
     r.children.forEach((child) => {
       // 不直接修改 store 子路由对象，返回新对象
       const newChild: AppRouteRecord = { ...child, parentPath: r.path }
-      if (r.path === '/') {
-        newChild.path = '/' + child.path
-      } else {
-        if (!isHttp(child.path)) {
-          newChild.path = r.path + '/' + child.path
-        }
+      // b554：与 permission store 共用同一拼接口径——绝对子路径原样保留、父路径尾斜杠
+      // 收敛、根路径下也不产生双斜杠；http 外链在任意父路径下都保持原样
+      if (!isHttp(child.path)) {
+        newChild.path = joinRoutePath(r.path, child.path)
       }
       childrenMenus.push(newChild)
     })

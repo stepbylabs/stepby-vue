@@ -59,19 +59,23 @@ vi.mock('@/store/modules/settings', () => ({
   })
 }))
 
-vi.mock('@/store/modules/permission', () => ({
-  default: () => ({
-    get topbarRouters() {
-      return hoisted.topbarRouters
-    },
-    setSidebarRouters(rs: unknown[]) {
-      hoisted.sidebarRouters = rs
-    },
-    get sidebarRouters() {
-      return hoisted.sidebarRouters
-    }
-  })
-}))
+vi.mock('@/store/modules/permission', async () => {
+  const actual = await vi.importActual<typeof import('@/store/modules/permission')>('@/store/modules/permission')
+  return {
+    ...actual,
+    default: () => ({
+      get topbarRouters() {
+        return hoisted.topbarRouters
+      },
+      setSidebarRouters(rs: unknown[]) {
+        hoisted.sidebarRouters = rs
+      },
+      get sidebarRouters() {
+        return hoisted.sidebarRouters
+      }
+    })
+  }
+})
 
 vi.mock('@/composables/useMenuTitle', () => ({
   useMenuTitle: () => ({
@@ -181,6 +185,40 @@ describe('layout/components/TopNav', () => {
     // 直接触发 handleSelect：用桩菜单不支持 select 事件，改为验证渲染出的更多菜单项
     expect(vm.exists()).toBe(true)
     await flushPromises()
+  })
+
+  /// b554：TopNav 与 permission store 共用 joinRoutePath——绝对子路径原样保留、
+  /// 父路径尾斜杠收敛；旧实现 `r.path + '/' + child.path` 会把绝对子路径拼成
+  /// `/system//monitor/online`，菜单跳转匹配不到 childrenMenus 而丢失 query。
+  it('childrenMenus：绝对子路径/父尾斜杠/根路径与 permission 拼接口径一致且保留 query', async () => {
+    hoisted.topbarRouters = [
+      mk({
+        path: '/system',
+        children: [{ path: '/monitor/online', query: '{"page":2}', meta: { title: '在线' } }]
+      }),
+      mk({
+        path: '/system/',
+        children: [{ path: 'user', query: '{"page":1}', meta: { title: '用户' } }]
+      }),
+      mk({
+        path: '/',
+        children: [{ path: '/landing', query: '{"tab":"home"}', meta: { title: '落地页' } }]
+      })
+    ]
+    const vm = factory()
+    await nextTick()
+    const anyVm = vm.vm as unknown as { handleSelect: (k: string, p: string[]) => void }
+
+    anyVm.handleSelect('/monitor/online', [])
+    expect(hoisted.push).toHaveBeenCalledWith({ path: '/monitor/online', query: { page: 2 } })
+    hoisted.push.mockClear()
+
+    anyVm.handleSelect('/system/user', [])
+    expect(hoisted.push).toHaveBeenCalledWith({ path: '/system/user', query: { page: 1 } })
+    hoisted.push.mockClear()
+
+    anyVm.handleSelect('/landing', [])
+    expect(hoisted.push).toHaveBeenCalledWith({ path: '/landing', query: { tab: 'home' } })
   })
 
   it('activeMenu：多级路径归一为一级；meta.link 不归一；hideList 保持原样', async () => {
