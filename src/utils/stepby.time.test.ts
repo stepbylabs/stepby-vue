@@ -1,4 +1,4 @@
-import { parseTime, tzOffsetLabel, addDateRange, cleanupRangeParams } from '@/utils/stepby'
+import { parseTime, parseDateInput, tzOffsetLabel, addDateRange, cleanupRangeParams } from '@/utils/stepby'
 
 // ============================================================================
 // parseTime 时间格式化（从 stepby.test.ts 拆分而来，覆盖时间/日期类工具）
@@ -88,6 +88,17 @@ describe('parseTime', () => {
     it('纯数字字符串按时间戳解析', () => {
       const ts = new Date(2024, 0, 1, 12, 30, 45).getTime()
       expect(parseTime(String(ts), '{y}-{m}-{d} {h}:{i}:{s}')).toBe('2024-01-01 12:30:45')
+    })
+
+    it('10 位纯数字串含前导零时仍按秒级时间戳换算（b541）', () => {
+      // 不能先 parseInt（会抹掉前导零变成 9 位，随后再被当成毫秒）；
+      // 且毫秒结果恰好 10 位时也不能被二次乘以 1000。
+      expect(parseDateInput('0123456789')?.getTime()).toBe(Number('0123456789') * 1000)
+      expect(parseDateInput('0000000001')?.getTime()).toBe(1000)
+      // 毫秒结果恰好是 10 位（1_000_000_000）也不能被再次当成秒级时间戳
+      expect(parseDateInput('0001000000')?.getTime()).toBe(1_000_000 * 1000)
+      expect(parseDateInput('0010000000')?.getTime()).toBe(Number('0010000000') * 1000)
+      expect(parseDateInput(' 0010000000 ')?.getTime()).toBe(Number('0010000000') * 1000)
     })
 
     it('ISO 串含 T 且带毫秒时去除毫秒', () => {

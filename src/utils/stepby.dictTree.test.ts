@@ -224,4 +224,42 @@ describe('handleTree', () => {
       expect(result).toEqual([])
     })
   })
+
+  describe('原型键与脏字段防护（b541）', () => {
+    it('id 为 __proto__ 时仍能正常挂接子节点', () => {
+      const data: Record<string, unknown>[] = [
+        { id: '__proto__', parentId: 0, name: 'root' },
+        { id: 'child', parentId: '__proto__', name: 'child' }
+      ]
+      const result = handleTree(data)
+      expect(result).toHaveLength(1)
+      expect(result[0].id).toBe('__proto__')
+      expect((result[0].children as { id: string }[]).map((n) => n.id)).toEqual(['child'])
+    })
+
+    it('parentId 命中原型链键（toString）时按无父节点处理而非抛错', () => {
+      const data: Record<string, unknown>[] = [
+        { id: 1, parentId: 'toString', name: 'orphan' },
+        { id: 2, parentId: 'constructor', name: 'orphan2' }
+      ]
+      const result = handleTree(data)
+      expect(result.map((n) => n.id)).toEqual([1, 2])
+    })
+
+    it('children 为非数组脏值时归一为空数组，不再在 push 时抛 TypeError', () => {
+      const data: Record<string, unknown>[] = [
+        { id: 1, parentId: 0, name: 'root', children: 'broken' },
+        { id: 2, parentId: 1, name: 'child' }
+      ]
+      const result = handleTree(data)
+      expect(result).toHaveLength(1)
+      expect((result[0].children as { id: number }[]).map((n) => n.id)).toEqual([2])
+    })
+
+    it('跳过数组中的 null / 非对象脏项，保留其余节点', () => {
+      const data = [null, { id: 1, parentId: 0, name: 'root' }, 42] as unknown as Record<string, unknown>[]
+      const result = handleTree(data)
+      expect(result.map((n) => n.id)).toEqual([1])
+    })
+  })
 })

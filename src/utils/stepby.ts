@@ -56,7 +56,13 @@ export function parseDateInput(time: string | number | Date | null | undefined):
   const raw = time.trim()
   if (!raw) return null
   if (/^\d+$/.test(raw)) {
-    return parseDateInput(parseInt(raw, 10))
+    const numeric = Number(raw)
+    if (!Number.isFinite(numeric)) return null
+    // 纯数字串按字面长度判定秒/毫秒：parseInt 会抹掉前导零，使 10 位秒级串
+    // 被递归按 9 位毫秒解析（如 "0010000000" 少一个数量级）；直接构造 Date 避免二次套用启发式。
+    const ms = raw.length === 10 ? numeric * 1000 : numeric
+    const date = new Date(ms)
+    return Number.isNaN(date.getTime()) ? null : date
   }
   // 任意位数小数秒（1/2/3/6/9 位）统一去掉；格式化占位符只到秒，无需保留毫秒
   let text = raw.replace(/\.\d+/, '')
@@ -425,19 +431,25 @@ export function handleTree<T>(data: T[], id?: string, parentId?: string, childre
 
   // 内部按 Record<string, unknown> 处理（仅用于字段访问，不改变对外类型 T）
   const arr = data as unknown as Record<string, unknown>[]
-  const childrenListMap: Record<string, Record<string, unknown>> = {}
+  // Map 而非普通对象：节点 id 来自接口/调用方，`__proto__` / `constructor` / `toString`
+  // 等键在普通对象上会命中原型链（查父节点得到函数或改变对象原型，随后 push 抛错）；
+  // Map 只认显式登记的字符串键，且无原型污染面。
+  const childrenListMap = new Map<string, Record<string, unknown>>()
   const tree: Record<string, unknown>[] = []
   for (const d of arr) {
+    if (!d || typeof d !== 'object') continue
     const idVal = d[config.id]
-    childrenListMap[String(idVal)] = d
-    if (!d[config.childrenList]) {
+    childrenListMap.set(String(idVal), d)
+    // 已有数组保留并追加（兼容预置 children）；非数组脏值必须归零，否则后续 push 崩溃。
+    if (!Array.isArray(d[config.childrenList])) {
       d[config.childrenList] = [] as unknown[]
     }
   }
 
   for (const d of arr) {
+    if (!d || typeof d !== 'object') continue
     const parentKey = String(d[config.parentId])
-    const parentObj = childrenListMap[parentKey]
+    const parentObj = childrenListMap.get(parentKey)
     if (!parentObj) {
       tree.push(d)
     } else {
