@@ -449,6 +449,75 @@ describe('b310 分片上传 · 取消', () => {
     expect(isUploadAborted(null)).toBe(false)
   })
 
+  it('isRetryableCompleteError：取消类错误不可重试，429/503/无响应才可重试', async () => {
+    const { isRetryableCompleteError } = await import('./upload')
+    expect(isRetryableCompleteError({ response: { status: 429 } })).toBe(true)
+    expect(isRetryableCompleteError({ response: { status: 503 } })).toBe(true)
+    expect(isRetryableCompleteError(new Error('network down'))).toBe(true)
+    // 取消是用户意图，不能当网络暂态失败重试
+    expect(isRetryableCompleteError(new DOMException('x', 'AbortError'))).toBe(false)
+    expect(isRetryableCompleteError({ name: 'CanceledError', code: 'ERR_CANCELED' })).toBe(false)
+    expect(isRetryableCompleteError({ code: 'ERR_CANCELED' })).toBe(false)
+    expect(isRetryableCompleteError({ response: { status: 400 } })).toBe(false)
+  })
+
+  it('complete 在飞时取消：立即抛取消错误且不重试（不把 AbortError 吞进 800ms 退避）', async () => {
+    const file = new File(['H'.repeat(11)], 'it-cancel-complete-inflight.bin', { type: 'application/octet-stream' })
+    const ctrl = new AbortController()
+    let completeCalls = 0
+    let aborted = false
+
+    axiosMock.mockImplementation((method: string, url: string, _body?: unknown, config?: { signal?: AbortSignal }) => {
+      if (method === 'POST' && url.includes('/chunk/init')) {
+        return ok({ sessionId: 'sid-ci', chunkSize: 4, ttlSecs: 7200 })
+      }
+      if (method === 'POST' && url.includes('/chunk/part')) {
+        return ok({ sessionId: 'sid-ci', received: 1, totalParts: 3, complete: false })
+      }
+      if (method === 'GET' && url.includes('/chunk/session/')) {
+        return ok({ sessionId: 'sid-ci', received: 3, totalParts: 3, complete: true, receivedIndexes: [0, 1, 2] })
+      }
+      if (method === 'POST' && url.includes('/chunk/complete')) {
+        completeCalls += 1
+        return new Promise((_resolve, reject) => {
+          const canceled = (): void => {
+            const err = new Error('canceled')
+            err.name = 'CanceledError'
+            ;(err as Error & { code?: string }).code = 'ERR_CANCELED'
+            reject(err)
+          }
+          if (config?.signal?.aborted) canceled()
+          else config?.signal?.addEventListener('abort', canceled, { once: true })
+        })
+      }
+      if (method === 'DELETE' && url.includes('/chunk/')) {
+        aborted = true
+        return ok({})
+      }
+      return Promise.reject(new Error(`unexpected ${method} ${url}`))
+    })
+
+    const started = Date.now()
+    const promise = uploadFileChunked(file, { partSize: 4, signal: ctrl.signal })
+    await vi.waitFor(() => expect(completeCalls).toBe(1))
+    const abortAt = Date.now()
+    ctrl.abort()
+    const thrown = await promise.then(
+      () => null,
+      (e: unknown) => e
+    )
+    const elapsedAfterAbort = Date.now() - abortAt
+    const { isUploadAborted } = await import('@/utils/uploadAbort')
+    expect(isUploadAborted(thrown), '取消必须抛出可识别的取消错误').toBe(true)
+    expect(thrown, '取消必须抛错而不是成功').not.toBeNull()
+    expect(completeCalls, '取消后不得再重试 complete').toBe(1)
+    expect(aborted, '取消必须 best-effort 清理会话').toBe(true)
+    expect(
+      elapsedAfterAbort,
+      `取消应在退避窗口前立即返回（实测 ${elapsedAfterAbort}ms，起点 ${started}）`
+    ).toBeLessThan(500)
+  })
+
   it('信号在 init 后已中止：不发任何分片、调用 abort 清理、抛 AbortError', async () => {
     const file = new File(['C'.repeat(11)], 'it-cancel.bin', { type: 'application/octet-stream' })
     const ctrl = new AbortController()

@@ -116,11 +116,24 @@ function getPwdRules(): Record<string, CharSetPolicy> {
   }
 }
 
+/**
+ * 当前 chrtype 对应的字符集规则。
+ *
+ * 后端 `validate_password_complexity` 始终强制"字母 + 数字"，它与 chrtype 1（纯数字）/
+ * chrtype 2（纯字母）的交集为空。若仍把 1/2 的纯字符集正则与复杂度规则同时挂到表单上，
+ * 任何输入都会至少撞一条（旧策略下改密/重置表单直接不可提交）——以后端判据为准：
+ * 1/2 回落到 0（仅禁非法符号），由紧随其后的复杂度规则把关"字母 + 数字"。
+ */
+function effectiveCharSetRule(chrType: string, rules: Record<string, CharSetPolicy>): CharSetPolicy {
+  if (chrType === '1' || chrType === '2') return rules['0']
+  return rules[chrType] || rules['0']
+}
+
 export function usePasswordRule() {
   // 默认密码校验
   const pwdValidator = computed<PwdFormRules>(() => {
     const rules = getPwdRules()
-    const rule = rules[pwdChrType.value] || rules['0']
+    const rule = effectiveCharSetRule(pwdChrType.value, rules)
     return [
       { required: true, message: i18n.global.t('passwordRule.required'), trigger: 'blur' },
       {
@@ -154,7 +167,7 @@ export function usePasswordRule() {
   // 个人中心密码校验
   const infoPwdValidator = computed<PwdFormRules>(() => {
     const rules = getPwdRules()
-    const rule = rules[pwdChrType.value] || rules['0']
+    const rule = effectiveCharSetRule(pwdChrType.value, rules)
     return [
       { required: true, message: i18n.global.t('passwordRule.newRequired'), trigger: 'blur' },
       {
@@ -168,11 +181,12 @@ export function usePasswordRule() {
     ]
   })
   // 注册页面密码校验
-  // P1 修复：注册强制"字母 + 数字"（chrtype 3），避免 6 位纯数字/纯字母弱密码直接注册；
-  // 此前固定用 rules['0']（仅禁非法字符），与登录后 setPwdChrType 的强策略不一致。
+  // 后端 validate_password_complexity 对注册只强制"字母 + 数字"（不再限制必须纯字母数字：
+  // `Stepby@2026` 等含常见特殊字符的密码后端接受）。字符集用 rules['0']（仅禁非法符号），
+  // 复杂度交给第 4 条，避免前端用 chrtype 3 的 `[a-zA-Z0-9]+` 把合法密码误拦。
   const registerPwdValidator = computed<PwdFormRules>(() => {
     const rules = getPwdRules()
-    const rule = rules['3']
+    const rule = rules['0']
     return [
       { required: true, message: i18n.global.t('passwordRule.pleaseEnter'), trigger: 'blur' },
       {

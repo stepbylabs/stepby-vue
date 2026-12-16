@@ -70,20 +70,26 @@ describe('utils/passwordRule 密码强度规则', () => {
       expect(rules[3].pattern.test('abc123')).toBe(true)
     })
 
-    it('chrtype=1 → 纯数字正则', () => {
+    it('chrtype=1（纯数字）与后端强制字母+数字冲突 → 规避无解规则，回落 0 并交由复杂度把关', () => {
       mod.setPwdChrType('1')
-      const rule = mod.usePasswordRule().pwdValidator.value[2]
-      expect(rule.pattern.test('123456')).toBe(true)
-      expect(rule.pattern.test('12a456')).toBe(false)
-      expect(rule.message).toBe('T:passwordRule.digitsOnly')
+      const rules = mod.usePasswordRule().pwdValidator.value
+      // 不能同时要求"纯数字"与"必须含字母"：任何输入都会至少撞一条
+      expect(rules[2].pattern.test('abc123')).toBe(true)
+      expect(rules[2].pattern.test('abc123!')).toBe(true)
+      expect(rules[2].pattern.test('abc<1')).toBe(false)
+      expect(rules[2].message).toBe('T:passwordRule.illegalChars')
+      expect(rules[3].pattern.test('123456')).toBe(false)
+      expect(rules[3].pattern.test('abc123')).toBe(true)
     })
 
-    it('chrtype=2 → 纯字母正则', () => {
+    it('chrtype=2（纯字母）与后端强制字母+数字冲突 → 规避无解规则，回落 0 并交由复杂度把关', () => {
       mod.setPwdChrType('2')
-      const rule = mod.usePasswordRule().pwdValidator.value[2]
-      expect(rule.pattern.test('abcABC')).toBe(true)
-      expect(rule.pattern.test('abc123')).toBe(false)
-      expect(rule.message).toBe('T:passwordRule.lettersOnly')
+      const rules = mod.usePasswordRule().pwdValidator.value
+      expect(rules[2].pattern.test('abc123')).toBe(true)
+      expect(rules[2].pattern.test('abcABC')).toBe(true)
+      expect(rules[2].message).toBe('T:passwordRule.illegalChars')
+      expect(rules[3].pattern.test('abcABC')).toBe(false)
+      expect(rules[3].pattern.test('abc123')).toBe(true)
     })
 
     it('chrtype=3 → 字母 + 数字同时包含', () => {
@@ -174,7 +180,7 @@ describe('utils/passwordRule 密码强度规则', () => {
   })
 
   describe('registerPwdValidator（注册页密码校验）', () => {
-    it('固定强制字母 + 数字（chrtype 3），不随全局 pwdChrType 变化', () => {
+    it('固定强制字母 + 数字，且允许后端接受的特殊字符（不随全局 pwdChrType 变化）', () => {
       mod.setPwdChrType('0')
       const rules = mod.usePasswordRule().registerPwdValidator.value
       expect(rules[0]).toMatchObject({ required: true, message: 'T:passwordRule.pleaseEnter', trigger: 'blur' })
@@ -184,11 +190,16 @@ describe('utils/passwordRule 密码强度规则', () => {
         message: 'T:passwordRule.userLengthRange',
         trigger: 'blur'
       })
-      // P1 修复语义：纯数字/纯字母的弱密码不允许注册
-      expect(rules[2].pattern.test('123456')).toBe(false)
-      expect(rules[2].pattern.test('abcdef')).toBe(false)
-      expect(rules[2].pattern.test('abc123')).toBe(true)
+      // 纯数字/纯字母：字符集放行，但必须被复杂度规则拦下（与后端 validate_password_complexity 同判据）
+      expect(rules[2].pattern.test('123456')).toBe(true)
+      expect(rules[3].pattern.test('123456')).toBe(false)
+      expect(rules[2].pattern.test('abcdef')).toBe(true)
       expect(rules[3].pattern.test('abcdef')).toBe(false)
+      expect(rules[2].pattern.test('abc123')).toBe(true)
+      // 后端接受 Stepby@2026 等含特殊字符的强密码，前端不得用 [a-zA-Z0-9]+ 误拦
+      expect(rules[2].pattern.test('Stepby@2026')).toBe(true)
+      expect(rules[3].pattern.test('Stepby@2026')).toBe(true)
+      expect(rules[2].pattern.test('abc<123')).toBe(false)
     })
   })
 

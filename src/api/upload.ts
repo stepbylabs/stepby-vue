@@ -176,9 +176,31 @@ export async function abortChunk(sessionId: string): Promise<void> {
  * 在 magic 校验失败时打了 3 次 complete。取不到状态码时按可重试处理（网络错误的形状）。
  */
 export function isRetryableCompleteError(e: unknown): boolean {
+  // 取消是用户意图，不是"等一会儿就好"的暂态失败：AbortError / CanceledError 必须立即中止，
+  // 否则重试循环会把已取消的请求再拖 1.6s（两次 800ms 退避），期间遮罩不消失。
+  if (isUploadAborted(e)) return false
   const status = (e as { response?: { status?: number } } | null)?.response?.status
   if (typeof status !== 'number') return true
   return status === 429 || status === 503
+}
+
+/** complete 重试退避，支持取消：abort 时立即拒绝并清掉定时器，不空等完整退避窗口。 */
+function waitBeforeCompleteRetry(signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(uploadAbortError())
+      return
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, 800)
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      reject(uploadAbortError())
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 /**
@@ -306,7 +328,7 @@ export async function uploadFileChunked(file: File, opts: ChunkUploadOptions = {
     // complete（仅对可重试失败重试：429 闸门忙 / 503 / 网络；确定性 4xx 立即抛出）
     let result: ChunkCompleteResult | null = null
     for (let attempt = 0; attempt < 3 && !result; attempt++) {
-      if (attempt > 0) await new Promise((r) => setTimeout(r, 800))
+      if (attempt > 0) await waitBeforeCompleteRetry(signal)
       try {
         assertActive()
         result = await completeChunk(sessionId, signal)
