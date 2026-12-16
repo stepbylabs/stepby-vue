@@ -79,6 +79,18 @@ describe('utils/cronPreview', () => {
     expect(times[0]).toEqual(new Date(2027, 0, 1, 0, 0, 0))
   })
 
+  it('b540: explicit year beyond the five-year window is still previewed', () => {
+    // 2032 距 2026 超过 5 年：旧实现只扫 5 年会误报「无触发」
+    const times = nextFireTimes('0 0 0 1 1 * 2032', 2, FROM)!
+    expect(times).toEqual([new Date(2032, 0, 1, 0, 0, 0)])
+    // 非匹配年份整年跳过，不丢跨年后的后续年份
+    const leap = nextFireTimes('0 0 0 29 2 * 2032', 3, FROM)!
+    expect(leap).toEqual([new Date(2032, 1, 29, 0, 0, 0)])
+    // 显式年份在窗口内时行为不变
+    const within = nextFireTimes('0 0 0 1 1 * 2027', 1, FROM)!
+    expect(within[0]).toEqual(new Date(2027, 0, 1, 0, 0, 0))
+  })
+
   it('returns empty array for never-firing expressions and null for invalid day', () => {
     // 2 月 30 日不存在 → 5 年窗口内无触发
     expect(nextFireTimes('0 0 0 30 2 *', 5, FROM)).toEqual([])

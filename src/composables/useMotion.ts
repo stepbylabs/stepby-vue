@@ -50,7 +50,12 @@ export function useMotionPresets() {
    * @param maxDelay 最大延迟（毫秒），默认 500ms（避免长列表卡顿）
    */
   function staggerChildren(index: number, base = 50, maxDelay = 500): StaggerVariants {
-    const delay = Math.min(index * base, maxDelay)
+    // b540：负索引/负步长会产出负 transition-delay（动画从中间态起播），NaN 会
+    // 污染整个动效配置；非有限或负输入按 0 归一，非法步长/上限回落默认值。
+    const safeIndex = Number.isFinite(index) ? Math.max(0, Math.floor(index)) : 0
+    const safeBase = Number.isFinite(base) ? Math.max(0, base) : 50
+    const safeMaxDelay = Number.isFinite(maxDelay) ? Math.max(0, maxDelay) : 500
+    const delay = Math.min(safeIndex * safeBase, safeMaxDelay)
     return {
       initial: { opacity: 0, y: 16 },
       enter: {

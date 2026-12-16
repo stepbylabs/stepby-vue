@@ -63,6 +63,12 @@ describe('selectDictLabels', () => {
     expect(selectDictLabels(datas, '1,2')).toBe('A,B')
   })
 
+  it('b540: 数组入参按元素取值，不因自定义分隔符把数组拼成单个未知 token', () => {
+    expect(selectDictLabels(datas, ['1', '2'], '-')).toBe('A-B')
+    expect(selectDictLabels(datas, ['1', '2'], '|')).toBe('A|B')
+    expect(selectDictLabels(datas, ['3', '2'], '-')).toBe('C-B')
+  })
+
   it('数组值会被 join 后处理', () => {
     expect(selectDictLabels(datas, ['1', '2'])).toBe('A,B')
   })

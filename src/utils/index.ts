@@ -236,7 +236,9 @@ export function formatFileSize(bytes: number | string | null | undefined): strin
   if (n === 0) return '0 B'
   if (n < 0) return '—'
   const k = 1024
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
+  // b540：单位表覆盖到 EB，与后端 disk_space::human_bytes 同口径；u64 级容量
+  // 不再被压成 1024 TB / 数百万 TB 这类难读数值。
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB']
   // b516：0 < n < 1 时 log(n)/log(1024) 为负，旧实现 floor 得 -1 ⇒ sizes[-1] undefined。
   // 单位下标必须不小于 0（小于 1 字节仍按 B 显示）。
   const i = Math.min(Math.max(0, Math.floor(Math.log(n) / Math.log(k))), sizes.length - 1)

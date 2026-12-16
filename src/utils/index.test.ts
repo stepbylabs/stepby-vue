@@ -182,7 +182,9 @@ describe('utils/index formatFileSize（b233 F1 单一实现）', () => {
     expect(formatFileSize(' 1536 ')).toBe('1.5 KB')
   })
   it('超出 TB 仍钳到 TB 单位（不产生 undefined）', () => {
-    expect(formatFileSize(1024 ** 5)).not.toContain('undefined')
+    expect(formatFileSize(1024 ** 5)).toBe('1 PB')
+    expect(formatFileSize(1024 ** 6)).toBe('1 EB')
+    expect(formatFileSize(1024 ** 7)).toBe('1024 EB')
   })
   it('b516：0 < n < 1 的小数字节按 B 显示，不得落到 sizes[-1] 产出 undefined', () => {
     expect(formatFileSize(0.5)).toBe('0.5 B')

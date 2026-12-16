@@ -175,27 +175,47 @@ export function nextFireTimes(expression: string, count = 5, from: Date = new Da
 
   const start = new Date(from.getTime())
   start.setMilliseconds(0)
-  // 预览窗口：未来 5 年（覆盖常见的"2 月 30 日"类永不触发的表达式的判定）
-  const endYear = start.getFullYear() + 5
+  const startYear = start.getFullYear()
+  // 预览窗口：未来 5 年（覆盖常见的"2 月 30 日"类永不触发的表达式的判定）。
+  // b540：显式年份字段可能落在 5 年之外（如 2032），只搜 5 年会误报「无触发」；
+  // 将窗口延伸到最近一个不早于起始年的显式年份，配合下方整年跳过保持低成本。
+  const nextSelectedYear = years?.find((y) => y >= startYear)
+  const endYear = Math.max(startYear + 5, nextSelectedYear === undefined ? startYear + 5 : nextSelectedYear + 1)
 
   const result: Date[] = []
-  const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate())
-  for (let d = new Date(cursor); d.getFullYear() < endYear; d.setDate(d.getDate() + 1)) {
+  const cursor = new Date(startYear, start.getMonth(), start.getDate())
+  for (let d = new Date(cursor); d.getFullYear() < endYear;) {
     const y = d.getFullYear()
+    if (years && !years.includes(y)) {
+      // 整年跳过：显式年份可能在很远的未来，不能按天空转数百年
+      d = new Date(y + 1, 0, 1)
+      continue
+    }
     const mo = d.getMonth() + 1
     const dayNum = d.getDate()
     const dow = d.getDay()
 
-    if (years && !years.includes(y)) continue
-    if (!month.values.includes(mo)) continue
+    if (!month.values.includes(mo)) {
+      d.setDate(d.getDate() + 1)
+      continue
+    }
     // 日/周简化处理（见文件头说明 2）：各自显式指定时分别参与匹配
-    if (day.restricted && !day.values.includes(dayNum)) continue
-    if (week.restricted && !week.values.includes(dow)) continue
+    if (day.restricted && !day.values.includes(dayNum)) {
+      d.setDate(d.getDate() + 1)
+      continue
+    }
+    if (week.restricted && !week.values.includes(dow)) {
+      d.setDate(d.getDate() + 1)
+      continue
+    }
     // 排除不合法日期（如非闰年的 2 月 29 日会被 Date 滚动到 3 月）
-    if (new Date(y, mo - 1, dayNum).getDate() !== dayNum) continue
+    if (new Date(y, mo - 1, dayNum).getDate() !== dayNum) {
+      d.setDate(d.getDate() + 1)
+      continue
+    }
 
     // 首日跳过 start 之前的时刻，避免全量扫描当天 86400 个组合
-    const sameDay = y === start.getFullYear() && mo === start.getMonth() + 1 && dayNum === start.getDate()
+    const sameDay = y === startYear && mo === start.getMonth() + 1 && dayNum === start.getDate()
     for (const h of hour.values) {
       if (sameDay && h < start.getHours()) continue
       for (const mi of minute.values) {
@@ -209,6 +229,7 @@ export function nextFireTimes(expression: string, count = 5, from: Date = new Da
         }
       }
     }
+    d.setDate(d.getDate() + 1)
   }
   return result
 }

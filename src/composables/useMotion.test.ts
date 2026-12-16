@@ -118,6 +118,15 @@ describe('composables/useMotion', () => {
       expect(a).not.toBe(b)
       expect(a).toEqual(b)
     })
+
+    it('b540: 负索引/负步长/非有限输入不会产出负延迟或 NaN', () => {
+      const { staggerChildren } = useMotionPresets()
+      expect(staggerChildren(-3).enter?.transition?.delay).toBe(0)
+      expect(staggerChildren(2, -50).enter?.transition?.delay).toBe(0)
+      expect(staggerChildren(Number.NaN, 50, 500).enter?.transition?.delay).toBe(0)
+      expect(staggerChildren(2, Number.NaN).enter?.transition?.delay).toBe(100)
+      expect(staggerChildren(20, 50, Number.NaN).enter?.transition?.delay).toBe(500)
+    })
   })
 
   it('returns a stable set of preset keys', () => {

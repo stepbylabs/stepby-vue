@@ -383,18 +383,17 @@ export function selectDictLabels(
   if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) {
     return ''
   }
-  let valueStr: string
-  if (Array.isArray(value)) {
-    valueStr = value.join(',')
-  } else {
-    valueStr = '' + value
-  }
   // 空分隔符无法切分编码，回退默认逗号（与 undefined 同口径，b507）
   const currentSeparator = undefined === separator || separator === '' ? ',' : separator
+  // b540：数组入参按元素直接取值，不能再 join 后按自定义分隔符切分——否则
+  // `['1','2']` 配 `-` 会变成一个 `'1,2'` token 查不到字典而原样回显；元素内
+  // 本身含分隔符时也不应被二次拆分。非数组仍按编码分隔符拆分。
+  const tokens = Array.isArray(value)
+    ? value.map((item) => (item === null || item === undefined ? '' : String(item)))
+    : ('' + value).split(currentSeparator)
   // 与 selectDictLabel / selectDictTagType 共用 pickDictRow：同 dict_value 多行时选同一行、
   // 单值只输出一个 label；未命中保留原值便于诊断（b507）
-  return valueStr
-    .split(currentSeparator)
+  return tokens
     .map((token) => {
       const hit = pickDictRow(datas, token)
       return hit ? hit.label : token
