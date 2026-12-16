@@ -29,7 +29,8 @@ export const EXTERNAL_JUDGMENT_EXEMPTIONS: Record<string, string> = {
   'utils/validate.ts': '单一事实源本身：isHttp 的 indexOf/startsWith 与 isAbsoluteUrl 的锚定正则',
   'views/tool/http-debugger/index.vue': '入参校验，语义相反：必须绝对 http(s)，刻意拒绝 // 与 tel:（不是"是否外链"）',
   'views/system/webHook/index.vue': '表单规则，语义同上：webhook 地址必须绝对 http(s)',
-  'components/HeaderSearch/index.vue': '偏移量计算而非判定：入参已由 isHttp 判过，-1 分支已显式处理（b89 修复）',
+  // b545：HeaderSearch 已移除 p.indexOf('http') 截断分支，直接 window.open(isHttp 通过的整串 p)，
+  // 不再需要偏移量豁免；豁免表只允许保留仍真实命中禁形且语义正当的文件。
   // b380：resolveWsUrl 判定的是「WS base 配置是否显式 http(s) 绝对地址」——与 http-debugger
   // 同族（入参配置校验语义，刻意排除协议相对 //：new URL('//host') 无 base 会抛，回退页面 host
   // 是设计行为而非判错）。isHttp（indexOf 宽松）与 isAbsoluteUrl（含 //）语义都不等价，

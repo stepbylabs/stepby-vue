@@ -12,6 +12,9 @@ import {
   titleCase,
   isNumberStr,
   sanitizeHtml,
+  escapeHtml,
+  escapeRegExp,
+  highlightHtml,
   formatFileSize
 } from './index'
 
@@ -153,6 +156,33 @@ describe('utils/index sanitizeHtml', () => {
   it('target 大小写不敏感（_BLANK 同样补齐）', () => {
     const out = sanitizeHtml('<a href="https://example.test/x" target="_BLANK">x</a>')
     expect(out).toContain('noopener')
+  })
+})
+
+describe('utils/index highlightHtml（b545 共享高亮）', () => {
+  it('先原文命中再逐段转义：关键词命中实体名不拆坏实体', () => {
+    expect(highlightHtml('amp & more', 'amp', { tag: 'span', className: 'highlight' })).toBe(
+      '<span class="highlight">amp</span> &amp; more'
+    )
+    expect(highlightHtml('a < b', 'lt', { tag: 'mark', className: 'changelog-highlight' })).toBe('a &lt; b')
+  })
+  it('正则元字符按字面匹配且大小写不敏感', () => {
+    expect(escapeRegExp('a.b*c')).toBe('a\\.b\\*c')
+    expect(highlightHtml('a.b*c and A.B*C', 'a.b*c')).toBe(
+      '<mark class="highlight">a.b*c</mark> and <mark class="highlight">A.B*C</mark>'
+    )
+  })
+  it('XSS 转义保持有效且空关键词仅转义', () => {
+    const out = highlightHtml('user <img src=x onerror=alert(1)>', 'user', {
+      tag: 'span',
+      className: 'highlight'
+    })
+    expect(out).toContain('<span class="highlight">user</span>')
+    expect(out).not.toContain('<img')
+    expect(out).toContain('&lt;img')
+    expect(highlightHtml('<b>', '')).toBe('&lt;b&gt;')
+    expect(highlightHtml('', 'x')).toBe('')
+    expect(escapeHtml('&<>"\'')).toBe('&amp;&lt;&gt;&quot;&#39;')
   })
 })
 

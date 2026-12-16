@@ -5,7 +5,7 @@
  * querySearch 合并策略（path 子串匹配 + Fuse 模糊匹配去重）/ 空查询回落全量池 /
  * 数据级搜索防抖（250ms）+ 最小关键词长度守卫 + 过期响应丢弃 / searchData 三级接口
  * 聚合与 allSettled 隔离（单接口失败不影响其他组）/ 行字段兜底（?? ''）/ 键盘导航
- * （↑↓ 循环钳制、Enter 选中）/ highlightText XSS 转义与关键字高亮 / escapeRegExp 转义 /
+ * （↑↓ 循环钳制、Enter 选中）/ highlightText XSS 转义与关键字高亮 /
  * activeStyle 命中态样式 / locale 与 routes 变化重建索引。
  *
  * 仅 mock 重依赖（Fuse / store / i18n / router / 三个 api 模块）——组件自身逻辑全真实执行。
@@ -148,7 +148,6 @@ function api(vm: ReturnType<typeof factory>) {
     querySearch: (q: string) => void
     searchData: (k: string) => Promise<GeneratedItem[]>
     highlightText: (t: string) => string
-    escapeRegExp: (s: string) => string
     activeStyle: (i: number) => Record<string, string>
     navigateResult: (d: 'up' | 'down') => void
     selectActiveResult: () => void
@@ -469,11 +468,15 @@ describe('components/HeaderSearch', () => {
     expect(api(vm).highlightText('<b>')).toBe('&lt;b&gt;')
   })
 
-  it('escapeRegExp：正则元字符被转义', async () => {
+  it('highlightText：关键词命中 HTML 实体名时不得拆坏实体（b545）', async () => {
     hoisted.setDefaultRoutes?.([R({ path: '/a' })])
     const vm = factory()
     await nextTick()
-    expect(api(vm).escapeRegExp('a.b*c')).toBe('a\\.b\\*c')
+    setSearch(vm, 'amp')
+    await nextTick()
+    const html = api(vm).highlightText('amp & more')
+    expect(html).toBe('<span class="highlight">amp</span> &amp; more')
+    expect(html).not.toContain('&<span')
   })
 
   it('activeStyle：命中索引返回主题背景色，否则空对象', async () => {
@@ -597,22 +600,36 @@ describe('components/HeaderSearch', () => {
   // 前缀；但 isHttp 认三支，其中协议相对 `//host` 一支里根本没有 "http" ⇒ indexOf 返回 -1
   // ⇒ slice(-1) 取到**最后一个字符**，window.open 打开的是一个单字符串（用户看到"点了没反应/
   // 开了个错页"）。两支各一条：坏的必须被抓，好的不得被顺手改坏。
-  it('change：协议相对 //host 整串交给新标签页（旧写法只送出最后一个字符）', async () => {
+  it('change：协议相对 //host 整串交给新标签页（含 http 开头主机名，b545 回归）', async () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-    hoisted.setDefaultRoutes?.([R({ path: '//example.com/docs' })])
+    hoisted.setDefaultRoutes?.([R({ path: '//httpbin.org/docs' })])
     const vm = factory()
     await nextTick()
-    api(vm).options = [{ path: '//example.com/docs', title: ['外部文档'], icon: 'search' }]
+    api(vm).options = [{ path: '//httpbin.org/docs', title: ['外部文档'], icon: 'search' }]
     await nextTick()
     await vm.find('.search-item').trigger('click')
     expect(open).toHaveBeenCalledTimes(1)
-    expect(open.mock.calls[0][0]).toBe('//example.com/docs')
+    // 旧实现按 p.indexOf('http') 截断，会变成 'httpbin.org/docs'（丢掉 // 被当站内相对路径）
+    expect(open.mock.calls[0][0]).toBe('//httpbin.org/docs')
     // rel=noopener 是安全属性，必须与外链同标签存在（b89 前端浏览器面规范第 2 条）
     expect(String(open.mock.calls[0][2])).toContain('noopener')
     open.mockRestore()
   })
 
-  it('change：http 出现在串中间时仍剥掉前缀（对照组，证明修复没把另一支改掉）', async () => {
+  it('change：大写协议 HTTP:// 整串打开（isHttp 大小写不敏感）', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    hoisted.setDefaultRoutes?.([R({ path: '/system' })])
+    const vm = factory()
+    await nextTick()
+    api(vm).options = [{ path: 'HTTP://internal.example/x', title: ['大写外链'], icon: 'search' }]
+    await nextTick()
+    await vm.find('.search-item').trigger('click')
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(open.mock.calls[0][0]).toBe('HTTP://internal.example/x')
+    open.mockRestore()
+  })
+
+  it('change：站内路径中出现 http 片段仍走内部路由，不得出网（isHttp 锚定对照）', async () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     hoisted.setDefaultRoutes?.([R({ path: '/system' })])
     const vm = factory()
@@ -620,8 +637,8 @@ describe('components/HeaderSearch', () => {
     api(vm).options = [{ path: '/proxy/http://internal.example/x', title: ['代理外链'], icon: 'search' }]
     await nextTick()
     await vm.find('.search-item').trigger('click')
-    expect(open).toHaveBeenCalledTimes(1)
-    expect(open.mock.calls[0][0]).toBe('http://internal.example/x')
+    expect(open).not.toHaveBeenCalled()
+    expect(hoisted.push).toHaveBeenCalledWith('/proxy/http://internal.example/x')
     open.mockRestore()
   })
 

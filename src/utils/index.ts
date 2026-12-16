@@ -194,6 +194,51 @@ export function sanitizeHtml(html: string): string {
 }
 
 /**
+ * 转义正则元字符，供按字面关键词搜索/高亮使用。
+ */
+export function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export interface HighlightHtmlOptions {
+  /** 包裹标签，仅允许 mark/span（默认 mark） */
+  tag?: 'mark' | 'span'
+  /** 包裹标签 class（默认 highlight） */
+  className?: string
+}
+
+/**
+ * 在**原始文本**上按字面关键词做大小写不敏感高亮，再逐段 HTML 转义。
+ *
+ * 为什么不能先 `escapeHtml(text)` 再对转义结果跑正则（b545）：
+ * 原文里的 `&`、`<`、`>` 会变成 `&amp;`/`&lt;`/`&gt;` 等实体；关键词恰好是
+ * `amp`/`lt`/`gt`/`quot` 或 `#39` 时会命中实体内部字符，把实体切成
+ * `&<mark>amp</mark>;`，浏览器最终把 `&amp;` 原样显示出来——未命中的字符被
+ * 高亮且原文显示损坏。更稳妥的单一实现是先定位原文命中区间，再对普通段与
+ * 命中段分别 `escapeHtml`，既保持 XSS 防护，也彻底避免拆实体。
+ */
+export function highlightHtml(text: unknown, keyword: unknown, options: HighlightHtmlOptions = {}): string {
+  const raw = text === null || text === undefined ? '' : String(text)
+  const kw = keyword === null || keyword === undefined ? '' : String(keyword).trim()
+  const tag = options.tag === 'span' ? 'span' : 'mark'
+  const className = escapeHtml(options.className ?? 'highlight')
+  if (!kw) return escapeHtml(raw)
+
+  const re = new RegExp(escapeRegExp(kw), 'gi')
+  let out = ''
+  let last = 0
+  for (const match of raw.matchAll(re)) {
+    const index = match.index ?? 0
+    if (index > last) out += escapeHtml(raw.slice(last, index))
+    out += `<${tag} class="${className}">${escapeHtml(match[0])}</${tag}>`
+    last = index + match[0].length
+  }
+  if (last === 0) return escapeHtml(raw)
+  if (last < raw.length) out += escapeHtml(raw.slice(last))
+  return out
+}
+
+/**
  * P3-1：统一转义 HTML 特殊字符，避免注入到 innerHTML 时破坏布局或触发 XSS
  * 转义字符：& < > " '
  * 入参接受 unknown，null/undefined 返回空字符串（兼容审计大屏与 changelog 两种调用约定）

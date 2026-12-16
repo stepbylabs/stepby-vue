@@ -73,7 +73,7 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Document, Search } from '@element-plus/icons-vue'
 import { changelog } from '@/data/changelog'
-import { escapeHtml } from '@/utils'
+import { highlightHtml } from '@/utils'
 import { vAutoAnimate } from '@formkit/auto-animate/vue'
 
 const { t } = useI18n()
@@ -94,17 +94,10 @@ const filteredEntries = computed(() => {
 })
 
 function highlightSearch(text: string): string {
-  if (!searchKeyword.value.trim()) return escapeHtml(text)
-  const kw = escapeHtml(searchKeyword.value.trim())
-  const escaped = escapeRegex(kw)
-  return escapeHtml(text).replace(
-    new RegExp(escaped, 'gi'),
-    (match) => `<mark class="changelog-highlight">${match}</mark>`
-  )
-}
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return highlightHtml(text, searchKeyword.value.trim(), {
+    tag: 'mark',
+    className: 'changelog-highlight'
+  })
 }
 </script>
 

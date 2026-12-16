@@ -122,8 +122,8 @@
 import Fuse from 'fuse.js'
 import type { InputInstance } from 'element-plus'
 import { getNormalPath } from '@/utils/stepby'
-// HTML 转义统一走 @/utils 的规范实现（避免多处私有 escapeHtml 各自漂移导致注入回归）
-import { escapeHtml } from '@/utils'
+// HTML 转义/高亮统一走 @/utils 的规范实现（避免多处私有实现各自漂移导致注入回归）
+import { highlightHtml } from '@/utils'
 import { isExternal, isHttp } from '@/utils/validate'
 import { parseMenuQuery } from '@/utils/menuQuery'
 import useSettingsStore from '@/store/modules/settings'
@@ -297,12 +297,10 @@ function change(val: SearchItem): void {
   const p = val.path
   const query = val.query
   if (isHttp(p)) {
-    // http(s):// 路径新窗口打开。
-    // 旧写法无条件 `p.slice(p.indexOf('http'))`：它的用意是剥掉"http 出现在串中间"时的前缀，
-    // 但 isHttp 认三支，其中**协议相对 `//host` 那一支里根本没有 "http"** ⇒ indexOf 返回 -1
-    // ⇒ `slice(-1)` 取到**最后一个字符**，新标签页打开的是一个单字符串（b89 取证，N-D 盘查时抓出）。
-    const pindex = p.indexOf('http')
-    window.open(pindex === -1 ? p : p.slice(pindex), '_blank', 'noopener,noreferrer')
+    // isHttp 已锚定判过 http(s):// 与协议相对 // 两类；直接整串交给新窗口。
+    // 旧写法 `p.slice(p.indexOf('http'))` 会截断主机名以 http 开头的协议相对地址
+    // （如 //httpbin.org/x → httpbin.org/x，被当作站内相对路径；b545 修复）。
+    window.open(p, '_blank', 'noopener,noreferrer')
   } else if (isExternal(p)) {
     // mailto:/tel: 菜单项：交给系统处理，不能 router.push（会落到 404 页）
     window.location.assign(p)
@@ -431,17 +429,8 @@ function selectActiveResult(): void {
 }
 
 function highlightText(text: string): string {
-  if (!text) return ''
-  // 先对原始文本进行 HTML 转义，避免通过菜单标题/路径注入 HTML 导致 XSS
-  const safeText = escapeHtml(text)
-  if (!search.value) return safeText
-  const keyword = escapeRegExp(escapeHtml(search.value))
-  const reg = new RegExp(`(${keyword})`, 'gi')
-  return safeText.replace(reg, '<span class="highlight">$1</span>')
-}
-
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // 统一走 @/utils 的 highlightHtml：先原文命中再逐段转义，防 XSS 且不拆 HTML 实体（b545）
+  return highlightHtml(text, search.value, { tag: 'span', className: 'highlight' })
 }
 
 onMounted(() => {
