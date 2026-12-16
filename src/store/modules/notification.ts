@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { wsService, type WsMessage } from '@/utils/websocket'
+import { wsService, type WsMessage, type WsMessageData } from '@/utils/websocket'
 import { getToken } from '@/utils/auth'
 import i18n from '@/i18n'
 import useNoticeStore from '@/store/modules/notice'
@@ -66,16 +66,26 @@ const onReconnectFailed = () => {
     timestamp: Date.now()
   })
 }
+// 收到帧时归一 data/timestamp：单条畸形帧（缺 data / data 非对象）不得在事件总线里抛
+// TypeError 中断后续订阅者派发（websocket.ts 的 catch 只能兜住单次 emit）。
+function messageData(msg: WsMessage): WsMessageData {
+  const data = msg?.data
+  return data && typeof data === 'object' ? data : {}
+}
+function messageTimestamp(msg: WsMessage): number {
+  return typeof msg?.timestamp === 'number' && Number.isFinite(msg.timestamp) ? msg.timestamp : Date.now()
+}
 const onNotice = (msg: WsMessage) => {
+  const data = messageData(msg)
   // b100：公告推送带 action。只有"新发布"进通知中心；updated/closed/deleted 只刷铃铛。
   // 缺省按 published 处理（旧后端不带 action 时保持原行为）。
-  const action = msg.data.action ?? 'published'
+  const action = data.action ?? 'published'
   if (action === 'published') {
     useNotificationStore().addNotification({
       type: 'notice',
-      title: msg.data.title || i18n.global.t('notification.newNotice'),
-      content: msg.data.content || msg.data.message || msg.data.title || JSON.stringify(msg.data),
-      timestamp: msg.timestamp
+      title: data.title || i18n.global.t('notification.newNotice'),
+      content: data.content || data.message || data.title || JSON.stringify(data),
+      timestamp: messageTimestamp(msg)
     })
   }
   // 联动 HeaderNotice 铃铛角标：任何可见性变化都要重新取顶部公告与未读数。
@@ -87,25 +97,27 @@ const onNotice = (msg: WsMessage) => {
     .catch(() => {})
 }
 const onOperLog = (msg: WsMessage) => {
+  const data = messageData(msg)
   useNotificationStore().addNotification({
     type: 'operLog',
     title: i18n.global.t('notification.operLogTitle'),
-    content: `${msg.data.title || ''} - ${msg.data.businessType || ''}`,
-    timestamp: msg.timestamp
+    content: `${data.title || ''} - ${data.businessType || ''}`,
+    timestamp: messageTimestamp(msg)
   })
 }
 const onSystem = (msg: WsMessage) => {
+  const data = messageData(msg)
   // b100：按后端下发的稳定 kind 判定，不再比较本地化文案。
   // 旧实现比 "message === t('notification.wsConnected')"：语言/文案一漂移，
   // 每次连接成功都会在通知中心塞一条假"系统消息"。sessionExpired 同理不该入库
   // （连接随后会被服务端关闭，登录态由 401 链路统一收口）。
-  const kind = msg.data.kind
+  const kind = data.kind
   if (kind === 'connected' || kind === 'sessionExpired') return
   useNotificationStore().addNotification({
     type: 'system',
     title: i18n.global.t('notification.systemTitle'),
-    content: msg.data.message || JSON.stringify(msg.data),
-    timestamp: msg.timestamp
+    content: data.message || JSON.stringify(data),
+    timestamp: messageTimestamp(msg)
   })
 }
 
@@ -145,14 +157,14 @@ const useNotificationStore = defineStore('notification', {
       }
       listenersRegistered = true
 
-      wsService.connect()
-
+      // 先挂监听再建连接：即使底层连接/替身在 connect() 内同步派发 open，回调也已就位。
       wsService.on('open', onOpen)
       wsService.on('close', onClose)
       wsService.on('notice', onNotice)
       wsService.on('operLog', onOperLog)
       wsService.on('system', onSystem)
       wsService.on('reconnectFailed', onReconnectFailed)
+      wsService.connect()
       // forceLogout 事件由 layout/index.vue 统一处理（含跳转登录页逻辑），
       // 此处不再注册，避免重复弹窗与重复登出
     },

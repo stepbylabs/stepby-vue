@@ -74,9 +74,12 @@ export async function fetchAllPages<T>(
   }
 
   const capped = rows.length > maxRows ? rows.slice(0, maxRows) : rows
+  // 服务端 total 可能与实际返回行数矛盾（声明值偏小）：截断判据以“已观测到的行数”兜底，
+  // 否则 first.rows 超过 maxRows 时会被 total 压住而误报 truncated=false，静默丢行。
+  const observedTotal = Math.max(total, rows.length)
   return {
     rows: capped,
-    total: Math.max(total, capped.length),
-    truncated: total > capped.length
+    total: observedTotal,
+    truncated: observedTotal > capped.length
   }
 }

@@ -13,7 +13,8 @@
  * - **pageUrl 只保留 origin + path + 参数名**，值一律换成 `***`；凭据类参数
  *   （`code`/`state`/`token`/`ticket`/`secret` 等）连同键一起丢弃。hash 整段丢弃
  *   （前端路由不用 hash，留下只会多一个未审查的数据通道）。
- * - **任意文本里的查询对**（`?k=v` / `&k=v`）只遮蔽值，保留键名便于定位是哪条链路。
+ * - **任意文本里的查询对**（`?k=v` / `&k=v` / `#k=v`）只遮蔽值，保留键名便于定位是哪条链路。
+ *   `#` 必须同权：OAuth 回调会把凭据放在 URL fragment 里（`#access_token=...`）。
  * - 解析失败（畸形 href）时退化为"去掉 `?` 与 `#` 之后的部分"，绝不抛错——
  *   遥测链路的职责是上报，不是校验 URL。
  *
@@ -83,8 +84,8 @@ export function sanitizePageUrl(href: string | undefined | null, maxChars = MAX_
   return truncateChars(out, maxChars)
 }
 
-/** 文本中的查询对：`?k=v` / `&k=v`，值到分隔符为止；键允许 `%` 以覆盖 `access%5Ftoken` 这类编码键 */
-const QUERY_PAIR_RE = /([?&])([A-Za-z0-9_.\-[\]%]+)=([^&\s"'<>`#]*)/g
+/** 文本中的查询对：`?k=v` / `&k=v` / `#k=v`，值到分隔符为止；键允许 `%` 以覆盖 `access%5Ftoken` 这类编码键 */
+const QUERY_PAIR_RE = /([?&#])([A-Za-z0-9_.\-[\]%]+)=([^&\s"'<>`#]*)/g
 
 /**
  * 任意文本（错误 message / stack）里的查询值脱敏；无查询对时原样返回。

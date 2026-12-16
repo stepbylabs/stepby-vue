@@ -97,6 +97,16 @@ describe('telemetrySanitize', () => {
       )
     })
 
+    it('fragment 里的查询对同样遮蔽（#token= 不因缺少 ?/& 漏掉）', () => {
+      expect(redactTelemetryText('OAuth failed: https://h/cb#access_token=SECRET&state=xyz')).toBe(
+        'OAuth failed: https://h/cb#access_token=***&state=***'
+      )
+      expect(redactTelemetryText('only fragment #token=SECRET')).toBe('only fragment #token=***')
+      expect(redactTelemetryText('https://h/p?x=1#token=SECRET')).toBe('https://h/p?x=***#token=***')
+      // 反证：普通 CSS 色值无 `=` 不受影响
+      expect(redactTelemetryText('color: #fff; background: #abc')).toBe('color: #fff; background: #abc')
+    })
+
     it('空值原样返回', () => {
       expect(redactTelemetryText('')).toBe('')
       expect(redactTelemetryText(undefined)).toBe('')

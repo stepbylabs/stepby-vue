@@ -79,6 +79,14 @@ describe('fetchAllPages：按 total 拉全量并如实标注截断（b134）', (
     expect(res).toEqual({ rows: ['x'], total: 1, truncated: false })
   })
 
+  it('服务端 total 小于实际返回行数 ⇒ 以已取行数兜底并如实标注截断', async () => {
+    const fetchPage = vi.fn(async () => page(['a', 'b', 'c'], 1))
+    const truncated = await fetchAllPages(fetchPage, { maxRows: 2 })
+    expect(truncated).toEqual({ rows: ['a', 'b'], total: 3, truncated: true })
+    const full = await fetchAllPages(fetchPage)
+    expect(full).toEqual({ rows: ['a', 'b', 'c'], total: 3, truncated: false })
+  })
+
   it('请求值超过服务端上限 ⇒ 实际按 100 请求（超过会被后端静默钳制）', async () => {
     const fetchPage = vi.fn(async () => page(['a'], 1))
     await fetchAllPages(fetchPage, { pageSize: 500 })

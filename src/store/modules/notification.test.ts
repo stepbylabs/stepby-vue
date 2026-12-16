@@ -68,6 +68,35 @@ describe('store/modules/notification', () => {
     expect(h.handlers.has('reconnectFailed')).toBe(true)
   })
 
+  it('init registers listeners before connect (sync open cannot be missed)', () => {
+    let sawOpenListener = false
+    h.wsService.connect.mockImplementationOnce(() => {
+      sawOpenListener = h.handlers.has('open')
+    })
+    const store = useNotificationStore()
+    store.init()
+    expect(sawOpenListener).toBe(true)
+    store.disconnect()
+  })
+
+  it('malformed frames without data do not throw and keep defaults', () => {
+    const store = useNotificationStore()
+    store.init()
+    expect(() => h.handlers.get('notice')!({ type: 'notice', timestamp: 11 })).not.toThrow()
+    expect(() => h.handlers.get('operLog')!({ type: 'operLog', timestamp: 12 })).not.toThrow()
+    expect(() => h.handlers.get('system')!({ type: 'system', timestamp: 13 })).not.toThrow()
+    expect(store.list).toHaveLength(3)
+    expect(store.list[2]).toMatchObject({
+      type: 'notice',
+      title: 'T:notification.newNotice',
+      content: '{}',
+      timestamp: 11
+    })
+    expect(store.list[1]).toMatchObject({ type: 'operLog', content: ' - ', timestamp: 12 })
+    expect(store.list[0]).toMatchObject({ type: 'system', content: '{}', timestamp: 13 })
+    store.disconnect()
+  })
+
   it('b255 重连耗尽 → 置标记 + 通知中心留痕；open 恢复 → 清标记', () => {
     const store = useNotificationStore()
     store.init()
