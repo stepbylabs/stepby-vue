@@ -65,6 +65,20 @@ describe('sanitizeColumnWidths（读消毒）', () => {
     })
   })
 
+  it('非 number/数字串不被 Number() 静默强转（b557）', () => {
+    expect(
+      sanitizeColumnWidths({
+        ok: 180,
+        boolTrue: true,
+        boolFalse: false,
+        arr: [100],
+        obj: { valueOf: () => 120 },
+        blank: '   ',
+        empty: ''
+      })
+    ).toEqual({ ok: 180 })
+  })
+
   it('合法边界 40 / 2000 收，39 / 2001 丢；超长列标识丢弃', () => {
     expect(sanitizeColumnWidths({ lo: 40, hi: 2000, belowLo: 39, aboveHi: 2001 })).toEqual({
       lo: 40,

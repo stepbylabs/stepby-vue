@@ -42,9 +42,22 @@ export function columnPersistKey(routePath: unknown): string | null {
   return routePath
 }
 
-/** 宽度值防御：只收区间内的有限正数（整数化），其余一律丢弃。 */
+/**
+ * 宽度值防御：只收区间内的有限正数（整数化），其余一律丢弃。
+ * 仅接受 number 与数字串（b557）——布尔 / 数组 / 对象走 `Number()` 会静默变成
+ * 0/1 或被解析成合法宽度（如 `[100]`），不能作为列宽存档来源。
+ */
 function sanitizeWidth(raw: unknown): number | null {
-  const n = typeof raw === 'number' ? raw : Number(raw)
+  let n: number
+  if (typeof raw === 'number') {
+    n = raw
+  } else if (typeof raw === 'string') {
+    const text = raw.trim()
+    if (!text) return null
+    n = Number(text)
+  } else {
+    return null
+  }
   if (!Number.isFinite(n)) return null
   const w = Math.round(n)
   if (w < MIN_WIDTH || w > MAX_WIDTH) return null

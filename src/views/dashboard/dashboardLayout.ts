@@ -54,11 +54,26 @@ function findDef(id: unknown): WidgetDef | undefined {
   return WIDGET_REGISTRY.find((w) => w.id === id)
 }
 
+/**
+ * 数值输入归一（b557）：拒绝 null / 空串 / 空白 / 布尔 / 数组等被 `Number()` 静默
+ * 转成 0/1 的脏值；数字串仍按数值解析（与 `tableColumnPersist` 的字符串数字宽容口径一致）。
+ */
+function toFiniteNumericInput(raw: unknown): number | null {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
+  if (typeof raw === 'string') {
+    const text = raw.trim()
+    if (!text) return null
+    const n = Number(text)
+    return Number.isFinite(n) ? n : null
+  }
+  return null
+}
+
 /** 归一化单个宽度档位（非法值回退到最近档位或默认） */
 function clampSpan(raw: unknown, fallback: WidgetSpan): WidgetSpan {
   if (SPAN_STEPS.includes(raw as WidgetSpan)) return raw as WidgetSpan
-  const num = Number(raw)
-  if (Number.isFinite(num)) {
+  const num = toFiniteNumericInput(raw)
+  if (num !== null && num > 0) {
     // 命中最近的不小于自身的档位，保证仍是合法档
     const hit = SPAN_STEPS.find((s) => s >= num)
     if (hit) return hit

@@ -69,6 +69,23 @@ describe('dashboard/dashboardLayout', () => {
     expect(out.find((i) => i.id === 'userTrend')?.visible).toBe(false)
   })
 
+  it('脏宽度不误落 8 档，回退各卡片默认宽度（b557）', () => {
+    const dirtySpans: unknown[] = [null, undefined, '', '   ', false, true, -1, 0, [], [12], NaN, Infinity, 'abc', 999]
+    for (const span of dirtySpans) {
+      const out = normalizeLayout([
+        { id: 'loginTrend', span },
+        { id: 'userTrend', span },
+        { id: 'operPie', span }
+      ])
+      expect(out.find((i) => i.id === 'loginTrend')?.span).toBe(16)
+      expect(out.find((i) => i.id === 'userTrend')?.span).toBe(12)
+      expect(out.find((i) => i.id === 'operPie')?.span).toBe(8)
+    }
+    // 合法数字串仍按数值归一（保持既有宽容口径）
+    const numericString = normalizeLayout([{ id: 'loginTrend', span: '12' }])
+    expect(numericString.find((i) => i.id === 'loginTrend')?.span).toBe(12)
+  })
+
   it('去重保留首次出现', () => {
     const raw = [
       { id: 'stats', span: 24 },
