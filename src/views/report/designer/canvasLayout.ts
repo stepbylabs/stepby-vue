@@ -23,16 +23,32 @@ export type ChartSpan = (typeof CHART_SPAN_STEPS)[number]
 /** 首版六种图表 */
 export const CHART_TYPES: ChartType[] = ['bar', 'line', 'pie', 'gauge', 'stat', 'table']
 
+/** 宽高/编号等数值输入归一（b556）：拒绝 null/空串/布尔/数组等被 `Number()` 静默转成 0/1 的脏值 */
+function toFiniteNumericInput(raw: unknown): number | null {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
+  if (typeof raw === 'string') {
+    const text = raw.trim()
+    if (!text) return null
+    const n = Number(text)
+    return Number.isFinite(n) ? n : null
+  }
+  return null
+}
+
+/** 数据集 ID：正整数（与后端 `layout_json.charts[].datasetId` 的 `as_i64` 正数校验同口径） */
+function toPositiveInt(raw: unknown): number | null {
+  const n = toFiniteNumericInput(raw)
+  return n !== null && Number.isInteger(n) && n > 0 ? n : null
+}
+
 /** 归一化宽度档位（非法值回退最近档位，超出上界取最大档，缺省 12） */
 export function clampSpan(raw: unknown): ChartSpan {
-  const num = Number(raw)
+  const num = toFiniteNumericInput(raw)
+  if (num === null) return 12
   if (CHART_SPAN_STEPS.includes(num as ChartSpan)) return num as ChartSpan
-  if (Number.isFinite(num)) {
-    const hit = CHART_SPAN_STEPS.find((s) => s >= num)
-    if (hit) return hit
-    return CHART_SPAN_STEPS[CHART_SPAN_STEPS.length - 1]
-  }
-  return 12
+  if (num <= 0) return 12
+  const hit = CHART_SPAN_STEPS.find((s) => s >= num)
+  return hit ?? CHART_SPAN_STEPS[CHART_SPAN_STEPS.length - 1]
 }
 
 /** 归一化图表类型（非法值回退 bar——fail-safe，宁可不显示也不崩） */
@@ -85,8 +101,8 @@ export function sanitizeParams(raw: unknown): Record<string, ChartParamValue> | 
 export function sanitizeChart(raw: unknown, existing: DashboardChart[]): DashboardChart | null {
   if (typeof raw !== 'object' || raw === null) return null
   const v = raw as Record<string, unknown>
-  const datasetId = Number(v.datasetId)
-  if (!Number.isFinite(datasetId) || datasetId <= 0) return null // 无数据绑定的卡片无意义
+  const datasetId = toPositiveInt(v.datasetId)
+  if (datasetId === null) return null // 无数据绑定的卡片无意义（布尔/浮点/空串不得被 Number 强转）
   const rawId = typeof v.chartId === 'string' ? v.chartId : ''
   const duplicated = rawId !== '' && existing.some((c) => c.chartId === rawId)
   return {

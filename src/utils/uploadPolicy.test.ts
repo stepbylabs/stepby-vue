@@ -7,7 +7,7 @@
  * 3. 扩展名大小写不敏感、允许配置带点，且裸文件名/隐藏文件不得把文件名本身当扩展名。
  */
 import { describe, it, expect } from 'vitest'
-import { isFileTooLarge, isAllowedFileExtension } from './uploadPolicy'
+import { isFileTooLarge, isAllowedFileExtension, fileExtensionOf, isMimeTypeCompatible } from './uploadPolicy'
 
 const MB = 1024 * 1024
 
@@ -43,5 +43,42 @@ describe('isAllowedFileExtension（b555）', () => {
 
   it('空白名单表示不限制类型', () => {
     expect(isAllowedFileExtension('anything', [])).toBe(true)
+  })
+})
+
+describe('fileExtensionOf / isMimeTypeCompatible（b556）', () => {
+  const map = {
+    pdf: 'application/pdf',
+    png: 'image/png',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  }
+
+  it('真实扩展名：大小写归一，裸名/隐藏/尾点返回空串', () => {
+    expect(fileExtensionOf('REPORT.PDF')).toBe('pdf')
+    expect(fileExtensionOf('archive.tar.GZ')).toBe('gz')
+    expect(fileExtensionOf('pdf')).toBe('')
+    expect(fileExtensionOf('.pdf')).toBe('')
+    expect(fileExtensionOf('report.')).toBe('')
+  })
+
+  it('MIME 必须与扩展名期望精确一致，不能只命中任意允许值', () => {
+    expect(isMimeTypeCompatible('report.pdf', 'application/pdf', map)).toBe(true)
+    expect(isMimeTypeCompatible('report.PDF', 'application/pdf; charset=binary', map)).toBe(true)
+    expect(
+      isMimeTypeCompatible(
+        'report.docx',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document;charset=utf-8',
+        map
+      )
+    ).toBe(true)
+    expect(isMimeTypeCompatible('evil.pdf', 'image/png', map)).toBe(false)
+    expect(isMimeTypeCompatible('photo.png', 'application/pdf', map)).toBe(false)
+  })
+
+  it('浏览器未提供 MIME 时放行；未知扩展名或裸名即使带 MIME 也拒绝', () => {
+    expect(isMimeTypeCompatible('report.pdf', '', map)).toBe(true)
+    expect(isMimeTypeCompatible('report.pdf', undefined, map)).toBe(true)
+    expect(isMimeTypeCompatible('report.exe', 'application/pdf', map)).toBe(false)
+    expect(isMimeTypeCompatible('pdf', 'application/pdf', map)).toBe(false)
   })
 })

@@ -210,6 +210,7 @@ import { isUploadAborted } from '@/utils/uploadAbort'
 import { isRequestAborted } from '@/utils/requestAbort'
 import { useUploadAbort } from '@/composables/useUploadAbort'
 import { copyText as writeClipboard } from '@/utils/clipboard'
+import { isAllowedFileExtension, isMimeTypeCompatible } from '@/utils/uploadPolicy'
 
 const { t } = useI18n()
 
@@ -288,8 +289,6 @@ const extToMime: Record<string, string> = {
   zip: 'application/zip',
   txt: 'text/plain'
 }
-const acceptMimeSet = new Set(Object.values(extToMime))
-
 function isImage(ext: string): boolean {
   return ['jpg', 'jpeg', 'png', 'gif'].includes(ext.toLowerCase())
 }
@@ -306,16 +305,15 @@ function beforeUpload(file: File): boolean {
   // 体积不在这里一刀切（b118）：>8MB 走分片链，上限由后端 common_chunk_max_total_size
   // 裁决并在 init 阶段快速失败——前端写死 10MB 会让文件管理页永久失去上传大文件的能力，
   // 而分片链（断点续传 + 服务端权威进度）早已可用（口径与 components/FileUpload 一致）。
-  // 扩展名白名单校验
-  const ext = file.name.split('.').pop()?.toLowerCase() || ''
-  if (!extOptions.includes(ext)) {
+  // 扩展名白名单校验（b556：与通用上传同一判据，拒绝无点裸名/隐藏文件/尾点）
+  if (!isAllowedFileExtension(file.name, extOptions)) {
     modal.msgError(t('file.tip.unsupportedType'))
     return false
   }
-  // MIME 类型校验（浏览器能识别时校验）：扩展名 → MIME 映射精确匹配，剥离 charset 参数避免误判
+  // MIME 类型校验（浏览器能识别时校验）：必须与该扩展名声明的 MIME 精确匹配，
+  // 不能只判断「属于允许集合中的任意一个」——否则 evil.pdf 报 image/png 也会被放行。
   if (file.type) {
-    const baseType = file.type.split(';')[0].trim().toLowerCase()
-    if (!acceptMimeSet.has(baseType)) {
+    if (!isMimeTypeCompatible(file.name, file.type, extToMime)) {
       modal.msgError(t('file.tip.unsupportedType'))
       return false
     }

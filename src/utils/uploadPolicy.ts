@@ -25,6 +25,17 @@ export function isFileTooLarge(sizeBytes: number, maxMb: number | null | undefin
 }
 
 /**
+ * 取文件名的真实扩展名（小写、不含点）。
+ *
+ * 裸文件名、隐藏文件（点在开头）以及以点结尾的文件名均视为无扩展名，返回空串。
+ */
+export function fileExtensionOf(fileName: string): string {
+  const dot = fileName.lastIndexOf('.')
+  if (dot <= 0 || dot === fileName.length - 1) return ''
+  return fileName.slice(dot + 1).toLowerCase()
+}
+
+/**
  * 文件名扩展名是否命中白名单。
  *
  * - `allowedTypes` 为空 ⇒ 不限制；
@@ -34,8 +45,28 @@ export function isFileTooLarge(sizeBytes: number, maxMb: number | null | undefin
  */
 export function isAllowedFileExtension(fileName: string, allowedTypes: string[]): boolean {
   if (allowedTypes.length === 0) return true
-  const dot = fileName.lastIndexOf('.')
-  if (dot <= 0 || dot === fileName.length - 1) return false
-  const ext = fileName.slice(dot + 1).toLowerCase()
+  const ext = fileExtensionOf(fileName)
+  if (!ext) return false
   return allowedTypes.some((type) => type.trim().replace(/^\./, '').toLowerCase() === ext)
+}
+
+/**
+ * 浏览器上报的 MIME 是否与该文件扩展名的声明映射一致。
+ *
+ * - 浏览器无法识别类型（空串/未提供）时放行，交由扩展名白名单与服务端裁决（b556）；
+ * - 扩展名必须有映射，且 `file.type` 必须与该扩展名的期望 MIME 精确相等（忽略 `; charset=...`），
+ *   不能只检查「是不是任意一个允许的 MIME」——否则 `evil.pdf` 报 `image/png` 也会被放行。
+ */
+export function isMimeTypeCompatible(
+  fileName: string,
+  mimeType: string | null | undefined,
+  expectedByExt: Record<string, string>
+): boolean {
+  if (!mimeType) return true
+  const ext = fileExtensionOf(fileName)
+  if (!ext) return false
+  const expected = expectedByExt[ext]
+  if (!expected) return false
+  const base = mimeType.split(';')[0].trim().toLowerCase()
+  return base === expected.trim().toLowerCase()
 }

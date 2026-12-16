@@ -32,6 +32,16 @@ describe('canvasLayout', () => {
     expect(clampSpan('x')).toBe(12)
   })
 
+  it('clampSpan：布尔/null/空串/负数不得被 Number 强转成合法档位', () => {
+    expect(clampSpan(true)).toBe(12)
+    expect(clampSpan(false)).toBe(12)
+    expect(clampSpan(null)).toBe(12)
+    expect(clampSpan('')).toBe(12)
+    expect(clampSpan('  ')).toBe(12)
+    expect(clampSpan(-5)).toBe(12)
+    expect(clampSpan('16')).toBe(16)
+  })
+
   it('clampChartType：非法回退 bar', () => {
     expect(clampChartType('pie')).toBe('pie')
     expect(clampChartType('banana')).toBe('bar')
@@ -61,6 +71,21 @@ describe('canvasLayout', () => {
     expect(layout.charts[0].chartType).toBe('line')
     expect(layout.charts[1].chartType).toBe('bar') // 非法类型回退
     expect(layout.charts[1].chartId).not.toBe('chart_1')
+  })
+
+  it('parseLayout：datasetId 只接受正整数（数字或数字串），拒绝布尔/数组/浮点/空串', () => {
+    const layout = parseLayout({
+      charts: [
+        { datasetId: true },
+        { datasetId: [12] },
+        { datasetId: 1.5 },
+        { datasetId: '' },
+        { datasetId: null },
+        { datasetId: '12' }
+      ]
+    })
+    expect(layout.charts).toHaveLength(1)
+    expect(layout.charts[0].datasetId).toBe(12)
   })
 
   it('parseLayout：非对象输入 → 空布局', () => {
@@ -135,6 +160,61 @@ describe('chartOption', () => {
   it('pickValues 过滤非有限值', () => {
     expect(pickValues([{ v: 1 }, { v: 'x' }, {}], 'v')).toEqual([1])
     expect(pickLabels([{ k: 'a' }, { k: '' }], 'k')).toEqual(['a'])
+  })
+
+  it('b556：bar/line 按行成对过滤，坏值行不得让后续数值错位到前一个类目', () => {
+    const mixed = [
+      { day: 'A', cnt: 5 },
+      { day: 'B', cnt: 'bad' },
+      { day: 'C', cnt: 7 }
+    ]
+    const opt = buildChartOption({ ...chart(), chartId: 'x', chartType: 'bar' }, mixed) as Record<string, any>
+    expect(opt.xAxis.data).toEqual(['A', 'C'])
+    expect(opt.series[0].data).toEqual([5, 7])
+  })
+
+  it('b556：null/空串/布尔不得被转成 0/1，空标签行整行跳过', () => {
+    const dirty = [
+      { day: 'A', cnt: null },
+      { day: 'B', cnt: '' },
+      { day: 'C', cnt: true },
+      { day: '', cnt: 9 },
+      { day: 'D', cnt: ' 6 ' }
+    ]
+    const opt = buildChartOption({ ...chart(), chartId: 'x', chartType: 'line' }, dirty) as Record<string, any>
+    expect(opt.xAxis.data).toEqual(['D'])
+    expect(opt.series[0].data).toEqual([6])
+    expect(pickValues(dirty, 'cnt')).toEqual([9, 6])
+  })
+
+  it('b556：pie 单行坏值只跳过该行，不再因长度不等把整张图判空', () => {
+    const mixed = [
+      { kind: '登录', cnt: 5 },
+      { kind: '异常', cnt: 'bad' },
+      { kind: '操作', cnt: 8 }
+    ]
+    const opt = buildChartOption(
+      { ...chart(), chartId: 'x', chartType: 'pie', xField: undefined, nameField: 'kind', valueField: 'cnt' },
+      mixed
+    ) as Record<string, any>
+    expect(opt.series[0].data).toEqual([
+      { name: '登录', value: 5 },
+      { name: '操作', value: 8 }
+    ])
+  })
+
+  it('b556：gauge/stat 取首行，首行缺失或无效时返回 null 而不是跳到下一行或当成 0', () => {
+    const dirty = [{ cnt: null }, { cnt: 5 }]
+    expect(
+      buildChartOption(
+        { ...chart(), chartId: 'x', chartType: 'gauge', xField: undefined, yField: undefined, valueField: 'cnt' },
+        dirty
+      )
+    ).toBeNull()
+    expect(buildStatValue({ ...chart(), chartId: 'x', chartType: 'stat', valueField: 'cnt' }, dirty)).toBeNull()
+    expect(
+      buildStatValue({ ...chart(), chartId: 'x', chartType: 'stat', valueField: 'cnt' }, [{ cnt: true }])
+    ).toBeNull()
   })
 })
 
