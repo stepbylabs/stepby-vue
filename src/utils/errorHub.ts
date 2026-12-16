@@ -72,9 +72,9 @@ class ErrorHub {
     this.toastHandler = handler
   }
 
-  /** 只读访问当前会话内的问题列表（最新在前） */
+  /** 只读访问当前会话内的问题列表（最新在前）；返回快照，外部改动不影响内部状态 */
   get issues(): MonitorIssue[] {
-    return this.items
+    return [...this.items]
   }
 
   /**
@@ -85,7 +85,7 @@ class ErrorHub {
     this.listeners.add(cb)
     // 立即交付当前快照：组件可能在错误已经产生后才挂载（例如布局异步加载），
     // 只登记监听而不补发会让首次进入页面时的角标/列表永久少掉挂载前的问题。
-    cb([...this.items])
+    this.notify(cb, [...this.items])
     return () => {
       this.listeners.delete(cb)
     }
@@ -227,13 +227,29 @@ class ErrorHub {
     })
   }
 
+  /**
+   * b533：逐个隔离订阅回调。此前某个订阅者抛错会中断 forEach：后面的订阅者收不到更新，
+   * 且异常反向传回 `record` / `report` 调用点（响应拦截器里报错本身会变成新的异常）。
+   * 与 request.ts 的钳制事件广播（attachPageNumClampNotice）同口径：订阅方自身的异常
+   * 不得吃掉后续通知与业务主流程。
+   */
+  private notify(cb: (items: MonitorIssue[]) => void, snapshot: MonitorIssue[]): void {
+    try {
+      cb(snapshot)
+    } catch (err) {
+      console.error('[errorHub] subscriber callback failed', err)
+    }
+  }
+
   private emit(): void {
     // b124：必须发**快照**。此前直接把 `this.items` 交给订阅方，订阅方写回自己的 ref 时
     // 首次是引用变更（能渲染），之后的 unshift/计数递增都在同一个数组上原地发生 ⇒
     // 赋值的是同一个引用 ⇒ Vue 不触发更新，监控弹层的列表就冻结在第一条
     // （实测：record 两条不同错误，issues 里 2 条而 DOM 只渲染 1 条）。
     const snapshot = [...this.items]
-    this.listeners.forEach((cb) => cb(snapshot))
+    for (const cb of this.listeners) {
+      this.notify(cb, snapshot)
+    }
   }
 }
 

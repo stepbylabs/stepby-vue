@@ -583,8 +583,14 @@ service.interceptors.response.use(
   (res: AxiosResponse) => {
     // b516: 按请求级 token 完成进度条（仅真正 start 过的非 GET 请求会登记）
     finishRequestProgress(res.config)
-    // 未设置状态码则默认成功状态
-    const data = res.data as { code?: number; msg?: string }
+    // 未设置状态码则默认成功状态。
+    // b533：2xx 响应体可能是 null / undefined / 原始标量（空 JSON、204 或代理兜底），
+    // 直接读 `data.code` 会在成功分支抛 TypeError（拦截器把成功响应变成异常）。只有
+    // 对象形态才承载 code/msg；其它形态按缺省 code=200 继续走 HTML 判据/原样返回。
+    const data = (res.data !== null && typeof res.data === 'object' ? res.data : {}) as {
+      code?: number
+      msg?: string
+    }
     const code = data.code || 200
     // 获取错误信息（b125：单一解析出口——已映射标准码用前端文案，未映射码用后端 msg）
     const msg = resolveApiErrorMessage(code, data.msg)
@@ -596,12 +602,18 @@ service.interceptors.response.use(
     // b124：后端在每个失败响应体里带 `trace_id`、响应头里带 `X-Request-Id`（同值）。
     // 改造前全前端没有任何读取点 ⇒ 用户报障时运维无法定位是哪一条请求（"写了没接线"）。
     const traceId = pickTraceId(data, res.headers)
-    // 二进制数据则直接返回
-    if (res.request.responseType === 'blob' || res.request.responseType === 'arraybuffer') {
+    // 二进制数据则直接返回。
+    // b533：优先读适配器对象上的 responseType，但 `res.request` 并非所有适配器/桩都会给出
+    // （axios fetch 适配器、自定义适配器可为 undefined），回落到本次请求配置的 responseType；
+    // 两处都用可选读取，避免合法下载响应在拦截器里抛 TypeError。
+    const responseType = res.request?.responseType ?? res.config?.responseType
+    if (responseType === 'blob' || responseType === 'arraybuffer') {
       // P2/N5：导出截断标记侧道传递（拦截器丢弃了 headers，挂到 Blob 上供 download() 消费）
       const truncated = res.headers['x-export-truncated'] === 'true'
-      if (truncated) {
-        ;(res.data as Blob & { _truncated?: boolean })._truncated = true
+      const binary = res.data
+      const attachable = binary !== null && typeof binary === 'object'
+      if (truncated && attachable) {
+        ;(binary as Blob & { _truncated?: boolean })._truncated = true
       }
       // b422：服务端下载名侧道传递。后端 `apply_download_headers` 写的
       // `download-filename` 是 percent-encoded 的**本地化**文件名（如「操作日志.xlsx」），
@@ -609,9 +621,9 @@ service.interceptors.response.use(
       // （与 b365 后端单点接线同族的"写了没接线"，只是断在前端这一侧）。
       // 解码失败（非法 %XX）时不覆盖，让调用方的兜底名继续生效。
       const serverName = res.headers['download-filename']
-      if (typeof serverName === 'string' && serverName) {
+      if (typeof serverName === 'string' && serverName && attachable) {
         try {
-          ;(res.data as Blob & { _filename?: string })._filename = decodeURIComponent(serverName)
+          ;(binary as Blob & { _filename?: string })._filename = decodeURIComponent(serverName)
         } catch {
           // 非法编码 ⇒ 保留调用方名字（不因为一个坏头把下载变成失败）
         }
@@ -1001,7 +1013,9 @@ export function download(
       let saved = false
       const isBlob = blobValidate(data)
       if (isBlob) {
-        const blob = new Blob([data])
+        // b533：新 Blob 必须继承原响应的 MIME（`new Blob([data])` 会清空 type）。
+        // 类型丢失后浏览器/插件只能按扩展名猜，且与 blobRequest 通道（保留原 Blob）不一致。
+        const blob = new Blob([data], { type: data.type })
         // b422：服务端名优先（仅当调用方明确允许）——见 `preferServerName` 的注释
         const serverName = (data as Blob & { _filename?: string })._filename
         const saveAsName = preferServerName && serverName ? serverName : filename

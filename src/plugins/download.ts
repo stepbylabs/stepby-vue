@@ -97,7 +97,8 @@ async function runDownload(
       await printErrMsg(res.data, res.headers)
       return false
     }
-    const blob = opts.mime ? new Blob([res.data], { type: opts.mime }) : new Blob([res.data])
+    // b533：未显式指定 mime 时继承响应 Blob 的 type（原实现 `new Blob([res.data])` 清空 type）。
+    const blob = new Blob([res.data], { type: opts.mime || res.data.type })
     const name =
       opts.useHeaderName === false ? fallbackName : resolveFilename(res.headers['download-filename'], fallbackName)
     const saved = saveAs(blob, name)

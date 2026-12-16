@@ -223,6 +223,40 @@ describe('errorHub', () => {
       errorHub.clear()
       expect(errorHub.issues).toHaveLength(0)
     })
+
+    it('b533：单个订阅者抛错不得中断后续通知，也不得反向让 record/report 抛错', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const bad = vi.fn(() => {
+        throw new Error('subscriber boom')
+      })
+      const good = vi.fn()
+      let unsubBad: (() => void) | undefined
+      let unsubGood: (() => void) | undefined
+
+      try {
+        expect(() => {
+          unsubBad = errorHub.subscribe(bad)
+        }).not.toThrow()
+        unsubGood = errorHub.subscribe(good)
+        expect(good).toHaveBeenCalledTimes(1)
+        expect(() => errorHub.record('error', 'api', '错误甲')).not.toThrow()
+        expect(good).toHaveBeenCalledTimes(2)
+        expect(() => errorHub.report('warning', 'api', '错误乙')).not.toThrow()
+        expect(good).toHaveBeenCalledTimes(3)
+      } finally {
+        unsubBad?.()
+        unsubGood?.()
+        errorSpy.mockRestore()
+      }
+    })
+
+    it('b533：issues 返回快照，外部改动不得污染内部记录', () => {
+      errorHub.record('error', 'api', '错误A')
+      const snapshot = errorHub.issues
+      snapshot.push({ id: 'fake', level: 'info', source: 'other', message: '伪造', time: 0, count: 1 })
+      expect(errorHub.issues).toHaveLength(1)
+      expect(errorHub.issues[0].message).toBe('错误A')
+    })
   })
 
   describe('clear 清理挂起的 flush 定时器', () => {

@@ -166,6 +166,8 @@ describe('request.download 失败结局', () => {
     await expect(download('/system/user/export', {}, 'user.xlsx')).resolves.toBe(true)
     expect(saveAsMock).toHaveBeenCalledTimes(1)
     expect(saveAsMock.mock.calls[0][1]).toBe('user.xlsx')
+    // b533：重包 Blob 时不得清空响应 MIME
+    expect(saveAsMock.mock.calls[0][0].type).toBe('application/vnd.ms-excel')
     expect(errorHub.issues).toHaveLength(0)
   })
 

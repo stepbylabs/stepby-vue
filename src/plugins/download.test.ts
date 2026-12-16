@@ -112,6 +112,8 @@ describe('plugins/download', () => {
     expect(savedName).toBe('月度报表.xlsx')
     expect(savedBlob).toBeInstanceOf(Blob)
     expect(savedBlob.size).toBe(payload.size)
+    // b533：未显式给 mime 的通道要保留响应 Blob 的 MIME，不能清空为 ''
+    expect(savedBlob.type).toBe('application/octet-stream')
     expect(h.closeFns[0]).toHaveBeenCalledTimes(1)
     expect(hub.issues).toHaveLength(0)
   })

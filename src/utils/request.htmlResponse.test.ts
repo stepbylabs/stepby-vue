@@ -26,9 +26,9 @@ type TracedError = Error & { traceId?: string }
 function makeResponse(
   data: unknown,
   contentType: string,
-  opts: { headers?: Record<string, string>; responseType?: string } = {}
+  opts: { headers?: Record<string, string>; responseType?: string; omitRequest?: boolean } = {}
 ): AxiosResponse {
-  return {
+  const response = {
     status: 200,
     statusText: 'OK',
     headers: { 'content-type': contentType, ...(opts.headers ?? {}) },
@@ -36,13 +36,17 @@ function makeResponse(
     request: { responseType: opts.responseType },
     data
   } as unknown as AxiosResponse
+  if (opts.omitRequest) {
+    delete (response as unknown as { request?: unknown }).request
+  }
+  return response
 }
 
 /** 用桩适配器把请求真跑一遍「适配器 → 响应拦截器」，返回成功值或逸出的错误 */
 async function run(
   data: unknown,
   contentType: string,
-  opts: { headers?: Record<string, string>; responseType?: string } = {}
+  opts: { headers?: Record<string, string>; responseType?: string; omitRequest?: boolean } = {}
 ): Promise<{ ok: true; value: unknown } | { ok: false; error: TracedError }> {
   const prev = service.defaults.adapter
   service.defaults.adapter = async (config) => {
@@ -102,6 +106,34 @@ describe('② 对照组：正常 JSON 通道必须照常成功', () => {
     const r = await run(body, 'application/json;charset=UTF-8')
     expect(r.ok).toBe(true)
     expect((r as { ok: true; value: unknown }).value).toEqual(body)
+  })
+
+  it('b533：2xx JSON null 响应体不得在拦截器抛 TypeError，照常 resolve null', async () => {
+    const r = await run(null, 'application/json')
+    expect(r.ok, 'null 是合法 JSON 载荷，不得把成功响应变成异常').toBe(true)
+    expect((r as { ok: true; value: unknown }).value).toBeNull()
+  })
+
+  it('b533：2xx 空响应体（undefined）按缺省成功处理', async () => {
+    const r = await run(undefined, 'application/json')
+    expect(r.ok).toBe(true)
+    expect((r as { ok: true; value: unknown }).value).toBeUndefined()
+    // 避免把空 responseType 误判成二进制；此时不应有 Blob 相关异常
+    expect(errorHub.issues).toHaveLength(0)
+  })
+})
+
+describe('②-b 二进制判定不依赖适配器一定提供 res.request', () => {
+  it('b533：缺失 res.request 时回落到 config.responseType，blob 仍原样返回并挂载文件名', async () => {
+    const blob = new Blob(['xlsx-bytes'], { type: 'application/vnd.ms-excel' })
+    const r = await run(blob, 'application/vnd.ms-excel', {
+      responseType: 'blob',
+      omitRequest: true,
+      headers: { 'download-filename': encodeURIComponent('导出.xlsx') }
+    })
+    expect(r.ok).toBe(true)
+    expect((r as { ok: true; value: unknown }).value).toBe(blob)
+    expect((blob as Blob & { _filename?: string })._filename).toBe('导出.xlsx')
   })
 })
 
