@@ -149,6 +149,16 @@ describe('useRowActionGuard（行内动作互斥 + loading）', () => {
     expect(action).toHaveBeenCalledTimes(1)
   })
 
+  it('确认回调 resolve(false)：同样视为取消，不执行动作且释放同步锁', async () => {
+    const gate = useRowActionGuard<number>()
+    const action = vi.fn(async () => {})
+    await expect(gate.guarded(1, () => Promise.resolve(false), action)).resolves.toBe(false)
+    expect(action).not.toHaveBeenCalled()
+    expect(gate.runningIds.value).toEqual([])
+    await expect(gate.guarded(1, () => Promise.resolve(true), action)).resolves.toBe(true)
+    expect(action).toHaveBeenCalledTimes(1)
+  })
+
   it('动作失败：onError 收到原因、状态复位、可重试（不得永久锁死）', async () => {
     const onError = vi.fn()
     const gate = useRowActionGuard<number>(onError)

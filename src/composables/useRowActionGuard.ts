@@ -9,7 +9,8 @@ import { ref, type Ref } from 'vue'
  *   用户依次确认就会真的投递两次；
  * - `runningIds` 是响应式列表：确认通过、请求在途时按钮显示 loading 并禁用。
  *
- * 取消确认 = 不执行动作（`confirmed` 拒绝时直接释放）；动作失败默认只记录不再抛
+ * 取消确认 = 不执行动作：`confirmed` 拒绝（`modal.confirm`/`ElMessageBox.confirm`
+ * 取消时抛错）或明确 resolve `false` 都按取消处理并直接释放；动作失败默认只记录不再抛
  * （提示由请求拦截器统一负责），可通过 `onError` 换口径。
  *
  * `guarded` 返回**本次是否真的执行了动作**：`false` = 被同步闸挡掉（同键在飞）或用户取消。
@@ -29,11 +30,15 @@ export function useRowActionGuard<K extends number | string>(
     if (busy.has(key)) return false
     busy.add(key)
     try {
+      let confirmation: unknown
       try {
-        await confirmed()
+        confirmation = await confirmed()
       } catch {
         return false
       }
+      // b542：兼容返回布尔值的确认回调（resolve(false) 与 reject 同为取消）；
+      // 其余 resolve 值（包括 undefined/true/对象）沿用"确认通过"的既有语义。
+      if (confirmation === false) return false
       runningIds.value = [...runningIds.value, key]
       try {
         await action()
