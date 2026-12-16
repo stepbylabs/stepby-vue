@@ -80,6 +80,10 @@ export function useSessionTimeout(): void {
 
   /** 用户活动事件处理 */
   function handleUserActivity(): void {
+    // 警告框显示期间必须等用户显式点“继续操作”才续期：弹框里的倒计时文案不会刷新，
+    // 若此时仍刷新 lastActivity，框会停在旧文案上且到点不再登出（可悬挂到下一次完整超时）。
+    // 续期的唯一入口是 handleWarning 的 confirm 分支。
+    if (warningShown.value) return
     lastActivity = Date.now()
     // b179：不再在这里清 warningShown。它此前同时表达"弹过警告"与"弹框正在显示"两种语义，
     // 而点在警告框按钮上的 click 也会冒泡到这里 ⇒ 框还在、标志却被清 ⇒ 下一拍再弹一个（叠框）。

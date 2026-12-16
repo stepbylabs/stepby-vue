@@ -148,6 +148,25 @@ describe('composables/useSessionTimeout', () => {
     expect(mocks.confirm).toHaveBeenCalledTimes(1) // 没有第二个框
   })
 
+  // b548：警告框显示期间鼠标移动/键盘事件仍在 window 上冒泡；若这些事件继续刷新
+  // lastActivity，框上的倒计时文案不刷新且到点不再登出，弹框会悬挂到下一次完整超时。
+  // 续期只允许经“继续操作”按钮确认。
+  it('activity while the warning dialog is open does not silently extend the deadline', async () => {
+    mountComposable()
+    await vi.advanceTimersByTimeAsync(WARNING_MS) // warning shown (promise pending)
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+
+    window.dispatchEvent(new Event('mousemove'))
+    window.dispatchEvent(new Event('keydown'))
+    window.dispatchEvent(new Event('click'))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(mocks.userStore.logOut).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(DEFAULT_MS - WARNING_MS)
+    expect(mocks.userStore.logOut).toHaveBeenCalledTimes(1)
+    expect(mocks.close).toHaveBeenCalledTimes(1)
+  })
+
   // b498：宿主（layout）因跨页签登出等原因卸载时，警告框 append 在 body 上不会自动消失；
   // 但关闭它会让 pending 的 confirm Promise 以 reject 结束——若不加 disposed 闸，
   // handleWarning 的 catch 会在卸载后再次 handleLogout，凭空多发一次登出并安排跳转。

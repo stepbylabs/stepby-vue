@@ -94,14 +94,19 @@ export function useTreeTableSort<T extends { children?: T[] }>(options: UseTreeT
     if (sortLoading.value) return
     const changedIds: (string | number)[] = []
     const changedOrderNums: (string | number)[] = []
+    // 本次提交的快照：成功时只把这些行的基线推进到“后端实际收到的值”，失败时只回滚
+    // 仍等于提交值的行。请求在飞期间用户对其余行/同一行的新编辑不能被整体覆盖或吞掉。
+    const submitted = new Map<string, { submitted: number | string; previous: number | string | undefined }>()
 
     const collectChanged = (list: T[]) => {
       list.forEach((item) => {
         const id = item[idField] as unknown as string | number
         const order = item[orderField] as unknown as number | string
-        if (String(originalOrders.value[String(id)]) !== String(order)) {
+        const key = String(id)
+        if (String(originalOrders.value[key]) !== String(order)) {
           changedIds.push(id)
           changedOrderNums.push(order)
+          submitted.set(key, { submitted: order, previous: originalOrders.value[key] })
         }
         if (item.children && item.children.length) {
           collectChanged(item.children)
@@ -132,7 +137,10 @@ export function useTreeTableSort<T extends { children?: T[] }>(options: UseTreeT
     request
       .then(() => {
         modal.msgSuccess(t(sortSavedKey))
-        recordOriginalOrders(listRef.value)
+        // 只推进本次确实提交成功的行；在飞期间新改动的其它行仍是脏的，等待下一次保存。
+        for (const [id, entry] of submitted) {
+          originalOrders.value[id] = entry.submitted
+        }
       })
       // b140：失败必须把**屏幕上的顺序**回滚到保存前的实测值。
       // 此前的 `.catch(() => {})` 只吞掉拒绝——行内 `el-input-number` 是直接 v-model 写到
@@ -141,13 +149,18 @@ export function useTreeTableSort<T extends { children?: T[] }>(options: UseTreeT
       // 说过"这次没存上"（AGENTS ㊶④：错误提示由拦截器统一负责，页面侧的职责是
       // **回滚本地乐观状态**，让界面不再撒谎。这里刻意**不再补一条 toast**——
       // 同一次失败两条不同措辞的提示比只有一条更难读，见 b125 ⑤）。
+      // 只回滚当前值仍等于提交快照的行；请求在飞期间被再次编辑的行保留用户新值。
       .catch(() => {
         const restore = (list: T[]) => {
           list.forEach((item) => {
             const id = item[idField] as unknown as string | number
-            const saved = originalOrders.value[String(id)]
-            if (saved !== undefined) {
-              ;(item as unknown as Record<string, unknown>)[String(orderField)] = saved
+            const key = String(id)
+            const entry = submitted.get(key)
+            if (entry && entry.previous !== undefined) {
+              const current = item[orderField] as unknown as number | string
+              if (String(current) === String(entry.submitted)) {
+                ;(item as unknown as Record<string, unknown>)[String(orderField)] = entry.previous
+              }
             }
             if (item.children && item.children.length) {
               restore(item.children)

@@ -217,5 +217,91 @@ describe('composables/useTreeTableSort', () => {
       expect(sortApi).toHaveBeenCalledWith({ ids: '1', orderNums: '8' })
       await flushPromises()
     })
+
+    it('does not mark an in-flight edit on another row as saved when the request resolves', async () => {
+      let resolveSave: ((value: unknown) => void) | null = null
+      sortApi.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSave = resolve
+          })
+      )
+      const tree: Node[] = [
+        { id: 1, orderNum: 10 },
+        { id: 2, orderNum: 20 }
+      ]
+      const { handleSaveSort, recordOriginalOrders, originalOrders } = useTreeTableSort(makeOptions(tree))
+      recordOriginalOrders(tree)
+      tree[0].orderNum = 11
+      handleSaveSort()
+
+      // 请求在飞期间用户改动了另一行：本次请求并未提交它，基线不得被成功回调一起推进
+      tree[1].orderNum = 21
+      resolveSave!({})
+      await flushPromises()
+
+      expect(originalOrders.value['1']).toBe(11)
+      expect(originalOrders.value['2']).toBe(20)
+      sortApi.mockClear()
+      handleSaveSort()
+      expect(sortApi).toHaveBeenCalledWith({ ids: '2', orderNums: '21' })
+    })
+
+    it('keeps a newer edit to the same row dirty after the first save resolves', async () => {
+      let resolveSave: ((value: unknown) => void) | null = null
+      sortApi.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSave = resolve
+          })
+      )
+      const tree: Node[] = [{ id: 1, orderNum: 10 }]
+      const { handleSaveSort, recordOriginalOrders, originalOrders } = useTreeTableSort(makeOptions(tree))
+      recordOriginalOrders(tree)
+      tree[0].orderNum = 11
+      handleSaveSort()
+
+      // 同一行在请求在飞期间又被改成 12：后端只收到 11，当前 12 仍相对基线脏
+      tree[0].orderNum = 12
+      resolveSave!({})
+      await flushPromises()
+
+      expect(originalOrders.value['1']).toBe(11)
+      sortApi.mockClear()
+      handleSaveSort()
+      expect(sortApi).toHaveBeenCalledWith({ ids: '1', orderNums: '12' })
+    })
+
+    it('rolls back only rows still equal to the failed submission snapshot', async () => {
+      let rejectSave: ((reason?: unknown) => void) | null = null
+      sortApi.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectSave = reject
+          })
+      )
+      const tree: Node[] = [
+        { id: 1, orderNum: 10 },
+        { id: 2, orderNum: 20 }
+      ]
+      const { handleSaveSort, recordOriginalOrders, originalOrders } = useTreeTableSort(makeOptions(tree))
+      recordOriginalOrders(tree)
+      tree[0].orderNum = 11
+      tree[1].orderNum = 21
+      handleSaveSort()
+
+      // 第一行在飞期间再次改为 12（保留用户新值）；第二行仍是提交值 21（回滚到 20）
+      tree[0].orderNum = 12
+      rejectSave!(new Error('fail'))
+      await flushPromises()
+
+      expect(tree[0].orderNum).toBe(12)
+      expect(tree[1].orderNum).toBe(20)
+      expect(originalOrders.value['1']).toBe(10)
+      expect(originalOrders.value['2']).toBe(20)
+      sortApi.mockClear()
+      handleSaveSort()
+      expect(sortApi).toHaveBeenCalledWith({ ids: '1', orderNums: '12' })
+    })
   })
 })
