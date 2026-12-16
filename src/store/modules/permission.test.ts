@@ -61,7 +61,13 @@ vi.mock('@/i18n', () => ({ default: h.i18n }))
 vi.mock('@/utils/errorHub', () => ({ errorHub: h.errorHub }))
 vi.mock('element-plus', () => ({ default: {}, ElMessage: { warning: vi.fn() } }))
 
-import usePermissionStore, { collectRouteNames, filterDynamicRoutes, loadView, withKeepAliveName } from './permission'
+import usePermissionStore, {
+  collectRouteNames,
+  filterDynamicRoutes,
+  joinRoutePath,
+  loadView,
+  withKeepAliveName
+} from './permission'
 import type { AppRouteRecord } from '@/types'
 
 describe('store/modules/permission', () => {
@@ -271,6 +277,39 @@ describe('store/modules/permission', () => {
       // only the constant routes remain in sidebar/routes
       expect(store.sidebarRouters).toEqual(h.constantRoutes)
       expect(store.routes).toEqual(h.constantRoutes)
+    })
+
+    it('ParentView 拍平保留绝对子路径且收敛父子斜杠（b554）', async () => {
+      expect(joinRoutePath('/system/', 'user')).toBe('/system/user')
+      expect(joinRoutePath('/', 'dashboard')).toBe('/dashboard')
+      expect(joinRoutePath('/system', '/monitor/online')).toBe('/monitor/online')
+      expect(joinRoutePath('', 'bare')).toBe('/bare')
+
+      h.getRouters.mockResolvedValue({
+        data: [
+          {
+            path: '/system/',
+            component: 'Layout',
+            redirect: 'noRedirect',
+            meta: { title: 'System' },
+            children: [
+              {
+                path: 'nested',
+                component: 'ParentView',
+                children: [
+                  { path: '/absolute/child', component: 'some/real/view', name: 'AbsChild', meta: {} },
+                  { path: 'relative', component: 'some/real/view', name: 'RelChild', meta: {} }
+                ]
+              }
+            ]
+          }
+        ]
+      })
+      const store = usePermissionStore()
+      const rewrite = await store.generateRoutes({ permissions: [], roles: [] })
+      const system = rewrite.find((r) => r.path === '/system/')
+      expect(system, 'rewrite 结果里应有 /system/').toBeDefined()
+      expect(system!.children?.map((c) => c.path)).toEqual(['/absolute/child', 'nested/relative'])
     })
   })
 })

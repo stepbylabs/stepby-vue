@@ -30,6 +30,10 @@ interface RecordingCommandState {
   commands: RecordingCommand[]
   loaded: boolean
   loading: boolean
+  /** 进行中的加载 Promise（并发去重；force 在途时排入下一轮并让调用方共同等待） */
+  inFlight: Promise<void> | null
+  /** 在途期间是否又来了强制刷新（b554：旧实现直接返回会吞掉保存后的 force 刷新） */
+  reloadQueued: boolean
   /** 与 user store 的会话判活：登出后旧 promise 的结论不得写回 */
   sessionEpoch: number
 }
@@ -39,6 +43,8 @@ const useRecordingCommandStore = defineStore('recordingCommand', {
     commands: [],
     loaded: false,
     loading: false,
+    inFlight: null,
+    reloadQueued: false,
     sessionEpoch: 0
   }),
 
@@ -50,20 +56,39 @@ const useRecordingCommandStore = defineStore('recordingCommand', {
   },
 
   actions: {
-    /** 加载命令列表（并发去重：多个界面同时打开只发一次请求） */
+    /**
+     * 加载命令列表（并发去重：多个界面同时打开只发一次请求）。
+     *
+     * b554：在途期间收到 `load(true)`（保存/删除后强制刷新）不得像旧实现那样直接
+     * return 被吞掉——当前轮结束后必须补拉一轮，且所有调用方共同等待包含补拉在内的
+     * 同一个 Promise，避免 await `load(true)` 返回时读到的仍是旧列表。
+     */
     async load(force = false): Promise<void> {
-      if (this.loading) return
+      if (this.inFlight) {
+        if (force) this.reloadQueued = true
+        return this.inFlight
+      }
       if (this.loaded && !force) return
       const epoch = this.sessionEpoch
-      this.loading = true
-      try {
-        const res = await listRecordingCommands()
-        if (epoch !== this.sessionEpoch) return
-        this.commands = res?.data ?? []
-        this.loaded = true
-      } finally {
-        if (epoch === this.sessionEpoch) this.loading = false
-      }
+      this.inFlight = (async () => {
+        try {
+          do {
+            this.reloadQueued = false
+            this.loading = true
+            const res = await listRecordingCommands()
+            if (epoch !== this.sessionEpoch) return
+            this.commands = res?.data ?? []
+            this.loaded = true
+          } while (this.reloadQueued && epoch === this.sessionEpoch)
+        } finally {
+          if (epoch === this.sessionEpoch) {
+            this.loading = false
+            this.inFlight = null
+            this.reloadQueued = false
+          }
+        }
+      })()
+      return this.inFlight
     },
 
     /** 供右键菜单用：命中当前路由 scope 的已启用命令 */
@@ -114,6 +139,8 @@ const useRecordingCommandStore = defineStore('recordingCommand', {
       this.commands = []
       this.loaded = false
       this.loading = false
+      this.inFlight = null
+      this.reloadQueued = false
       this.sessionEpoch += 1
     }
   }

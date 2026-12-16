@@ -150,6 +150,18 @@ const usePermissionStore = defineStore('permission', {
   }
 })
 
+/**
+ * 拼接父子路由路径（b554）：与服务端约定一致，子路径以 `/` 开头时视为绝对路径原样保留；
+ * 相对路径才拼到父路径后，并收敛父路径尾部斜杠，避免 `/parent//child` 这类双斜杠。
+ * `noRedirect` 默认重定向与 `ParentView` 子路由拍平必须共用同一口径，否则绝对子路径
+ * 在拍平后会被拼成 `parent//absolute` 直达 404。
+ */
+export function joinRoutePath(parentPath: string, childPath: string): string {
+  if (childPath.startsWith('/')) return childPath
+  const parent = parentPath.replace(/\/+$/, '')
+  return parent ? `${parent}/${childPath}` : `/${childPath}`
+}
+
 // 遍历后台传来的路由字符串，转换为组件对象
 function filterAsyncRouter(
   asyncRouterMap: AppRouteRecord[],
@@ -191,8 +203,7 @@ function filterAsyncRouter(
       // 如果有子路由，设置默认重定向到第一个子路由
       if (route.children && route.children.length > 0) {
         const firstChild = route.children[0]
-        const childPath = firstChild.path.startsWith('/') ? firstChild.path : route.path + '/' + firstChild.path
-        route.redirect = childPath
+        route.redirect = joinRoutePath(route.path, firstChild.path)
       }
     }
     // L7 修复: 简化冗余条件判断（原 route.children != null && route.children && route.children.length）
@@ -210,7 +221,9 @@ function filterAsyncRouter(
 function filterChildren(childrenMap: AppRouteRecord[], lastRouter: AppRouteRecord | false = false): AppRouteRecord[] {
   let children: AppRouteRecord[] = []
   childrenMap.forEach((el) => {
-    el.path = lastRouter ? lastRouter.path + '/' + el.path : el.path
+    if (lastRouter) {
+      el.path = joinRoutePath(lastRouter.path, el.path)
+    }
     if (el.children && el.children.length && el.component === 'ParentView') {
       children = children.concat(filterChildren(el.children, el))
     } else {

@@ -53,6 +53,53 @@ describe('store/modules/recordingCommand', () => {
     expect(mocked.list).toHaveBeenCalledTimes(2)
   })
 
+  it('在途期间 load(true) 排队补拉并共同等待，保存后的新列表不被旧响应覆盖（b554）', async () => {
+    let resolveFirst!: (v: unknown) => void
+    mocked.list
+      .mockReturnValueOnce(
+        new Promise((r) => {
+          resolveFirst = r
+        }) as never
+      )
+      .mockResolvedValueOnce({ data: [cmd({ commandId: 2, name: '保存后的新命令' })] } as never)
+    const store = useRecordingCommandStore()
+    const p1 = store.load()
+    const p2 = store.load(true)
+    expect(mocked.list).toHaveBeenCalledTimes(1)
+    expect(store.loading).toBe(true)
+
+    resolveFirst({ data: [cmd({ commandId: 1 })] })
+    await Promise.all([p1, p2])
+    expect(mocked.list).toHaveBeenCalledTimes(2)
+    expect(store.commands.map((c) => c.commandId)).toEqual([2])
+    expect(store.loading).toBe(false)
+    expect(store.inFlight).toBeNull()
+    expect(store.reloadQueued).toBe(false)
+  })
+
+  it('clearLocal 令在途 load 结论作废且不阻塞新会话加载（b554）', async () => {
+    let resolveOld!: (v: unknown) => void
+    mocked.list
+      .mockReturnValueOnce(
+        new Promise((r) => {
+          resolveOld = r
+        }) as never
+      )
+      .mockResolvedValueOnce({ data: [cmd({ commandId: 9 })] } as never)
+    const store = useRecordingCommandStore()
+    const old = store.load()
+    store.clearLocal()
+    expect(store.inFlight).toBeNull()
+    expect(store.loading).toBe(false)
+
+    await store.load()
+    expect(store.commands.map((c) => c.commandId)).toEqual([9])
+    resolveOld({ data: [cmd({ commandId: 1 })] })
+    await old
+    expect(store.commands.map((c) => c.commandId)).toEqual([9])
+    expect(store.loaded).toBe(true)
+  })
+
   it('commandsForRoute 只返回启用且 placement 含 context 且 scope 命中的命令', async () => {
     mocked.list.mockResolvedValue({
       data: [
