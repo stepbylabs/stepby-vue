@@ -68,8 +68,10 @@ describe('数据权限规则校验单一事实源（b234）', () => {
     // 后端判据：!starts_with(digit) + chars().all(lowercase || digit || '_')
     expect(text, '后端标识符判据丢失').toMatch(/is_ascii_digit\(\)/)
     expect(text).toMatch(/is_ascii_lowercase\(\)/)
-    // 前端正则：小写开头（隐含非数字开头）+ 仅 [a-z0-9_]。
+    // 前端正则：首字符非数字且仅 [a-z0-9_] —— 允许 `_` 开头（后端只拒数字开头）。
     expect('sys_user').toMatch(IDENTIFIER_PATTERN)
+    expect('_user').toMatch(IDENTIFIER_PATTERN)
+    expect('_').toMatch(IDENTIFIER_PATTERN)
     expect('9user').not.toMatch(IDENTIFIER_PATTERN)
     expect('User').not.toMatch(IDENTIFIER_PATTERN)
     expect('a-b').not.toMatch(IDENTIFIER_PATTERN)

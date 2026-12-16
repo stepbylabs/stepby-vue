@@ -1,6 +1,6 @@
 /**
  * slugFilename 单源测试（b304）：与后端 `op_recording::sanitize_filename`
- * （折叠 → trim → 空兜底 "recording" → `truncate_bytes` 60 UTF-8 字节）逐输入一致。
+ * （折叠 → trim → 空兜底 "recording" → `truncate_bytes` 60 UTF-8 字节 → 截断后去尾部 `-`）逐输入一致。
  * 漂移坐实用例：中文 21 字（UTF-8 63 字节 > 60 ⇒ 后端截 20 字）、emoji 代理对、纯符号。
  */
 import { describe, expect, it } from 'vitest'
@@ -51,6 +51,15 @@ describe('utils/slugFilename slugifyFilename', () => {
   it('emoji 属 So（非字母/数字）⇒ 与后端一致折叠成 -，纯 emoji 名回落 recording', () => {
     expect(slugifyFilename('😀'.repeat(15))).toBe(SLUG_FALLBACK)
     expect(slugifyFilename('a😀b')).toBe('a-b')
+  })
+
+  it('截断落在分隔符上时去掉尾部 -（与后端 sanitize_filename 同语义）', () => {
+    // 59 个 a + " b" 折叠为 61 字节，截到 60 字节时末尾恰为 '-'，必须二次 trim
+    expect(slugifyFilename('a'.repeat(59) + ' b')).toBe('a'.repeat(59))
+    // 58 个 a + " b" 恰好 60 字节，末尾是 b，不受影响
+    expect(slugifyFilename('a'.repeat(58) + ' b')).toBe('a'.repeat(58) + '-b')
+    // 中文：19 字（57 字节）+ 分隔符 + 3 字节汉字 = 61 字节，截断后尾 '-' 去掉
+    expect(slugifyFilename('清'.repeat(19) + ' 测')).toBe('清'.repeat(19))
   })
 
   it('Other_Alphabetic 组合记号按 \\p{Alphabetic} 保留，普通组合附标仍折叠（b520）', () => {

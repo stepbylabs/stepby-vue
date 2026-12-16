@@ -4,7 +4,7 @@
  * 对齐后端 `service/data_rule_service.rs::DataRuleService::validate_dto`：
  * - 规则名 `rule_name`：trim 后非空、字符数 <= 64（后端按 `chars().count()`）；
  * - 目标表 `table_name` / 目标列 `field_name`：后端 `is_valid_identifier` —— 非空、不以数字
- *   开头、仅 `[a-z0-9_]`；
+ *   开头（允许 `_` 开头）、仅 `[a-z0-9_]`；
  * - 操作符 `op`：后端 `OPS` 白名单；值类型 `valueType`：后端 `VALUE_TYPES` 白名单；
  * - `like` 操作符要求值类型必须为 `fixed`（后端 `like_requires_fixed`）；
  * - `fixed` 值类型或 `in` 操作符时，`rule_value` trim 后必填；长度 <= 500 字符；
@@ -18,7 +18,7 @@
  * 注意：`roleIds` 在后端是 `Option<Vec<i64>>`，空集是合法的"解绑全部"语义（见 submitRule
  * 注释），因此**不是必填**，这里不给它 required 规则。
  */
-export const IDENTIFIER_PATTERN = /^[a-z][a-z0-9_]*$/
+export const IDENTIFIER_PATTERN = /^[a-z_][a-z0-9_]*$/
 
 /** 操作符白名单——与后端 `OPS` 逐项对齐（守卫校验集合相等，非仅包含）。 */
 export const DATA_RULE_OPS = ['eq', 'ne', 'like', 'gt', 'lt', 'ge', 'le', 'in'] as const

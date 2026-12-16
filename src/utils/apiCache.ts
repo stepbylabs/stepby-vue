@@ -203,6 +203,9 @@ export function cachedApi<TArgs extends unknown[], TResult>(
  * @param key 缓存 key（与创建时一致）
  */
 export function invalidateApiCache(key: string): void {
+  // b539：目标 key 既无缓存也无在途请求时，递增全局代次只会让所有无关在途请求
+  // 放弃回写缓存（缓存命中率无谓下降、后续重复出网）；无实际失效对象时直接返回。
+  if (!cacheMap.has(key) && !pendingMap.has(key)) return
   sessionEpoch++
   removeEntry(key)
   pendingMap.delete(key)
@@ -242,15 +245,22 @@ export function invalidateByPrefix(prefix: string): void {
   if (typeof prefix !== 'string' || prefix.length === 0) {
     return
   }
+  // 先采集 cacheMap ∪ pendingMap 中真正命中前缀的 key：纯在途的 key 不在 cacheMap 里，
+  // 原实现只遍历 cacheMap ⇒ 在途项漏删，失效后立即再调命中旧 pending（同
+  // invalidateApiCache 的空操作）。没有命中时直接返回，**不得**递增全局代次——
+  // 否则无关 key 的在途请求会因代次变化放弃回写缓存（b539：无命中前缀不再扩大失效面）。
+  const keys: string[] = []
+  for (const key of cacheMap.keys()) {
+    if (key.startsWith(prefix)) keys.push(key)
+  }
+  for (const key of pendingMap.keys()) {
+    if (!cacheMap.has(key) && key.startsWith(prefix)) keys.push(key)
+  }
+  if (keys.length === 0) return
   // b257：代次 +1，令命中前缀的在途响应 resolve 时不写回旧值（配置改完仍拿旧口令的受害者）。
   sessionEpoch++
-  // 采集面必须取 cacheMap ∪ pendingMap：纯在途的 key 不在 cacheMap 里，原实现只遍历
-  // cacheMap ⇒ 在途项漏删，失效后立即再调命中旧 pending（同 invalidateApiCache 的空操作）。
-  const keys = new Set([...cacheMap.keys(), ...pendingMap.keys()])
   for (const key of keys) {
-    if (key.startsWith(prefix)) {
-      removeEntry(key) // 清 timer + 删 cacheMap（幂等，纯在途 key 无记录也不抛）
-      pendingMap.delete(key)
-    }
+    removeEntry(key) // 清 timer + 删 cacheMap（幂等）
+    pendingMap.delete(key)
   }
 }

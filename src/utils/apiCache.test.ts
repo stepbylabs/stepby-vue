@@ -301,6 +301,30 @@ describe('apiCache', () => {
       expect(() => invalidateApiCache('not-exist-key')).not.toThrow()
     })
 
+    it('b539：失效不存在的 key 不递增全局代次，无关在途请求仍可写缓存', async () => {
+      let resolveDept!: (v: string) => void
+      const deptFn = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveDept = resolve
+          })
+      )
+      const dept = cachedApi('dept:tree:noopInvalidate', deptFn)
+      const pending = dept()
+      invalidateApiCache('never-exist-key')
+      resolveDept('DEPT')
+
+      expect(await pending).toBe('DEPT')
+      let extra = 0
+      const probe = cachedApi('dept:tree:noopInvalidate', () => {
+        extra++
+        return Promise.resolve('PROBE')
+      })
+      expect(await probe()).toBe('DEPT')
+      expect(extra).toBe(0)
+      expect(deptFn).toHaveBeenCalledTimes(1)
+    })
+
     // b257：在途请求期间显式失效——原实现只删 cacheMap 漏删 pendingMap，失效后立即再调
     // 命中旧 pending ⇒ 刷新按钮空操作（部门树 refreshDeptTree 的真实受害者）。
     it('在途请求期间失效：下次调用必须真正出网，旧响应不得写回缓存', async () => {
@@ -408,6 +432,30 @@ describe('apiCache', () => {
       expect(() => invalidateByPrefix('never-used-prefix:')).not.toThrow()
     })
 
+    it('b539：无命中前缀不递增全局代次，无关在途请求仍可写缓存', async () => {
+      let resolveDept!: (v: string) => void
+      const deptFn = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveDept = resolve
+          })
+      )
+      const dept = cachedApi('dept:tree:unmatchedPrefix', deptFn)
+      const pending = dept()
+      invalidateByPrefix('cfg:')
+      resolveDept('DEPT')
+
+      expect(await pending).toBe('DEPT')
+      let extra = 0
+      const probe = cachedApi('dept:tree:unmatchedPrefix', () => {
+        extra++
+        return Promise.resolve('PROBE')
+      })
+      expect(await probe()).toBe('DEPT')
+      expect(extra).toBe(0)
+      expect(deptFn).toHaveBeenCalledTimes(1)
+    })
+
     it('b532：空前缀/非字符串不得清空全部缓存或递增代次', async () => {
       const fnA = vi.fn().mockResolvedValue('A')
       const fnB = vi.fn().mockResolvedValue('B')
@@ -487,6 +535,8 @@ describe('apiCache', () => {
     // 自己的 pending ⇒ pendingMap 残留已 resolve 的僵尸 Promise（旧数据），下次调用
     // 直接命中它返回旧值（配置页改配置后部门树仍看到旧树的真实受害者）。
     it('失效一个前缀不得让无关 key 的在途 pending 变僵尸', async () => {
+      // 先让前缀真实命中一个 key（否则 b539 起无命中不再递增代次，不构成 b258 场景）
+      await cachedApi('cfg:initPassword', vi.fn().mockResolvedValue('OLD_PWD'))()
       let resolveDept: ((v: string) => void) | undefined
       const deptFn = vi.fn(
         () =>
@@ -498,7 +548,7 @@ describe('apiCache', () => {
       const p1 = dept() // epoch=N，pendingMap['dept:tree']=p1
       expect(deptFn).toHaveBeenCalledTimes(1)
 
-      invalidateByPrefix('cfg:') // 无关前缀，epoch N→N+1
+      invalidateByPrefix('cfg:') // 命中 cfg:initPassword，epoch N→N+1
 
       resolveDept!('OLD_DEPT')
       await p1

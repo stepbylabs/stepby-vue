@@ -8,7 +8,8 @@
  * 2. 折叠结果为空 ⇒ 兜底 `"recording"`（后端同款——此前前端兜底是"省略 slug 段"，
  *    下载名 `recording-7.sh` ≠ 后端 Content-Disposition 名 `recording-7-recording.sh`）；
  * 3. 上限 **60 个 UTF-8 字节**（后端 `truncate_bytes(.., 60)`），按码点整装截断，
- *    绝不切半个字符/代理对（后端 `is_char_boundary` 回退同语义）。
+ *    绝不切半个字符/代理对（后端 `is_char_boundary` 回退同语义）；截断若落在分隔符上，
+ *    两端都在截断后再去掉尾部 `-`，不留悬挂连字符。
  *
  * b304 横查坐实的历史漂移（注释声称"同语义"但三处不一致）：
  * - 前端按 UTF-16 code unit `slice(0, 60)` 截断，后端按 UTF-8 字节——中文一个字符
@@ -61,5 +62,6 @@ export function slugifyFilename(raw: string): string {
   }
   const trimmed = out.replace(/^-+|-+$/g, '')
   if (!trimmed) return SLUG_FALLBACK
-  return truncateUtf8Bytes(trimmed, SLUG_MAX_BYTES)
+  const truncated = truncateUtf8Bytes(trimmed, SLUG_MAX_BYTES).replace(/-+$/, '')
+  return truncated || SLUG_FALLBACK
 }
