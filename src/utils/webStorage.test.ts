@@ -104,6 +104,15 @@ describe('webStorage · 正常态', () => {
     expect(removeByPrefix('never-exists:')).toBe(0)
   })
 
+  it('b531：removeByPrefix 空前缀/非字符串不得误删全部键', () => {
+    setItem('keep-a', '1')
+    setItem('keep-b', '2')
+    expect(removeByPrefix('')).toBe(0)
+    expect(removeByPrefix(undefined as unknown as string)).toBe(0)
+    expect(getItem('keep-a')).toBe('1')
+    expect(getItem('keep-b')).toBe('2')
+  })
+
   it('b511：removeByPrefix 中途抛错时只计已成功删除的条目', () => {
     localStorage.setItem('partial:a', '1')
     localStorage.setItem('partial:b', '2')
@@ -210,6 +219,23 @@ describe('webStorage · 三种故障都必须降级而不是抛', () => {
     localStorage.setItem('dirty', '{not valid json')
     expect(getJSON('dirty')).toBeNull()
     expect(localStorage.getItem('dirty')).toBeNull()
+  })
+
+  it('b531：④ JSON 序列化失败（循环引用/BigInt/undefined）返回 false、不抛且保留旧键', () => {
+    setItem('keep', 'old-keep')
+    setItem('circular', 'old-circular')
+    setItem('bigint', 'old-bigint')
+    setItem('undef', 'old-undef')
+    const circular: Record<string, unknown> = {}
+    circular.self = circular
+    expect(() => setJSON('circular', circular)).not.toThrow()
+    expect(setJSON('circular', circular)).toBe(false)
+    expect(setJSON('bigint', { n: 1n })).toBe(false)
+    expect(setJSON('undef', undefined)).toBe(false)
+    expect(getItem('circular')).toBe('old-circular')
+    expect(getItem('bigint')).toBe('old-bigint')
+    expect(getItem('undef')).toBe('old-undef')
+    expect(getItem('keep')).toBe('old-keep')
   })
 
   it('告警按类型去重：同一类型反复失败只报一次，不同类型各报各的', () => {

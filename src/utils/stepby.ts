@@ -133,7 +133,7 @@ export function formatZonedWallclock(
     const asUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])
     const dtf = new Intl.DateTimeFormat('en-US', {
       timeZone: tzName,
-      hour12: false,
+      hourCycle: 'h23',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
@@ -153,14 +153,22 @@ export function formatZonedWallclock(
     // 按 tzName 取分量渲染（不转本地）
     const parts = dtf.formatToParts(new Date(guess))
     const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0)
+    const year = get('year')
+    const month = get('month')
+    const day = get('day')
+    // 星期几必须由目标时区的墙钟日期求（b531）：此前 `new Date(guess).getDay()` 取的是
+    // 浏览器本地日期，跨日期线时目标墙钟星期五会被渲染成本地星期六。
+    const weekdayDate = new Date(0)
+    weekdayDate.setUTCHours(0, 0, 0, 0)
+    weekdayDate.setUTCFullYear(year, month - 1, day)
     const formatObj: Record<string, number> = {
-      y: get('year'),
-      m: get('month'),
-      d: get('day'),
+      y: year,
+      m: month,
+      d: day,
       h: get('hour'),
       i: get('minute'),
       s: get('second'),
-      a: new Date(guess).getDay()
+      a: weekdayDate.getUTCDay()
     }
     return format.replace(/{(y|m|d|h|i|s|a)+}/g, (result, key: string) => {
       const value = formatObj[key]

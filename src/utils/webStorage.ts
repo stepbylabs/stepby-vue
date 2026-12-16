@@ -145,6 +145,11 @@ export function removeItem(key: string, kind: StorageKind = 'local'): boolean {
  * 返回实际删除条数（调用方可记日志/断言）；存储不可用返回 0（与 removeItem 同口径）。
  */
 export function removeByPrefix(prefix: string, kind: StorageKind = 'local'): number {
+  // b531：空前缀会匹配全部键——登出清理传入空 pageKey/空常量时会把布局、凭据、
+  // 其他模块的键一起误删；前缀删除必须要求非空前缀（无匹配返回 0，幂等不抛）。
+  if (typeof prefix !== 'string' || prefix.length === 0) {
+    return 0
+  }
   const s = storage(kind)
   if (!s) {
     warnOnce(kind, 'unavailable')
@@ -187,9 +192,23 @@ export function getJSON<T = unknown>(key: string, kind: StorageKind = 'local'): 
   }
 }
 
-/** JSON 写（不抛；失败返回 false） */
+/** JSON 写（不抛；失败返回 false；b531 序列化失败也不得穿出） */
 export function setJSON(key: string, value: unknown, kind: StorageKind = 'local'): boolean {
-  return setItem(key, JSON.stringify(value), kind)
+  let payload: string | undefined
+  try {
+    payload = JSON.stringify(value)
+  } catch (e) {
+    // 循环引用 / BigInt 等无法序列化为 JSON：必须走失败返回，不得抛给调用点
+    warnOnce(kind, 'failed', e)
+    return false
+  }
+  // JSON.stringify(undefined/function/symbol) 返回 undefined，Storage.setItem 会把它
+  // 强转成字符串 "undefined" 并返回成功；随后 getJSON 解析失败再把键清掉（假成功 + 丢旧值）。
+  if (typeof payload !== 'string') {
+    warnOnce(kind, 'failed')
+    return false
+  }
+  return setItem(key, payload, kind)
 }
 
 /**

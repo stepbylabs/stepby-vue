@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -70,6 +70,21 @@ describe('formatZonedWallclock 行为', () => {
   it('自定义 pattern 生效', () => {
     expect(formatZonedWallclock('2026-12-04 03:00:00', 'UTC', '{y}-{m}-{d}')).toBe('2026-12-04')
     expect(formatZonedWallclock('2026-12-04 03:00:00', 'UTC', '{h}:{i}')).toBe('03:00')
+  })
+
+  it('b531：星期几 {a} 按目标时区墙钟日期计算，不取浏览器本地星期', () => {
+    const localDaySpy = vi.spyOn(Date.prototype, 'getDay').mockReturnValue(0)
+    try {
+      // 2026-12-04 是星期五；目标时区跨日时，本地日期可能是 12-05（星期六）
+      expect(formatZonedWallclock('2026-12-04 23:30:00', 'America/Los_Angeles', '{a}')).toBe('五')
+      expect(formatZonedWallclock('2026-12-04 00:30:00', 'Asia/Shanghai', '{a}')).toBe('五')
+    } finally {
+      localDaySpy.mockRestore()
+    }
+  })
+
+  it('b531：午夜小时按 00 渲染而不是 24', () => {
+    expect(formatZonedWallclock('2026-12-04 00:00:00', 'Asia/Shanghai')).toBe('2026-12-04 00:00:00')
   })
 
   it('空格 + Z 或长小数秒的绝对时刻交给 parseTime，不当墙钟（b507）', () => {
