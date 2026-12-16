@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { nextTick, reactive } from 'vue'
+import { defineComponent, nextTick, reactive } from 'vue'
+import { mount } from '@vue/test-utils'
 
 // vi.mock factories are hoisted, so share state through vi.hoisted.
 const { store, localMock, holder } = vi.hoisted(() => {
@@ -181,5 +182,27 @@ describe('composables/useRecentViews', () => {
     holder.state.id = 2
     await nextTick()
     expect(recentViews.value[0].path).toBe('/u2')
+  })
+
+  it('keeps watching user changes after the first component unmounts (b547)', async () => {
+    localMock.setJSON('recent-views-1', [{ path: '/u1', fullPath: '/u1', title: 'U1', visitedAt: 1 }])
+    let captured: ReturnType<typeof useRecentViews> | undefined
+    const Host = defineComponent({
+      setup() {
+        captured = useRecentViews()
+        return () => null
+      }
+    })
+    const wrapper = mount(Host)
+    expect(captured!.recentViews.value[0].path).toBe('/u1')
+    wrapper.unmount()
+
+    localMock.setJSON('recent-views-2', [
+      { path: '/after-unmount', fullPath: '/after-unmount', title: 'U2', visitedAt: 2 }
+    ])
+    holder.state.id = 2
+    await nextTick()
+
+    expect(captured!.recentViews.value[0].path).toBe('/after-unmount')
   })
 })

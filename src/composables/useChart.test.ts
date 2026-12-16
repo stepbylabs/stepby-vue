@@ -386,6 +386,45 @@ describe('composables/useChart', () => {
       api.dispose()
       expect(c!.dispose).not.toHaveBeenCalled()
     })
+
+    it('dispose(el) cancels the pending fallback timer before the container is recreated (b547)', async () => {
+      const { api, wrapper } = withChart()
+      const el = makeZeroEl()
+      const pending = api.getChart(el)
+      await vi.advanceTimersByTimeAsync(2100)
+      const first = await pending
+      expect(first).toBeTruthy()
+
+      api.dispose(el)
+      Object.defineProperty(el, 'offsetWidth', { value: 200, configurable: true })
+      Object.defineProperty(el, 'offsetHeight', { value: 100, configurable: true })
+      const fresh = await api.getChart(el)
+      expect(fresh).not.toBe(first)
+
+      vi.advanceTimersByTime(600)
+      expect(fresh!.resize, '旧实例的 fallback 定时器不得迟到 resize 新实例').not.toHaveBeenCalled()
+      expect(first!.resize).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('dispose() cancels pending fallback timers across all containers (b547)', async () => {
+      const { api, wrapper } = withChart()
+      const el = makeZeroEl()
+      const pending = api.getChart(el)
+      await vi.advanceTimersByTimeAsync(2100)
+      const first = await pending
+      expect(first).toBeTruthy()
+
+      api.dispose()
+      Object.defineProperty(el, 'offsetWidth', { value: 200, configurable: true })
+      Object.defineProperty(el, 'offsetHeight', { value: 100, configurable: true })
+      const fresh = await api.getChart(el)
+      expect(fresh).not.toBe(first)
+
+      vi.advanceTimersByTime(600)
+      expect(fresh!.resize).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
   })
 
   describe('component unmount cleanup', () => {

@@ -6,7 +6,7 @@
  * 存储：localStorage，按用户 ID 隔离
  * 触发：在路由 afterEach 钩子中调用 recordVisit()
  */
-import { ref, watch } from 'vue'
+import { effectScope, ref, watch } from 'vue'
 import cache from '@/plugins/cache'
 import useUserStore from '@/store/modules/user'
 
@@ -85,7 +85,7 @@ function saveRecentViews(list: RecentView[]): boolean {
  */
 const sharedRecentViews = ref<RecentView[]>([])
 let sharedUserId: string | number | null = null
-let stopUserWatcher: (() => void) | null = null
+let sharedScope: ReturnType<typeof effectScope> | null = null
 
 function currentUserId(): string | number {
   return useUserStore().id || 0
@@ -97,11 +97,16 @@ function reloadSharedRecentViews(): void {
 }
 
 function ensureSharedRecentViews(): typeof sharedRecentViews {
-  if (stopUserWatcher === null) {
-    stopUserWatcher = watch(
-      () => useUserStore().id,
-      () => reloadSharedRecentViews()
-    )
+  if (sharedScope === null) {
+    // b547：共享 watcher 用独立 effectScope，避免绑定到首个调用组件；否则布局卸载后
+    // watcher 被 Vue 停掉且哨兵仍非空，后续切换账号不会刷新共享列表（可能残留旧账号记录）。
+    sharedScope = effectScope(true)
+    sharedScope.run(() => {
+      watch(
+        () => useUserStore().id,
+        () => reloadSharedRecentViews()
+      )
+    })
   }
   if (sharedUserId !== currentUserId()) {
     reloadSharedRecentViews()
@@ -111,8 +116,8 @@ function ensureSharedRecentViews(): typeof sharedRecentViews {
 
 /** 仅供测试：停止用户切换 watcher 并清空模块级共享快照（生产码不调用） */
 export function __resetRecentViewsForTest(): void {
-  stopUserWatcher?.()
-  stopUserWatcher = null
+  sharedScope?.stop()
+  sharedScope = null
   sharedUserId = null
   sharedRecentViews.value = []
 }

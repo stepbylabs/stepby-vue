@@ -314,13 +314,16 @@ export function useChart() {
     resizeAll()
   }
 
-  /** 释放指定实例（同时清理对应的 ResizeObserver 与还没执行的逐容器防抖） */
+  /** 释放指定实例（同时清理对应的 ResizeObserver 与还没执行的定时器） */
   function dispose(el?: HTMLElement): void {
     if (el) {
       const c = instances.get(el)
       if (c && !c.isDisposed()) c.dispose()
       instances.delete(el)
       cancelFit(el)
+      const fallbackTimer = fallbackTimers.get(el)
+      if (fallbackTimer) clearTimeout(fallbackTimer)
+      fallbackTimers.delete(el)
       const obs = observers.get(el)
       if (obs) {
         obs.disconnect()
@@ -333,6 +336,12 @@ export function useChart() {
       instances.clear()
       observers.forEach((obs) => obs.disconnect())
       observers.clear()
+      // b547：显式 dispose() 也必须清掉逐容器定时器；否则 500ms fallback 回调会在
+      // 同一容器重新 getChart 后对新实例移除内联尺寸并 resize（旧图表留下的迟到动作）。
+      fitTimers.forEach((t) => clearTimeout(t))
+      fitTimers.clear()
+      fallbackTimers.forEach((t) => clearTimeout(t))
+      fallbackTimers.clear()
     }
   }
 

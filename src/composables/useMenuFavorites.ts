@@ -5,7 +5,7 @@
  * 用途：在侧边栏右键收藏常用菜单，顶栏快速跳转
  * 存储：localStorage，按用户 ID 隔离
  */
-import { ref, watch } from 'vue'
+import { effectScope, ref, watch } from 'vue'
 import cache from '@/plugins/cache'
 import useUserStore from '@/store/modules/user'
 
@@ -78,7 +78,7 @@ function saveFavorites(list: FavoriteMenu[]): boolean {
  */
 const sharedFavorites = ref<FavoriteMenu[]>([])
 let sharedUserId: string | number | null = null
-let stopUserWatcher: (() => void) | null = null
+let sharedScope: ReturnType<typeof effectScope> | null = null
 
 function currentUserId(): string | number {
   return useUserStore().id || 0
@@ -90,11 +90,17 @@ function reloadSharedFavorites(): void {
 }
 
 function ensureSharedFavorites(): typeof sharedFavorites {
-  if (stopUserWatcher === null) {
-    stopUserWatcher = watch(
-      () => useUserStore().id,
-      () => reloadSharedFavorites()
-    )
+  if (sharedScope === null) {
+    // b547：共享 watcher 必须放进独立（detached）effectScope。直接在首次调用者的组件
+    // setup 里 watch 会被绑定到该组件作用域，组件卸载（如布局重建）后 watcher 静默停止，
+    // 且哨兵仍非空不会重建 ⇒ 后续切换用户时共享列表停在旧账号数据。
+    sharedScope = effectScope(true)
+    sharedScope.run(() => {
+      watch(
+        () => useUserStore().id,
+        () => reloadSharedFavorites()
+      )
+    })
   }
   if (sharedUserId !== currentUserId()) {
     reloadSharedFavorites()
@@ -104,8 +110,8 @@ function ensureSharedFavorites(): typeof sharedFavorites {
 
 /** 仅供测试：停止用户切换 watcher 并清空模块级共享快照（生产码不调用） */
 export function __resetMenuFavoritesForTest(): void {
-  stopUserWatcher?.()
-  stopUserWatcher = null
+  sharedScope?.stop()
+  sharedScope = null
   sharedUserId = null
   sharedFavorites.value = []
 }

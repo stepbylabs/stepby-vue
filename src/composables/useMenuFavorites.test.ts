@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { nextTick } from 'vue'
+import { defineComponent, nextTick } from 'vue'
+import { mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -143,6 +144,25 @@ describe('composables/useMenuFavorites', () => {
     await nextTick()
 
     expect(favorites.value.map((f: FavoriteMenu) => f.path)).toEqual(['/u2'])
+  })
+
+  it('keeps watching user changes after the first component unmounts (b547)', async () => {
+    let captured: ReturnType<typeof useMenuFavorites> | undefined
+    const Host = defineComponent({
+      setup() {
+        captured = useMenuFavorites()
+        return () => null
+      }
+    })
+    const wrapper = mount(Host)
+    expect(captured!.favorites.value).toEqual([])
+    wrapper.unmount()
+
+    cache.local.setJSON('menu-favorites-2', [{ path: '/after-unmount', title: 'U2', addedAt: 0 }] as FavoriteMenu[])
+    useUserStore().id = 2
+    await nextTick()
+
+    expect(captured!.favorites.value.map((f: FavoriteMenu) => f.path)).toEqual(['/after-unmount'])
   })
 
   it('treats a missing user id as 0 for the storage key', () => {
