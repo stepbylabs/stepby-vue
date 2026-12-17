@@ -69,6 +69,17 @@
             <el-option v-for="ext in extOptions" :key="ext" :label="ext" :value="ext" />
           </el-select>
         </el-form-item>
+        <el-form-item :label="t('file.search.updateTime')" class="w-[308px]">
+          <el-date-picker
+            v-model="dateRange"
+            value-format="YYYY-MM-DD HH:mm:ss"
+            type="daterange"
+            range-separator="-"
+            :start-placeholder="t('common.form.startDate')"
+            :end-placeholder="t('common.form.endDate')"
+            :default-time="[new Date(2000, 1, 1, 0, 0, 0), new Date(2000, 1, 1, 23, 59, 59)]"
+          />
+        </el-form-item>
         <el-form-item>
           <el-button v-hasPermi="['system:file:list']" type="primary" icon="Search" @click="handleQuery">
             {{ t('common.search') }}
@@ -93,12 +104,20 @@
       v-loading="loading"
       :data="dataList"
       :row-key="(row: { fileName: string }) => row.fileName"
+      :default-sort="sortArrow"
+      @sort-change="handleSortChange"
       @selection-change="handleSelectionChange"
     >
       <!-- b474：el-table-column 作用域插槽的 row 是 EP 的 DefaultRow（库泛型 T 只能从 props
            推断，插槽形参位置推不出），模板内单跳窄化是该局限下的唯一形态。 -->
       <el-table-column type="selection" align="center" width="55" />
-      <el-table-column :label="t('file.column.fileName')" prop="fileName" min-width="240" show-overflow-tooltip />
+      <el-table-column
+        :label="t('file.column.fileName')"
+        prop="fileName"
+        min-width="240"
+        sortable="custom"
+        show-overflow-tooltip
+      />
       <el-table-column :label="t('file.column.preview')" width="80" align="center">
         <template #default="{ row }">
           <el-image
@@ -149,8 +168,18 @@
           <el-tag :type="extTagType(row.ext)">{{ row.ext || t('file.unknownType') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('file.column.size')" prop="fileSizeStr" width="120" align="right" />
-      <el-table-column :label="t('file.column.updateTime')" prop="lastModified" width="180" align="center" />
+      <el-table-column :label="t('file.column.size')" prop="fileSize" width="120" align="right" sortable="custom">
+        <template #default="{ row }">
+          {{ row.fileSizeStr }}
+        </template>
+      </el-table-column>
+      <el-table-column
+        :label="t('file.column.updateTime')"
+        prop="lastModified"
+        width="180"
+        align="center"
+        sortable="custom"
+      />
       <el-table-column :label="t('common.column.operation')" width="220" align="center" fixed="right">
         <template #default="{ row }">
           <el-tooltip :content="t('file.btn.download')" placement="top">
@@ -246,6 +275,9 @@
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
+import type { SortEffect } from '@/utils/sortDirection'
+import { addDateRange } from '@/utils/stepby'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { Document } from '@element-plus/icons-vue'
 import type { UploadRequestOptions } from 'element-plus'
@@ -253,7 +285,7 @@ import type { FormInstance } from 'element-plus'
 import download from '@/plugins/download'
 import modal from '@/plugins/modal'
 import { listFiles, uploadFile, deleteFile, downloadFileBlob, batchDownloadFiles } from '@/api/system/file'
-import type { FileInfo } from '@/api/system/file'
+import type { FileInfo, FileQueryParams } from '@/api/system/file'
 import { saveHttpBlob } from '@/utils/saveHttpBlob'
 import { buildTextPreview } from '@/utils/textPreview'
 import { uploadFileChunked, shouldChunk } from '@/api/upload'
@@ -267,11 +299,22 @@ const { t } = useI18n()
 
 const showSearch = ref(true)
 
-const queryParams = ref({
+type FilePageQuery = FileQueryParams & {
+  pageNum: number
+  pageSize: number
+  fileName: string
+  ext: string
+}
+
+const dateRange = ref<string[]>([])
+const defaultSort: SortEffect = { prop: 'lastModified', order: 'descending' }
+const queryParams = ref<FilePageQuery>({
   pageNum: 1,
   pageSize: 20,
   fileName: '',
-  ext: ''
+  ext: '',
+  orderByColumn: undefined,
+  isAsc: undefined
 })
 
 /** 存储层枚举是否触达硬顶（b373）：true ⇒ 列表与搜索都只是"已扫描部分" */
@@ -294,11 +337,14 @@ const {
   getList,
   handleQuery,
   resetQuery,
+  handleSortChange,
   handleSelectionChange
-} = useCrudTable<FileInfo, { pageNum: number; pageSize: number; fileName: string; ext: string }>({
+} = useCrudTable<FileInfo, FilePageQuery>({
   // 后端 /system/file/list 响应可能包一层 data：兼容 { data: { rows, total } } 与 { rows, total }
   listApi: (params) =>
-    listFiles(params).then((res: unknown) => {
+    listFiles(
+      addDateRange(params as unknown as Record<string, unknown>, dateRange.value) as unknown as FileQueryParams
+    ).then((res: unknown) => {
       const r = res as {
         data?: { rows?: FileInfo[]; total?: number; truncated?: boolean }
         rows?: FileInfo[]
@@ -316,8 +362,14 @@ const {
   queryParams,
   form,
   formRef: formRef as never,
-  queryRef
+  queryRef,
+  onReset: () => {
+    dateRange.value = []
+  },
+  supportsSort: true
 })
+
+const sortArrow = useSortArrow(queryParams, () => defaultSort)
 
 void _unusedShowSearch
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）

@@ -84,6 +84,7 @@ const stubs = {
   'el-input': { template: '<div />' },
   'el-select': { template: '<div><slot /></div>' },
   'el-option': { template: '<div />' },
+  'el-date-picker': { template: '<div />' },
   'el-row': { template: '<div><slot /></div>' },
   'el-col': { template: '<div><slot /></div>' },
   'el-button': { template: '<button><slot /></button>' },

@@ -35,6 +35,10 @@ describe('api/system/file.ts 契约', () => {
   it('listFiles 走 GET /system/file/list 分页参数', () => {
     expect(API_SRC).toMatch(/url: '\/system\/file\/list'/)
     expect(API_SRC).toMatch(/method: 'get'/)
+    // b591：列表类型契约携带排序与 addDateRange 嵌套时间参数
+    expect(API_SRC).toMatch(/orderByColumn\?: string/)
+    expect(API_SRC).toMatch(/isAsc\?: string/)
+    expect(API_SRC).toMatch(/params\?: \{ beginTime\?: string; endTime\?: string \}/)
   })
 
   it('deleteFile 走 DELETE + JSON body { fileName }', () => {
@@ -78,7 +82,7 @@ describe('views/system/file/index.vue 接线守卫（b70 双轨漂移修复）',
   })
 
   it('FileInfo 类型单一事实源（页面不再本地重复定义接口）', () => {
-    expect(PAGE_SRC).toMatch(/import type \{ FileInfo \} from '@\/api\/system\/file'/)
+    expect(PAGE_SRC).toMatch(/import type \{ FileInfo(?:, FileQueryParams)? \} from '@\/api\/system\/file'/)
     expect(PAGE_SRC).not.toMatch(/^interface FileInfo \{/m)
   })
 

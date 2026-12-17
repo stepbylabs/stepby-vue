@@ -102,9 +102,10 @@ export default {
     title: '文件管理',
     search: {
       fileName: '文件名',
-      phFileName: '文件名前缀',
+      phFileName: '文件名关键字',
       type: '类型',
-      phType: '全部'
+      phType: '全部',
+      updateTime: '修改时间'
     },
     column: {
       fileName: '文件名',

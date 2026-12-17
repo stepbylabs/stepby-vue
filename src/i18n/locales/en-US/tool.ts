@@ -101,9 +101,10 @@ export default {
     title: 'File Manager',
     search: {
       fileName: 'File Name',
-      phFileName: 'File name prefix',
+      phFileName: 'File name keyword',
       type: 'Type',
-      phType: 'All'
+      phType: 'All',
+      updateTime: 'Modified Time'
     },
     column: {
       fileName: 'File Name',

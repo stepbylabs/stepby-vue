@@ -66,3 +66,27 @@ describe('文件管理页文本预览（b590）', () => {
     expect(SRC).toMatch(/saveHttpBlob\(blob,/)
   })
 })
+
+describe('文件管理页列表排序与修改时间筛选（b591）', () => {
+  it('表头三列启用自定义排序并接入 useCrudTable 排序与方向派生', () => {
+    expect(SRC).toMatch(/sortable="custom"/)
+    expect(SRC).toMatch(/@sort-change="handleSortChange"/)
+    expect(SRC).toMatch(/:default-sort="sortArrow"/)
+    expect(SRC).toMatch(/supportsSort:\s*true/)
+    expect(SRC).toMatch(/useSortArrow\(queryParams,\s*\(\)\s*=>\s*defaultSort\)/)
+    expect(SRC).toMatch(/handleSortChange,\s*\n\s*handleSelectionChange/)
+  })
+
+  it('排序字段 prop 与后端白名单一致（fileName / fileSize / lastModified）', () => {
+    expect(SRC).toMatch(/prop="fileName"[\s\S]{0,120}?sortable="custom"/)
+    expect(SRC).toMatch(/prop="fileSize"[\s\S]{0,80}?sortable="custom"/)
+    expect(SRC).toMatch(/prop="lastModified"[\s\S]{0,80}?sortable="custom"/)
+    expect(SRC).toMatch(/defaultSort[^\n]*\{ prop: 'lastModified', order: 'descending' \}/)
+  })
+
+  it('日期区间走 addDateRange 入参并在重置时清空', () => {
+    expect(SRC).toMatch(/v-model="dateRange"/)
+    expect(SRC).toMatch(/addDateRange\(params as unknown as Record<string, unknown>, dateRange\.value\)/)
+    expect(SRC).toMatch(/onReset:\s*\(\)\s*=>\s*\{\s*dateRange\.value = \[\]\s*\}/)
+  })
+})

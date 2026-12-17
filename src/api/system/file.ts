@@ -17,10 +17,16 @@ export interface FileInfo {
 export interface FileQueryParams {
   pageNum?: number
   pageSize?: number
-  /** 文件名前缀（模糊查询） */
+  /** 文件名（模糊查询） */
   fileName?: string
   /** 扩展名（如 jpg/png/pdf） */
   ext?: string
+  /** 排序字段（白名单：fileName / fileSize / lastModified） */
+  orderByColumn?: string
+  /** 排序方向（asc / desc） */
+  isAsc?: string
+  /** addDateRange 写入的嵌套时间区间参数 */
+  params?: { beginTime?: string; endTime?: string }
 }
 
 /** 文件列表响应 */
