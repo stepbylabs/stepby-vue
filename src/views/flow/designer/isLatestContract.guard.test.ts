@@ -92,4 +92,19 @@ describe('flow_definition.is_latest 跨端契约（b313 AK-01）', () => {
     expect(backendIsLatestType('pub struct X {}')).toBeNull()
     expect(frontendIsLatestType('export interface Other {}')).toBeNull()
   })
+
+  it('b564：新建草稿有发布入口，且版本对比按租户隔离同编码', () => {
+    const designer = readFileSync(DESIGNER, 'utf8')
+    expect(designer, '发布按钮必须走可发布判定，不能只认 isLatest===1').toContain(
+      'v-if="isPublishable(row as FlowDefinition)"'
+    )
+    expect(designer).toContain('function isPublishable(row: FlowDefinition): boolean')
+    expect(designer, '新建草稿 status=0/isLatest=0 必须能发布').toContain("if (row.status !== '0') return false")
+    expect(designer, '同租户同编码已有 latest 时隐藏旧草稿发布').toContain(
+      "r.tenantId === row.tenantId && r.flowCode === row.flowCode && r.isLatest === '1'"
+    )
+    const diffAt = designer.indexOf('async function openDiff(')
+    const diffBody = designer.slice(diffAt, diffAt + 900)
+    expect(diffBody, '版本对比的同 code 过滤必须带 tenantId').toContain('r.tenantId === row.tenantId')
+  })
 })

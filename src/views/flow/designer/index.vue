@@ -52,7 +52,7 @@
               {{ t('common.edit') }}
             </el-button>
             <el-button
-              v-if="row.isLatest === '1'"
+              v-if="isPublishable(row as FlowDefinition)"
               v-hasPermi="['flow:definition:publish']"
               link
               type="success"
@@ -1023,10 +1023,25 @@ async function handleRemove(row: FlowDefinition): Promise<void> {
   )
 }
 
+/**
+ * 是否显示"发布"按钮（b564）：
+ * - 已发布 latest 可继续发布下一版本；
+ * - 新建草稿 isLatest='0'，在尚无同租户同编码 latest 时也可发布（否则新流程永远没有发布入口，
+ *   add 的草稿恒为 is_latest='0'，而旧条件只认 '1' 形成死锁）；
+ * - 同编码已有 other latest 后的历史草稿不可再发布（后端同样 400 拦截，避免撞版本唯一索引）。
+ */
+function isPublishable(row: FlowDefinition): boolean {
+  if (row.isLatest === '1') return true
+  if (row.status !== '0') return false
+  return !rows.value.some(
+    (r: FlowDefinition) => r.tenantId === row.tenantId && r.flowCode === row.flowCode && r.isLatest === '1'
+  )
+}
+
 /** 版本对比：历史版本 vs 同 code 最新版本 */
 async function openDiff(row: FlowDefinition): Promise<void> {
   diffCode.value = row.flowCode
-  const sameCode = rows.value.filter((r: FlowDefinition) => r.flowCode === row.flowCode)
+  const sameCode = rows.value.filter((r: FlowDefinition) => r.tenantId === row.tenantId && r.flowCode === row.flowCode)
   const latest = sameCode.find((r: FlowDefinition) => r.isLatest === '1')
   if (!latest || latest.flowId === row.flowId) {
     ElMessage.info(t('flowDef.diffNoOlderVersion'))
