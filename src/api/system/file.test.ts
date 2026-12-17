@@ -53,12 +53,22 @@ describe('api/system/file.ts 契约', () => {
     expect(fn).toMatch(/signal\?: AbortSignal/)
     expect(fn).toMatch(/signal\b/)
   })
+
+  it('batchDownloadFiles 走 POST /system/file/batch-download + blob 超时常量', () => {
+    const fnBody = API_SRC.slice(API_SRC.indexOf('export function batchDownloadFiles'))
+    const fn = fnBody.slice(0, fnBody.indexOf('\n}'))
+    expect(fn).toMatch(/url: '\/system\/file\/batch-download'/)
+    expect(fn).toMatch(/method: 'post'/)
+    expect(fn).toMatch(/data: \{ fileNames \}/)
+    expect(fn).toMatch(/responseType: 'blob'/)
+    expect(fn).toMatch(/timeout: FILE_DOWNLOAD_TIMEOUT/)
+  })
 })
 
 describe('views/system/file/index.vue 接线守卫（b70 双轨漂移修复）', () => {
-  it('页面 import 类型化 api/system/file 四个函数', () => {
+  it('页面 import 类型化 api/system/file 五个函数', () => {
     expect(PAGE_SRC).toMatch(
-      /import \{ listFiles, uploadFile, deleteFile, downloadFileBlob \} from '@\/api\/system\/file'/
+      /import \{ listFiles, uploadFile, deleteFile, downloadFileBlob, batchDownloadFiles \} from '@\/api\/system\/file'/
     )
   })
 

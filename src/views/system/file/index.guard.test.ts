@@ -49,3 +49,20 @@ describe('文件管理页上传生命周期接线（b494 分片 / b495 单请求
     expect(SRC).toMatch(/chunked\s*&&\s*!isUploadAborted\(err\)/)
   })
 })
+
+describe('文件管理页文本预览（b590）', () => {
+  it('txt 文件接入预览入口，与 PDF 共用 latest-ticket 且截断走单一工具', () => {
+    expect(SRC).toMatch(/function isText\(/)
+    expect(SRC).toMatch(/handleTextPreview\(row as FileInfo\)/)
+    expect(SRC).toMatch(/buildTextPreview\(rawText\)/)
+    expect(SRC).toMatch(/previewGuard\.isCurrent\(ticket\)/)
+    expect(SRC).toMatch(/previewController\?\.abort\(\)/)
+  })
+
+  it('批量下载按钮与在途互斥都已接线', () => {
+    expect(SRC).toMatch(/v-hasPermi="\['system:file:download'\]"/)
+    expect(SRC).toMatch(/handleBatchDownload/)
+    expect(SRC).toMatch(/batchDownloadFiles\(fileNames\)/)
+    expect(SRC).toMatch(/saveHttpBlob\(blob,/)
+  })
+})

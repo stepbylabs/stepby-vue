@@ -115,12 +115,16 @@ export default {
     btn: {
       upload: 'Upload File',
       download: 'Download',
+      batchDownload: 'Batch Download',
       copyLink: 'Copy Link',
-      previewPdf: 'Preview PDF'
+      previewPdf: 'Preview PDF',
+      previewText: 'Preview Text'
     },
     tip: {
       confirmDelete: 'Are you sure to delete file "{name}"?',
       confirmBatchDelete: 'Are you sure to delete {count} selected files?',
+      batchDownloadStarted: 'Download started. Please check your browser downloads',
+      textPreviewTruncated: 'The file is too long; only the beginning is shown. Download to view the full content',
       linkCopied: 'Link copied',
       unsupportedType: 'Unsupported file type',
       externalLinkBlocked: 'External links are not allowed to download due to security risk',
@@ -133,7 +137,8 @@ export default {
       previewPdf: 'Preview PDF',
       download: 'Download',
       copyLink: 'Copy Link',
-      preview: 'Preview image'
+      preview: 'Preview image',
+      previewText: 'Preview text'
     }
   },
   crontab: {

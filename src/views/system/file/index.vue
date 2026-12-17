@@ -19,6 +19,19 @@
       </el-col>
       <el-col :span="1.5">
         <el-button
+          v-hasPermi="['system:file:download']"
+          type="primary"
+          plain
+          icon="Download"
+          :disabled="multiple"
+          :loading="batchDownloading"
+          @click="handleBatchDownload"
+        >
+          {{ t('file.btn.batchDownload') }}
+        </el-button>
+      </el-col>
+      <el-col :span="1.5">
+        <el-button
           v-hasPermi="['system:file:remove']"
           type="danger"
           icon="Delete"
@@ -112,6 +125,20 @@
               <Document />
             </el-icon>
           </el-tooltip>
+          <el-tooltip v-else-if="isText(row.ext)" :content="t('file.btn.previewText')" placement="top">
+            <el-icon
+              size="32"
+              class="cursor-pointer text-text-secondary transition-all duration-200 hover:scale-110 hover:text-primary"
+              role="button"
+              tabindex="0"
+              :aria-label="t('file.ariaLabel.previewText')"
+              @click="handleTextPreview(row as FileInfo)"
+              @keydown.enter.prevent="handleTextPreview(row as FileInfo)"
+              @keydown.space.prevent="handleTextPreview(row as FileInfo)"
+            >
+              <Document />
+            </el-icon>
+          </el-tooltip>
           <el-icon v-else size="32" class="transition-all duration-200 hover:scale-110" :aria-label="row.fileName">
             <Document />
           </el-icon>
@@ -190,6 +217,28 @@
         />
       </div>
     </el-dialog>
+    <!-- 纯文本在线预览（txt）：鉴权同下载链，前端按字符边界截断长文本 -->
+    <el-dialog
+      v-model="textPreview.open"
+      :title="textPreview.name"
+      width="min(92%, 900px)"
+      top="6vh"
+      append-to-body
+      destroy-on-close
+      @closed="textPreview.content = ''"
+    >
+      <div v-loading="textPreview.loading" class="min-h-[200px]">
+        <el-alert
+          v-if="textPreview.truncated && !textPreview.loading"
+          class="mb-3"
+          type="info"
+          :closable="false"
+          show-icon
+          :title="t('file.tip.textPreviewTruncated')"
+        />
+        <pre v-if="!textPreview.loading" class="text-preview-body">{{ textPreview.content }}</pre>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -203,8 +252,10 @@ import type { UploadRequestOptions } from 'element-plus'
 import type { FormInstance } from 'element-plus'
 import download from '@/plugins/download'
 import modal from '@/plugins/modal'
-import { listFiles, uploadFile, deleteFile, downloadFileBlob } from '@/api/system/file'
+import { listFiles, uploadFile, deleteFile, downloadFileBlob, batchDownloadFiles } from '@/api/system/file'
 import type { FileInfo } from '@/api/system/file'
+import { saveHttpBlob } from '@/utils/saveHttpBlob'
+import { buildTextPreview } from '@/utils/textPreview'
 import { uploadFileChunked, shouldChunk } from '@/api/upload'
 import { isUploadAborted } from '@/utils/uploadAbort'
 import { isRequestAborted } from '@/utils/requestAbort'
@@ -391,6 +442,15 @@ const pdfPreview = reactive<{ open: boolean; loading: boolean; url: string; name
   name: ''
 })
 
+/** 纯文本在线预览状态（b590）：与 PDF 共享同一 latest-ticket 与 abort 生命周期 */
+const textPreview = reactive<{ open: boolean; loading: boolean; name: string; content: string; truncated: boolean }>({
+  open: false,
+  loading: false,
+  name: '',
+  content: '',
+  truncated: false
+})
+
 /**
  * 预览取数的票据（b119 三条义务）。
  *
@@ -416,7 +476,15 @@ function isPdf(ext?: string): boolean {
   return (ext || '').toLowerCase() === 'pdf'
 }
 
+function isText(ext?: string): boolean {
+  return (ext || '').toLowerCase() === 'txt'
+}
+
 async function handlePdfPreview(row: FileInfo): Promise<void> {
+  // 同一时刻只保留一个预览框：切到 PDF 时收起文本预览并清掉正文
+  textPreview.open = false
+  textPreview.loading = false
+  textPreview.content = ''
   // 起手先**回收上一枚** objectURL：改造前这里是 `pdfPreview.url = ''`——只丢句柄，Blob 由浏览器
   // 一直攥到文档卸载。最典型的孤儿来自"在途时用户已经关掉框"（见下面 open=false 那一支）：
   // `@closed` 那时 url 还是空串，一次 revoke 都没发生，而下一次预览又把句柄抹掉。
@@ -460,6 +528,42 @@ function revokePdfUrl(): void {
   if (pdfPreview.url) {
     URL.revokeObjectURL(pdfPreview.url)
     pdfPreview.url = ''
+  }
+}
+
+async function handleTextPreview(row: FileInfo): Promise<void> {
+  // 文本预览与 PDF 预览共用同一预览槽与 latest-ticket：先收起 PDF 框并回收 objectURL，
+  // 再中止旧的下载请求，避免两份大文件同时在途或旧响应覆盖新选择的正文。
+  pdfPreview.open = false
+  pdfPreview.loading = false
+  revokePdfUrl()
+  previewController?.abort()
+  const controller = new AbortController()
+  previewController = controller
+  const ticket = previewGuard.begin()
+  textPreview.open = true
+  textPreview.loading = true
+  textPreview.name = row.fileName
+  textPreview.content = ''
+  textPreview.truncated = false
+  try {
+    const res = await downloadFileBlob(row.fileName, controller.signal)
+    if (!previewGuard.isCurrent(ticket)) return
+    if (!textPreview.open) return
+    const rawText = await res.text()
+    if (!previewGuard.isCurrent(ticket) || !textPreview.open) return
+    const preview = buildTextPreview(rawText)
+    textPreview.content = preview.text
+    textPreview.truncated = preview.truncated
+  } catch (err) {
+    if (!previewGuard.isCurrent(ticket)) return
+    if (isRequestAborted(err) || controller.signal.aborted) return
+    // HTTP 错误已由全局拦截器提示，避免重复 toast；关闭预览框并仅保留 DEV 日志
+    if (import.meta.env.DEV) console.error('[FileMgr] text preview failed:', err)
+    textPreview.open = false
+  } finally {
+    if (previewGuard.isCurrent(ticket)) textPreview.loading = false
+    if (previewController === controller) previewController = null
   }
 }
 
@@ -508,6 +612,27 @@ const { guarded: guardDelete } = useRowActionGuard<string>((key, e) => {
   // 取消不走到这里；请求失败由拦截器统一提示，这里只留可归因的 DEV 日志
   if (import.meta.env.DEV) console.error('[FileMgr] delete failed:', key, e)
 })
+
+/** 批量打包下载在途互斥（loading 由按钮展示；同步置位防止连点并发打包） */
+const batchDownloading = ref(false)
+
+async function handleBatchDownload(): Promise<void> {
+  if (batchDownloading.value || !ids.value.length) return
+  // 同一批选中项去重后按列表顺序提交，避免重复条目既占配额又让 ZIP 出现重名
+  const fileNames = [...new Set(ids.value.map((name) => String(name)))]
+  batchDownloading.value = true
+  try {
+    const blob = await batchDownloadFiles(fileNames)
+    // HTTP 200 但内容为 JSON/HTML 错误体时 saveHttpBlob 会拒绝落盘并上报，不出现假成功
+    const ok = await saveHttpBlob(blob, `files_${Date.now()}.zip`)
+    if (ok) modal.msgSuccess(t('file.tip.batchDownloadStarted'))
+  } catch (err) {
+    // 请求层错误已由全局拦截器提示；这里仅保留 DEV 日志，避免二次 toast
+    if (import.meta.env.DEV) console.error('[FileMgr] batch download failed:', err)
+  } finally {
+    batchDownloading.value = false
+  }
+}
 
 function handleDelete(row: FileInfo): void {
   void guardDelete(
@@ -561,5 +686,18 @@ onMounted(getList)
 /* 类型标签切换过渡 */
 :deep(.el-tag) {
   transition: all 0.2s ease;
+}
+
+.text-preview-body {
+  max-height: 70vh;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--el-fill-color-light);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 </style>

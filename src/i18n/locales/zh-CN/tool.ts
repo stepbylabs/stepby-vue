@@ -116,12 +116,16 @@ export default {
     btn: {
       upload: '上传文件',
       download: '下载',
+      batchDownload: '批量下载',
       copyLink: '复制链接',
-      previewPdf: '在线预览 PDF'
+      previewPdf: '在线预览 PDF',
+      previewText: '在线预览文本'
     },
     tip: {
       confirmDelete: '确认删除文件 "{name}" ？',
       confirmBatchDelete: '确认删除选中的 {count} 个文件？',
+      batchDownloadStarted: '已发起下载，请留意浏览器下载记录',
+      textPreviewTruncated: '文件内容过长，仅展示开头部分，请下载查看完整内容',
       linkCopied: '链接已复制',
       unsupportedType: '不支持的文件类型',
       externalLinkBlocked: '不支持下载外部链接，存在安全风险',
@@ -133,7 +137,8 @@ export default {
       download: '下载',
       copyLink: '复制链接',
       preview: '预览图片',
-      previewPdf: '在线预览 PDF'
+      previewPdf: '在线预览 PDF',
+      previewText: '预览文本'
     }
   },
   crontab: {

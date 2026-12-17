@@ -87,3 +87,15 @@ export function downloadFileBlob(fileName: string, signal?: AbortSignal): Promis
     signal
   }) as unknown as Promise<Blob>
 }
+
+// 批量打包下载（POST JSON → ZIP blob）；租户隔离、路径穿越校验、总大小上限由后端裁决。
+// 走与导出族同一套 blob 超时 + 保存通道（saveHttpBlob 拦截 HTTP 200 JSON/HTML 错误体）。
+export function batchDownloadFiles(fileNames: string[]): Promise<Blob> {
+  return request({
+    url: '/system/file/batch-download',
+    method: 'post',
+    data: { fileNames },
+    responseType: 'blob',
+    timeout: FILE_DOWNLOAD_TIMEOUT
+  }) as unknown as Promise<Blob>
+}
