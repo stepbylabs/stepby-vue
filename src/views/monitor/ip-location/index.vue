@@ -500,6 +500,9 @@ async function loadConfig(): Promise<boolean> {
 }
 
 async function handleRefresh() {
+  // b588：同步占闸防重入（`refreshing` 为 true 时第二次点击必须在首个 await 前被挡住，
+  // 否则「刷新」/错误条「重试」连点会并行发两轮状态+配置请求，后到旧响应覆盖先到新响应）。
+  if (refreshing.value) return
   refreshing.value = true
   refreshError.value = false
   try {
@@ -564,6 +567,9 @@ function handleUpdate() {
 }
 
 async function confirmUpdate() {
+  // b588：`updating` 是「立即更新」的唯一在途闸；按钮 :loading 要等下一次渲染才置位，
+  // 连点两次会在首次请求尚未返回时再发一次下载更新（后端只回「更新进行中」错误并打断提示）。
+  if (updating.value) return
   updating.value = true
   try {
     const res = await updateIpLocationNow(updateSource.value)

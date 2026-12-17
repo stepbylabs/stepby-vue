@@ -300,3 +300,67 @@ describe('ip-location 配置未取到与凭据解不开必须可区分（b145）
     expect(clean.text()).not.toContain('ipLocation.field.clearCredentials')
   })
 })
+
+/**
+ * b588：刷新与「立即更新」连点必须只发一次请求。
+ *
+ * 立的案：`handleRefresh` / `confirmUpdate` 只有 `refreshing.value = true` / `updating.value = true`，
+ * 没有在首个 await 前同步判闸并返回；按钮的 `:loading` 要等下一次渲染才生效，快速双击会并行
+ * 发出两轮请求。刷新会以后到旧响应覆盖新状态；立即更新第二次会被后端更新锁拒绝并弹错误提示。
+ */
+describe('ip-location 连点只发一次请求（b588）', () => {
+  it('刷新按钮连点两次只发一轮状态/配置请求', async () => {
+    hoisted.getIpLocationStatus.mockResolvedValue({ data: statusVo })
+    hoisted.getIpLocationConfig.mockResolvedValue({ data: configVo })
+
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(hoisted.getIpLocationStatus).toHaveBeenCalledTimes(1)
+    expect(hoisted.getIpLocationConfig).toHaveBeenCalledTimes(1)
+
+    // 让刷新请求保持挂起，确保第二次点击发生在首个请求在途期间
+    let releaseStatus: (v: unknown) => void = () => {}
+    hoisted.getIpLocationStatus.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseStatus = resolve
+      })
+    )
+    const refreshBtn = wrapper.findAll('.btn-stub').find((b) => b.text().includes('common.refresh'))!
+    await refreshBtn.trigger('click')
+    await refreshBtn.trigger('click')
+    await flushPromises()
+    expect(hoisted.getIpLocationStatus).toHaveBeenCalledTimes(2)
+    expect(hoisted.getIpLocationConfig).toHaveBeenCalledTimes(2)
+
+    releaseStatus({ data: statusVo })
+    await flushPromises()
+  })
+
+  it('立即更新对话框确认按钮连点两次只发一次更新请求', async () => {
+    hoisted.getIpLocationStatus.mockResolvedValue({ data: statusVo })
+    hoisted.getIpLocationConfig.mockResolvedValue({ data: configVo })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const openBtn = wrapper.findAll('.btn-stub').find((b) => b.text().includes('ipLocation.btn.updateNow'))!
+    await openBtn.trigger('click')
+    await flushPromises()
+
+    let releaseUpdate: (v: unknown) => void = () => {}
+    hoisted.updateIpLocationNow.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseUpdate = resolve
+      })
+    )
+    const confirmBtn = wrapper.findAll('.btn-stub').find((b) => b.text().includes('ipLocation.btn.confirmUpdate'))!
+    await confirmBtn.trigger('click')
+    await confirmBtn.trigger('click')
+    await flushPromises()
+
+    expect(hoisted.updateIpLocationNow).toHaveBeenCalledTimes(1)
+    releaseUpdate({ data: { newSize: 2048, elapsedSeconds: 1.25 } })
+    await flushPromises()
+    expect(hoisted.msgSuccess).toHaveBeenCalled()
+  })
+})
