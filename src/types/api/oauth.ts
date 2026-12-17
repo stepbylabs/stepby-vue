@@ -32,6 +32,8 @@ export interface OauthProviderQueryParams {
   providerCode?: string
   providerType?: string
   enabled?: string
+  orderByColumn?: string
+  isAsc?: string
 }
 
 /** 提供商新增/编辑提交表单 */

@@ -117,17 +117,41 @@
       :data="dataList"
       :row-key="(row: SysWebHook) => String(row.id)"
       @selection-change="handleSelectionChange"
+      @sort-change="handleSortChange"
+      :default-sort="sortArrow"
     >
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column :label="t('webHook.column.id')" align="center" prop="id" width="80" />
-      <el-table-column :label="t('webHook.column.hookName')" align="center" min-width="150" show-overflow-tooltip>
+      <el-table-column
+        :label="t('webHook.column.id')"
+        align="center"
+        prop="id"
+        width="80"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('webHook.column.hookName')"
+        align="center"
+        prop="hookName"
+        min-width="150"
+        show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <el-button link type="primary" @click="handleUpdate(scope.row as SysWebHook)">
             {{ scope.row.hookName }}
           </el-button>
         </template>
       </el-table-column>
-      <el-table-column :label="t('webHook.column.eventTypes')" align="center" width="200">
+      <el-table-column
+        :label="t('webHook.column.eventTypes')"
+        align="center"
+        prop="eventTypes"
+        width="200"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <template v-if="scope.row.eventTypes">
             <el-tag v-for="et in splitEventTypes(scope.row.eventTypes)" :key="et" size="small" class="mr5">
@@ -143,10 +167,33 @@
         prop="targetUrl"
         min-width="220"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
-      <el-table-column :label="t('webHook.column.contentType')" align="center" prop="contentType" width="130" />
-      <el-table-column :label="t('webHook.column.timeoutSecs')" align="center" prop="timeoutSecs" width="90" />
-      <el-table-column :label="t('webHook.column.status')" align="center" width="90">
+      <el-table-column
+        :label="t('webHook.column.contentType')"
+        align="center"
+        prop="contentType"
+        width="130"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('webHook.column.timeoutSecs')"
+        align="center"
+        prop="timeoutSecs"
+        width="90"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('webHook.column.status')"
+        align="center"
+        prop="status"
+        width="90"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <el-switch
             :aria-label="`${scope.row.hookName} ${t('webHook.column.status')}`"
@@ -159,7 +206,14 @@
           ></el-switch>
         </template>
       </el-table-column>
-      <el-table-column :label="t('webHook.column.createTime')" align="center" prop="createTime" width="170">
+      <el-table-column
+        :label="t('webHook.column.createTime')"
+        align="center"
+        prop="createTime"
+        width="170"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <span>{{ parseTime(scope.row.createTime) }}</span>
         </template>
@@ -463,6 +517,7 @@ import {
 } from '@/api/system/webHook'
 import type { SysWebHook, DeliveryResult, WebHookQueryParams } from '@/types/api/system/webHook'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import EventCatalogSection from './EventCatalogSection.vue'
@@ -543,7 +598,9 @@ const data = reactive({
     pageSize: 10,
     hookName: undefined,
     eventTypes: undefined,
-    status: undefined
+    status: undefined,
+    orderByColumn: undefined,
+    isAsc: undefined
   } as WebHookQueryParams,
   rules: {
     hookName: [{ required: true, message: () => t('webHook.validate.hookNameRequired'), trigger: 'blur' }],
@@ -583,6 +640,7 @@ const {
   cancel,
   handleQuery: crudHandleQuery,
   resetQuery: crudResetQuery,
+  handleSortChange,
   handleSelectionChange,
   handleAdd,
   handleUpdate,
@@ -638,11 +696,16 @@ const {
   },
   titleKey: 'webHook.title',
   deleteTipKey: 'webHook.tip.confirmDelete',
+  supportsSort: true,
   queryParams,
   form,
   formRef,
   queryRef
 })
+
+/** 箭头由页面实际下发的排序参数派生 */
+const sortArrow = useSortArrow(queryParams)
+
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter

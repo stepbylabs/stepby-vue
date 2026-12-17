@@ -8,6 +8,8 @@ export interface JobQueryParams extends PageDomain {
   jobGroup?: string
   /** 任务状态 */
   status?: string
+  /** addDateRange 写入的嵌套时间区间参数 */
+  params?: { beginTime?: string; endTime?: string }
 }
 
 /** 定时任务信息 */

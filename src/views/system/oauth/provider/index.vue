@@ -78,17 +78,35 @@
       :data="dataList"
       :row-key="(row: OauthProviderForm) => String(row.providerId)"
       @selection-change="handleSelectionChange"
+      @sort-change="handleSortChange"
+      :default-sort="sortArrow"
     >
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column :label="t('oauth.providerCode')" align="center" prop="providerCode" width="110" />
+      <el-table-column
+        :label="t('oauth.providerCode')"
+        align="center"
+        prop="providerCode"
+        width="110"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
       <el-table-column
         :label="t('oauth.providerName')"
         align="center"
         prop="providerName"
         min-width="130"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
-      <el-table-column :label="t('oauth.providerType')" align="center" prop="providerType" width="120">
+      <el-table-column
+        :label="t('oauth.providerType')"
+        align="center"
+        prop="providerType"
+        width="120"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <el-tag>{{ typeLabel(scope.row.providerType) }}</el-tag>
         </template>
@@ -99,6 +117,8 @@
         prop="clientId"
         min-width="150"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
       <el-table-column
         :label="t('oauth.redirectUri')"
@@ -117,7 +137,14 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('oauth.displayOrder')" align="center" prop="displayOrder" width="90" />
+      <el-table-column
+        :label="t('oauth.displayOrder')"
+        align="center"
+        prop="displayOrder"
+        width="90"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
       <el-table-column :label="t('oauth.autoCreateUser')" align="center" prop="autoCreateUser" width="130">
         <template #default="scope">
           <dict-tag :options="yesNo01" :value="scope.row.autoCreateUser" />
@@ -126,8 +153,11 @@
       <el-table-column
         :label="t('oauth.enabled')"
         align="center"
+        prop="enabled"
         width="90"
         v-hasPermi="['system:oauth:provider:toggle']"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       >
         <template #default="scope">
           <el-switch
@@ -138,7 +168,14 @@
           />
         </template>
       </el-table-column>
-      <el-table-column :label="t('oauth.createTime')" align="center" prop="createTime" width="170">
+      <el-table-column
+        :label="t('oauth.createTime')"
+        align="center"
+        prop="createTime"
+        width="170"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <span>{{ parseTime(scope.row.createTime) }}</span>
         </template>
@@ -360,6 +397,7 @@ import {
   toggleOauthProvider
 } from '@/api/oauth'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { writeRefField } from '@/utils/epModel'
 import { useMobileFilter } from '@/composables/useMobileFilter'
@@ -407,7 +445,9 @@ const data = reactive({
     providerName: undefined,
     providerCode: undefined,
     providerType: undefined,
-    enabled: undefined
+    enabled: undefined,
+    orderByColumn: undefined,
+    isAsc: undefined
   } as OauthProviderQueryParams
 })
 const { queryParams, form } = toRefs(data)
@@ -474,12 +514,13 @@ const {
   beforeDialogClose,
   cancel,
   handleQuery,
+  resetQuery,
+  handleSortChange,
   handleSelectionChange,
   handleDelete,
   submitForm,
   handleAdd: _handleAdd,
-  handleUpdate: _handleUpdate,
-  resetQuery: _resetQuery
+  handleUpdate: _handleUpdate
 } = useCrudTable<OauthProviderForm, OauthProviderQueryParams>({
   listApi: (params) => listOauthProviders(params) as Promise<unknown>,
   getApi: (id) => getOauthProvider(id) as unknown as Promise<{ data: OauthProviderForm }>,
@@ -506,11 +547,16 @@ const {
   }),
   titleKey: 'oauth.title',
   deleteTipKey: 'common.confirmDelete',
+  supportsSort: true,
   queryParams,
   form,
   formRef,
   queryRef
 })
+
+/** 箭头由页面实际下发的排序参数派生 */
+const sortArrow = useSortArrow(queryParams)
+
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
@@ -527,11 +573,7 @@ function handleUpdate(row?: OauthProvider): void {
   _handleUpdate(row)
 }
 
-/** 重置按钮操作 - 清空查询条件 */
-function resetQuery() {
-  queryRef.value?.resetFields()
-  _resetQuery()
-}
+/** 重置由 useCrudTable 统一处理（含排序态） */
 
 /** 启停提供商 */
 async function handleToggle(row: OauthProvider, val: string | number | boolean): Promise<void> {

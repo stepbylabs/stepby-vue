@@ -34,6 +34,17 @@
             <el-option v-for="dict in sys_job_status" :key="dict.value" :label="dict.label" :value="dict.value" />
           </el-select>
         </el-form-item>
+        <el-form-item :label="t('job.column.createTime')" class="w-[308px]">
+          <el-date-picker
+            v-model="dateRange"
+            value-format="YYYY-MM-DD"
+            type="daterange"
+            range-separator="-"
+            :start-placeholder="t('common.form.startDate')"
+            :end-placeholder="t('common.form.endDate')"
+            :aria-label="t('job.column.createTime')"
+          ></el-date-picker>
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" icon="Search" @click="handleQuery">{{ t('common.search') }}</el-button>
           <el-button icon="Refresh" @click="resetQuery">{{ t('common.reset') }}</el-button>
@@ -89,24 +100,67 @@
       :data="dataList"
       :row-key="(row: SysJob) => String(row.jobId)"
       @selection-change="handleSelectionChange"
+      @sort-change="handleSortChange"
+      :default-sort="sortArrow"
     >
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column :label="t('job.column.id')" width="100" align="center" prop="jobId" />
-      <el-table-column :label="t('job.column.name')" align="center" show-overflow-tooltip min-width="140">
+      <el-table-column
+        :label="t('job.column.id')"
+        width="100"
+        align="center"
+        prop="jobId"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('job.column.name')"
+        align="center"
+        prop="jobName"
+        show-overflow-tooltip
+        min-width="140"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <el-button link type="primary" @click="handleView(scope.row)">
             {{ scope.row.jobName }}
           </el-button>
         </template>
       </el-table-column>
-      <el-table-column :label="t('job.column.group')" align="center" prop="jobGroup">
+      <el-table-column
+        :label="t('job.column.group')"
+        align="center"
+        prop="jobGroup"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <dict-tag :options="sys_job_group" :value="scope.row.jobGroup" />
         </template>
       </el-table-column>
-      <el-table-column :label="t('job.column.target')" align="center" prop="invokeTarget" show-overflow-tooltip />
-      <el-table-column :label="t('job.column.cron')" align="center" prop="cronExpression" show-overflow-tooltip />
-      <el-table-column :label="t('job.column.status')" align="center">
+      <el-table-column
+        :label="t('job.column.target')"
+        align="center"
+        prop="invokeTarget"
+        show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('job.column.cron')"
+        align="center"
+        prop="cronExpression"
+        show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('job.column.status')"
+        align="center"
+        prop="status"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <el-switch
             v-hasPermi="['monitor:job:changeStatus']"
@@ -117,6 +171,18 @@
             inactive-value="1"
             @change="handleStatusChange(scope.row)"
           ></el-switch>
+        </template>
+      </el-table-column>
+      <el-table-column
+        :label="t('job.column.createTime')"
+        align="center"
+        prop="createTime"
+        width="170"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
+        <template #default="scope">
+          <span>{{ parseTime(scope.row.createTime) }}</span>
         </template>
       </el-table-column>
       <el-table-column
@@ -335,11 +401,13 @@ import dayjs from 'dayjs'
 import { nextFireTimes } from '@/utils/cronPreview'
 import { listJob, getJob, delJob, addJob, updateJob, runJob, changeJobStatus } from '@/api/monitor/job'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import modal from '@/plugins/modal'
 import type { JobQueryParams, SysJob } from '@/types/api/monitor/job'
+import { addDateRange } from '@/utils/stepby'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -350,6 +418,7 @@ const { sys_job_group, sys_job_status } = useDict('sys_job_group', 'sys_job_stat
 const openView = ref<boolean>(false)
 const openCron = ref<boolean>(false)
 const expression = ref<string>('')
+const dateRange = ref<string[]>([])
 
 const data = reactive({
   form: {} as SysJob,
@@ -358,7 +427,9 @@ const data = reactive({
     pageSize: 10,
     jobName: undefined,
     jobGroup: undefined,
-    status: undefined
+    status: undefined,
+    orderByColumn: undefined,
+    isAsc: undefined
   } as JobQueryParams,
   rules: {
     jobName: [{ required: true, message: () => t('job.validate.jobNameRequired'), trigger: 'blur' }],
@@ -388,16 +459,22 @@ const {
   reset,
   handleQuery,
   resetQuery,
+  handleSortChange,
   handleSelectionChange,
   handleExport
 } = useCrudTable<SysJob, JobQueryParams>({
-  listApi: listJob,
+  listApi: (params) => listJob(addDateRange(params as Record<string, unknown>, dateRange.value) as JobQueryParams),
   getApi: getJob,
   addApi: addJob,
   updateApi: updateJob,
   deleteApi: delJob,
   idField: 'jobId',
   exportUrl: '/monitor/job/export',
+  exportParams: () => addDateRange({ ...queryParams.value } as Record<string, unknown>, dateRange.value),
+  supportsSort: true,
+  onReset: () => {
+    dateRange.value = []
+  },
   defaultForm: () => ({
     jobId: undefined,
     jobName: undefined,
@@ -415,6 +492,9 @@ const {
   formRef: jobRef,
   queryRef: queryRef
 })
+
+/** 箭头由页面实际下发的排序参数派生 */
+const sortArrow = useSortArrow(queryParams)
 
 // b181：详情取数（handleUpdate）与列表是两条独立时间线，连点两行「修改」时
 // 先发的响应后到会把 A 任务（含 jobId/invokeTarget）填进 B 的表单，保存/执行即错对象。

@@ -34,6 +34,17 @@
             <el-option v-for="dict in sys_normal_disable" :key="dict.value" :label="dict.label" :value="dict.value" />
           </el-select>
         </el-form-item>
+        <el-form-item :label="t('post.search.createTime')" class="w-[308px]">
+          <el-date-picker
+            v-model="dateRange"
+            value-format="YYYY-MM-DD"
+            type="daterange"
+            range-separator="-"
+            :start-placeholder="t('common.form.startDate')"
+            :end-placeholder="t('common.form.endDate')"
+            :aria-label="t('post.search.createTime')"
+          ></el-date-picker>
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" icon="Search" @click="handleQuery">{{ t('common.search') }}</el-button>
           <el-button icon="Refresh" @click="resetQuery">{{ t('common.reset') }}</el-button>
@@ -87,18 +98,51 @@
         :data="dataList"
         :row-key="(row: SysPost) => String(row.postId)"
         @selection-change="handleSelectionChange"
+        @sort-change="handleSortChange"
+        :default-sort="sortArrow"
       >
         <el-table-column type="selection" width="55" align="center" />
-        <el-table-column :label="t('post.column.id')" align="center" prop="postId" />
-        <el-table-column :label="t('post.column.postCode')" align="center" prop="postCode" />
-        <el-table-column :label="t('post.column.postName')" align="center" prop="postName" />
-        <el-table-column :label="t('post.column.sort')" align="center" prop="postSort" />
+        <el-table-column
+          :label="t('post.column.id')"
+          align="center"
+          prop="postId"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        />
+        <el-table-column
+          :label="t('post.column.postCode')"
+          align="center"
+          prop="postCode"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        />
+        <el-table-column
+          :label="t('post.column.postName')"
+          align="center"
+          prop="postName"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        />
+        <el-table-column
+          :label="t('post.column.sort')"
+          align="center"
+          prop="postSort"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        />
         <el-table-column :label="t('common.column.status')" align="center" prop="status">
           <template #default="scope">
             <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.column.createTime')" align="center" prop="createTime" width="180">
+        <el-table-column
+          :label="t('common.column.createTime')"
+          align="center"
+          prop="createTime"
+          width="180"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <span>{{ parseTime(scope.row.createTime) }}</span>
           </template>
@@ -206,14 +250,17 @@ import type { FormInstance } from 'element-plus'
 import { listPost, addPost, delPost, getPost, updatePost } from '@/api/system/post'
 import type { SysPost, PostQueryParams } from '@/types/api/system/post'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
+import { addDateRange } from '@/utils/stepby'
 import { writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
 const postRefRef = useTemplateRef<FormInstance>('postRef')
 const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const { sys_normal_disable } = useDict('sys_normal_disable')
+const dateRange = ref<string[]>([])
 
 const data = reactive({
   form: {} as SysPost,
@@ -222,7 +269,9 @@ const data = reactive({
     pageSize: 10,
     postCode: undefined,
     postName: undefined,
-    status: undefined
+    status: undefined,
+    orderByColumn: undefined,
+    isAsc: undefined
   } as PostQueryParams,
   rules: {
     postName: [{ required: true, message: () => t('post.validate.postNameRequired'), trigger: 'blur' }],
@@ -252,6 +301,7 @@ const {
   cancel,
   handleQuery,
   resetQuery,
+  handleSortChange,
   handleSelectionChange,
   handleAdd,
   handleUpdate,
@@ -259,13 +309,18 @@ const {
   handleDelete,
   handleExport
 } = useCrudTable<SysPost, PostQueryParams>({
-  listApi: listPost,
+  listApi: (params) => listPost(addDateRange(params as Record<string, unknown>, dateRange.value) as PostQueryParams),
   getApi: getPost,
   addApi: addPost,
   updateApi: updatePost,
   deleteApi: delPost,
   idField: 'postId',
   exportUrl: '/system/post/export',
+  exportParams: () => addDateRange({ ...queryParams.value } as Record<string, unknown>, dateRange.value),
+  supportsSort: true,
+  onReset: () => {
+    dateRange.value = []
+  },
   defaultForm: () => ({
     postId: undefined,
     postCode: undefined,
@@ -281,6 +336,9 @@ const {
   formRef: postRefRef,
   queryRef: queryRefRef
 })
+
+/** 箭头由页面实际下发的排序参数派生 */
+const sortArrow = useSortArrow(queryParams)
 
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)

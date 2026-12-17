@@ -965,7 +965,8 @@ export default {
       phPostCode: 'Enter post code',
       postName: 'Post Name',
       phPostName: 'Enter post name',
-      status: 'Status'
+      status: 'Status',
+      createTime: 'Created Time'
     },
     column: {
       id: 'Post ID',
@@ -1075,7 +1076,8 @@ export default {
       phCreateBy: 'Enter creator',
       type: 'Notice Type',
       status: 'Status',
-      phStatus: 'Notice status'
+      phStatus: 'Notice status',
+      createTime: 'Created Time'
     },
     column: {
       id: 'Notice ID',

@@ -46,6 +46,17 @@
             <el-option v-for="dict in sys_notice_status" :key="dict.value" :label="dict.label" :value="dict.value" />
           </el-select>
         </el-form-item>
+        <el-form-item :label="t('notice.search.createTime')" class="w-[308px]">
+          <el-date-picker
+            v-model="dateRange"
+            value-format="YYYY-MM-DD"
+            type="daterange"
+            range-separator="-"
+            :start-placeholder="t('common.form.startDate')"
+            :end-placeholder="t('common.form.endDate')"
+            :aria-label="t('notice.search.createTime')"
+          ></el-date-picker>
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" icon="Search" @click="handleQuery">{{ t('common.search') }}</el-button>
           <el-button icon="Refresh" @click="resetQuery">{{ t('common.reset') }}</el-button>
@@ -316,6 +327,7 @@ import type { SysNotice, NoticeQueryParams } from '@/types/api/system/notice'
 import { useCrudTable } from '@/composables/useCrudTable'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import useNoticeStore from '@/store/modules/notice'
+import { addDateRange } from '@/utils/stepby'
 import { writeRefField, writeRefWithin } from '@/utils/epModel'
 
 const { t } = useI18n()
@@ -328,6 +340,7 @@ const { sys_notice_status, sys_notice_type } = useDict('sys_notice_status', 'sys
 // P1 修复: 公告 CRUD 后同步刷新 HeaderNotice 铃铛未读数
 // 否则新增/修改/删除公告后，顶部铃铛列表和未读数不会更新
 const noticeStore = useNoticeStore()
+const dateRange = ref<string[]>([])
 
 const data = reactive({
   form: {} as SysNotice,
@@ -356,7 +369,7 @@ const setNotifyEmail = writeRefField(form, 'notifyEmail', (v): v is boolean => t
 // TierA-4: 是否有查询条件（用于空状态 CTA 切换文案）
 const hasQueryFilter = computed(() => {
   const q = queryParams.value
-  return !!(q.noticeTitle || q.noticeType || q.createBy || q.status)
+  return !!(q.noticeTitle || q.noticeType || q.createBy || q.status || dateRange.value.length > 0)
 })
 
 const {
@@ -383,7 +396,8 @@ const {
   submitForm,
   handleDelete
 } = useCrudTable<SysNotice, NoticeQueryParams>({
-  listApi: listNotice,
+  listApi: (params) =>
+    listNotice(addDateRange(params as Record<string, unknown>, dateRange.value) as NoticeQueryParams),
   getApi: getNotice,
   addApi: addNotice,
   updateApi: updateNotice,
@@ -402,6 +416,9 @@ const {
   deleteTipKey: 'notice.tip.confirmDelete',
   // P1a：排序并入 queryParams（URL 同步 + reset 联动），替代页内手写排序透传
   supportsSort: true,
+  onReset: () => {
+    dateRange.value = []
+  },
   queryParams,
   form,
   formRef: noticeRefRef,

@@ -109,15 +109,26 @@
       :data="dataList"
       :row-key="(row: SysConfig) => String(row.configId)"
       @selection-change="handleSelectionChange"
+      @sort-change="handleSortChange"
+      :default-sort="sortArrow"
     >
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column :label="t('config.column.id')" align="center" prop="configId" width="80" />
+      <el-table-column
+        :label="t('config.column.id')"
+        align="center"
+        prop="configId"
+        width="80"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
       <el-table-column
         :label="t('config.column.configName')"
         align="center"
         prop="configName"
         min-width="150"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
       <el-table-column
         :label="t('config.column.configKey')"
@@ -125,6 +136,8 @@
         prop="configKey"
         min-width="180"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
       <el-table-column :label="t('config.column.configValue')" align="center" prop="configValue" min-width="180">
         <template #default="scope">
@@ -138,7 +151,14 @@
           <span v-else class="block truncate">{{ scope.row.configValue }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('config.column.configType')" align="center" prop="configType" width="90">
+      <el-table-column
+        :label="t('config.column.configType')"
+        align="center"
+        prop="configType"
+        width="90"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <dict-tag :options="sys_yes_no" :value="scope.row.configType" />
         </template>
@@ -166,7 +186,14 @@
         min-width="200"
         show-overflow-tooltip
       />
-      <el-table-column :label="t('config.column.createTime')" align="center" prop="createTime" width="180">
+      <el-table-column
+        :label="t('config.column.createTime')"
+        align="center"
+        prop="createTime"
+        width="180"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <span>{{ parseTime(scope.row.createTime) }}</span>
         </template>
@@ -357,7 +384,8 @@ import {
   refreshCache,
   invalidateConfigCache
 } from '@/api/system/config'
-import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
+import { useCrudTable } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { addDateRange } from '@/utils/stepby'
@@ -429,7 +457,9 @@ const data = reactive({
     pageSize: 10,
     configName: undefined,
     configKey: undefined,
-    configType: undefined
+    configType: undefined,
+    orderByColumn: undefined,
+    isAsc: undefined
   } as ConfigQueryParams,
   rules: {
     configName: [{ required: true, message: () => t('config.validate.configNameRequired'), trigger: 'blur' }],
@@ -456,6 +486,8 @@ const {
   retryLoad,
   cancel,
   handleQuery,
+  resetQuery,
+  handleSortChange,
   handleSelectionChange,
   handleAdd,
   handleUpdate,
@@ -473,6 +505,10 @@ const {
   exportUrl: '/system/config/export',
   // b372：导出带上创建时间区间（同 listApi 的 addDateRange 口径，否则导出是全量）
   exportParams: () => addDateRange({ ...queryParams.value } as Record<string, unknown>, dateRange.value),
+  supportsSort: true,
+  onReset: () => {
+    dateRange.value = []
+  },
   defaultForm: () => ({
     configId: undefined,
     configName: undefined,
@@ -503,6 +539,9 @@ const {
     refreshCache().catch(() => {})
   }
 })
+
+/** 箭头由页面实际下发的排序参数派生 */
+const sortArrow = useSortArrow(queryParams)
 
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
@@ -577,15 +616,7 @@ async function submitFormGuarded() {
   submitForm()
 }
 
-/** 重置按钮操作 - 覆盖以清空 dateRange */
-function resetQuery() {
-  dateRange.value = []
-  queryRefRef.value?.resetFields()
-  // 批六十四修复（F137⑤ 实证）：EP form-item initialValue 被「URL 同步 + fullPath 重挂载」
-  // 污染为搜索值，resetFields 只会“重置回搜索值”——必须显式恢复页面定义的干净默认快照
-  resetQueryDefaults(queryParams)
-  handleQuery()
-}
+/** 重置按钮操作由 useCrudTable 统一处理（清空 dateRange 与排序字段） */
 
 /**
  * 刷新缓存（b140）：与字典页同族，走 `useRowActionGuard` 的单一互斥实现，固定键名代表本条工具栏动作。

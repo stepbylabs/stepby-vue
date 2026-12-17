@@ -931,7 +931,8 @@ export default {
       phPostCode: '请输入岗位编码',
       postName: '岗位名称',
       phPostName: '请输入岗位名称',
-      status: '状态'
+      status: '状态',
+      createTime: '创建时间'
     },
     column: {
       id: '岗位编号',
@@ -1039,7 +1040,8 @@ export default {
       phCreateBy: '请输入创建者',
       type: '公告类型',
       status: '状态',
-      phStatus: '公告状态'
+      phStatus: '公告状态',
+      createTime: '创建时间'
     },
     column: {
       id: '公告编号',

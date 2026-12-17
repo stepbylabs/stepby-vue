@@ -8,6 +8,8 @@ export interface PostQueryParams extends PageDomain {
   postName?: string
   /** 状态 */
   status?: string
+  /** addDateRange 写入的嵌套时间区间参数 */
+  params?: { beginTime?: string; endTime?: string }
 }
 
 /** 岗位信息 */

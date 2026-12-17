@@ -18,6 +18,8 @@ export interface NoticeQueryParams extends PageDomain {
    * `sys_notice_read` 过滤，与铃铛角标同一谓词（`listTop.unreadCount`）。
    */
   isRead?: '0' | '1'
+  /** addDateRange 写入的嵌套创建时间区间参数 */
+  params?: { beginTime?: string; endTime?: string }
 }
 
 /**
