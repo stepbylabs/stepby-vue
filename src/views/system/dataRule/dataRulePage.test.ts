@@ -134,6 +134,45 @@ describe('dataRule 页面失败态与删除链', () => {
     expect(listCalls[2][0].params.page).toBe(1)
   })
 
+  // b565：删除连点同步互斥——确认框只弹一次、DELETE 只发一次，成功后刷新列表。
+  it('连点删除：确认框与 DELETE 都只发生一次', async () => {
+    let resolveConfirm: (v: unknown) => void = () => {}
+    let resolveDelete: (v: unknown) => void = () => {}
+    hoisted.request.mockImplementation((cfg: { url: string; method?: string }) => {
+      if (cfg.url === '/system/role/optionselect') return Promise.resolve({ data: [] })
+      if (cfg.method === 'delete') {
+        return new Promise((resolve) => {
+          resolveDelete = resolve
+        })
+      }
+      return Promise.resolve({ rows: [], total: 0 })
+    })
+    hoisted.confirmAction.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveConfirm = resolve
+        })
+    )
+
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { removeRule: (id: number) => Promise<void> }
+    const first = vm.removeRule(9)
+    const second = vm.removeRule(9)
+    await flushPromises()
+
+    expect(hoisted.confirmAction).toHaveBeenCalledTimes(1)
+    resolveConfirm(true)
+    await flushPromises()
+    const deleteCalls = hoisted.request.mock.calls.filter((c) => c[0]?.method === 'delete')
+    expect(deleteCalls).toHaveLength(1)
+
+    resolveDelete({})
+    await Promise.all([first, second])
+    await flushPromises()
+    expect(hoisted.success).toHaveBeenCalledTimes(1)
+  })
+
   // ============ b142：角色下拉读取失败不得静默（空白 ≠ 没有角色） ============
   it('角色下拉加载失败：可见失败条；重试成功后失败条消失', async () => {
     let roleCalls = 0

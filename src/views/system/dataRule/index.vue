@@ -54,7 +54,13 @@
             >
               {{ t('common.edit') }}
             </el-button>
-            <el-button v-hasPermi="['system:dataRule:remove']" link type="danger" @click="removeRule(scope.row.ruleId)">
+            <el-button
+              v-hasPermi="['system:dataRule:remove']"
+              link
+              type="danger"
+              :loading="deletingIds.includes(scope.row.ruleId)"
+              @click="removeRule(scope.row.ruleId)"
+            >
               {{ t('common.delete') }}
             </el-button>
           </template>
@@ -154,6 +160,7 @@ import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { validateForm } from '@/utils/formValidate'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { isBoolean, writeReactiveField } from '@/utils/epModel'
 import {
   DATA_RULE_OPS,
@@ -370,17 +377,25 @@ async function submitRule() {
   }
 }
 
+// b565：删除动作与全站行内写动作同尺——同步互斥闸必须早于确认框的 await，
+// 否则连点会弹两个确认框并发出两次 DELETE（第二次对已删行 404）。
+// runningIds 同时驱动行内按钮 loading，提供在途反馈。
+const { runningIds: deletingIds, guarded: guardRemoveRule } = useRowActionGuard<number>((id, e) => {
+  if (import.meta.env.DEV) console.error('[dataRule] remove failed:', id, e)
+})
+
 async function removeRule(id: number) {
-  // 取消不是错误：confirmAction 把 rejected 折叠成 false，DEV 日志里也不再出现
-  // "删除失败"；接口失败由拦截器提示，页面保留现状。
-  if (!(await confirmAction(t('dataRule.ph.confirmRemove')))) return
-  try {
-    await request({ url: `/system/dataRule/${id}`, method: 'delete' })
-    ElMessage.success(t('common.success'))
-    await load(page.value)
-  } catch (e) {
-    if (import.meta.env.DEV) console.error('[dataRule] remove failed:', e)
-  }
+  // 取消不是错误：confirmAction 把 rejected 折叠成 false；
+  // 接口失败由拦截器提示，页面保留现状。
+  await guardRemoveRule(
+    id,
+    () => confirmAction(t('dataRule.ph.confirmRemove')),
+    async () => {
+      await request({ url: `/system/dataRule/${id}`, method: 'delete' })
+      ElMessage.success(t('common.success'))
+      await load(page.value)
+    }
+  )
 }
 
 onMounted(() => {
