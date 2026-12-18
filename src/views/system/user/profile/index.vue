@@ -65,35 +65,35 @@
             </div>
           </template>
           <el-tabs ref="tabsRef" v-model="selectedTab">
-            <el-tab-pane :label="t('profile.basicInfo')" name="userinfo">
+            <el-tab-pane lazy :label="t('profile.basicInfo')" name="userinfo">
               <userInfo v-model:user="state.user" />
             </el-tab-pane>
-            <el-tab-pane :label="t('profile.modifyPwd')" name="resetPwd">
+            <el-tab-pane lazy :label="t('profile.modifyPwd')" name="resetPwd">
               <resetPwd />
             </el-tab-pane>
-            <el-tab-pane :label="t('profile.mfaSetting')" name="totp">
+            <el-tab-pane lazy :label="t('profile.mfaSetting')" name="totp">
               <totp />
             </el-tab-pane>
             <!-- 通行密钥页签：**能力位 auth.webauthn 关闭时不渲染**（关闭态端点一律 404）。
                  用 `v-if` 而非 `v-show`：Element Plus 会渲染页签内容 ⇒ `passkeys.vue` 的
                  `onMounted` 会去探测凭据接口，能力位关闭时即产生 404 控制台错误与假入口。 -->
-            <el-tab-pane v-if="isTabVisible('passkeys')" :label="t('profile.passkey.title')" name="passkeys">
+            <el-tab-pane lazy v-if="isTabVisible('passkeys')" :label="t('profile.passkey.title')" name="passkeys">
               <passkeys />
             </el-tab-pane>
-            <el-tab-pane :label="t('oauth.bindings')" name="oauth">
+            <el-tab-pane lazy :label="t('oauth.bindings')" name="oauth">
               <oauth />
             </el-tab-pane>
             <!-- 已授权应用页签：**[sso].enabled 关闭时不渲染**（关闭态 OIDC 端点不注册，
                  onMounted 即请求必然失败）。用 v-if 同 passkeys 页签口径（防 EP 渲染触发请求）。 -->
-            <el-tab-pane v-if="isTabVisible('ssoGrants')" :label="t('sso.grants.title')" name="ssoGrants">
+            <el-tab-pane lazy v-if="isTabVisible('ssoGrants')" :label="t('sso.grants.title')" name="ssoGrants">
               <sso-grants />
             </el-tab-pane>
-            <el-tab-pane :label="t('profile.msgPref')" name="pref">
+            <el-tab-pane lazy :label="t('profile.msgPref')" name="pref">
               <msg-pref />
             </el-tab-pane>
             <!-- API 访问令牌页签：**[pat].enabled 关闭时不渲染**（关闭态鉴权层对 ybt_
                  令牌一律 401，自助端点失去意义）。用 v-if 同 passkeys 页签口径。 -->
-            <el-tab-pane v-if="isTabVisible('pat')" :label="t('pat.tab')" name="pat">
+            <el-tab-pane lazy v-if="isTabVisible('pat')" :label="t('pat.tab')" name="pat">
               <pat-token />
             </el-tab-pane>
           </el-tabs>

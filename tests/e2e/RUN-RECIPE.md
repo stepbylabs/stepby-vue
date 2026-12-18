@@ -5873,3 +5873,31 @@ E2E 全链证据在 main F158 ⑰⑱（开始→徽标 / axios 写被采集 / �
 4. **409/429 的具体原因必须留驻对话框**：`replayError` 用 `(e as Error)?.message`
    保后端双语原文——"要等一等"的形状（已有回放在跑 / 闸满 Retry-After）需要用户
    读着原因决定等多久，笼统话只会让人盲目重试撞同一堵墙。
+
+### 3.148 十轮逐页探针与限流方法范围回归（b602 新增）
+
+- **十轮逐页探针 `page-loop-probe.mjs`**：把 `route-list.mjs` 的 72 条路由切成固定 10 组（并集必须无重无漏，
+  `--selftest` 自检），每组独立登录后逐页采集：页面按钮/表头/可排序列/表格行数/标签页/空态/表单控件/弹窗/Toast/
+  横向溢出与裁剪按钮；点击首个可排序列并核对排序页面是否真实发出带 `orderByColumn` / `isAsc` 的请求；同时监听
+  console warning/error、`pageerror`、`requestfailed`、HTTP>=400、业务码!=200，并读取后端日志增量 WARN/ERROR 与
+  SQLite `sys_oper_log` / `sys_logininfor` / `sys_frontend_error` / `sys_web_hook_log` 等异常增量。
+  用法（需后端与凭据；报告写入 `reports/page-loop/round-XX.json`，属运行产物）：
+  ```powershell
+  node page-loop-probe.mjs --selftest
+  $env:STEPBY_TEST_USER='admin'; $env:STEPBY_TEST_PASS='admin123'
+  $env:FRONTEND_URL='http://localhost:8080'
+  node page-loop-probe.mjs --group=10
+  ```
+- **限流方法范围回归 `rate-limit-method-scope-check.mjs`**：登录后对 `/system/user/profile/tokens` 连续发 12 次 GET
+  必须全部 200（读列表不得消耗严格写档），连续发 7 次空对象 `{}` POST（反序列化 422，不落库）必须前 5 次非 429、
+  第 6 次起 429（写档仍生效）。用于验证 `SENSITIVE_TIER_METHOD_SCOPES` 的方法白名单没有把写保护一起放开：
+  ```powershell
+  $env:STEPBY_TEST_USER='admin'; $env:STEPBY_TEST_PASS='admin123'
+  node rate-limit-method-scope-check.mjs
+  ```
+- **b602 教训**：`sys_rate_limit` 只按 `route_pattern` 匹配、没有 method 列，同一模板同时承载读接口与敏感写接口时
+  （如 `GET /system/user/profile/tokens` 列表 + `POST` 新建、`GET /system/backup/{backupId}` 详情 + `DELETE` 删除），
+  读请求也会消耗严格写桶并造成正常浏览 429。修复采用 `SENSITIVE_TIER_METHOD_SCOPES` 声明写方法白名单，未命中时
+  回落 `*` 全局档；并由 `mixed_read_write_sensitive_routes_declare_method_scopes` 扫描 router 注册表反向锁定。
+  前端个人中心 `el-tab-pane` 全部 `lazy`，避免进入任一子页时一次性挂载全部子组件并触发所有子页 `onMounted` 请求
+  （`profileTabLazy.guard.test.ts` 守卫）。
