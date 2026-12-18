@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
-import type { Plugin, ProxyOptions } from 'vite'
+import type { Plugin } from 'vite'
+import { buildProxy } from './vite/proxy.ts'
 import path from 'path'
 import { readFileSync } from 'fs'
 import createVitePlugins from './vite/plugins/index.ts'
@@ -12,47 +13,6 @@ function readPackageVersion(): string {
     return pkg.version || '0.0.0'
   } catch {
     return '0.0.0'
-  }
-}
-
-// 统一构造开发/预览代理配置：覆盖所有环境的请求基址前缀
-// （dev → /dev-api，prod → /prod-api，stage → /stage-api），将对应前缀剥离后转发到后端。
-// 这样 `vite preview` 预览生产/预发构建产物时，接口也能正确代理（否则 /prod-api、/stage-api 会 404）。
-function buildProxy(target: string): Record<string, ProxyOptions> {
-  return {
-    '/dev-api': {
-      target,
-      changeOrigin: true,
-      rewrite: (p: string) => p.replace(/^\/dev-api/, '')
-    },
-    '/prod-api': {
-      target,
-      changeOrigin: true,
-      rewrite: (p: string) => p.replace(/^\/prod-api/, '')
-    },
-    '/stage-api': {
-      target,
-      changeOrigin: true,
-      rewrite: (p: string) => p.replace(/^\/stage-api/, '')
-    },
-    // WebSocket 代理：实时通知推送（token 走 Sec-WebSocket-Protocol 子协议，b418 起不再支持 ?token=）
-    // 前端 wsService 连接 ws://localhost/ws，需代理到后端 8080
-    '/ws': {
-      target,
-      changeOrigin: true,
-      ws: true
-    },
-    // springdoc proxy
-    '^/v3/api-docs/(.*)': {
-      target,
-      changeOrigin: true
-    },
-    // Swagger UI 静态页面（接口文档 iframe）：与 /v3/api-docs 同属 springdoc，
-    // 同样需要代理到后端才能在 dev/preview 下工作（生产为同源直出，无需代理）
-    '/swagger-ui': {
-      target,
-      changeOrigin: true
-    }
   }
 }
 

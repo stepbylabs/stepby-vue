@@ -1120,6 +1120,8 @@ curl.exe -sI http://localhost:18080/index.html              # no-cache, must-rev
 curl.exe -sI http://localhost:18080/static/js/index-*.js    # public, max-age=31536000, immutable（单条）
 curl.exe -sI http://localhost:18080/sw.js                   # no-cache, no-store, must-revalidate + Expires: 0
 curl.exe -sI http://localhost:18080/system/user             # SPA fallback 亦 no-cache（try_files 内部重定向生效）
+curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
+# b627：必须 307 到 /oauth-login?error=...（证明 /oauth2/ 已反代到后端），不能是 200 SPA fallback
 ```
 
 - Helm 变体校验：把 configmap 的 `default.conf` 块按 4 空格反缩进渲染
