@@ -133,6 +133,8 @@
               :label="t('logininfor.column.infoId')"
               align="center"
               prop="infoId"
+              sortable="custom"
+              :sort-orders="['descending', 'ascending']"
             />
             <TenantColumn />
             <el-table-column
@@ -150,6 +152,8 @@
               align="center"
               prop="ipaddr"
               show-overflow-tooltip
+              sortable="custom"
+              :sort-orders="['descending', 'ascending']"
             />
             <el-table-column
               v-if="columns.loginLocation.visible"
@@ -177,6 +181,8 @@
               :label="t('logininfor.column.status')"
               align="center"
               prop="status"
+              sortable="custom"
+              :sort-orders="['descending', 'ascending']"
             >
               <template #default="scope">
                 <dict-tag :options="sys_common_status" :value="scope.row.status" />

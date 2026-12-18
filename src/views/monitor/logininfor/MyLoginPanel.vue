@@ -148,6 +148,7 @@
 
     <!-- 登录历史列表 -->
     <el-table
+      ref="myLoginTableRef"
       v-loading="loading"
       :data="loginList"
       @sort-change="handleSortChange"
@@ -157,12 +158,26 @@
       <template #empty>
         <ListEmpty :load-error="loadError" @retry="getList" />
       </template>
-      <el-table-column :label="t('myLogin.columnTime')" align="center" prop="loginTime" width="170" sortable="custom">
+      <el-table-column
+        :label="t('myLogin.columnTime')"
+        align="center"
+        prop="loginTime"
+        width="170"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <span>{{ parseTime(scope.row.loginTime) }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('myLogin.columnStatus')" align="center" width="90" sortable="custom" prop="status">
+      <el-table-column
+        :label="t('myLogin.columnStatus')"
+        align="center"
+        width="90"
+        sortable="custom"
+        prop="status"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <!-- b439：与上方筛选下拉（第 106 行）同尺——两处都取 `sys_common_status` 字典。
                此前这里走 `status === '0' ? 成功 : 失败` 的硬编码二分支：与字典是两份判据，
@@ -174,7 +189,14 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('myLogin.columnIp')" align="center" prop="ipaddr" width="140" />
+      <el-table-column
+        :label="t('myLogin.columnIp')"
+        align="center"
+        prop="ipaddr"
+        width="140"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
       <el-table-column
         :label="t('myLogin.columnLocation')"
         align="center"
@@ -238,6 +260,8 @@ const { t } = useI18n()
 const userStore = useUserStore()
 const { sys_common_status } = useDict('sys_common_status')
 const queryRefRef = useTemplateRef<FormInstance>('queryRef')
+const myLoginTableRef = useTemplateRef('myLoginTableRef')
+let suppressSortChange = false
 
 const loginList = shallowRef<SysLogininfor[]>([])
 const loading = ref(true)
@@ -344,10 +368,13 @@ function handleQuery(): void {
 function resetQuery(): void {
   dateRange.value = []
   queryParams.status = undefined
-  // 重置排序状态到默认值
+  // 重置排序状态到默认值（表头箭头与查询参数一起回到 loginTime desc）
   queryParams.orderByColumn = 'loginTime'
   queryParams.isAsc = 'desc'
   queryRefRef.value?.resetFields()
+  suppressSortChange = true
+  myLoginTableRef.value?.sort('loginTime', 'descending')
+  suppressSortChange = false
   handleQuery()
 }
 
@@ -356,6 +383,7 @@ const sortArrow = useSortArrow(queryParams)
 
 /** 排序变更 */
 function handleSortChange(column: { prop: string | null; order: string | null }): void {
+  if (suppressSortChange) return
   applySortChange(queryParams, column, 'short')
   getList()
 }

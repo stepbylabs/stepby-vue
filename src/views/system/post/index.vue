@@ -130,7 +130,13 @@
           sortable="custom"
           :sort-orders="['descending', 'ascending']"
         />
-        <el-table-column :label="t('common.column.status')" align="center" prop="status">
+        <el-table-column
+          :label="t('common.column.status')"
+          align="center"
+          prop="status"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
           </template>

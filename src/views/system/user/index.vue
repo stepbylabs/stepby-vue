@@ -269,6 +269,8 @@
               prop="loginDate"
               v-if="columns.loginDate.visible"
               width="160"
+              sortable="custom"
+              :sort-orders="['descending', 'ascending']"
             >
               <template #default="scope">
                 <span>{{ parseTime(scope.row.loginDate) }}</span>

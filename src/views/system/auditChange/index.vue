@@ -167,7 +167,14 @@
         width="120"
         show-overflow-tooltip
       />
-      <el-table-column :label="t('auditChange.column.action')" align="center" prop="action" width="100">
+      <el-table-column
+        :label="t('auditChange.column.action')"
+        align="center"
+        prop="action"
+        width="100"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <el-tag :type="actionTagType(scope.row.action)">{{ scope.row.action }}</el-tag>
         </template>

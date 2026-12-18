@@ -136,7 +136,12 @@ const SORT_REQUIRED_ROUTES = new Set([
   '/system/oauth/provider',
   '/system/webHook/index',
   '/tool/gen',
-  '/tool/recording'
+  '/tool/recording',
+  '/monitor/alert',
+  '/monitor/logininfor',
+  '/system/log/operlog',
+  '/system/log/auditChange',
+  '/system/user'
 ])
 const EXT_NOISE_RE =
   /chrome-extension:\/\/|moz-extension:\/\/|ms-browser-extension:\/\/|Loading the font '[^']*(chrome-extension|moz-extension)|Content Security Policy directive:[^\n]*(chrome-extension|moz-extension)/i

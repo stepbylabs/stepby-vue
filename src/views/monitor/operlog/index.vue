@@ -181,6 +181,8 @@
           :label="t('operlog.column.operId')"
           align="center"
           prop="operId"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
         />
         <TenantColumn />
         <el-table-column
@@ -189,6 +191,8 @@
           align="center"
           prop="title"
           show-overflow-tooltip
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
         >
           <template #default="scope">
             <!-- T-11：title 新数据存 i18n key（module.*），旧数据为中文原文；te() 回退兼容 -->
@@ -200,6 +204,8 @@
           :label="t('operlog.column.businessType')"
           align="center"
           prop="businessType"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
         >
           <template #default="scope">
             <dict-tag :options="sys_oper_type" :value="scope.row.businessType" />
@@ -222,8 +228,17 @@
           prop="operIp"
           width="130"
           show-overflow-tooltip
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
         />
-        <el-table-column v-if="columns.status.visible" :label="t('operlog.column.status')" align="center" prop="status">
+        <el-table-column
+          v-if="columns.status.visible"
+          :label="t('operlog.column.status')"
+          align="center"
+          prop="status"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <dict-tag :options="sys_common_status" :value="scope.row.status" />
           </template>

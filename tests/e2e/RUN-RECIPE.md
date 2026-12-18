@@ -5945,3 +5945,28 @@ E2E 全链证据在 main F158 ⑰⑱（开始→徽标 / axios 写被采集 / �
   再 `table.sort()` 则会发两次请求。统一做法是：重置时显式写默认排序 → `suppressSortChange` 闸住程序化 `sort()`
   的事件 → 末尾只 `getList()` 一次，并由 `subListSortCoverage.guard.test.ts` 钉住 6 个页面。同时前端只给后端
   白名单内的列加 `sortable="custom"`（导入弹窗的创建/更新时间、角色用户邮箱列刻意不可排）。
+
+### 3.151 剩余已支持排序列补齐与“我的登录”重置排序回归（b605 新增）
+
+- **补齐 13 列后逐列真实点击回归 `sortable-completion-check.mjs`**：登录后逐页点击此前后端白名单已支持、前端漏写
+  `sortable="custom"` 的展示列，断言 `orderByColumn` 精确等于列 prop、HTTP 200、只发一次请求：
+  告警规则 `id`；登录日志 `infoId`/`ipaddr`/`status`；“我的登录”面板 `ipaddr`/`status`；操作日志
+  `operId`/`title`/`businessType`/`operIp`/`status`；变更留痕 `action`（路由 `/system/log/auditChange`）；
+  岗位管理 `status`；用户管理 `loginDate`。另验证“我的登录”重置后只发一次请求、显式带
+  `orderByColumn=loginTime&isAsc=desc`，且表头 `aria-sort` 回到 `loginTime` 降序、`status` 无残留排序态：
+  ```powershell
+  $env:STEPBY_TEST_USER='admin'; $env:STEPBY_TEST_PASS='admin123'
+  node sortable-completion-check.mjs
+  ```
+- **排序必达路由扩员**：`page-loop-probe.mjs` 的 `SORT_REQUIRED_ROUTES` 新增 `/monitor/alert`、`/monitor/logininfor`、
+  `/system/log/operlog`、`/system/log/auditChange`、`/system/user`，`--selftest` 输出 `sortRequired=20`
+  （仍为 72 条路由、10 组无重无漏）。
+- **b605 教训**：
+  1. 手写 `resetQuery()` 只改 `queryParams` 不够——Element Plus 的 `default-sort` 仅在 table-header 挂载时
+     `store.commit('sort', { init: true })`，运行期 prop 变化不会刷新箭头/内部排序态；必须用
+     `suppressSortChange` 闸包住 `tableRef.value?.sort(默认列, 'descending')`，再单次取数。
+  2. E2E 的 `check(name, ok, detail)` 不能写成 `{ name, ok: Boolean(ok), ...detail }`：当 `detail` 来自检查
+     结果对象且带 `ok: true` 时会覆盖失败条件，必须把 `ok: Boolean(ok)` 放到 `...detail` 之后；b605 已横向修复
+     `sortable-completion-check.mjs` 与 `sublist-sort-check.mjs`。
+  3. 站点菜单中变更留痕的真实路由是 `/system/log/auditChange`（父级 `system/log`），不是 `/system/auditChange`；
+     写 E2E 路由前先从菜单/数据库确认。

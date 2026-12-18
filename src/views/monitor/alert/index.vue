@@ -108,7 +108,14 @@
            推断，插槽形参位置推不出），模板内单跳窄化是该局限下的唯一形态；真正的双跳
            （SaveDto/VO 形状互斥）已由 useCrudTable 的 F 泛型 + toForm 收口。 -->
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column :label="t('alert.column.id')" align="center" prop="id" width="80" />
+      <el-table-column
+        :label="t('alert.column.id')"
+        align="center"
+        prop="id"
+        width="80"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
       <el-table-column
         :label="t('alert.column.name')"
         align="center"

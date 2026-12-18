@@ -30,7 +30,7 @@ if (!USER || !PASS) {
 
 const checks = []
 function check(name, ok, detail) {
-  checks.push({ name, ok: Boolean(ok), ...detail })
+  checks.push({ name, ...detail, ok: Boolean(ok) })
 }
 
 function normBtnRe(text) {
