@@ -42,7 +42,7 @@
           <el-radio-button value="30d">{{ t('reportBoard.range30d') }}</el-radio-button>
         </el-radio-group>
 
-        <el-button icon="Refresh" @click="refreshData">{{ t('reportBoard.refresh') }}</el-button>
+        <el-button icon="Refresh" :loading="refreshing" @click="refreshUser">{{ t('reportBoard.refresh') }}</el-button>
 
         <el-switch
           :model-value="editing"
@@ -79,7 +79,7 @@
       class="mb-2"
       :title="t('common.loadFailed')"
     >
-      <el-button link type="primary" @click="loadPage">{{ t('common.retry') }}</el-button>
+      <el-button link type="primary" :loading="loading" @click="loadPage">{{ t('common.retry') }}</el-button>
     </el-alert>
 
     <!-- 空态：无看板（只在加载成功后显示） -->
@@ -102,7 +102,7 @@
       :title="t('reportBoard.configUnreadable')"
     >
       <p class="mb-2 text-sm">{{ t('reportBoard.configUnreadableHint') }}</p>
-      <el-button link type="primary" @click="loadPage">{{ t('common.retry') }}</el-button>
+      <el-button link type="primary" :loading="loading" @click="loadPage">{{ t('common.retry') }}</el-button>
     </el-alert>
 
     <!-- 卡片网格（Tailwind 2 列网格，尺寸由 config.size 控制 1x1/2x1/2x2） -->
@@ -131,7 +131,9 @@
           class="h-full w-full flex items-center justify-center"
         >
           <el-empty :image-size="60" :description="t('reportBoard.dataLoadFail')">
-            <el-button link type="primary" @click="refreshData">{{ t('common.retry') }}</el-button>
+            <el-button link type="primary" :disabled="refreshing" @click="refreshUser">
+              {{ t('common.retry') }}
+            </el-button>
           </el-empty>
         </div>
         <!-- 图表容器（ECharts，useChart 复用实例 + ResizeObserver 自适应） -->
@@ -143,7 +145,9 @@
         >
           <el-icon><Warning /></el-icon>
           <span class="truncate">{{ staleSnapshotText(c.sourceKey) }}</span>
-          <el-button link type="primary" size="small" @click="refreshData">{{ t('common.retry') }}</el-button>
+          <el-button link type="primary" size="small" :disabled="refreshing" @click="refreshUser">
+            {{ t('common.retry') }}
+          </el-button>
         </div>
       </el-card>
     </div>
@@ -310,6 +314,10 @@ const failedSources = ref<Set<string>>(new Set())
 const sourceLoadedAt = ref<Map<string, number>>(new Map())
 /** 刷新守卫：快速切换看板/范围时只让最后一次请求的结局生效（b119 单一实现） */
 const refreshGuard = createLatestGuard()
+/** 页面初始加载/重试票据：慢网下两次重试只有最后一次能写数据/失败态/loading */
+const loadPageGuard = createLatestGuard()
+/** 数据刷新的可见在途态（用户按钮 loading；换看板/换范围仍允许新请求作废旧请求） */
+const refreshing = ref(false)
 
 /** 添加卡片对话框 */
 const dialogVisible = ref(false)
@@ -369,14 +377,19 @@ watch(
  * 白名单是保存校验的唯一依据，缺失时"能看不能存"是假可用 ⇒ 两者同进同退（b141）。
  */
 async function loadPage(): Promise<void> {
+  // 同步单飞：重试按钮 / 初始挂载同拍重复触发只发一轮；loading 兼作整页遮罩
+  if (loading.value) return
+  const ticket = loadPageGuard.begin()
   loading.value = true
   pageLoadError.value = false
   try {
     // 数据源白名单（下拉与保存校验的唯一依据）
     const srcResp = await listSources()
-    sources.value = srcResp.data ?? []
+    if (!loadPageGuard.isCurrent(ticket)) return
     // 看板清单，默认选中第一个
     const boardResp = await listBoards()
+    if (!loadPageGuard.isCurrent(ticket)) return
+    sources.value = srcResp.data ?? []
     boards.value = boardResp.data ?? []
     if (boards.value.length) {
       activeId.value = boards.value[0].id
@@ -386,14 +399,16 @@ async function loadPage(): Promise<void> {
       config.value = { cards: [] }
     }
   } catch (e) {
-    // 失败态必须与"没有看板"可区分：清掉半截数据，整页交给失败提示 + 重试
+    if (!loadPageGuard.isCurrent(ticket)) return
+    // 失败态必须与"没有看板"可区分：清掉半截数据（含白名单），整页交给失败提示 + 重试
     pageLoadError.value = true
+    sources.value = []
     boards.value = []
     activeId.value = null
     config.value = { cards: [] }
     if (import.meta.env.DEV) console.error('[reportBoard] loadPage:', e)
   } finally {
-    loading.value = false
+    if (loadPageGuard.isCurrent(ticket)) loading.value = false
   }
 }
 
@@ -428,6 +443,8 @@ function onRangeChange(): void {
 function resetSnapshots(): void {
   // 票据前移 ⇒ 任何在飞的旧请求结局直接作废，不得在下一次取数之前回填旧数据
   refreshGuard.invalidate()
+  // 旧刷新被作废后若新身份直接进入「配置读不出来」而不发新请求，按钮 loading 不得卡死
+  refreshing.value = false
   dataMap.value = new Map()
   failedSources.value = new Set()
   sourceLoadedAt.value = new Map()
@@ -436,39 +453,55 @@ function resetSnapshots(): void {
 /** 拉取看板所有 sourceKey 的数据并渲染图表（同一 sourceKey 只请求一次） */
 async function refreshData(): Promise<void> {
   const my = refreshGuard.begin()
-  const cards: ReportCard[] = config.value.cards
-  const keys: string[] = [...new Set<string>(cards.map((c: ReportCard) => c.sourceKey))]
-  // 错误提示由 @/utils/request 响应拦截器 errorHub 统一弹出，此处记录失败源并区分"有无旧快照"
-  const results = await Promise.all(
-    keys.map(async (key: string): Promise<readonly [string, SourcePoint[], boolean]> => {
-      try {
-        const resp = await getSourceData(key, range.value)
-        return [key, resp.data?.items ?? [], true]
-      } catch {
-        return [key, [], false]
+  refreshing.value = true
+  try {
+    const cards: ReportCard[] = config.value.cards
+    const keys: string[] = [...new Set<string>(cards.map((c: ReportCard) => c.sourceKey))]
+    // 错误提示由 @/utils/request 响应拦截器 errorHub 统一弹出，此处记录失败源并区分"有无旧快照"
+    const results = await Promise.all(
+      keys.map(async (key: string): Promise<readonly [string, SourcePoint[], boolean]> => {
+        try {
+          const resp = await getSourceData(key, range.value)
+          return [key, resp.data?.items ?? [], true]
+        } catch {
+          return [key, [], false]
+        }
+      })
+    )
+    // 后发先回：旧请求的结局一律丢弃（既不覆盖数据，也不改失败集合）
+    if (!refreshGuard.isCurrent(my)) return
+    const nextData = new Map<string, SourcePoint[]>(dataMap.value)
+    const nextAt = new Map<string, number>(sourceLoadedAt.value)
+    const nextFailed = new Set<string>()
+    for (const [key, items, ok] of results) {
+      if (ok) {
+        nextData.set(key, items)
+        nextAt.set(key, Date.now())
+      } else {
+        nextFailed.add(key)
+        // 失败且从未成功过 ⇒ 没有旧图可留，清掉占位数据；有快照则保留旧值（旧图继续展示）
+        if (!nextAt.has(key)) nextData.set(key, [])
       }
-    })
-  )
-  // 后发先回：旧请求的结局一律丢弃（既不覆盖数据，也不改失败集合）
-  if (!refreshGuard.isCurrent(my)) return
-  const nextData = new Map<string, SourcePoint[]>(dataMap.value)
-  const nextAt = new Map<string, number>(sourceLoadedAt.value)
-  const nextFailed = new Set<string>()
-  for (const [key, items, ok] of results) {
-    if (ok) {
-      nextData.set(key, items)
-      nextAt.set(key, Date.now())
-    } else {
-      nextFailed.add(key)
-      // 失败且从未成功过 ⇒ 没有旧图可留，清掉占位数据；有快照则保留旧值（旧图继续展示）
-      if (!nextAt.has(key)) nextData.set(key, [])
     }
+    dataMap.value = nextData
+    failedSources.value = nextFailed
+    sourceLoadedAt.value = nextAt
+    await renderCharts()
+  } finally {
+    if (refreshGuard.isCurrent(my)) refreshing.value = false
   }
-  dataMap.value = nextData
-  failedSources.value = nextFailed
-  sourceLoadedAt.value = nextAt
-  await renderCharts()
 }
+
+/** 用户触发的刷新/卡片重试：同一轮在途时同步忽略连点；换看板/换范围走 refreshData 允许取代旧轮 */
+async function refreshUser(): Promise<void> {
+  if (refreshing.value) return
+  await refreshData()
+}
+
+onBeforeUnmount(() => {
+  loadPageGuard.invalidate()
+  refreshGuard.invalidate()
+})
 
 /** 卡片上的陈旧徽标文案（时刻取该数据源最近一次成功取数） */
 function staleSnapshotText(key: string): string {

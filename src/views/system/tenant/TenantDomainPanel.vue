@@ -8,13 +8,13 @@
       </el-button>
     </el-col>
     <el-col :span="1.5">
-      <el-button icon="Refresh" @click="loadList">{{ t('common.refresh') }}</el-button>
+      <el-button icon="Refresh" :loading="loading" @click="reloadList">{{ t('common.refresh') }}</el-button>
     </el-col>
   </el-row>
 
   <el-table v-loading="loading" :data="rows">
     <template #empty>
-      <ListEmpty :load-error="loadError" @retry="loadList">
+      <ListEmpty :load-error="loadError" @retry="reloadList">
         <el-empty :description="t('common.empty')" />
       </ListEmpty>
     </template>
@@ -308,6 +308,12 @@ async function loadList() {
   } finally {
     if (listGuard.isCurrent(ticket)) loading.value = false
   }
+}
+
+/** 用户主动刷新/重试的同步单飞包装；切租户 watch 仍直接走 loadList 以作废旧请求 */
+async function reloadList() {
+  if (loading.value) return
+  await loadList()
 }
 
 // b212：目标租户身份变化即作废在飞请求并重取——宿主下拉切 A→B 后组件不重挂载，

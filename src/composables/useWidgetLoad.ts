@@ -13,7 +13,7 @@
  * `load` 自己不抛：组件的取数发生在 mounted / 自动刷新回调里，拒绝逸出只会变成
  * 全局未处理拒绝，而不是用户可见的结局。
  */
-import { ref, type Ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref, type Ref } from 'vue'
 import { createLatestGuard } from '@/composables/latestRequest'
 
 export interface WidgetLoad<T> {
@@ -33,6 +33,10 @@ export function useWidgetLoad<T>(fetcher: () => Promise<T>, initialValue: T): Wi
   const loadError = ref(false)
   const lastSuccessAt = ref<number | null>(null)
   const guard = createLatestGuard()
+  // 作用域销毁后迟到响应不得再写旧组件状态；无 scope 的直接调用（单测）跳过注册
+  if (getCurrentScope()) {
+    onScopeDispose(() => guard.invalidate())
+  }
 
   async function load(): Promise<void> {
     const my = guard.begin()

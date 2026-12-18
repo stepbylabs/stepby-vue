@@ -133,6 +133,8 @@ export function useEchartsWidget<T>(cfg: EchartsWidgetConfig<T>) {
 
   onBeforeUnmount(() => {
     disposed = true
+    // 卸载后迟到的取数响应/失败不得再改 loading/loaded/error（与 useRemoteOptions b551 同口径）
+    guard.invalidate()
     chart = null
   })
 

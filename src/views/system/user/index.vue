@@ -136,7 +136,9 @@
             :title="t('user.fieldPerm.hiddenLoadFailed')"
             data-test="field-hidden-failed"
           >
-            <el-button link type="primary" @click="retryFieldHidden">{{ t('common.retry') }}</el-button>
+            <el-button link type="primary" :loading="fieldHiddenLoading" @click="retryFieldHidden">
+              {{ t('common.retry') }}
+            </el-button>
           </el-alert>
           <el-table
             v-else
@@ -625,11 +627,18 @@ const fieldHiddenReady = ref<boolean>(false)
  * **读不出时界面上留下的那个状态**：这里唯一诚实的默认是"不画这张表"，并给出重试。
  */
 const fieldHiddenFailed = ref<boolean>(false)
+/** 隐藏集取数票据 + 单飞闸：重试连点只发一轮，旧失败不得盖掉新成功把表格藏起来 */
+const fieldHiddenGuard = createLatestGuard()
+const fieldHiddenLoading = ref<boolean>(false)
 
 /** 加载当前操作者的字段隐藏集（页面加载时与列表请求并行） */
 function loadFieldHidden() {
+  if (fieldHiddenLoading.value) return
+  const ticket = fieldHiddenGuard.begin()
+  fieldHiddenLoading.value = true
   getFieldHidden(FIELD_HIDDEN_TABLE_KEY)
     .then((res) => {
+      if (!fieldHiddenGuard.isCurrent(ticket)) return
       const list = res.data
       if (!Array.isArray(list)) {
         // 200 但没有载荷同样是"没读到"（b140 项 6(f) 同条）：后端关闭态恒回**空数组**，
@@ -644,11 +653,15 @@ function loadFieldHidden() {
       fieldHiddenFailed.value = false
     })
     .catch(() => {
+      if (!fieldHiddenGuard.isCurrent(ticket)) return
       // 失败不猜答案：清空是允许的，但必须同时标记「未就绪 + 已失败」，
       // 由模板换成可重试的失败条（b133 三条纪律：写侧首行判就绪、失败可见、可重试）。
       fieldHidden.value = []
       fieldHiddenReady.value = false
       fieldHiddenFailed.value = true
+    })
+    .finally(() => {
+      if (fieldHiddenGuard.isCurrent(ticket)) fieldHiddenLoading.value = false
     })
 }
 
@@ -658,6 +671,7 @@ function loadFieldHidden() {
  * 不清 `ready` 则旧的一次成功值会被当成"这次已确认无隐藏"（b109 ②「换查询身份先丢快照」）。
  */
 function retryFieldHidden() {
+  if (fieldHiddenLoading.value) return
   fieldHiddenFailed.value = false
   fieldHiddenReady.value = false
   fieldHidden.value = []

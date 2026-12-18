@@ -47,7 +47,7 @@
       <!-- b140：取数失败是**第三种**状态（既不是"能力位关闭"，也不是"这个租户没有导航"），
            必须在界面上可见且可重试；否则一次网络抖动会被读成一条业务结论。 -->
       <el-alert v-if="loadFailed" type="error" :closable="false" show-icon class="mb-2" :title="t('common.loadFailed')">
-        <el-button link type="primary" @click="loadAll">{{ t('common.retry') }}</el-button>
+        <el-button link type="primary" :loading="loading" @click="reloadAll">{{ t('common.retry') }}</el-button>
       </el-alert>
       <el-alert
         v-if="tenantOptionsFailed"
@@ -57,7 +57,9 @@
         class="mb-2"
         :title="t('tenantNav.tenantListFailed')"
       >
-        <el-button link type="primary" @click="loadTenantOptions">{{ t('common.retry') }}</el-button>
+        <el-button link type="primary" :loading="tenantOptionsLoading" @click="loadTenantOptions">
+          {{ t('common.retry') }}
+        </el-button>
       </el-alert>
 
       <el-row v-if="canLoad" :gutter="10" class="mb8">
@@ -67,7 +69,7 @@
           </el-button>
         </el-col>
         <el-col :span="1.5">
-          <el-button icon="Refresh" @click="loadAll">{{ t('common.refresh') }}</el-button>
+          <el-button icon="Refresh" :loading="loading" @click="reloadAll">{{ t('common.refresh') }}</el-button>
         </el-col>
       </el-row>
 
@@ -263,6 +265,9 @@ const blocked = ref(false)
 const loadFailed = ref(false)
 /** 平台侧租户下拉是否没读到：没读到 ⇒ 不能确定当前可代管哪个租户 */
 const tenantOptionsFailed = ref(false)
+/** 租户候选读取单飞闸 + 票据：连点重试只留最新一轮，旧失败不得盖章挡住写入口 */
+const tenantOptionsGuard = createLatestGuard()
+const tenantOptionsLoading = ref(false)
 const blockedTip = ref('')
 const tenantOptions = ref<TenantVo[]>([])
 const selectedTenantId = ref<number | undefined>(undefined)
@@ -385,17 +390,30 @@ async function loadAll() {
   }
 }
 
+/** 用户触发的整页重试/刷新：在途时同步忽略连点；切租户仍直接调 loadAll 以作废旧租户请求 */
+async function reloadAll(): Promise<void> {
+  if (loading.value) return
+  await loadAll()
+}
+
 /** 平台操作者：拉取租户下拉（自助页 = 平台代管某租户的入口） */
 async function loadTenantOptions() {
   if (!isPlatform) return
+  if (tenantOptionsLoading.value) return
+  const ticket = tenantOptionsGuard.begin()
+  tenantOptionsLoading.value = true
   try {
     const res = await listTenant()
+    if (!tenantOptionsGuard.isCurrent(ticket)) return
     tenantOptions.value = res.data ?? []
     tenantOptionsFailed.value = false
   } catch {
+    if (!tenantOptionsGuard.isCurrent(ticket)) return
     // b140：读失败不得静默清成空列表——"没有租户"与"没读到"必须可区分（b133 同族），
     // 且未就绪时不得让人往下走（下面的 submitForm 有对应闸）。
     tenantOptionsFailed.value = true
+  } finally {
+    if (tenantOptionsGuard.isCurrent(ticket)) tenantOptionsLoading.value = false
   }
 }
 

@@ -13,7 +13,14 @@
           </el-select>
           <!-- b476：类型下拉读失败必须可见且可重试——原 catch(() => {}) 让下拉恒空，
                用户无法判断是权限/数据为空还是故障 -->
-          <el-button v-if="typeOptionsFailed" link type="primary" size="small" @click="getTypeList">
+          <el-button
+            v-if="typeOptionsFailed"
+            link
+            type="primary"
+            size="small"
+            :loading="typeOptionsLoading"
+            @click="getTypeList"
+          >
             {{ t('common.loadFailed') }}·{{ t('common.retry') }}
           </el-button>
         </el-form-item>
@@ -352,6 +359,9 @@ const defaultDictType = ref<string>('')
 const typeOptions = ref<SysDictType[]>([])
 /** 字典类型下拉读取失败（b476）：必须可见且可重试，不能把"读失败"呈现为"没有可选类型" */
 const typeOptionsFailed = ref(false)
+/** 类型候选重试单飞闸 + 票据：连点只发一轮，旧失败不得覆盖新成功 */
+const typeOptionsGuard = createLatestGuard()
+const typeOptionsLoading = ref(false)
 const route = useRoute()
 // 数据标签回显样式
 // b208：computed 随 locale 重算 label（setup 期静态 t() 快照切语言后不更新）
@@ -437,17 +447,23 @@ function initPage() {
 }
 
 /** 查询字典类型列表 */
-function getTypeList() {
+async function getTypeList() {
+  if (typeOptionsLoading.value) return
+  const ticket = typeOptionsGuard.begin()
+  typeOptionsLoading.value = true
   typeOptionsFailed.value = false
-  getDictOptionselect()
-    .then((response) => {
-      // 200 无载荷按"没有可选字典类型"处理（成功但为空，不置失败态）
-      typeOptions.value = response.data ?? []
-    })
-    .catch(() => {
-      // b476：失败必须可见——置失败态让模板显示"加载失败·重试"，不再静默留空下拉
-      typeOptionsFailed.value = true
-    })
+  try {
+    const response = await getDictOptionselect()
+    if (!typeOptionsGuard.isCurrent(ticket)) return
+    // 200 无载荷按"没有可选字典类型"处理（成功但为空，不置失败态）
+    typeOptions.value = response.data ?? []
+  } catch {
+    if (!typeOptionsGuard.isCurrent(ticket)) return
+    // b476：失败必须可见——置失败态让模板显示"加载失败·重试"，不再静默留空下拉
+    typeOptionsFailed.value = true
+  } finally {
+    if (typeOptionsGuard.isCurrent(ticket)) typeOptionsLoading.value = false
+  }
 }
 
 /** 查询字典数据列表 */

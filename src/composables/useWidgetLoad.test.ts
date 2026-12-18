@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { effectScope } from 'vue'
 import { useWidgetLoad } from './useWidgetLoad'
 
 function deferred<T>() {
@@ -121,5 +122,30 @@ describe('useWidgetLoad（看板小组件取数状态）', () => {
     expect(w.data.value).toBe(5)
     await flush()
     expect(w.loading.value).toBe(false)
+  })
+
+  it('b610 作用域销毁后迟到成功：不得写 data/loaded/lastSuccessAt', async () => {
+    const pending = deferred<number>()
+    const scope = effectScope()
+    const w = scope.run(() => useWidgetLoad<number>(() => pending.promise, 0))!
+    const p = w.load()
+    scope.stop()
+    pending.resolve(9)
+    await p
+    expect(w.data.value).toBe(0)
+    expect(w.loaded.value).toBe(false)
+    expect(w.lastSuccessAt.value).toBeNull()
+  })
+
+  it('b610 作用域销毁后迟到失败：不得置 loadError', async () => {
+    const pending = deferred<number>()
+    const scope = effectScope()
+    const w = scope.run(() => useWidgetLoad<number>(() => pending.promise, 0))!
+    const p = w.load()
+    scope.stop()
+    pending.reject(new Error('late down'))
+    await p
+    expect(w.loadError.value).toBe(false)
+    expect(w.loaded.value).toBe(false)
   })
 })

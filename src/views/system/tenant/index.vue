@@ -258,7 +258,9 @@
               show-icon
               class="mt-1"
             >
-              <el-button link type="primary" @click="loadPackageOptions">{{ t('common.retry') }}</el-button>
+              <el-button link type="primary" :loading="packageOptionsLoading" @click="loadPackageOptions">
+                {{ t('common.retry') }}
+              </el-button>
             </el-alert>
           </div>
         </el-form-item>
@@ -339,7 +341,9 @@
         show-icon
         class="mb-2"
       >
-        <el-button link type="primary" @click="loadCapabilities">{{ t('common.retry') }}</el-button>
+        <el-button link type="primary" :loading="capabilityLoading" @click="retryCapabilities">
+          {{ t('common.retry') }}
+        </el-button>
       </el-alert>
       <el-table v-loading="capabilityLoading" :data="capabilityItems" border size="small" row-key="key">
         <el-table-column :label="t('tenant.capabilityKey')" prop="key" min-width="220" />
@@ -446,13 +450,16 @@ const detailGuard = createLatestGuard()
  * 而标题显示的是 B。与列表/详情一样单独一个实例：换套餐 = 换了问题（b119 语义）。
  */
 const capabilityGuard = createLatestGuard()
-// 列表加载失败标记：失败置真（空态显示"加载失败 + 重试"），成功置假
+/** 列表加载失败标记：失败置真（空态显示"加载失败 + 重试"），成功置假 */
 const loadError = ref(false)
 const saving = ref(false)
 const tenantList = ref<TenantVo[]>([])
 const packageOptions = ref<TenantPackageOption[]>([])
 /** 套餐候选读取失败（b141）：下拉为空不得冒充"系统里没有套餐" */
 const packageOptionsFailed = ref(false)
+/** 套餐候选重试单飞闸 + 票据：连点重试只留最新一轮，旧失败不得覆盖新成功 */
+const packageOptionsGuard = createLatestGuard()
+const packageOptionsLoading = ref(false)
 const queryForm = reactive({ tenantName: '', tenantCode: '', delFlag: '0' as '0' | '2' })
 // EP radio-group 写回是宽联合：只接受"在册 / 回收站"两档，越界值丢弃
 const setDelFlag = writeReactiveField(queryForm, 'delFlag', (v): v is '0' | '2' => v === '0' || v === '2')
@@ -598,6 +605,12 @@ async function openCapabilities(row: TenantVo) {
   await loadCapabilities()
 }
 
+/** 套餐能力位失败条重试：同套餐重试单飞（首次打开/换套餐仍直接走 loadCapabilities） */
+async function retryCapabilities(): Promise<void> {
+  if (capabilityLoading.value) return
+  await loadCapabilities()
+}
+
 /** 拉取套餐能力位（注册表 + 当前模式 + 平台天花板） */
 async function loadCapabilities() {
   if (!capabilityPackageId.value) return
@@ -676,14 +689,21 @@ async function getList() {
 /** 套餐下拉（仅平台需要；失败不阻断列表展示，但必须在下拉旁可见并可重试） */
 async function loadPackageOptions() {
   if (!isPlatform.value) return
+  if (packageOptionsLoading.value) return
+  const ticket = packageOptionsGuard.begin()
+  packageOptionsLoading.value = true
   packageOptionsFailed.value = false
   try {
     const res = await listTenantPackageOptions()
+    if (!packageOptionsGuard.isCurrent(ticket)) return
     packageOptions.value = res.data ?? []
   } catch (e) {
+    if (!packageOptionsGuard.isCurrent(ticket)) return
     packageOptions.value = []
     packageOptionsFailed.value = true
     if (import.meta.env.DEV) console.error('[tenant] loadPackageOptions:', e)
+  } finally {
+    if (packageOptionsGuard.isCurrent(ticket)) packageOptionsLoading.value = false
   }
 }
 

@@ -388,6 +388,7 @@ import { useCrudTable } from '@/composables/useCrudTable'
 import { useSortArrow } from '@/composables/useSortArrow'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { addDateRange } from '@/utils/stepby'
 import { checkPermi } from '@/utils/permission'
 import { writeRefField, writeWithin } from '@/utils/epModel'
@@ -419,18 +420,24 @@ const lockedKeys = ref<Set<string>>(new Set())
  * `resolve_governance` fail-closed 拒绝并按 C.8 契约回显具体理由。
  */
 const lockedListState = ref<'ready' | 'loading' | 'failed'>('ready')
+/** 治理锁定清单读取票据：连点重试/旧请求迟到只让最新一轮落状态 */
+const lockedKeysGuard = createLatestGuard()
 const isLockedListUnknown = computed(() => lockedListState.value === 'failed' && !!form.value.configKey)
 
 /** 只有平台管理员渲染这一段治理控件，因此也只有他需要这份清单 */
 async function loadLockedKeys(): Promise<void> {
   if (!isPlatform.value) return
+  if (lockedListState.value === 'loading') return
+  const ticket = lockedKeysGuard.begin()
   lockedListState.value = 'loading'
   try {
     const res = await request({ url: '/system/config/governance-locked', method: 'get' })
+    if (!lockedKeysGuard.isCurrent(ticket)) return
     const keys = ((res as { data?: string[] }).data ?? (res as unknown as string[])) || []
     lockedKeys.value = new Set(keys)
     lockedListState.value = 'ready'
   } catch (error) {
+    if (!lockedKeysGuard.isCurrent(ticket)) return
     // 清空是允许的，但必须同时标记"未就绪"（AGENTS 65 ②）
     lockedKeys.value = new Set()
     lockedListState.value = 'failed'

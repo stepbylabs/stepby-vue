@@ -214,4 +214,32 @@ describe('useEchartsWidget：失败不得把旧图换成"加载失败"', () => {
     // loaded=true ⇒ 容器保留（失败态靠 error&&loaded 的横幅呈现，not error&&!loaded 空态）
     expect(w.find('.chart-host').attributes('style')).toBeUndefined()
   })
+
+  it('b610 卸载后迟到响应：不得再写 loaded/empty/error/lastSuccessAt 或重画图表', async () => {
+    const pending = deferred<number>()
+    const { w, vm } = mountWidget(() => pending.promise)
+    const p = vm.refresh()
+    expect(vm.loading).toBe(true)
+    w.unmount()
+    pending.resolve(5)
+    await p
+    await flushPromises()
+    expect(vm.loaded).toBe(false)
+    expect(vm.empty).toBe(false)
+    expect(vm.error).toBe(false)
+    expect(vm.lastSuccessAt).toBeNull()
+    expect(hoisted.setOption).not.toHaveBeenCalled()
+  })
+
+  it('b610 卸载后迟到失败：不得把 error 置真', async () => {
+    const pending = deferred<number>()
+    const { w, vm } = mountWidget(() => pending.promise)
+    const p = vm.refresh()
+    w.unmount()
+    pending.reject(new Error('late down'))
+    await p
+    await flushPromises()
+    expect(vm.error).toBe(false)
+    expect(vm.loaded).toBe(false)
+  })
 })

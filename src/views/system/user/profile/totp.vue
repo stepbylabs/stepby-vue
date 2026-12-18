@@ -25,7 +25,7 @@
       show-icon
       class="mb20"
     >
-      <el-button link type="primary" @click="loadStatus">{{ t('common.retry') }}</el-button>
+      <el-button link type="primary" :loading="statusLoading" @click="loadStatus">{{ t('common.retry') }}</el-button>
     </el-alert>
 
     <Transition v-else mode="out-in" name="fade-slide">
@@ -162,6 +162,7 @@ import type { TotpSetupResponse, TotpStatusResponse } from '@/api/system/totp'
 import modal from '@/plugins/modal'
 import { validateForm } from '@/utils/formValidate'
 import { useRetryAfterLock } from '@/composables/useRetryAfterLock'
+import { createLatestGuard } from '@/composables/latestRequest'
 import type { FormInstance, FormRules } from 'element-plus'
 
 const { t } = useI18n()
@@ -181,6 +182,9 @@ const status = ref<TotpStatusResponse>({ enabled: false })
  * 用户照做会产出新密钥、旧密钥与恢复码事实被界面抹掉。未知必须与"确实未启用"分开。
  */
 const loadState = ref<'loading' | 'ok' | 'error'>('loading')
+/** 状态请求单飞闸 + 最新票据：连点重试/反复进入只让最后一轮写状态，旧失败不得盖掉新成功 */
+const statusLoadGuard = createLatestGuard()
+const statusLoading = ref(false)
 const setupData = ref<TotpSetupResponse>({ secret: '', otpauthUrl: '', qrCode: '' })
 const stepActive = ref(0)
 const setupLoading = ref(false)
@@ -210,16 +214,23 @@ const disableRules: FormRules = {
 }
 
 async function loadStatus(): Promise<void> {
+  if (statusLoading.value) return
+  const ticket = statusLoadGuard.begin()
+  statusLoading.value = true
   loadState.value = 'loading'
   try {
     const res = await getTotpStatus()
+    if (!statusLoadGuard.isCurrent(ticket)) return
     status.value = res.data || { enabled: false }
     loadState.value = 'ok'
   } catch (err) {
+    if (!statusLoadGuard.isCurrent(ticket)) return
     // 拦截器已弹出一次错误提示；这里只把页面从"未启用"改成"状态未知 + 可重试"，
     // 禁止在未知态下进入生成/关闭流程。
     loadState.value = 'error'
     if (import.meta.env.DEV) console.error('[TOTP] Failed to load status:', err)
+  } finally {
+    if (statusLoadGuard.isCurrent(ticket)) statusLoading.value = false
   }
 }
 

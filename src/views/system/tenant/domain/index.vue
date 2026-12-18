@@ -48,7 +48,7 @@
         class="mb-2"
         :title="t('tenantDomain.tenantListFailed')"
       >
-        <el-button link type="primary" @click="loadTenantOptions">{{ t('common.retry') }}</el-button>
+        <el-button link type="primary" :loading="loading" @click="loadTenantOptions">{{ t('common.retry') }}</el-button>
       </el-alert>
       <el-empty
         v-if="isPlatform && !loading && !tenantOptionsFailed && selectedTenantId == null && tenantOptions.length === 0"
@@ -65,6 +65,7 @@ import { listTenant } from '@/api/system/tenant'
 import type { TenantVo } from '@/api/system/tenant'
 import useUserStore from '@/store/modules/user'
 import { isPlatformTenant } from '@/constants/identity'
+import { createLatestGuard } from '@/composables/latestRequest'
 
 const { t } = useI18n()
 const userStore = useUserStore()
@@ -74,26 +75,32 @@ const isPlatform = isPlatformTenant(userStore.tenantId)
 const tenantOptions = ref<TenantVo[]>([])
 const selectedTenantId = ref<number | undefined>(undefined)
 const loading = ref(false)
-/** 平台租户清单读取失败（b141）：失败不得显示成"没有租户"，否则平台会以为系统里一个租户都没有 */
+/** 租户候选读取失败（b141）：失败不得显示成"没有租户"，否则平台会以为系统里一个租户都没有 */
 const tenantOptionsFailed = ref(false)
+/** 重试票据：连点重试/慢网交错只让最新一轮落地，旧失败不得覆盖新成功 */
+const tenantOptionsGuard = createLatestGuard()
 
 onMounted(() => {
   if (isPlatform) void loadTenantOptions()
 })
 
 async function loadTenantOptions(): Promise<void> {
+  if (loading.value) return
+  const ticket = tenantOptionsGuard.begin()
   loading.value = true
   tenantOptionsFailed.value = false
   try {
     const res = await listTenant()
+    if (!tenantOptionsGuard.isCurrent(ticket)) return
     tenantOptions.value = res.data ?? []
   } catch (e) {
+    if (!tenantOptionsGuard.isCurrent(ticket)) return
     // 拦截器已提示；此处标记失败态，空态由 !tenantOptionsFailed 闸住
     tenantOptions.value = []
     tenantOptionsFailed.value = true
     if (import.meta.env.DEV) console.error('[tenantDomain] loadTenantOptions:', e)
   } finally {
-    loading.value = false
+    if (tenantOptionsGuard.isCurrent(ticket)) loading.value = false
   }
 }
 </script>

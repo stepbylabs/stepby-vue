@@ -58,7 +58,9 @@
       :closable="false"
       show-icon
     >
-      <el-button size="small" class="mt8" @click="loadCategories">{{ t('common.retry') }}</el-button>
+      <el-button size="small" class="mt8" :loading="categoryLoading" @click="loadCategories">
+        {{ t('common.retry') }}
+      </el-button>
     </el-alert>
     <el-alert
       v-else-if="!categories.length && !loading"
@@ -197,6 +199,9 @@ const loadError = ref(false)
 const categories = ref<RecycleCategory[]>([])
 // b473：分类读取失败（与"没有可用分类"分开——失败不得被说成权限/数据事实）
 const categoryLoadError = ref(false)
+/** 分类重试单飞闸 + 票据：连点只发一轮，旧失败不得盖掉新成功把分类清空 */
+const categoryGuard = createLatestGuard()
+const categoryLoading = ref(false)
 const rows = ref<RecycleRow[]>([])
 const total = ref(0)
 const selectedIds = ref<number[]>([])
@@ -245,20 +250,27 @@ function handleSelectionChange(selection: RecycleRow[]) {
 }
 
 async function loadCategories() {
+  if (categoryLoading.value) return
+  const ticket = categoryGuard.begin()
+  categoryLoading.value = true
   try {
     const res = await listRecycleTables()
+    if (!categoryGuard.isCurrent(ticket)) return
     categories.value = res.data || []
     categoryLoadError.value = false
     if (!queryParams.table && categories.value.length) {
       queryParams.table = categories.value[0].table
     }
   } catch (e) {
+    if (!categoryGuard.isCurrent(ticket)) return
     // request 层已 toast，页面只留 DEV 现场
     if (import.meta.env.DEV) console.warn('[recycle] 分类加载失败', e)
     categories.value = []
     // b473：失败与"当前账号没有可用分类"必须可区分——此前两者同形，
     // 一次 500/超时会被说成权限/数据事实。
     categoryLoadError.value = true
+  } finally {
+    if (categoryGuard.isCurrent(ticket)) categoryLoading.value = false
   }
 }
 

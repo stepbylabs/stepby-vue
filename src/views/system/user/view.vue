@@ -13,7 +13,7 @@
            改造前 `info` 是永不复位的 reactive，看 A 成功后看 B 失败 ⇒ 屏上是 A 的账号、
            部门与状态标签，而徽标只说"没加载出来"。失败态与数据体互斥渲染，并给重试入口。 -->
       <el-alert v-if="loadError" type="error" :closable="false" show-icon :title="t('common.loadFailed')">
-        <el-button link type="primary" :disabled="loading" @click="load">{{ t('common.retry') }}</el-button>
+        <el-button link type="primary" :loading="loading" @click="retryLoad">{{ t('common.retry') }}</el-button>
       </el-alert>
       <template v-if="hasData">
         <!-- 基本信息 -->
@@ -256,6 +256,12 @@ const load = async (): Promise<void> => {
   } finally {
     if (detailGuard.isCurrent(ticket)) loading.value = false
   }
+}
+
+/** 失败条重试：同一用户重试单飞；切人由 open() 直接走 load()，不得被旧 loading 挡住 */
+function retryLoad(): void {
+  if (loading.value) return
+  void load()
 }
 
 const handleClose = (): void => {

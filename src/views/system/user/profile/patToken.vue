@@ -157,7 +157,9 @@
           >
             <template #title>
               <span>{{ t('pat.form.scopeLoadFailed') }}</span>
-              <el-button link type="primary" @click="loadScopes">{{ t('common.retry') }}</el-button>
+              <el-button link type="primary" :loading="scopesLoading" @click="loadScopes">
+                {{ t('common.retry') }}
+              </el-button>
             </template>
           </el-alert>
         </el-form-item>
@@ -356,6 +358,7 @@ function loadPatPolicy(): void {
 }
 
 function loadScopes(): void {
+  if (scopesLoading.value) return
   const ticket = scopeGuard.begin()
   scopesLoading.value = true
   getScopeOptions()

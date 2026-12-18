@@ -53,6 +53,16 @@ export const BUTTON_ACTION_GATE_EXEMPT: Record<string, string> = {
   'src/views/system/recycle/index.vue#getList:loading': '只读回收站列表；按最新请求票据收敛，不产生写副作用',
   'src/views/tool/reportBoard/index.vue#loadPage:loading':
     '只读报表看板加载；与 postNewBoard 共用 loading，读侧允许重入并按票据收敛',
+  'src/views/tool/reportBoard/index.vue#refreshData:refreshing':
+    '按钮统一走同步单飞包装 refreshUser；换看板/换范围需直接重入 refreshData 并由 refreshGuard 作废旧轮',
+  'src/views/system/tenant/index.vue#loadCapabilities:capabilityLoading':
+    '切换能力位套餐需直接重入 loadCapabilities 并由 capabilityGuard 作废旧套餐；重试按钮走同步单飞包装 retryCapabilities',
+  'src/views/system/tenant/nav/index.vue#loadAll:loading':
+    '切换租户身份需直接重入 loadAll 并由 loadGuard 作废旧租户；刷新/重试按钮走同步单飞包装 reloadAll',
+  'src/views/system/tenant/TenantDomainPanel.vue#loadList:loading':
+    '宿主切换租户需直接重入 loadList 并由 listGuard 作废旧身份；刷新/重试按钮走同步单飞包装 reloadList',
+  'src/views/system/user/view.vue#load:loading':
+    '打开另一个详情对象需直接重入 load 并由 detailGuard 作废旧对象；重试按钮走同步单飞包装 retryLoad',
   'src/views/tool/gen/importTable.vue#handleImportTable:importing':
     '同 tick 同步闸为别名布尔 importBusy（if (importBusy) return 在 importing.value=true 之前），importing 仅负责按钮渲染反馈'
 }

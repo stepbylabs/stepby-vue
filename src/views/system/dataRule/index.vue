@@ -208,6 +208,8 @@ const roles = ref<RoleOption[]>([])
 /** 角色下拉读取失败（与"没有角色"是两个事实：失败时下拉空白但可重试） */
 const rolesLoadFailed = ref(false)
 const rolesLoading = ref(false)
+/** 角色候选取数票据：重试单飞，旧失败不得盖掉新成功 */
+const rolesGuard = createLatestGuard()
 
 const dialogVisible = ref(false)
 const form = reactive({
@@ -280,6 +282,8 @@ async function load(p?: number) {
 }
 
 async function loadRoles() {
+  if (rolesLoading.value) return
+  const ticket = rolesGuard.begin()
   rolesLoading.value = true
   rolesLoadFailed.value = false
   try {
@@ -287,13 +291,15 @@ async function loadRoles() {
       url: '/system/role/optionselect',
       method: 'get'
     })) as unknown as { data?: RoleOption[] }
+    if (!rolesGuard.isCurrent(ticket)) return
     roles.value = res.data ?? []
   } catch (e) {
+    if (!rolesGuard.isCurrent(ticket)) return
     // 读失败必须可见：下拉空白会让用户以为"系统里没有角色"，且无法调整绑定
     rolesLoadFailed.value = true
     if (import.meta.env.DEV) console.error('[dataRule] loadRoles failed:', e)
   } finally {
-    rolesLoading.value = false
+    if (rolesGuard.isCurrent(ticket)) rolesLoading.value = false
   }
 }
 
