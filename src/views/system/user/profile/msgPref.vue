@@ -19,7 +19,7 @@
     <el-alert v-if="loadError" type="error" :closable="false" show-icon class="mb15" data-test="msg-pref-load-error">
       <div class="flex items-center gap-3">
         <span>{{ t('profile.pref.loadFailed') }}</span>
-        <el-button link type="primary" @click="load">{{ t('common.retry') }}</el-button>
+        <el-button link type="primary" :loading="loading" @click="load">{{ t('common.retry') }}</el-button>
       </div>
     </el-alert>
 
@@ -114,7 +114,7 @@ import { writeReactiveField } from '@/utils/epModel'
 
 const { t } = useI18n()
 const formRef = ref()
-const loading = ref(true)
+const loading = ref(false)
 const saving = ref(false)
 // 读成功闸（b133）：读到真实偏好之前，表单里的值只是默认值，不允许被保存
 const loaded = ref(false)
@@ -137,12 +137,13 @@ const setAnnounceNotify = writeReactiveField(form, 'announceNotify', isOnOff)
 const setDndEnabled = writeReactiveField(form, 'dndEnabled', isOnOff)
 
 function load(): void {
+  if (loading.value) return
   loading.value = true
   loaded.value = false
-  loadError.value = false
   getMessagePref()
     .then((res) => {
       const d = res.data
+      loadError.value = false
       if (d) {
         form.emailNotify = d.emailNotify
         form.sysmsgNotify = d.sysmsgNotify

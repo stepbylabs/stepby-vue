@@ -14,10 +14,14 @@
   <el-card v-else-if="loadFailed">
     <el-result icon="error" :title="t('common.failed')">
       <template #extra>
-        <el-button type="primary" @click="loadDetail()">{{ t('common.retry') }}</el-button>
+        <el-button type="primary" :loading="detailLoading" @click="loadDetail()">{{ t('common.retry') }}</el-button>
         <el-button @click="close()">{{ t('common.back') }}</el-button>
       </template>
     </el-result>
+  </el-card>
+  <!-- 详情真正读到之前不得渲染可编辑表单：空表单可保存会把垃圾配置写库 -->
+  <el-card v-else-if="!detailLoaded" v-loading="true" :element-loading-text="t('common.loading')">
+    <div class="min-h-[240px]" aria-busy="true"></div>
   </el-card>
   <el-card v-else>
     <el-tabs v-model="activeName">
@@ -190,6 +194,7 @@ import BasicInfoForm from './basicInfoForm.vue'
 import GenInfoForm from './genInfoForm.vue'
 import Sortable from 'sortablejs'
 import { useUnsavedChangesGuard } from '@/composables/useUnsavedChangesGuard'
+import { createLatestGuard } from '@/composables/latestRequest'
 
 const route = useRoute()
 const basicInfoRef = useTemplateRef('basicInfo')
@@ -200,6 +205,10 @@ const activeName = ref<TabPaneName>('columnInfo')
 const submitLoading = ref(false)
 // b324（b105 口径）：详情加载失败不再停留在"可编辑的空表单"——失败分支整卡替换
 const loadFailed = ref(false)
+// b609：详情首屏/重试加载中与已就绪分态——未读到真实数据前不渲染可编辑表单，重试单飞
+const detailLoading = ref(false)
+const detailLoaded = ref(false)
+const loadGuard = createLatestGuard()
 // b346：深链 tableId 非法（缺参/非数字/旧书签截断）——与"读失败"分开：重试必然还失败，只给返回
 const invalidParam = ref(false)
 // H3: 使用 window.innerHeight（视口高度）而非 document.documentElement.scrollHeight（文档总高度），
@@ -218,7 +227,7 @@ const info = ref<Record<string, unknown>>({})
 async function submitForm(): Promise<void> {
   // 占闸先于 `await nextTick()`（b152）：原先闸排在 nextTick 之后，两次连点都会停在
   // 那个 tick 上、都还没占闸，于是各发一次 `updateGenTable`（后一次把前一次的结果盖掉）。
-  if (submitLoading.value) return
+  if (submitLoading.value || !detailLoaded.value) return
   submitLoading.value = true
   // FE-003：通过 defineExpose 暴露的 ref 直接访问，替代 .$refs 中转
   // G7 ②：切换 tab 后对应子表单的 ref 可能尚未挂载，先 nextTick 确保已激活 tab 的 ref 就绪
@@ -326,23 +335,38 @@ onMounted(() => {
     })
 })
 
-/** 加载表详情（onMounted 首次 + 失败态的重试按钮共用；b324） */
+/** 加载表详情（onMounted 首次 + 失败态的重试按钮共用；b324/b609） */
 function loadDetail(): void {
+  if (detailLoading.value) return
   const tableId = toPositiveInt(route.params?.tableId)
-  loadFailed.value = false
+  if (tableId === 0) {
+    invalidParam.value = true
+    detailLoaded.value = false
+    return
+  }
+  const ticket = loadGuard.begin()
+  detailLoading.value = true
   getGenTable(tableId)
     .then((res) => {
+      if (!loadGuard.isCurrent(ticket)) return
       const data = res.data as GenTableInfoResult
       columns.value = data.rows
       info.value = data.info as unknown as Record<string, unknown>
       tables.value = data.tables
       // b324：未保存守卫的脏判定基线——加载成功后存快照，离开时与当前值比对
       dirtySnapshot.value = JSON.stringify({ info: info.value, columns: columns.value })
+      detailLoaded.value = true
+      loadFailed.value = false
     })
     .catch((e) => {
+      if (!loadGuard.isCurrent(ticket)) return
       // b324（b105 口径）：失败必须可见且阻断——切到失败态（可重试），不再停留空表单
       if (import.meta.env.DEV) console.error('Failed to load table detail:', e)
       loadFailed.value = true
+      detailLoaded.value = false
+    })
+    .finally(() => {
+      if (loadGuard.isCurrent(ticket)) detailLoading.value = false
     })
 }
 
@@ -376,9 +400,9 @@ function createSortable(): void {
   }
 }
 
-// activeName 切换回 columnInfo 时 el-table 重新挂载，需重新绑定 Sortable 实例
-watch(activeName, (val: TabPaneName) => {
-  if (val === 'columnInfo') {
+// activeName 切换回 columnInfo 或详情首次就绪后 el-table 挂载，需重新绑定 Sortable 实例
+watch([detailLoaded, activeName], ([loaded, val]) => {
+  if (loaded && val === 'columnInfo') {
     nextTick(createSortable)
   }
 })
@@ -389,6 +413,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  loadGuard.invalidate()
   if (sortableInstance) {
     sortableInstance.destroy()
     sortableInstance = null

@@ -485,7 +485,8 @@ const capabilityLoadFailed = ref(false)
 // A 未完成时点 B ⇒ A 的转圈消失（单值被 B 覆盖）；A 先完成 ⇒ finally 置 null 把
 // B 的转圈也提前清掉 ⇒ B 看似已完成、可再点一次（重复触发重资源导出 + 重复备份记录）。
 // b140 已在本仓多处把同类"单值 loading 冒充行级"改 runningIds，本页漏网。
-const exportingIds = ref<number[]>([])
+// 正在导出数据包的租户 id 由 useRowActionGuard.runningIds 驱动（b609：与同步 Set 同源，
+// 不再手写数组 push/filter；A/B 两行并发的转圈互不覆盖且确认前即同步占位）
 const form = reactive({
   tenantName: '',
   tenantCode: '',
@@ -852,6 +853,7 @@ async function saveForm() {
  * 重复提交的两次请求会各自触发一轮收敛，终态由返回顺序决定。
  */
 const { runningIds: statusLoadingIds, guarded } = useRowActionGuard<number>()
+const { runningIds: exportingIds, guarded: guardedExport } = useRowActionGuard<number>()
 
 async function handleStatusChange(row: TenantVo): Promise<void> {
   const oldVal = row.status === '0' ? '1' : '0'
@@ -926,43 +928,34 @@ async function handleRestore(row: TenantVo) {
  * 只导出不导入（租户级恢复不支持）；平台租户（tid=0）同样可导出。
  */
 async function handleExport(row: TenantVo) {
-  await guarded(
+  await guardedExport(
     row.tenantId,
     () => confirmAction(t('tenant.exportConfirm', { name: row.tenantName })),
     async () => {
-      exportingIds.value = [...exportingIds.value, row.tenantId]
-      try {
-        const res = await exportTenantPackage(row.tenantId)
-        const created = res.data
-        if (!created?.backupId) {
-          // 200 但没有备份记录 ⇒ 不能报"已导出"：界面会显示成功而「数据备份」里什么都没有
-          proxy?.$modal.msgWarning(t('tenant.exportUnknown'))
-          return
+      const res = await exportTenantPackage(row.tenantId)
+      const created = res.data
+      if (!created?.backupId) {
+        // 200 但没有备份记录 ⇒ 不能报"已导出"：界面会显示成功而「数据备份」里什么都没有
+        proxy?.$modal.msgWarning(t('tenant.exportUnknown'))
+        return
+      }
+      const saved = await downloadBackup(created.backupId, created.fileName)
+      // 保存通道认账才说"已导出并开始下载"：旧写法把 `await` 走通当成成功，
+      // 而 downloadBackup 在"0 字节备份 / 保存被拒"时同样正常返回（b146 立案），
+      // 用户于是同时看到一条失败理由与一句成功提示。
+      if (saved) {
+        // b486：单表触顶时离线包不完整，不能只说成功；与租户自助导出共用同一句文案。
+        const truncated = created.truncatedTables ?? []
+        if (truncated.length > 0) {
+          proxy?.$modal.msgWarning(
+            t('tenant.exportTruncated', {
+              tables: formatTruncatedTables(truncated),
+              count: truncated.length
+            })
+          )
+        } else {
+          proxy?.$modal.msgSuccess(t('tenant.exportSuccess'))
         }
-        const saved = await downloadBackup(created.backupId, created.fileName)
-        // 保存通道认账才说"已导出并开始下载"：旧写法把 `await` 走通当成成功，
-        // 而 downloadBackup 在"0 字节备份 / 保存被拒"时同样正常返回（b146 立案），
-        // 用户于是同时看到一条失败理由与一句成功提示。
-        if (saved) {
-          // b486：单表触顶时离线包不完整，不能只说成功；与租户自助导出共用同一句文案。
-          const truncated = created.truncatedTables ?? []
-          if (truncated.length > 0) {
-            proxy?.$modal.msgWarning(
-              t('tenant.exportTruncated', {
-                tables: formatTruncatedTables(truncated),
-                count: truncated.length
-              })
-            )
-          } else {
-            proxy?.$modal.msgSuccess(t('tenant.exportSuccess'))
-          }
-        }
-      } catch (e) {
-        // 失败提示由拦截器统一弹出；导出按钮 loading 必须在 finally 复位，拒绝不得逸出（b141）
-        if (import.meta.env.DEV) console.error('[tenant] handleExport:', e)
-      } finally {
-        // 只清自己这一行：别的租户若也在导出，它们的转圈不能被误清
-        exportingIds.value = exportingIds.value.filter((id) => id !== row.tenantId)
       }
     }
   )

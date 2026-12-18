@@ -278,6 +278,8 @@ import EmptyState from '@/components/EmptyState/index.vue'
 import useSettingsStore from '@/store/modules/settings'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useVisiblePolling } from '@/composables/useVisiblePolling'
+import { useAliveGuard } from '@/composables/useAliveGuard'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { useTableColumns } from '@/composables/useTableColumns'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
 import type { TableColumnDef } from '@/utils/userPrefs'
@@ -521,6 +523,13 @@ function handleViewBackups() {
 // ==================== b172：回放任务 → 录制跨链 ====================
 /** 正在解析引用的任务行（按钮转圈；引用解析是单次 GET，逐行锁定即可） */
 const refLoadingId = ref<number | null>(null)
+// b609：同步单飞闸 + 最新票据 + 存活/失活守卫——连点只发一次；离页/被 KeepAlive 失活后迟到的响应不得把用户拽走
+const refNavGuard = createLatestGuard()
+const isAlive = useAliveGuard()
+onDeactivated(() => {
+  refNavGuard.invalidate()
+  refLoadingId.value = null
+})
 
 /**
  * 「查看录制」：解析任务行关联的回放引用并跳到录制页。
@@ -533,16 +542,19 @@ const refLoadingId = ref<number | null>(null)
  * 不在这里 catch 后再弹一层：同一次失败不该响两声。
  */
 async function handleViewRecording(row: SysTask): Promise<void> {
+  if (refLoadingId.value !== null) return
+  const ticket = refNavGuard.begin()
   refLoadingId.value = row.taskId
   try {
     const res = await getTaskReplayRef(row.taskId)
+    if (!refNavGuard.isCurrent(ticket) || !isAlive()) return
     const refData = res?.data
     if (!refData?.recordingId) return
     router.push({ path: '/tool/recording', query: { recordingId: String(refData.recordingId) } })
   } catch {
     // 拦截器已提示（404 的三种来路见上）；这里只保证拒绝不逸出到全局边界
   } finally {
-    refLoadingId.value = null
+    if (refNavGuard.isCurrent(ticket)) refLoadingId.value = null
   }
 }
 

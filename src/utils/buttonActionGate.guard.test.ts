@@ -59,6 +59,11 @@ export const BUTTON_ACTION_GATE_EXEMPT: Record<string, string> = {
 
 const BUTTON_OPEN_RE = /<el-button\b[\s\S]*?>/g
 const LOADING_BIND_RE = /:loading="([A-Za-z_$][\w$]*)"/g
+// b609：`:loading="gateId === row.id"` / `gateIds.includes(row.id)` 这类表达式绑定
+// 不在旧裸标识符采集面内。只取表达式首个标识符作为 gate；由 useRowActionGuard 派生的
+// runningIds 没有直接 `.value = ...` 赋值点，天然不会进判据，直接赋值的 ref 闸会被收进来。
+const EXPR_LOADING_BIND_RE = /:loading="\s*([A-Za-z_$][\w$]*)\s*(?:\.includes\(|===|!==|==|!=)/g
+const EXPR_RESET_RHS_RE = /^(?:false\b|null\b|undefined\b|''|""|``)/
 
 function collectVue(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -86,10 +91,13 @@ export function auditButtonActionGates(
 ): { findings: ButtonActionFinding[]; observedKeys: Set<string> } {
   const masked = maskVueSource(raw)
   const tpl = templateRegion(masked)
-  const gates = new Set<string>()
+  const bareGates = new Set<string>()
+  const exprGates = new Set<string>()
   for (const m of tpl.matchAll(BUTTON_OPEN_RE)) {
-    for (const lm of m[0].matchAll(LOADING_BIND_RE)) gates.add(lm[1])
+    for (const lm of m[0].matchAll(LOADING_BIND_RE)) bareGates.add(lm[1])
+    for (const lm of m[0].matchAll(EXPR_LOADING_BIND_RE)) exprGates.add(lm[1])
   }
+  const gates = new Set([...bareGates, ...exprGates])
   const findings: ButtonActionFinding[] = []
   const observedKeys = new Set<string>()
   if (gates.size === 0) return { findings, observedKeys }
@@ -97,10 +105,24 @@ export function auditButtonActionGates(
     (r): r is { name: string; start: number; end: number } => typeof r.name === 'string' && r.name.length > 0
   )
   for (const gate of [...gates].sort()) {
-    const claimRe = new RegExp(`\\b${escapeRe(gate)}\\.value\\s*=\\s*true`, 'g')
-    for (const m of masked.matchAll(claimRe)) {
-      const at = m.index ?? -1
-      if (at < 0) continue
+    const claimPositions = new Set<number>()
+    if (bareGates.has(gate)) {
+      const claimRe = new RegExp(`\\b${escapeRe(gate)}\\.value\\s*=\\s*true`, 'g')
+      for (const m of masked.matchAll(claimRe)) {
+        if ((m.index ?? -1) >= 0) claimPositions.add(m.index as number)
+      }
+    }
+    if (exprGates.has(gate)) {
+      const assignRe = new RegExp(`\\b${escapeRe(gate)}\\.value\\s*=\\s*([^\\n;]+)`, 'g')
+      for (const m of masked.matchAll(assignRe)) {
+        const at = m.index ?? -1
+        if (at < 0) continue
+        const rhs = (m[1] ?? '').trim()
+        if (EXPR_RESET_RHS_RE.test(rhs)) continue
+        claimPositions.add(at)
+      }
+    }
+    for (const at of [...claimPositions].sort((a, b) => a - b)) {
       const enclosing = ranges.filter((r) => at >= r.start && at < r.end).sort((a, b) => a.start - b.start)
       const outer = enclosing[0] // 最外层具名函数覆盖内部回调
       if (!outer) {
@@ -200,6 +222,51 @@ function go() {
     expect(exempted.findings).toEqual([])
     expect(exempted.observedKeys.has(key)).toBe(true)
     expect(auditButtonActionGates(raw, 'x.vue').findings).toHaveLength(1)
+  })
+
+  it('合成：表达式型 :loading 绑定中的直接赋值闸同样必须同步早退，清理赋值与派生 runningIds 不误报', () => {
+    const badExpr = `<template><el-button :loading="busyId === row.id" @click="go(row)">执行</el-button></template>
+<script setup lang="ts">
+const busyId = ref<number | null>(null)
+async function go(row: { id: number }): Promise<void> {
+  busyId.value = row.id
+  await api.go(row.id)
+  busyId.value = null
+}
+</script>`
+    const goodExpr = `<template><el-button :loading="busyId === row.id" @click="go(row)">执行</el-button></template>
+<script setup lang="ts">
+const busyId = ref<number | null>(null)
+async function go(row: { id: number }): Promise<void> {
+  if (busyId.value !== null) return
+  busyId.value = row.id
+  try {
+    await api.go(row.id)
+  } finally {
+    busyId.value = null
+  }
+}
+</script>`
+    const derived = `<template><el-button :loading="runningIds.includes(row.id)" @click="go(row)">执行</el-button></template>
+<script setup lang="ts">
+const { runningIds, guarded } = useRowActionGuard<number>()
+function go(row: { id: number }): void {
+  void guarded(row.id, async () => true, async () => api.go(row.id))
+}
+</script>`
+    const cleanupOnly = `<template><el-button :loading="busyId === row.id" @click="reset">清理</el-button></template>
+<script setup lang="ts">
+const busyId = ref<number | null>(null)
+function reset(): void {
+  busyId.value = null
+}
+</script>`
+    expect(auditButtonActionGates(badExpr, 'badExpr.vue').findings).toEqual([
+      { file: 'badExpr.vue', fn: 'go', gate: 'busyId' }
+    ])
+    expect(auditButtonActionGates(goodExpr, 'goodExpr.vue').findings).toEqual([])
+    expect(auditButtonActionGates(derived, 'derived.vue').findings).toEqual([])
+    expect(auditButtonActionGates(cleanupOnly, 'cleanupOnly.vue').findings).toEqual([])
   })
 
   it('真实树：所有按钮 :loading 动作处理器都有同步早退闸，且豁免表逐条有源码依据', () => {

@@ -1,0 +1,145 @@
+/**
+ * 任务页「查看录制」引用解析：同步单飞闸 + 存活守卫（b609）。
+ *
+ * 立的案：按钮 `:loading="refLoadingId === row.taskId"` 是表达式型绑定，
+ * 旧按钮闸只认裸标识符；`handleViewRecording` 直接 `refLoadingId.value = row.taskId`
+ * 后 await，同拍双击/连点两行会发两次 GET 且旧响应可把用户带到错行；
+ * 离页后迟到的响应还会 `router.push` 把用户强行拉回录制页。
+ */
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+
+const hoisted = vi.hoisted(() => ({
+  listTask: vi.fn(),
+  delTask: vi.fn(),
+  getTaskReplayRef: vi.fn(),
+  push: vi.fn()
+}))
+
+vi.mock('@/api/system/task', () => ({
+  listTask: (...a: unknown[]) => hoisted.listTask(...a),
+  delTask: (...a: unknown[]) => hoisted.delTask(...a),
+  getTaskReplayRef: (...a: unknown[]) => hoisted.getTaskReplayRef(...a)
+}))
+vi.mock('@/store/modules/settings', () => ({
+  default: () => ({
+    userPrefs: { tableColumns: {} },
+    updateUserPrefs: vi.fn()
+  })
+}))
+vi.mock('@/composables/useVisiblePolling', () => ({
+  useVisiblePolling: () => ({ start: vi.fn(), stop: vi.fn() })
+}))
+vi.mock('vue-router', async (orig) => {
+  const actual = await orig<typeof import('vue-router')>()
+  return {
+    ...actual,
+    useRouter: () => ({ push: (...a: unknown[]) => hoisted.push(...a) }),
+    useRoute: () => ({ query: {}, path: '/system/task' })
+  }
+})
+vi.mock('vue-i18n', async (orig) => {
+  const actual = await orig<typeof import('vue-i18n')>()
+  return {
+    ...actual,
+    useI18n: () => ({ t: (k: string) => k, locale: { value: 'zh-CN' } })
+  }
+})
+
+import TaskPage from './index.vue'
+
+const passthrough = { template: '<div><slot /></div>' }
+
+function mountPage() {
+  return mount(TaskPage, {
+    shallow: true,
+    global: {
+      directives: { hasPermi: {}, loading: {} },
+      stubs: {
+        'el-form': passthrough,
+        'el-form-item': passthrough,
+        'el-row': passthrough,
+        'el-col': passthrough,
+        'el-input': passthrough,
+        'el-select': passthrough,
+        'el-option': { template: '<div />' },
+        'el-date-picker': { template: '<div />' },
+        'el-table': passthrough,
+        'el-table-column': { template: '<div />' },
+        'el-tag': passthrough,
+        'el-button': passthrough,
+        'el-progress': passthrough,
+        'list-empty': passthrough,
+        'right-toolbar': passthrough,
+        pagination: { template: '<div />' }
+      }
+    }
+  })
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+type Vm = {
+  handleViewRecording: (row: { taskId: number }) => Promise<void>
+  refLoadingId: number | null
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  hoisted.listTask.mockResolvedValue({ rows: [], total: 0 })
+})
+
+describe('task 查看录制引用解析（b609）', () => {
+  it('在途双击与连点不同行只发一次请求；响应后跳转到对应录制且复位 loading', async () => {
+    const pending = deferred<{ data: { recordingId: number } }>()
+    hoisted.getTaskReplayRef.mockReturnValueOnce(pending.promise)
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as Vm
+
+    void vm.handleViewRecording({ taskId: 11 })
+    void vm.handleViewRecording({ taskId: 11 })
+    void vm.handleViewRecording({ taskId: 12 })
+    expect(hoisted.getTaskReplayRef).toHaveBeenCalledTimes(1)
+    expect(hoisted.getTaskReplayRef).toHaveBeenCalledWith(11)
+    expect(vm.refLoadingId).toBe(11)
+
+    pending.resolve({ data: { recordingId: 88 } })
+    await flushPromises()
+    expect(hoisted.push).toHaveBeenCalledTimes(1)
+    expect(hoisted.push).toHaveBeenCalledWith({
+      path: '/tool/recording',
+      query: { recordingId: '88' }
+    })
+    expect(vm.refLoadingId).toBeNull()
+  })
+
+  it('请求失败复位闸允许再试；组件卸载后迟到的响应不得再导航', async () => {
+    const failed = deferred<{ data: { recordingId: number } }>()
+    const late = deferred<{ data: { recordingId: number } }>()
+    hoisted.getTaskReplayRef.mockReturnValueOnce(failed.promise).mockReturnValueOnce(late.promise)
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as Vm
+
+    void vm.handleViewRecording({ taskId: 21 })
+    failed.reject(new Error('404'))
+    await flushPromises()
+    expect(vm.refLoadingId).toBeNull()
+
+    void vm.handleViewRecording({ taskId: 22 })
+    expect(vm.refLoadingId).toBe(22)
+    wrapper.unmount()
+    late.resolve({ data: { recordingId: 99 } })
+    await flushPromises()
+    expect(hoisted.push).not.toHaveBeenCalled()
+  })
+})

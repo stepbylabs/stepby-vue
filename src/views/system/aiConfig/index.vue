@@ -30,7 +30,7 @@
         <template #title>
           <div class="flex items-center justify-between">
             <span>{{ t('aiConfig.loadFailed') }}</span>
-            <el-button link type="primary" @click="load">{{ t('common.retry') }}</el-button>
+            <el-button link type="primary" :loading="loading" @click="load">{{ t('common.retry') }}</el-button>
           </div>
         </template>
       </el-alert>
@@ -130,6 +130,7 @@ const apiKeyInput = ref('')
 const setEnabled = writeRefField(form, 'enabled', isBoolean)
 
 async function load() {
+  if (loading.value) return
   loading.value = true
   loaded.value = false
   loadError.value = false

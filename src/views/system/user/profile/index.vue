@@ -4,7 +4,7 @@
     <el-alert v-if="loadError" type="error" :closable="false" show-icon class="mb-4" data-test="profile-load-error">
       <div class="flex items-center gap-3">
         <span>{{ t('profile.loadFailed') }}</span>
-        <el-button link type="primary" @click="getUser">{{ t('common.retry') }}</el-button>
+        <el-button link type="primary" :loading="loading" @click="getUser">{{ t('common.retry') }}</el-button>
       </div>
     </el-alert>
     <el-row :gutter="20">
@@ -178,6 +178,7 @@ const loading = ref(false)
 const loadError = ref(false)
 
 function getUser() {
+  if (loading.value) return
   loading.value = true
   loadError.value = false
   getUserProfile()

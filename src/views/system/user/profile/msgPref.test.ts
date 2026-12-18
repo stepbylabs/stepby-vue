@@ -132,4 +132,36 @@ describe('消息偏好：读失败不得被保存成默认值（b133）', () => 
     await flushPromises()
     expect(hoisted.updateMessagePref).not.toHaveBeenCalled()
   })
+
+  it('重试请求在飞时同拍双击只发一次（b609 同步单飞闸）且失败提示保留 loading 反馈', async () => {
+    hoisted.getMessagePref.mockRejectedValueOnce(new Error('boom'))
+    let finish!: (v: unknown) => void
+    hoisted.getMessagePref.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    const w = mountPage()
+    await flushPromises()
+
+    const retry = w.findAll('.btn-stub')[0]
+    expect(retry.attributes('data-loading')).toBe('false')
+    await retry.trigger('click')
+    await retry.trigger('click')
+    await flushPromises()
+    expect(hoisted.getMessagePref, '首屏失败 1 次 + 重试 1 次；双击被同步闸挡住').toHaveBeenCalledTimes(2)
+    expect(w.find('[data-test="msg-pref-load-error"]').exists()).toBe(true)
+    expect(w.findAll('.btn-stub')[0].attributes('data-loading')).toBe('true')
+
+    finish({
+      data: {
+        emailNotify: '1',
+        sysmsgNotify: '1',
+        announceNotify: '1',
+        dndEnabled: '0',
+        dndStart: '',
+        dndEnd: ''
+      }
+    })
+    await flushPromises()
+    expect(hoisted.getMessagePref).toHaveBeenCalledTimes(2)
+    expect(w.find('[data-test="msg-pref-load-error"]').exists()).toBe(false)
+    expect(saveButton(w).attributes('data-disabled')).toBe('false')
+  })
 })

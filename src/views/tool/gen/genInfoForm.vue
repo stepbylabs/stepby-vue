@@ -130,7 +130,7 @@
                并按空绑定生成代码（生成结果是丢了菜单绑定的代码） -->
           <div v-if="menuTreeError" class="mt-1 text-xs" data-test="gen-menu-tree-error">
             <span class="text-[var(--el-color-danger)]">{{ t('common.loadFailed') }}</span>
-            <el-button link type="primary" size="small" @click="getMenuTreeselect">
+            <el-button link type="primary" size="small" :loading="menuTreeLoading" @click="getMenuTreeselect">
               {{ t('common.retry') }}
             </el-button>
           </div>
@@ -360,11 +360,12 @@ function setSubTableColumns(value: string): void {
 
 /** 查询菜单下拉树结构（失败必须可见：空树会让用户按"无父菜单"生成） */
 async function getMenuTreeselect(): Promise<void> {
+  if (menuTreeLoading.value) return
   menuTreeLoading.value = true
-  menuTreeError.value = false
   try {
     const response = await listMenu()
     menuOptions.value = handleTree(response.data || [], 'menuId')
+    menuTreeError.value = false
   } catch {
     menuTreeError.value = true
   } finally {
