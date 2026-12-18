@@ -11,6 +11,8 @@ export interface TaskQueryParams extends PageDomain {
   taskType?: string
   status?: string
   operator?: string
+  /** 任务 ID 批量过滤（逗号分隔；进度浮层断线对账按本地在途任务精确回查） */
+  taskIds?: string
   beginTime?: string
   endTime?: string
 }
