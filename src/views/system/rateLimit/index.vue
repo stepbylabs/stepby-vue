@@ -76,15 +76,26 @@
         v-loading="loading"
         :data="dataList"
         :row-key="(row: SysRateLimit) => String(row.id)"
+        :default-sort="sortArrow"
+        @sort-change="handleSortChange"
         @selection-change="handleSelectionChange"
       >
         <el-table-column type="selection" width="55" align="center" />
-        <el-table-column :label="t('rateLimit.column.id')" align="center" prop="id" width="80" />
+        <el-table-column
+          :label="t('rateLimit.column.id')"
+          align="center"
+          prop="id"
+          width="80"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        />
         <el-table-column
           :label="t('rateLimit.column.routePattern')"
           align="center"
           prop="routePattern"
           show-overflow-tooltip
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
         >
           <template #default="scope">
             <Transition mode="out-in" name="fade">
@@ -95,14 +106,30 @@
             </Transition>
           </template>
         </el-table-column>
-        <el-table-column :label="t('rateLimit.column.capacity')" align="center" prop="capacity" width="100" />
+        <el-table-column
+          :label="t('rateLimit.column.capacity')"
+          align="center"
+          prop="capacity"
+          width="100"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        />
         <el-table-column
           :label="t('rateLimit.column.refillPerSecond')"
           align="center"
           prop="refillPerSecond"
           width="140"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
         />
-        <el-table-column :label="t('rateLimit.column.enabled')" align="center" prop="enabled" width="100">
+        <el-table-column
+          :label="t('rateLimit.column.enabled')"
+          align="center"
+          prop="enabled"
+          width="100"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <el-switch
               v-model="scope.row.enabled"
@@ -120,7 +147,14 @@
           prop="description"
           show-overflow-tooltip
         />
-        <el-table-column :label="t('rateLimit.column.createTime')" align="center" prop="createTime" width="180">
+        <el-table-column
+          :label="t('rateLimit.column.createTime')"
+          align="center"
+          prop="createTime"
+          width="180"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <span>{{ parseTime(scope.row.createTime) }}</span>
           </template>
@@ -249,6 +283,7 @@ import modal from '@/plugins/modal'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import { useExport } from '@/composables/useExport'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { isBoolean, writeRefField } from '@/utils/epModel'
 
@@ -287,6 +322,7 @@ type RateLimitForm = Omit<SysRateLimit, 'id' | 'description'> & {
 }
 
 const { queryParams, form, rules } = toRefs(data)
+const sortArrow = useSortArrow(queryParams)
 
 // EP switch 写回是宽联合（string|number|boolean），本字段是 boolean：越界值丢弃，不放宽字段类型
 const setEnabled = writeRefField(form, 'enabled', isBoolean)
@@ -311,6 +347,7 @@ const {
   reset,
   handleQuery,
   resetQuery,
+  handleSortChange,
   handleSelectionChange,
   submitForm
 } = useCrudTable<SysRateLimit, RateLimitQueryParams, RateLimitForm>({
@@ -336,6 +373,7 @@ const {
   form,
   formRef: rateLimitRefRef,
   queryRef: queryRefRef,
+  supportsSort: true,
   // 存量行为：本页未做查询条件 URL 同步，保持等价
   syncQueryToUrl: false
 })

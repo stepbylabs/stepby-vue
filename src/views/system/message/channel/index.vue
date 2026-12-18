@@ -67,6 +67,8 @@
       v-loading="loading"
       :data="dataList"
       :row-key="(row: SysMsgChannel) => String(row.channelId)"
+      :default-sort="sortArrow"
+      @sort-change="handleSortChange"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />
@@ -76,14 +78,37 @@
         prop="channelName"
         min-width="140"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
-      <el-table-column :label="t('msg.channel.column.channelCode')" align="center" prop="channelCode" width="120" />
-      <el-table-column :label="t('msg.channel.column.channelType')" align="center" prop="channelType" width="110">
+      <el-table-column
+        :label="t('msg.channel.column.channelCode')"
+        align="center"
+        prop="channelCode"
+        width="120"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('msg.channel.column.channelType')"
+        align="center"
+        prop="channelType"
+        width="110"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <dict-tag :options="channelTypeOptions" :value="scope.row.channelType" />
         </template>
       </el-table-column>
-      <el-table-column :label="t('common.column.status')" align="center" prop="status" width="90">
+      <el-table-column
+        :label="t('common.column.status')"
+        align="center"
+        prop="status"
+        width="90"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
         </template>
@@ -95,7 +120,14 @@
         min-width="180"
         show-overflow-tooltip
       />
-      <el-table-column :label="t('common.column.createTime')" align="center" prop="createTime" width="170">
+      <el-table-column
+        :label="t('common.column.createTime')"
+        align="center"
+        prop="createTime"
+        width="170"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <span>{{ parseTime(scope.row.createTime) }}</span>
         </template>
@@ -275,6 +307,7 @@ import type { FormInstance } from 'element-plus'
 import { listChannel, getChannel, delChannel, addChannel, updateChannel, testChannel } from '@/api/system/msg'
 import type { SysMsgChannel, ChannelQueryParams } from '@/types/api/system/msg'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import modal from '@/plugins/modal'
 import { writeRefWithin } from '@/utils/epModel'
@@ -320,6 +353,7 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+const sortArrow = useSortArrow(queryParams)
 
 // EP switch 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
 const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
@@ -341,6 +375,7 @@ const {
   cancel,
   handleQuery,
   resetQuery,
+  handleSortChange,
   handleSelectionChange,
   handleAdd,
   handleUpdate,
@@ -368,6 +403,7 @@ const {
   form,
   formRef: channelRefRef,
   queryRef: queryRefRef,
+  supportsSort: true,
   beforeSubmit: (payload) => {
     // 显式清空渠道配置：值必须同时置空（后端对「既给值又声明清空」返回 400）
     if (payload.channelId == null || !clearConfig.value) return payload

@@ -5901,3 +5901,26 @@ E2E 全链证据在 main F158 ⑰⑱（开始→徽标 / axios 写被采集 / �
   回落 `*` 全局档；并由 `mixed_read_write_sensitive_routes_declare_method_scopes` 扫描 router 注册表反向锁定。
   前端个人中心 `el-tab-pane` 全部 `lazy`，避免进入任一子页时一次性挂载全部子组件并触发所有子页 `onMounted` 请求
   （`profileTabLazy.guard.test.ts` 守卫）。
+
+### 3.149 列表排序覆盖回归与批量下载链检查（b603 新增）
+
+- **排序必达路由**：`page-loop-probe.mjs` 的 `SORT_REQUIRED_ROUTES` 新增 8 条 b603 接线路由：
+  `/system/dict-data/index/1`、`/system/msg/channel`、`/system/msg/template`、`/system/report/index`、
+  `/system/report/sub`、`/monitor/backup`、`/monitor/rateLimit`、`/tool/recording`。任一页面点击首个可排序列后
+  未发出带 `orderByColumn` / `isAsc` 的请求即记 `sortWireMissing` 信号。定向回归：
+  ```powershell
+  $env:STEPBY_TEST_USER='admin'; $env:STEPBY_TEST_PASS='admin123'
+  node page-loop-probe.mjs --selftest
+  node page-loop-probe.mjs --routes=/system/msg/channel,/system/msg/template,/system/report/index,/system/report/sub,/monitor/backup,/monitor/rateLimit,/system/dict-data/index/1,/tool/recording --out=reports/page-loop/b603-sort.json
+  ```
+- **批量下载链检查 `batch-download-check.mjs`**：登录后访问 `/system/file/list` 取首行真实文件名，再调用
+  `POST /system/file/batch-download`，断言 HTTP 200、`application/zip` 与 ZIP 魔数 `PK`（b603 给该入口加了
+  `HeavyEntry::FileBatchDownload` 全局并发闸，上限 2，正常路径不得被闸挡住）：
+  ```powershell
+  $env:STEPBY_TEST_USER='admin'; $env:STEPBY_TEST_PASS='admin123'
+  node batch-download-check.mjs
+  ```
+- **b603 教训**：列表页排序只看后端白名单是否支持还不够——前端必须同时开启 `useCrudTable.supportsSort`、
+  绑定 `@sort-change` 与 `:default-sort`、并在每个可排序列上声明 `sortable="custom"`；手写列表页（字典数据）
+  还要在 `resetQuery` 清掉 `orderByColumn` / `isAsc`。`src/views/listSortCoverage.guard.test.ts` 按页面到后端
+  可排序列逐条钉住，漏任一列或关掉 supportsSort 即红。

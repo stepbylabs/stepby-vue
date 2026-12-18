@@ -125,9 +125,17 @@ const SORT_REQUIRED_ROUTES = new Set([
   '/system/post',
   '/system/config',
   '/system/dict',
+  '/system/dict-data/index/1',
+  '/system/msg/channel',
+  '/system/msg/template',
+  '/system/report/index',
+  '/system/report/sub',
   '/monitor/job',
+  '/monitor/backup',
+  '/monitor/rateLimit',
   '/system/oauth/provider',
-  '/system/webHook/index'
+  '/system/webHook/index',
+  '/tool/recording'
 ])
 const EXT_NOISE_RE =
   /chrome-extension:\/\/|moz-extension:\/\/|ms-browser-extension:\/\/|Loading the font '[^']*(chrome-extension|moz-extension)|Content Security Policy directive:[^\n]*(chrome-extension|moz-extension)/i
@@ -157,7 +165,15 @@ function validateGroups() {
   const extra = all.filter((r) => !listed.has(r))
   if (missing.length) problems.push(`漏扫路由：${missing.join(',')}`)
   if (extra.length) problems.push(`清单外路由：${extra.join(',')}`)
-  return { ok: problems.length === 0, problems, total: all.length, routes: ROUTES.length }
+  const badSort = [...SORT_REQUIRED_ROUTES].filter((r) => !listed.has(r))
+  if (badSort.length) problems.push(`排序必达路由不在清单内：${badSort.join(',')}`)
+  return {
+    ok: problems.length === 0,
+    problems,
+    total: all.length,
+    routes: ROUTES.length,
+    sortRequired: SORT_REQUIRED_ROUTES.size
+  }
 }
 
 function readBackendLog() {

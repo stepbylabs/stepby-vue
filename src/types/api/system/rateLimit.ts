@@ -28,4 +28,6 @@ export interface RateLimitQueryParams {
   pageSize: number
   routePattern?: string
   enabled?: boolean
+  orderByColumn?: string
+  isAsc?: string
 }

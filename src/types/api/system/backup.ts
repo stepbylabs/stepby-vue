@@ -6,6 +6,8 @@ export interface BackupLogQueryParams {
   status?: string
   beginTime?: string
   endTime?: string
+  orderByColumn?: string
+  isAsc?: string
 }
 
 /** 备份日志记录 */

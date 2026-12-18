@@ -98,30 +98,62 @@
         :element-loading-text="t('backup.tip.restoring')"
         :data="dataList"
         :row-key="(row: SysBackupLog) => String(row.backupId)"
+        :default-sort="sortArrow"
+        @sort-change="handleSortChange"
         @selection-change="handleSelectionChange"
       >
         <el-table-column type="selection" width="55" align="center" />
-        <el-table-column :label="t('backup.column.id')" align="center" prop="backupId" width="80" />
+        <el-table-column
+          :label="t('backup.column.id')"
+          align="center"
+          prop="backupId"
+          width="80"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        />
         <el-table-column
           :label="t('backup.column.fileName')"
           align="center"
           prop="fileName"
           min-width="220"
           show-overflow-tooltip
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
         />
-        <el-table-column :label="t('backup.column.size')" align="center" width="120">
+        <el-table-column
+          :label="t('backup.column.size')"
+          align="center"
+          prop="fileSize"
+          width="120"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <span>{{ formatFileSize(scope.row.fileSize) }}</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('backup.column.type')" align="center" width="110">
+        <el-table-column
+          :label="t('backup.column.type')"
+          align="center"
+          prop="backupType"
+          width="110"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <el-tag :type="backupTypeMeta(scope.row.backupType).tag" size="small">
               {{ backupTypeMeta(scope.row.backupType).label }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column :label="t('backup.column.status')" align="center" width="100">
+        <el-table-column
+          :label="t('backup.column.status')"
+          align="center"
+          prop="status"
+          width="100"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <el-tag :type="scope.row.status === 'success' ? 'success' : 'danger'" size="small">
               {{ scope.row.status === 'success' ? t('backup.form.success') : t('backup.form.fail') }}
@@ -129,7 +161,14 @@
           </template>
         </el-table-column>
         <el-table-column :label="t('backup.column.createBy')" align="center" prop="createBy" width="100" />
-        <el-table-column :label="t('backup.column.createTime')" align="center" prop="createTime" width="180">
+        <el-table-column
+          :label="t('backup.column.createTime')"
+          align="center"
+          prop="createTime"
+          width="180"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <span>{{ parseTime(scope.row.createTime) }}</span>
           </template>
@@ -213,6 +252,7 @@ import modal from '@/plugins/modal'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { ElLoading } from 'element-plus'
 import type { FormInstance } from 'element-plus'
@@ -240,6 +280,7 @@ const queryParams = ref<BackupLogQueryParams>({
 // 本页无新增/编辑表单（创建/恢复为独立确认流程）：getApi/addApi/updateApi 按只读页惯例传空实现
 const form = ref({}) as Ref<SysBackupLog>
 const formRef = ref<unknown>(null)
+const sortArrow = useSortArrow(queryParams)
 
 const {
   dataList,
@@ -252,6 +293,7 @@ const {
   loadError,
   retryLoad,
   handleQuery,
+  handleSortChange,
   handleSelectionChange
 } = useCrudTable<SysBackupLog, BackupLogQueryParams>({
   listApi: (params) =>
@@ -264,15 +306,18 @@ const {
   queryParams,
   form,
   formRef: formRef as never,
-  queryRef
+  queryRef,
+  supportsSort: true
 })
 
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）
 useMobileFilter(showSearch)
 
-/** 重置按钮操作 - 清空 dateRange */
+/** 重置按钮操作 - 清空 dateRange 与排序 */
 function resetQuery() {
   dateRange.value = []
+  queryParams.value.orderByColumn = undefined
+  queryParams.value.isAsc = undefined
   queryRef.value?.resetFields()
   // 批六十四修复（F137⑤ 实证）：EP form-item initialValue 被「URL 同步 + fullPath 重挂载」
   // 污染为搜索值，resetFields 只会“重置回搜索值”——必须显式恢复页面定义的干净默认快照

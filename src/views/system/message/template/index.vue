@@ -77,6 +77,8 @@
       v-loading="loading"
       :data="dataList"
       :row-key="(row: SysMsgTemplate) => String(row.templateId)"
+      :default-sort="sortArrow"
+      @sort-change="handleSortChange"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />
@@ -86,6 +88,8 @@
         prop="templateName"
         min-width="140"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
       <el-table-column
         :label="t('msg.template.column.templateCode')"
@@ -93,8 +97,17 @@
         prop="templateCode"
         min-width="130"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
-      <el-table-column :label="t('msg.template.column.channelCode')" align="center" prop="channelCode" width="110">
+      <el-table-column
+        :label="t('msg.template.column.channelCode')"
+        align="center"
+        prop="channelCode"
+        width="110"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <!-- b447：`channelCode` 是**渠道标识**（用户可自定义，如真机的 `dbg_sms`），
                不是 `channelType` 那个受 `CHANNEL_TYPES` 白名单约束的枚举。
@@ -114,12 +127,26 @@
         min-width="200"
         show-overflow-tooltip
       />
-      <el-table-column :label="t('common.column.status')" align="center" prop="status" width="90">
+      <el-table-column
+        :label="t('common.column.status')"
+        align="center"
+        prop="status"
+        width="90"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
         </template>
       </el-table-column>
-      <el-table-column :label="t('common.column.createTime')" align="center" prop="createTime" width="170">
+      <el-table-column
+        :label="t('common.column.createTime')"
+        align="center"
+        prop="createTime"
+        width="170"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <span>{{ parseTime(scope.row.createTime) }}</span>
         </template>
@@ -341,6 +368,7 @@ import type { FormInstance } from 'element-plus'
 import { listTemplate, getTemplate, delTemplate, addTemplate, updateTemplate, listChannel } from '@/api/system/msg'
 import type { SysMsgChannel, SysMsgTemplate, TemplateQueryParams } from '@/types/api/system/msg'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRemoteOptions } from '@/composables/useRemoteOptions'
 import { writeRefWithin } from '@/utils/epModel'
@@ -418,6 +446,7 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+const sortArrow = useSortArrow(queryParams)
 
 // EP switch 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
 const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
@@ -439,6 +468,7 @@ const {
   cancel,
   handleQuery,
   resetQuery,
+  handleSortChange,
   handleSelectionChange,
   handleAdd: crudHandleAdd,
   handleUpdate: crudHandleUpdate,
@@ -467,7 +497,8 @@ const {
   queryParams,
   form,
   formRef: templateRefRef,
-  queryRef: queryRefRef
+  queryRef: queryRefRef,
+  supportsSort: true
 })
 
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）

@@ -66,23 +66,64 @@
 
     <!-- 表格区域声明为「快捷任务右键区」：在行/空白右键可弹出已配置命令（按本页路由 scope 过滤） -->
     <div data-recording-command-zone>
-      <el-table v-loading="loading" :data="dataList" @selection-change="handleSelectionChange">
+      <el-table
+        v-loading="loading"
+        :data="dataList"
+        :default-sort="sortArrow"
+        @sort-change="handleSortChange"
+        @selection-change="handleSelectionChange"
+      >
         <el-table-column type="selection" width="50" align="center" />
-        <el-table-column :label="t('recording.name')" prop="name" :show-overflow-tooltip="true" min-width="180" />
-        <el-table-column :label="t('recording.stepCount')" prop="stepCount" width="90" align="center">
+        <el-table-column
+          :label="t('recording.name')"
+          prop="name"
+          :show-overflow-tooltip="true"
+          min-width="180"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        />
+        <el-table-column
+          :label="t('recording.stepCount')"
+          prop="stepCount"
+          width="90"
+          align="center"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <el-tag type="info" size="small">{{ scope.row.stepCount }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column :label="t('recording.source')" width="100" align="center">
+        <el-table-column
+          :label="t('recording.source')"
+          prop="source"
+          width="100"
+          align="center"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">{{ sourceLabel(scope.row.source) }}</template>
         </el-table-column>
-        <el-table-column :label="t('recording.status')" width="100" align="center">
+        <el-table-column
+          :label="t('recording.status')"
+          prop="status"
+          width="100"
+          align="center"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <el-tag :type="statusTagType(scope.row.status)" size="small">{{ statusLabel(scope.row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column :label="t('recording.lastRun')" width="150" align="center">
+        <el-table-column
+          :label="t('recording.lastRun')"
+          prop="lastRunTime"
+          width="150"
+          align="center"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <!-- b171：结论旁挂出最近回放时间（接口本来就有 lastRunTime，此前没接线）——
                "上次是什么时候跑的"不点开抽屉也答得上来。
@@ -106,7 +147,14 @@
           </template>
         </el-table-column>
         <el-table-column :label="t('recording.owner')" prop="ownerName" width="120" :show-overflow-tooltip="true" />
-        <el-table-column :label="t('recording.createTime')" prop="createTime" width="160" align="center">
+        <el-table-column
+          :label="t('recording.createTime')"
+          prop="createTime"
+          width="160"
+          align="center"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <span>{{ parseTime(scope.row.createTime) }}</span>
           </template>
@@ -653,6 +701,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { writeReactiveField, writeRefField } from '@/utils/epModel'
@@ -710,6 +759,7 @@ const data = reactive({
   }
 })
 const { queryParams, form, rules } = toRefs(data)
+const sortArrow = useSortArrow(queryParams)
 
 // EP 控件写回是宽联合，本页字段是窄值域：越界值丢弃
 const setStatus = writeRefField(form, 'status', (v): v is string => v === 'draft' || v === 'ready' || v === 'archived')
@@ -733,6 +783,7 @@ const {
   reset,
   handleQuery,
   resetQuery,
+  handleSortChange,
   handleSelectionChange,
   handleAdd: baseAdd,
   handleUpdate: baseUpdate,
@@ -757,7 +808,8 @@ const {
   queryParams,
   form,
   formRef: recordingRef,
-  queryRef
+  queryRef,
+  supportsSort: true
 })
 
 const canEdit = computed(() => checkPermi(['tool:recording:edit']))

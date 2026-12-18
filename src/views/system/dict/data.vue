@@ -90,11 +90,25 @@
       v-loading="loading"
       :data="dataList"
       :row-key="(row: SysDictData) => String(row.dictCode)"
+      :default-sort="sortArrow"
+      @sort-change="handleSortChange"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column :label="t('dict.column.id')" align="center" prop="dictCode" />
-      <el-table-column :label="t('dict.data.label')" align="center" prop="dictLabel">
+      <el-table-column
+        :label="t('dict.column.id')"
+        align="center"
+        prop="dictCode"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('dict.data.label')"
+        align="center"
+        prop="dictLabel"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <span
             v-if="
@@ -123,15 +137,40 @@
         width="120"
         show-overflow-tooltip
       />
-      <el-table-column :label="t('dict.data.value')" align="center" prop="dictValue" />
-      <el-table-column :label="t('dict.data.sort')" align="center" prop="dictSort" />
-      <el-table-column :label="t('dict.column.status')" align="center" prop="status">
+      <el-table-column
+        :label="t('dict.data.value')"
+        align="center"
+        prop="dictValue"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('dict.data.sort')"
+        align="center"
+        prop="dictSort"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('dict.column.status')"
+        align="center"
+        prop="status"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
         </template>
       </el-table-column>
       <el-table-column :label="t('dict.column.remark')" align="center" prop="remark" show-overflow-tooltip />
-      <el-table-column :label="t('dict.column.createTime')" align="center" prop="createTime" width="180">
+      <el-table-column
+        :label="t('dict.column.createTime')"
+        align="center"
+        prop="createTime"
+        width="180"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <span>{{ parseTime(scope.row.createTime) }}</span>
         </template>
@@ -261,6 +300,7 @@ import type { FormInstance } from 'element-plus'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import useDictStore from '@/store/modules/dict'
@@ -272,6 +312,7 @@ import tab from '@/plugins/tab'
 import { toPositiveInt } from '@/utils/validate'
 import { useExport } from '@/composables/useExport'
 import { writeRefWithin } from '@/utils/epModel'
+import { applySortChange } from '@/utils/sortDirection'
 
 interface ListClassOption {
   value: string
@@ -340,6 +381,7 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+const sortArrow = useSortArrow(queryParams)
 
 // EP radio-group 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
 const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
@@ -464,6 +506,12 @@ function handleQuery() {
   getList()
 }
 
+/** 排序触发事件（服务端排序：透传 orderByColumn/isAsc） */
+function handleSortChange(column: { prop: string | null; order: string | null }): void {
+  applySortChange(queryParams.value, column)
+  getList()
+}
+
 /** 返回按钮操作 */
 function handleClose() {
   const obj = { path: '/system/dict' }
@@ -473,6 +521,8 @@ function handleClose() {
 /** 重置按钮操作 */
 function resetQuery() {
   queryRefRef.value?.resetFields()
+  queryParams.value.orderByColumn = undefined
+  queryParams.value.isAsc = undefined
   queryParams.value.dictType = defaultDictType.value
   handleQuery()
 }

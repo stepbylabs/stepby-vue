@@ -90,6 +90,8 @@
       v-loading="loading"
       :data="dataList"
       :row-key="(row: SysReport) => String(row.reportId)"
+      :default-sort="sortArrow"
+      @sort-change="handleSortChange"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" align="center" />
@@ -99,6 +101,8 @@
         prop="reportCode"
         width="140"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
       <el-table-column
         :label="t('report.column.reportName')"
@@ -106,15 +110,31 @@
         prop="reportName"
         min-width="160"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
-      <el-table-column :label="t('report.column.reportType')" align="center" prop="reportType" width="130">
+      <el-table-column
+        :label="t('report.column.reportType')"
+        align="center"
+        prop="reportType"
+        width="130"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <el-tag :type="reportTypeTag(scope.row.reportType)" size="small">
             {{ reportTypeLabel(scope.row.reportType) }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('common.column.status')" align="center" width="90">
+      <el-table-column
+        :label="t('common.column.status')"
+        align="center"
+        prop="status"
+        width="90"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <el-switch
             v-model="scope.row.status"
@@ -134,7 +154,14 @@
         width="120"
         show-overflow-tooltip
       />
-      <el-table-column :label="t('common.column.createTime')" align="center" prop="createTime" width="170">
+      <el-table-column
+        :label="t('common.column.createTime')"
+        align="center"
+        prop="createTime"
+        width="170"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <span>{{ parseTime(scope.row.createTime) }}</span>
         </template>
@@ -369,6 +396,7 @@ import {
 } from '@/api/system/report'
 import type { SysReport, ReportSnapshot, ReportQueryParams } from '@/types/api/system/report'
 import { useCrudTable } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { createLatestGuard } from '@/composables/latestRequest'
@@ -425,6 +453,7 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+const sortArrow = useSortArrow(queryParams)
 
 // EP switch 写回是宽联合，本字段是 '0'/'1'：越界值丢弃
 const setStatus = writeRefWithin(form, 'status', ['0', '1'] as const)
@@ -447,6 +476,7 @@ const {
   cancel,
   handleQuery,
   resetQuery,
+  handleSortChange,
   handleSelectionChange,
   handleAdd,
   handleUpdate,
@@ -473,7 +503,8 @@ const {
   queryParams,
   form,
   formRef: reportRefRef,
-  queryRef: queryRefRef
+  queryRef: queryRefRef,
+  supportsSort: true
 })
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
