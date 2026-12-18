@@ -100,6 +100,14 @@ const AD_HOC_ALLOW: Array<{ file: string; why: string }> = [
     // 与 createLatestGuard 管的"响应乱序覆盖"无关。形状锁按 [Ss]eq 一刀切会误报。
     file: 'views/flow/designer/index.vue',
     why: '画布边的本地 uiKey 发号器（b273 DOM 态修复），非请求竞态计数器'
+  },
+  {
+    // b625：b619（8726c52）加的"会话提示框世代号"——模块级 `sessionPromptEpoch` /
+    // `activePromptSeq` 只用于关闭并作废挂在 body 上的强制改密/初始密码/过期提示框
+    // （会话结束或切账号后迟到的确认不得驱动新会话导航），与任何请求取数/响应落地判票无关。
+    // 形状锁按 `[Ss]eq` 一刀切会把它误报成列表竞态计数器；按豁免表方向登记理由，不放宽锁。
+    file: 'store/modules/user.ts',
+    why: '会话提示框世代号（b619 迟到确认作废），非请求取数竞态计数器'
   }
 ]
 

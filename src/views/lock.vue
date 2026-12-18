@@ -1,5 +1,9 @@
 <template>
-  <div class="lock-container fixed inset-0 flex flex-col items-center justify-center z-[9999] overflow-hidden">
+  <!-- b625：z-index 不再写死 9999（见脚本 lockZ 注释），改在挂载时从 EP 弹层池取号 -->
+  <div
+    class="lock-container fixed inset-0 flex flex-col items-center justify-center overflow-hidden"
+    :style="{ zIndex: lockZ }"
+  >
     <!-- 动态粒子背景 -->
     <canvas ref="particleCanvas" class="absolute inset-0 z-0"></canvas>
 
@@ -96,6 +100,7 @@
 <script setup lang="ts">
 const { t } = useI18n()
 import { useRouter } from 'vue-router'
+import { useZIndex } from 'element-plus'
 import useUserStore from '@/store/modules/user'
 import useLockStore from '@/store/modules/lock'
 import { unlockScreen } from '@/api/login'
@@ -106,6 +111,13 @@ import { createAvatarErrorHandler } from '@/utils/avatarFallback'
 const router = useRouter()
 const userStore = useUserStore()
 const lockStore = useLockStore()
+// b625：锁屏覆盖层的 z-index 必须低于它自己触发的提示弹层（ElMessage / ElMessageBox）。
+// 原实现写死 `z-[9999]`，而 EP 弹层池从 2000 起取号（实测错误密码提示 toast z=2014）——
+// 锁屏页上所有提示与重新登录对话框都被这张不透明全屏覆盖层压在下面：既看不见也点不到
+// （实测 elementFromPoint( toast 中心 ) 命中覆盖层 canvas）。与 b321/b347/b352 同范式：
+// 挂载时从 EP 池取号，之后创建的弹层自然拿到更大的号，层叠顺序由打开顺序决定。
+const { nextZIndex } = useZIndex()
+const lockZ = ref<number>(2000)
 // b623：解锁失败计数（与登录共用 login_fail 键）锁定时的倒计时闸门。
 const {
   remaining: retryRemaining,
@@ -325,6 +337,8 @@ const initParticles = () => {
 }
 
 onMounted(() => {
+  // b625：显示时取号（同 b352 口径）——太早取号会被先打开的弹层反超，太晚则自己压住提示。
+  lockZ.value = nextZIndex()
   startClock()
   initParticles()
   nextTick(() => passwordInput.value?.focus())

@@ -12718,22 +12718,26 @@ async function testModule41(page, consoleErrors, pageErrors) {
       }
       const wrongResp = await wrongRespP
       const wrongStatus = wrongResp ? wrongResp.status() : 0
-      const wrongRejected = wrongStatus === 401
+      // b625：错误口令是 400（handler OpenAPI 声明 `400 密码错误`；401 保留给令牌/会话失效）。
+      // 此前后端实际回 401，前端 /lock 的 401 分支按"会话失效"提示"登录已过期"——语义与文案双错。
+      const wrongRejected = wrongStatus === 400
       const stillLocked = await stillLockedNow()
       record(
         M,
         '锁屏: 错误密码不解锁',
         wrongRejected && stillLocked,
         wrongRejected && stillLocked
-          ? `HTTP 401 拒绝且仍处于锁屏（cost 窗口内校验完成）`
+          ? `HTTP 400 拒绝且仍处于锁屏（cost 窗口内校验完成）`
           : `HTTP=${wrongStatus || '无响应（点击未生效：' + (wrongClickErr || '未知') + '）'}，` +
-              `仍锁屏=${stillLocked ? '是' : '否'}（0/非 401 = 请求未出网或被禁用按钮吞掉，401 之外=后端语义漂移）`
+              `仍锁屏=${stillLocked ? '是' : '否'}（0/非 400 = 请求未出网或被禁用按钮吞掉，400 之外=后端语义漂移）`
       )
 
+      // b625：400 经 errorHub 走 warning 级 ElMessage（.el-message--warning）；
+      // 旧选择器只认 .el-message--error，此前 401 分支的 warning 也匹配不到（软断言恒假通过）。
       const hasErrorMsg = await page
-        .locator('.error-msg, .el-message--error:visible')
+        .locator('.error-msg, .el-message--warning:visible, .el-message--error:visible')
         .first()
-        .waitFor({ state: 'visible', timeout: 5000 })
+        .waitFor({ state: 'visible', timeout: 6000 })
         .then(() => true)
         .catch(() => false)
       recordSoft(M, '锁屏: 错误密码提示', hasErrorMsg, '错误提示可见', '可能无提示但未解锁')

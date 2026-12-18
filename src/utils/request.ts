@@ -709,6 +709,14 @@ service.interceptors.response.use(
       if (isReloginInternalRequest(res.config)) {
         return Promise.reject(attachTraceId(sessionExpiredError(t('common.sessionExpired')), traceId))
       }
+      // b625：锁屏页的 body.code=401 与下方 HTTP 401 分支同口径——只提示"登录已过期"并
+      // 带 httpStatus=401 交给守卫链，**不得**弹重登录对话框（/lock 上弹框既与 HTTP 401
+      // 分支行为不一致，也曾在锁屏覆盖层之下不可见/不可点）。错误口令走 400 分支不进这里。
+      if (window.location.pathname === '/lock') {
+        const suffix = traceId ? t('error.monitor.traceSuffix', { id: traceId }) : ''
+        ElMessage({ message: t('common.loginExpired') + suffix, type: 'warning', duration: 5 * 1000 })
+        return Promise.reject(attachTraceId(sessionExpiredError(t('common.loginExpired')), traceId))
+      }
       // U19 优化：首个 401 触发对话框，后续并发 401 进入队列等待统一处理
       if (!isRelogin.show && !reloginPromise) {
         // b497：对话框自己负责 flush 队列；这里只需启动，不得再挂第二个收口点。
@@ -794,7 +802,8 @@ service.interceptors.response.use(
       if (isReloginInternalRequest(error.config)) {
         return Promise.reject(attachTraceId(sessionExpiredError(t('common.sessionExpired')), traceId))
       }
-      // 登录页/锁屏页的 401 是认证失败（用户名/密码错误），显示具体错误信息而非"重新登录"对话框
+      // 登录页的 401 是认证失败（用户名/密码错误），显示具体错误信息而非"重新登录"对话框
+      // （锁屏页 /lock 的 401 口径不同：见下方 b321/b625 注释，按会话失效收场）
       const path = window.location.pathname
       if (path === '/login') {
         const loginMsg = backendMsg || t('common.usernameOrPasswordError')
@@ -804,9 +813,11 @@ service.interceptors.response.use(
         return Promise.reject(attachTraceId(new Error(loginMsg), traceId))
       }
       // 锁屏页 401：unlockscreen 需 Operator（登录态），401 恒 = 会话失效——
-      // "密码错误"走 HTTP 400 业务码分支，不会进这里。b321：不再以 getToken() 判定
-      // "token 过期 vs 密码错误"——强退后本地 token 仍残留（forceLogout 帧丢失时），
-      // 旧判定让用户拿正确密码永远解不开锁（死循环）。统一按会话失效收场。
+      // 错误口令走 HTTP 400 业务码分支（b625 起后端 unlock_screen 错误口令返回 400，
+      // 与 handler 的 OpenAPI 声明 `400 密码错误`、TOTP 关闭二次验密同口径），不会进这里。
+      // b321：不再以 getToken() 判定"token 过期 vs 密码错误"——强退后本地 token 仍残留
+      // （forceLogout 帧丢失时），旧判定让用户拿正确密码永远解不开锁（死循环）。
+      // 统一按会话失效收场：提示登录已过期并带 httpStatus=401 交给路由守卫链。
       if (path === '/lock') {
         ElMessage({ message: t('common.loginExpired') + traceSuffix, type: 'warning', duration: 5 * 1000 })
         return Promise.reject(attachTraceId(sessionExpiredError(t('common.loginExpired')), traceId))
