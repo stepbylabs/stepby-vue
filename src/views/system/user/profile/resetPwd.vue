@@ -33,8 +33,19 @@
       />
     </el-form-item>
     <el-form-item>
-      <el-button type="primary" :loading="submitLoading" @click="submit">{{ t('common.save') }}</el-button>
+      <el-button
+        type="primary"
+        :loading="submitLoading"
+        :disabled="submitLoading || retry.locked.value"
+        @click="submit"
+      >
+        {{ t('common.save') }}
+      </el-button>
       <el-button type="danger" @click="close">{{ t('common.close') }}</el-button>
+      <!-- b624：旧口令错误 5 次后后端与登录共用锁定窗口；倒计时期间按钮不可再点 -->
+      <div v-if="retry.locked.value" class="pwd-retry" role="status" aria-live="polite">
+        {{ t('common.retryAfterSeconds', { seconds: retry.remaining.value }) }}
+      </div>
     </el-form-item>
   </el-form>
 </template>
@@ -48,12 +59,16 @@ import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
 import useUserStore from '@/store/modules/user'
 import { goLogin } from '@/utils/navigation'
+import { useRetryAfterLock } from '@/composables/useRetryAfterLock'
 
 const { t } = useI18n()
 const pwdRefRef = useTemplateRef('pwdRef')
 const { infoPwdValidator } = usePasswordRule()
 const userStore = useUserStore()
 const submitLoading = ref(false)
+// b624：后端把本端点纳入 `login_fail:` 账号锁定族后，429 的 `Retry-After` 必须被
+// 消费——否则用户看到"5 分钟后再试"仍可反复点提交，每次换回一条 429 与一条失败审计。
+const retry = useRetryAfterLock()
 
 interface UserProfilePwd {
   // 旧密码
@@ -89,7 +104,8 @@ const rules = {
 /** 提交按钮 */
 function submit() {
   // b259：占闸挪到 validate 之前（回调里才置位 = 假闸，改密双投会触发两次 token 失效）
-  if (submitLoading.value) return
+  // b624：锁定窗口内同样是假闸，必须在 validate 之前早退。
+  if (submitLoading.value || retry.locked.value) return
   submitLoading.value = true
   pwdRefRef.value?.validate((valid: boolean) => {
     if (!valid) {
@@ -99,6 +115,7 @@ function submit() {
     if (valid) {
       updateUserPwd(user.oldPassword!, user.newPassword!)
         .then(() => {
+          retry.stop()
           // FE-24: 清空表单，避免残留旧密码明文（安全）
           pwdRefRef.value?.resetFields()
           // FE-25: 提示用户需重新登录（密码修改后后端会使旧 token 失效）
@@ -122,7 +139,9 @@ function submit() {
               submitLoading.value = false
             })
         })
-        .catch(() => {
+        .catch((err: unknown) => {
+          // 只有 429 带 Retry-After 时起闸；普通 400 原密码错误行为不变
+          retry.startFrom(err)
           submitLoading.value = false
         })
     }
@@ -134,3 +153,12 @@ function close() {
   tab.closePage()
 }
 </script>
+
+<style scoped>
+.pwd-retry {
+  margin-top: 8px;
+  color: var(--el-color-warning);
+  font-size: 12px;
+  line-height: 1.4;
+}
+</style>

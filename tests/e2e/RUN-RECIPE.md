@@ -330,6 +330,10 @@ STEPBY_TEST_USER=admin STEPBY_TEST_PASS=admin123 node collect-warnings.mjs
 - **危险成功路径只测拦截**：改密成功会使旧 token 失效并强制登出（resetPwd 里 ElLoading+立即 logOut；b623 起登出与改密同一条 Promise 链，不再有 1.5s 可卸载窗口），
   共享浏览器会话会被摧毁——此类用例断言止步于"客户端校验拦截（is-error≥N）+ `PUT updatePwd` 请求计数=0"，
   绝不填对旧密码触发成功。
+- **改密旧口令也计入账号锁定（b624）**：`PUT /system/user/profile/updatePwd` 的旧口令错误与登录、锁屏解锁共用
+  `login_fail:{user}`（5 次 / 5 分钟）。E2E **不得**在共享 admin 账号上连续试错旧密码；若要验证 429 锁定/倒计时，
+  必须用一次性用户并在 `finally` 里调 `POST /monitor/logininfor/unlock/{userName}` 解锁、再删用户与其登录日志。
+  前端 `resetPwd.vue` 只在 429 带 `Retry-After` 时禁用保存按钮并显示剩余秒数，普通 400 仍可改正后重试。
 - **资料正例保存链要"改-验-还原"**：改昵称→PUT 200+Toast+GET 复核持久化后，必须再改回原值并复核+
   reload 回显一致，否则正例写库会把残留喂给后续轮次；原值从 **API 响应读取**（`ui===api` 同源断言），不硬编码。
 - 两次成功保存之间的 Toast 计数断言前 `sleep 3300` 等旧 Toast 自然消退（轮8 的 3.3s decay 口径）。
