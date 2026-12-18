@@ -306,6 +306,11 @@ const editingColumns = ref<string[]>([])
 const editingColumnsError = ref(false)
 /** 列探测的竞态票据（b224）：改参数会连发探测，先发后到不得覆盖当前列集合 */
 const columnsGuard = createLatestGuard()
+// b611：列表/数据集重试与新建/删除后的重载、以及快速切换大屏的重试都可能并发；
+// 旧轮的成功/失败/finally 一律不得覆盖或提前关掉新轮。
+const dashboardsGuard = createLatestGuard()
+const datasetsGuard = createLatestGuard()
+const layoutGuard = createLatestGuard()
 
 const createForm = ref({ dashboardCode: '', dashboardName: '' })
 const createFormRef = ref<FormInstance | null>(null)
@@ -345,9 +350,11 @@ const propOpen = computed({
 })
 
 async function loadDashboards(): Promise<boolean> {
+  const ticket = dashboardsGuard.begin()
   loadingDashboards.value = true
   try {
     const res = await listDashboard()
+    if (!dashboardsGuard.isCurrent(ticket)) return false
     dashboards.value = res.rows ?? []
     if (selectedId.value && !dashboards.value.some((d: ReportDashboard) => d.dashboardId === selectedId.value)) {
       selectedId.value = undefined
@@ -355,19 +362,22 @@ async function loadDashboards(): Promise<boolean> {
     dashboardsError.value = false
     return true
   } catch {
+    if (!dashboardsGuard.isCurrent(ticket)) return false
     // 保留旧列表；错误条由模板常驻显示，空列表时也能看到重试入口
     dashboardsError.value = true
     return false
   } finally {
-    loadingDashboards.value = false
+    if (dashboardsGuard.isCurrent(ticket)) loadingDashboards.value = false
   }
 }
 
 async function loadDatasets(): Promise<boolean> {
+  const ticket = datasetsGuard.begin()
   loadingDatasets.value = true
   try {
     // b134：后端把 pageSize 钳到 100；按 total 拉齐全集，超硬上限则如实标记截断
     const ds = await fetchAllPages((pageNum, pageSize) => listDataset({ pageNum, pageSize }))
+    if (!datasetsGuard.isCurrent(ticket)) return false
     datasets.value = ds.rows.map((d) => ({
       datasetId: d.datasetId,
       datasetName: d.datasetName,
@@ -380,27 +390,30 @@ async function loadDatasets(): Promise<boolean> {
     datasetsError.value = false
     return true
   } catch {
+    if (!datasetsGuard.isCurrent(ticket)) return false
     datasetsError.value = true
     return false
   } finally {
-    loadingDatasets.value = false
+    if (datasetsGuard.isCurrent(ticket)) loadingDatasets.value = false
   }
 }
 
 async function loadLayout(id: number): Promise<boolean> {
+  const ticket = layoutGuard.begin()
   loadingLayout.value = true
   try {
     const res = await getDashboard(id)
-    // 快速切换大屏时，先发的请求可能后到：过期响应不得覆盖当前画布
-    if (selectedId.value !== id) return false
+    // 快速切换大屏（或连点重试同一大屏）时，先发的请求可能后到：过期响应不得覆盖当前画布
+    if (!layoutGuard.isCurrent(ticket) || selectedId.value !== id) return false
     charts.value = parseLayout(res.data?.layoutJson).charts
     savedSnapshot.value = snapshotOf(id, charts.value)
     layoutError.value = false
     await loadEditingColumns()
+    if (!layoutGuard.isCurrent(ticket) || selectedId.value !== id) return false
     return true
   } catch {
     // 失败时清空画布：保留上一屏的卡片会让用户以为当前看板已加载成功
-    if (selectedId.value === id) {
+    if (layoutGuard.isCurrent(ticket) && selectedId.value === id) {
       charts.value = []
       // 屏上已无内容 ⇒ 与"库里有什么"的差异不是用户改动，不得在切走时弹"未保存"（假警报）
       savedSnapshot.value = snapshotOf(id, charts.value)
@@ -408,7 +421,7 @@ async function loadLayout(id: number): Promise<boolean> {
     }
     return false
   } finally {
-    loadingLayout.value = false
+    if (layoutGuard.isCurrent(ticket)) loadingLayout.value = false
   }
 }
 
@@ -492,6 +505,9 @@ watch(selectedId, (id: number | undefined) => {
   if (id) {
     void loadLayout(id)
   } else {
+    // b611：清空选择时作废在飞布局请求，避免其迟到响应把空画布重新写回旧内容/旧 loading
+    layoutGuard.invalidate()
+    loadingLayout.value = false
     charts.value = []
     layoutError.value = false
     savedSnapshot.value = ''

@@ -87,13 +87,16 @@ import type { SysUser, SysRoleWithFlag } from '@/types/api/system/user'
 import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
 import { clampPageToRowCount } from '@/composables/useCrudTable'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { toPositiveInt } from '@/utils/validate'
 
 const route = useRoute()
 const roleRefRef = useTemplateRef('roleRef')
 const { t } = useI18n()
 
-const loading = ref<boolean>(true)
+const loading = ref<boolean>(false)
+// b611：授权角色加载/重试单飞与判票——旧失败不得清空新成功行集，旧 nextTick 不得回填错角色勾选
+const loadGuard = createLatestGuard()
 // 提交在途态：既是按钮的 loading，也是双击/连点的同步闸（避免重复 updateAuthRole）
 const submitLoading = ref<boolean>(false)
 // 列表加载失败标记：失败置真（空态显示"加载失败 + 重试"），成功置假
@@ -187,9 +190,11 @@ function submitForm() {
 
 /** 查询该用户的角色授权（重试入口与首次加载共用） */
 function loadAuthRole() {
+  if (loading.value) return
   const userId = toPositiveInt(route.params.userId)
   if (!userId) {
     // 深链参数非法（缺失/畸形/越界）：不发注定 400 的请求，给"明确的死路"而不是空白表单
+    loadGuard.invalidate()
     loading.value = false
     loadError.value = false
     invalidParam.value = true
@@ -198,14 +203,17 @@ function loadAuthRole() {
     return
   }
   invalidParam.value = false
+  const ticket = loadGuard.begin()
   loading.value = true
   loadError.value = false
   getAuthRole(userId)
     .then((response) => {
+      if (!loadGuard.isCurrent(ticket)) return
       form.value = response.user
       roles.value = response.roles
       total.value = roles.value.length
       nextTick(() => {
+        if (!loadGuard.isCurrent(ticket)) return
         roles.value.forEach((row: SysRoleWithFlag) => {
           if (row.flag) {
             roleRefRef.value?.toggleRowSelection(row)
@@ -214,13 +222,14 @@ function loadAuthRole() {
       })
     })
     .catch(() => {
+      if (!loadGuard.isCurrent(ticket)) return
       // 失败必须与"该用户没有角色"可区分：清空陈旧行 + 空态给重试
       loadError.value = true
       roles.value = []
       total.value = 0
     })
     .finally(() => {
-      loading.value = false
+      if (loadGuard.isCurrent(ticket)) loading.value = false
     })
 }
 

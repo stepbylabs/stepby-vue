@@ -274,4 +274,47 @@ describe('监控健康页：支路失败必须可见', () => {
     expect(wrapper.text()).toContain('UP')
     wrapper.unmount()
   })
+
+  it('并发轮：旧轮指标/连接池迟到失败不得覆盖新轮成功读数（b611）', async () => {
+    let resolveOldMetrics: (v: unknown) => void = () => {}
+    let rejectOldDbPool: (e: unknown) => void = () => {}
+    hoisted.getMetricsSummary.mockImplementationOnce(() => new Promise((resolve) => (resolveOldMetrics = resolve)))
+    hoisted.getDbPool.mockImplementationOnce(() => new Promise((_, reject) => (rejectOldDbPool = reject)))
+
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { loadHealth: () => Promise<void> }
+
+    // 第二轮（手动重试/定时轮询）先完成：拿到新库种与旧接口地址完全不同的快照
+    hoisted.getMetricsSummary.mockResolvedValueOnce({
+      data: { dbBackend: 'postgresql', dbConnected: true, uptimeSeconds: 222, rssBytes: 9, vmsBytes: 10 }
+    })
+    hoisted.getDbPool.mockResolvedValueOnce({
+      data: { dbKind: 'postgresql', poolSize: 8, numIdle: 6, busy: 2, maxConn: 8 }
+    })
+    const second = vm.loadHealth()
+    await flushPromises()
+    expect(wrapper.text()).toContain('postgresql')
+    expect(wrapper.find('[data-test="health-load-error"]').exists()).toBe(false)
+
+    // 第一轮迟到：指标带旧值成功、连接池失败，均不得污染第二轮已落地的状态
+    resolveOldMetrics({
+      data: { dbBackend: 'sqlite', dbConnected: false, uptimeSeconds: 11, rssBytes: 1, vmsBytes: 2 }
+    })
+    rejectOldDbPool(new Error('old db pool failed'))
+    await second
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('postgresql')
+    expect(wrapper.text()).not.toContain('sqlite')
+    expect(wrapper.find('[data-test="health-load-error"]').exists()).toBe(false)
+    const state = wrapper.vm as unknown as {
+      metricsData: { available: boolean; uptimeSeconds: number | null }
+      dbPool: { dbKind: string } | null
+    }
+    expect(state.metricsData.available).toBe(true)
+    expect(state.metricsData.uptimeSeconds).toBe(222)
+    expect(state.dbPool?.dbKind).toBe('postgresql')
+    wrapper.unmount()
+  })
 })

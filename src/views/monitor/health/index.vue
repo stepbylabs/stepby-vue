@@ -558,9 +558,12 @@ const formattedUptime = computed(() => {
  * 现在后端提供同源摘要端点，走正常 auth + `monitor:health:list` + 平台专属守卫：
  * 鉴权/会话/追踪号都由请求层统一处理，页面只负责取值与失败态。
  */
-async function loadMetrics(): Promise<boolean> {
+async function loadMetrics(ticket: number): Promise<boolean> {
   try {
     const res = (await getMetricsSummary()) as unknown as { data?: Partial<MetricsSnapshot> }
+    // b611：支路自己写 metricsData，必须与主链路共用同一张健康票——否则慢的旧轮
+    // 在手动刷新/新一轮轮询之后落地，会把新采样的可用快照改回旧值或 available=false。
+    if (!healthGuard.isCurrent(ticket)) return false
     const d = res.data
     if (!d) throw new Error('empty metrics summary')
     metricsData.value = {
@@ -573,6 +576,8 @@ async function loadMetrics(): Promise<boolean> {
     }
     return true
   } catch (e) {
+    // 陈旧轮的失败不得点亮/清空新轮已经采到的指标
+    if (!healthGuard.isCurrent(ticket)) return false
     // 失败必须可见（b92 口径）：置 available=false，并把原因留痕便于排障
     if (import.meta.env.DEV) console.error('[health] metrics summary failed:', e)
     metricsData.value.available = false
@@ -581,12 +586,15 @@ async function loadMetrics(): Promise<boolean> {
 }
 
 /** 拉取数据库连接池状态（失败/无载荷都算没读到，不得让"200 但没有 data"记成成功） */
-async function loadDbPool(): Promise<boolean> {
+async function loadDbPool(ticket: number): Promise<boolean> {
   try {
     const res = await getDbPool()
+    // b611：旧轮的连接池快照不得覆盖新轮已落地的结果
+    if (!healthGuard.isCurrent(ticket)) return false
     dbPool.value = res.data ?? null
     return !!res.data
   } catch {
+    if (!healthGuard.isCurrent(ticket)) return false
     dbPool.value = null
     return false
   }
@@ -599,8 +607,8 @@ async function loadHealth(): Promise<void> {
   // /metrics 与连接池状态并发拉取（best-effort；失败不再静默——
   // 首次加载失败时页面曾一直停在"加载中"，刷新后失败则保留旧值而不说明，
   // 两种形态都让运维把"没读到"读成"当前状态"）
-  const metricsPromise = loadMetrics()
-  const dbPoolPromise = loadDbPool()
+  const metricsPromise = loadMetrics(ticket)
+  const dbPoolPromise = loadDbPool(ticket)
   try {
     const [healthRes, serverRes] = (await Promise.all([
       request({ url: '/health', method: 'get' }),

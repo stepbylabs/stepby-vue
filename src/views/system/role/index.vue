@@ -521,6 +521,10 @@ const deptOptions = ref<TreeSelect[]>([])
 // 授权树"读成功"的闸：保存前必须为真（b133——读失败时不得把空树当成"没有授权"保存）
 const menuTreeLoaded = ref<boolean>(false)
 const deptTreeLoaded = ref<boolean>(false)
+// b611：取回的授权树先暂存，由调用方在 detailGuard 判票通过后再落地——旧票的树
+// 即使后到，也只能改写这里，不能覆盖新弹窗已经挂上的 menuOptions/deptOptions。
+let pendingMenuOptions: TreeSelect[] = []
+let pendingDeptOptions: TreeSelect[] = []
 const openDataScope = ref<boolean>(false)
 const menuRef = useTemplateRef<TreeInstance>('menuRef')
 const dataScopeRef = useTemplateRef<InstanceType<typeof DataScopeDialog>>('dataScopeRef')
@@ -698,13 +702,11 @@ function handleAuthUser(row: SysRole) {
 async function getMenuTreeselect(): Promise<boolean> {
   try {
     const response = await menuTreeselect()
-    menuOptions.value = response.data ?? []
-    menuTreeLoaded.value = true
+    pendingMenuOptions = response.data ?? []
     return true
   } catch {
-    // 拦截器已提示；清空并标记未就绪，由调用方决定"不开对话框"
-    menuOptions.value = []
-    menuTreeLoaded.value = false
+    // 拦截器已提示；不在这里清空响应式树（旧票的 catch 会把新弹窗的树洗掉），
+    // 返回值 false 让调用方拒绝开框。
     return false
   }
 }
@@ -747,6 +749,8 @@ async function handleAdd() {
   // 树没加载成功就不开对话框：空树 + 保存 = 创建出一个没有任何菜单授权的角色
   if (!(await getMenuTreeselect())) return
   if (!detailGuard.isCurrent(ticket)) return
+  menuOptions.value = pendingMenuOptions
+  menuTreeLoaded.value = true
   open.value = true
   title.value = t('common.add')
 }
@@ -768,6 +772,9 @@ async function handleUpdate(row?: SysRole) {
     // 菜单树没拿到就不开对话框（b133）：空树 + 保存会把该角色的 menuIds 写成 []，
     // 一次加载失败就静默清空全部菜单授权——失败必须是失败，不能变成一次破坏性写入。
     if (!menuRes) return
+    // b611：旧票的响应即使后到也不得覆盖新弹窗的菜单树，只有当前票能落地。
+    menuOptions.value = pendingMenuOptions
+    menuTreeLoaded.value = true
     // b372：200 + 空负载（角色在加载期间被并发删除）不得把 null 写进 form——
     // 下一行 `form.value.roleSort` 会抛错被 catch 吞掉，而 form 留成 null 会让
     // 之后任意一次 reset（Object.assign(form.value, …)）在点击处理器里直接崩。
@@ -799,12 +806,11 @@ async function handleUpdate(row?: SysRole) {
 async function getRoleMenuTreeselect(roleId: number): Promise<RoleMenuTreeselectResult | null> {
   try {
     const response = await roleMenuTreeselect(roleId)
-    menuOptions.value = response.menus
-    menuTreeLoaded.value = true
+    // b611：只暂存，由调用方在 detailGuard 判票通过后落地（否则先点 A 后点 B、B 先回并开框，
+    // A 迟到的 menus 会把 B 弹窗里的授权树换掉，保存即把 A 的菜单授权写给 B）。
+    pendingMenuOptions = response.menus ?? []
     return response
   } catch {
-    menuOptions.value = []
-    menuTreeLoaded.value = false
     return null
   }
 }
@@ -816,12 +822,10 @@ async function getRoleMenuTreeselect(roleId: number): Promise<RoleMenuTreeselect
 async function getDeptTree(roleId: number): Promise<RoleDeptTreeResult | null> {
   try {
     const response = await deptTreeSelect(roleId)
-    deptOptions.value = response.depts
-    deptTreeLoaded.value = true
+    // b611：与菜单树同形，暂存待调用方判票后再落地，防止旧票覆盖新弹窗的部门树。
+    pendingDeptOptions = response.depts ?? []
     return response
   } catch {
-    deptOptions.value = []
-    deptTreeLoaded.value = false
     return null
   }
 }
@@ -968,6 +972,9 @@ async function handleDataScope(row: SysRole) {
     const [roleRes, treeRes] = await Promise.all([getRole(row.roleId!), getDeptTree(row.roleId!)])
     if (!detailGuard.isCurrent(ticket)) return
     if (!treeRes) return
+    // b611：旧票的部门树不得覆盖当前数据权限弹窗的 deptOptions。
+    deptOptions.value = pendingDeptOptions
+    deptTreeLoaded.value = true
     // b372：同 handleUpdate——空负载不得写进 form，否则后续 reset 必崩
     const role = roleRes.data
     if (!role) {

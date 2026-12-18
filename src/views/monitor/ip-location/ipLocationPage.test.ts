@@ -366,6 +366,43 @@ describe('ip-location 连点只发一次请求（b588）', () => {
     await flushPromises()
     expect(hoisted.msgSuccess).toHaveBeenCalled()
   })
+
+  it('首屏旧请求迟到：成功/失败都不得覆盖刷新已落地的新状态（b611）', async () => {
+    let resolveOldStatus: (v: unknown) => void = () => {}
+    let rejectOldConfig: (e: unknown) => void = () => {}
+    hoisted.getIpLocationStatus.mockImplementationOnce(() => new Promise((resolve) => (resolveOldStatus = resolve)))
+    hoisted.getIpLocationConfig.mockImplementationOnce(() => new Promise((_, reject) => (rejectOldConfig = reject)))
+
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(hoisted.getIpLocationStatus).toHaveBeenCalledTimes(1)
+
+    const newerStatus = { ...statusVo, currentSource: 'maxmind', mmdbSize: 4096 }
+    hoisted.getIpLocationStatus.mockResolvedValueOnce({ data: newerStatus })
+    hoisted.getIpLocationConfig.mockResolvedValueOnce({ data: configVo })
+    const refreshBtn = wrapper.findAll('.btn-stub').find((b) => b.text().includes('common.refresh'))!
+    await refreshBtn.trigger('click')
+    await flushPromises()
+    expect(hoisted.msgSuccess).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.alert-stub').exists()).toBe(false)
+
+    // 首屏那轮迟到：状态带旧源成功、配置失败，不得改写状态/错误条/loading
+    resolveOldStatus({ data: statusVo })
+    rejectOldConfig(new Error('old config failed'))
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as {
+      status: { currentSource: string; mmdbSize: number } | null
+      loading: boolean
+      refreshError: boolean
+    }
+    expect(vm.status?.currentSource).toBe('maxmind')
+    expect(vm.status?.mmdbSize).toBe(4096)
+    expect(vm.loading).toBe(false)
+    expect(vm.refreshError).toBe(false)
+    expect(wrapper.find('.alert-stub').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })
 
 /**

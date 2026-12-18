@@ -151,11 +151,18 @@ const AUTO_REFRESH_INTERVAL_MS = 10_000
 // loadTail 并发，慢响应后到会覆盖新筛选的 rows 并把错误态/截止时刻一并错误刷新。
 // 本页函数叫 loadTail、正文不是 el-table，被 latestRequest 守卫的采集面漏掉，故手工接入。
 const tailGuard = createLatestGuard()
+/** b611：文件列表的重试/首屏加载单飞与票据——旧轮失败不得把新轮文件列表改写成"加载失败" */
+const filesGuard = createLatestGuard()
+const filesLoading = ref(false)
 
 /** 加载日志文件列表 */
 async function loadFiles(): Promise<void> {
+  if (filesLoading.value) return
+  const ticket = filesGuard.begin()
+  filesLoading.value = true
   try {
     const res = (await listLogFiles()) as unknown as AjaxResult<{ rows: LogFileInfo[] }>
+    if (!filesGuard.isCurrent(ticket)) return
     filesLoadError.value = false
     files.value = res.data?.rows ?? []
     // 若当前选择文件已被新列表覆盖，下拉自动选中第一个（最新日志）
@@ -168,9 +175,12 @@ async function loadFiles(): Promise<void> {
       await loadTail()
     }
   } catch (err) {
+    if (!filesGuard.isCurrent(ticket)) return
     // 失败置位：文件列表为空不再谎报"未选择日志文件"，而是显式"加载失败 + 重试"
     filesLoadError.value = true
     if (import.meta.env.DEV) console.error('[LogTail] loadFiles failed:', err)
+  } finally {
+    if (filesGuard.isCurrent(ticket)) filesLoading.value = false
   }
 }
 

@@ -487,6 +487,9 @@ async function refreshData(): Promise<void> {
     failedSources.value = nextFailed
     sourceLoadedAt.value = nextAt
     await renderCharts()
+  } catch (e) {
+    // 逐 sourceKey 的请求失败已在 map 内收口；这里兜住渲染等意外拒绝，避免从事件处理器逸出
+    if (import.meta.env.DEV) console.error('[reportBoard] refreshData failed:', e)
   } finally {
     if (refreshGuard.isCurrent(my)) refreshing.value = false
   }

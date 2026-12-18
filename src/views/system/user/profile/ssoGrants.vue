@@ -53,12 +53,15 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listSsoGrants, revokeSsoGrant } from '@/api/sso'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { createLatestGuard } from '@/composables/latestRequest'
 import type { SsoGrant } from '@/types'
 
 // SSO「已授权应用」（v4-R8 自助撤销授权）：
 // client_name 为同意时快照；撤销 = 软删同意记录 + 服务端级联吊销该应用名下全部访问令牌。
 const { t } = useI18n()
-const loading = ref(true)
+const loading = ref(false)
+// b611：重试按钮连点同步单飞；在途旧轮的失败不得清空新轮刚刷出的授权列表
+const loadGuard = createLatestGuard()
 // b102：失败态与"暂无授权"必须可分（原实现 catch 静默，失败渲染成"暂无"）
 const loadError = ref(false)
 const grants = ref<SsoGrant[]>([])
@@ -82,18 +85,22 @@ function scopeText(scopes: string[]): string {
 }
 
 async function load(): Promise<void> {
+  if (loading.value) return
+  const ticket = loadGuard.begin()
   loading.value = true
   loadError.value = false
   try {
     const res = await listSsoGrants()
+    if (!loadGuard.isCurrent(ticket)) return
     grants.value = res.data || []
   } catch {
+    if (!loadGuard.isCurrent(ticket)) return
     // 错误提示由响应拦截器统一弹出；页面侧负责把失败渲染成失败态（含重试）。
     // b326：清空行集让 #empty 槽渲染 ListEmpty 失败态（无分页页，无需归零 total）。
     loadError.value = true
     grants.value = []
   } finally {
-    loading.value = false
+    if (loadGuard.isCurrent(ticket)) loading.value = false
   }
 }
 

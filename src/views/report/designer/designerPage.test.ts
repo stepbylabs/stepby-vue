@@ -81,6 +81,8 @@ interface DesignerVm {
   createForm: { dashboardCode: string; dashboardName: string }
   dashboardsError: boolean
   datasetsError: boolean
+  dashboards: { dashboardId: number; dashboardName: string }[]
+  datasets: { datasetId: number; datasetName: string }[]
   canEdit: boolean
   canRemove: boolean
   saving: boolean
@@ -91,6 +93,7 @@ interface DesignerVm {
   charts: unknown[]
   newChartDataset?: number
   loadDashboards: () => Promise<boolean>
+  loadDatasets: () => Promise<boolean>
   requestSelect: (id?: number) => Promise<void>
   hasUnsavedChanges: () => boolean
   handleCreate: () => Promise<void>
@@ -311,5 +314,65 @@ describe('报告设计器（b94）', () => {
     await flushPromises()
     expect(charts[0].params).toBeUndefined()
     expect(vm.missingRequiredParams).toEqual(['days'])
+  })
+
+  it('并发重载：旧列表/数据集迟到失败不覆盖新成功，旧布局不覆盖新布局（b611）', async () => {
+    let resolveOldDashboards: (v: unknown) => void = () => {}
+    let rejectOldDatasets: (e: unknown) => void = () => {}
+    hoisted.listDashboard.mockImplementationOnce(() => new Promise((resolve) => (resolveOldDashboards = resolve)))
+    hoisted.listDataset.mockImplementationOnce(() => new Promise((_, reject) => (rejectOldDatasets = reject)))
+    hoisted.listDashboard.mockResolvedValueOnce({
+      rows: [{ dashboardId: 2, dashboardCode: 'b', dashboardName: '新列表' }]
+    })
+
+    const wrapper = mount(Designer, { global: globalOptions })
+    await flushPromises()
+    const vm = vmOf(wrapper)
+
+    hoisted.listDataset.mockResolvedValueOnce({
+      rows: [{ datasetId: 9, datasetName: '新数据集' }]
+    })
+    await Promise.all([vm.loadDashboards(), vm.loadDatasets()])
+    expect(vm.dashboards.map((d) => d.dashboardName)).toEqual(['新列表'])
+    expect(vm.datasets.map((d) => d.datasetName)).toEqual(['新数据集'])
+
+    // 第一轮迟到：晚到的旧列表/失败的数据集请求都不得写回错误或旧行集
+    resolveOldDashboards({ rows: [{ dashboardId: 1, dashboardCode: 'a', dashboardName: '旧列表' }] })
+    rejectOldDatasets(new Error('old dataset failed'))
+    await flushPromises()
+    expect(vm.dashboardsError).toBe(false)
+    expect(vm.datasetsError).toBe(false)
+    expect(vm.dashboards.map((d) => d.dashboardName)).toEqual(['新列表'])
+    expect(vm.datasets.map((d) => d.datasetName)).toEqual(['新数据集'])
+
+    // 同一大屏连点重试/快速切换：旧布局迟到不得覆盖新画布，也不得提前关掉新轮 loading
+    let resolveOldLayout: (v: unknown) => void = () => {}
+    hoisted.getDashboard.mockImplementationOnce(() => new Promise((resolve) => (resolveOldLayout = resolve)))
+    vm.selectedId = 1
+    await flushPromises()
+    hoisted.getDashboard.mockResolvedValueOnce({
+      data: {
+        layoutJson: {
+          schemaVersion: 2,
+          charts: [{ chartId: 'new', chartType: 'bar', datasetId: 9, title: '新图', span: 12 }]
+        }
+      }
+    })
+    vm.selectedId = 2
+    await flushPromises()
+    expect((vm.charts[0] as { chartId: string }).chartId).toBe('new')
+
+    resolveOldLayout({
+      data: {
+        layoutJson: {
+          schemaVersion: 2,
+          charts: [{ chartId: 'old', chartType: 'bar', datasetId: 9, title: '旧图', span: 12 }]
+        }
+      }
+    })
+    await flushPromises()
+    expect((vm.charts[0] as { chartId: string }).chartId).toBe('new')
+    expect((wrapper.vm as unknown as { loadingLayout: boolean }).loadingLayout).toBe(false)
+    wrapper.unmount()
   })
 })

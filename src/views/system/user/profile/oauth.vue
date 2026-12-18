@@ -77,9 +77,12 @@ import { listMyBindings, listEnabledProviders, getAuthorizeUrl, unbindOauth } fr
 import type { MyOauthBinding, EnabledOauthProvider } from '@/types/api/oauth'
 import { errorHub } from '@/utils/errorHub'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { createLatestGuard } from '@/composables/latestRequest'
 
 const { t } = useI18n()
-const loading = ref(true)
+const loading = ref(false)
+// b611：重试按钮连点必须同步单飞；在途旧轮的成功/失败都不得覆盖新轮已落地的绑定面
+const loadGuard = createLatestGuard()
 // b102：失败态与"没有可绑定的第三方"必须可分
 const loadError = ref(false)
 const bindingList = ref<MyOauthBinding[]>([])
@@ -119,20 +122,24 @@ function oauthIcon(providerCode: string): string {
 }
 
 async function load(): Promise<void> {
+  if (loading.value) return
+  const ticket = loadGuard.begin()
   loading.value = true
   loadError.value = false
   try {
     const [bindingsRes, providersRes] = await Promise.all([listMyBindings(), listEnabledProviders()])
+    if (!loadGuard.isCurrent(ticket)) return
     bindingList.value = bindingsRes.data || []
     allProviders.value = providersRes.data || []
   } catch {
+    if (!loadGuard.isCurrent(ticket)) return
     // 两路里任一失败 ⇒ 整个"绑定面"不可信（不能只显示一半），渲染失败态 + 重试。
     // b326：清空两路行集让 #empty 槽渲染 ListEmpty 失败态（无分页页，无需归零 total）。
     loadError.value = true
     bindingList.value = []
     allProviders.value = []
   } finally {
-    loading.value = false
+    if (loadGuard.isCurrent(ticket)) loading.value = false
   }
 }
 

@@ -547,18 +547,23 @@ const { isExpandAll, refreshTable, toggleExpandAll, recordOriginalOrders, sortLo
     defaultExpand: false
   })
 
-/** 查询菜单下拉树结构（返回是否加载成功：失败时不得打开表单，b134） */
+/**
+ * 查询菜单下拉树结构（返回是否加载成功：失败时不得打开表单，b134）。
+ * b611：响应先暂存到 pendingMenuTree，由 handleAdd/handleUpdate 在 detailGuard 判票后落地。
+ * 原实现直接在响应回调里写 menuOptions：连点「修改 A→修改 B」且 A 的树后到时，
+ * A 会把 B 已打开的弹窗里的父菜单下拉换掉（保存的 parentId 选项与屏幕不一致）。
+ */
+let pendingMenuTree: SysMenu[] = []
 function getTreeselect(): Promise<boolean> {
-  menuOptions.value = []
   return listMenu()
     .then((response) => {
       const menu = { menuId: 0, menuName: t('menuModule.tip.menuTypeDir'), children: [] as SysMenu[] }
       menu.children = handleTree(response.data ?? [], 'menuId')
-      menuOptions.value.push(menu)
+      pendingMenuTree = [menu]
       return true
     })
     .catch(() => {
-      menuOptions.value = []
+      // 不在这里清空响应式 menuOptions：旧票的 catch 会把新弹窗已经挂上的树洗掉。
       return false
     })
 }
@@ -630,6 +635,7 @@ async function handleAdd(row?: SysMenu) {
     return
   }
   if (!detailGuard.isCurrent(ticket)) return
+  menuOptions.value = pendingMenuTree
   if (row != null && row.menuId) {
     form.value.parentId = row.menuId
   } else {
@@ -652,9 +658,12 @@ async function handleUpdate(row: SysMenu) {
   const ticket = detailGuard.begin()
   reset()
   if (!(await getTreeselect())) {
+    if (!detailGuard.isCurrent(ticket)) return
     modal.msgError(t('menuModule.tip.parentTreeLoadFailed'))
     return
   }
+  if (!detailGuard.isCurrent(ticket)) return
+  menuOptions.value = pendingMenuTree
   // 连点两行「修改」时先发的响应后到会把 A 的菜单（含 menuId）填进 B 的表单，
   // 保存即改错对象。仅在仍是最新一票时落地。
   getMenu(row.menuId!)

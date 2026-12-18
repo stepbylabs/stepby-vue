@@ -166,6 +166,29 @@ describe('用户授权角色页', () => {
     expect(w.find('.list-empty-stub').exists()).toBe(false)
   })
 
+  it('重试连点：在途同步单飞，只补发一次请求且成功后恢复（b611）', async () => {
+    hoisted.getAuthRole.mockRejectedValueOnce(new Error('net down'))
+    const w = mountPage()
+    await flushPromises()
+    const vm = w.vm as unknown as AuthRoleVm
+    expect(vm.loadError).toBe(true)
+
+    let release: (v: { user: Record<string, unknown>; roles: typeof ROLES }) => void = () => {}
+    hoisted.getAuthRole.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+    const retry = w.find('.retry-stub')
+    await retry.trigger('click')
+    await retry.trigger('click')
+    await flushPromises()
+    expect(hoisted.getAuthRole).toHaveBeenCalledTimes(2)
+    expect(vm.loading).toBe(true)
+
+    release({ user: { userId: 5, nickName: 'n', userName: 'u' }, roles: ROLES })
+    await flushPromises()
+    expect(vm.loading).toBe(false)
+    expect(vm.loadError).toBe(false)
+    expect(vm.roles).toHaveLength(2)
+  })
+
   it('深链参数非法：不发请求，也不停在永久骨架', async () => {
     hoisted.routeParams = { userId: '1e99' }
     const w = mountPage()

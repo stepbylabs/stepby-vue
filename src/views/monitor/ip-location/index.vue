@@ -333,6 +333,7 @@ import {
 import modal from '@/plugins/modal'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { credentialTagState, type CredentialTagState } from '@/utils/ipCredentialState'
 import { isBoolean, writeIf, writeReactiveField } from '@/utils/epModel'
 
@@ -357,6 +358,10 @@ const loading = ref(false)
 const refreshing = ref(false)
 const updating = ref(false)
 const saving = ref(false)
+/** b611：状态与配置各自按最新请求判活——onMounted、刷新、热加载后重取、保存后重取
+ *  都可能并发；旧响应（成功或失败）不得覆盖新请求已落地的状态/配置。 */
+const statusGuard = createLatestGuard()
+const configGuard = createLatestGuard()
 /** 任一取数失败即置位：页面不得在"状态/配置有一路没读到"时提示刷新成功。 */
 const refreshError = ref(false)
 
@@ -482,24 +487,27 @@ const { beforeClose: beforeUpdateClose, cancel: cancelUpdate } = useDialogDirtyG
 
 // ==================== 数据加载 ====================
 
-async function loadStatus(): Promise<boolean> {
+async function loadStatus(ticket: number = statusGuard.begin()): Promise<boolean> {
   loading.value = true
   try {
     const res = await getIpLocationStatus()
+    if (!statusGuard.isCurrent(ticket)) return false
     status.value = res.data || null
     return true
   } catch {
-    // 错误已由 request 拦截器统一提示；结局交回调用方（不在这里吞掉）
+    // 错误已由 request 拦截器统一提示；陈旧请求的失败不得污染新请求的状态与错误条
+    if (!statusGuard.isCurrent(ticket)) return false
     refreshError.value = true
     return false
   } finally {
-    loading.value = false
+    if (statusGuard.isCurrent(ticket)) loading.value = false
   }
 }
 
-async function loadConfig(): Promise<boolean> {
+async function loadConfig(ticket: number = configGuard.begin()): Promise<boolean> {
   try {
     const res = await getIpLocationConfig()
+    if (!configGuard.isCurrent(ticket)) return false
     if (res.data) {
       config.value = res.data
       configLoaded.value = true
@@ -508,6 +516,7 @@ async function loadConfig(): Promise<boolean> {
     configLoaded.value = false
     return false
   } catch {
+    if (!configGuard.isCurrent(ticket)) return false
     configLoaded.value = false
     refreshError.value = true
     return false
@@ -520,10 +529,14 @@ async function handleRefresh() {
   if (refreshing.value) return
   refreshing.value = true
   refreshError.value = false
+  const statusTicket = statusGuard.begin()
+  const configTicket = configGuard.begin()
   try {
     // 两路都必须真的成功才叫"刷新成功"；旧实现里两个 loader 各自吞错，
     // Promise.all 永远 resolve ⇒ 网络故障也弹成功，页面保留旧值。
-    const [okStatus, okConfig] = await Promise.all([loadStatus(), loadConfig()])
+    const [okStatus, okConfig] = await Promise.all([loadStatus(statusTicket), loadConfig(configTicket)])
+    // b611：本轮若已被后起的加载（热加载/保存后重取）接管，不得再弹成功或点亮错误条
+    if (!statusGuard.isCurrent(statusTicket) || !configGuard.isCurrent(configTicket)) return
     if (okStatus && okConfig) {
       modal.msgSuccess(t('common.success'))
     } else {

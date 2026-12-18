@@ -24,7 +24,8 @@ import { describe, expect, it } from 'vitest'
 const CRUDDTO_LIST_API_ALLOW = new Map<string, number>([
   ['src/views/system/dept/index.vue', 1],
   ['src/views/system/menu/index.vue', 1],
-  ['src/views/system/file/index.vue', 1],
+  // b591 起 file/index 的 listApi 改为多行链式写法，不再产生"行首链开头"命中；
+  // 若将来改回单行形态，主守卫的孤儿链分支会重新拦截并提示重新定性。
   ['src/views/system/notice-center/index.vue', 1]
 ])
 

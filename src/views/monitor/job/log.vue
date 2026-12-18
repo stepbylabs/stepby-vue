@@ -223,9 +223,11 @@ const { sys_common_status, sys_job_group } = useDict('sys_common_status', 'sys_j
 
 const jobLogList = shallowRef<SysJobLog[]>([])
 const open = ref<boolean>(false)
-const loading = ref<boolean>(true)
+const loading = ref<boolean>(false)
 /** 列表请求守卫：连点刷新/翻页时只让最后一次请求的结局生效（b119） */
 const listGuard = createLatestGuard()
+/** 深链初始化（取任务过滤条件）守卫：重试与首次加载共用，旧轮不得覆盖新轮结局（b611） */
+const initGuard = createLatestGuard()
 const showSearch = ref<boolean>(true)
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
@@ -404,36 +406,46 @@ function handleExport() {
 }
 
 /** 页面初始化（重试入口同源）：深链带 jobId 时先取任务信息再查日志 */
-function initPage() {
+async function initPage(): Promise<void> {
+  // b611：同步单飞——重试连点/首屏未完成时再点重试，第二次必须直接被挡在请求之前
+  if (loading.value) return
   // 深链参数必须过闸门：裸 Number() 会把 100 位数字串折成 1.11e+99 并照常出网（b73 轮 16 取证）
   const jobId = toPositiveInt(route.params?.jobId)
   if (jobId === 0) {
     getList()
     return
   }
-  getJob(jobId)
-    .then((response) => {
-      // b372：任务在深链打开期间被删 ⇒ 200 + `data: null`。旧实现在这里读 `.jobName`
-      // 抛 TypeError，靠 catch 偶然落成"加载失败"——语义含糊且日志里只有一条类型错误。
-      // 显式判空后走同一条失败态：不拿"无过滤的日志列表"冒充该任务的执行日志（b110）。
-      const job = response.data
-      if (!job || typeof job !== 'object') {
-        loadError.value = true
-        jobLogList.value = []
-        total.value = 0
-        return
-      }
-      queryParams.value.jobName = job.jobName
-      queryParams.value.jobGroup = job.jobGroup
-      getList()
-    })
-    .catch(() => {
-      // 取不到任务信息时不能拿"无过滤的日志列表"冒充它的执行日志：
-      // 落失败态 + 重试（重试会重跑本函数），页面上不再出现一份看起来正常的空表（b110）
+  const ticket = initGuard.begin()
+  loading.value = true
+  loadError.value = false
+  try {
+    const response = await getJob(jobId)
+    if (!initGuard.isCurrent(ticket)) return
+    // b372：任务在深链打开期间被删 ⇒ 200 + `data: null`。旧实现在这里读 `.jobName`
+    // 抛 TypeError，靠 catch 偶然落成"加载失败"——语义含糊且日志里只有一条类型错误。
+    // 显式判空后走同一条失败态：不拿"无过滤的日志列表"冒充该任务的执行日志（b110）。
+    const job = response.data
+    if (!job || typeof job !== 'object') {
       loadError.value = true
       jobLogList.value = []
       total.value = 0
-    })
+      loading.value = false
+      return
+    }
+    queryParams.value.jobName = job.jobName
+    queryParams.value.jobGroup = job.jobGroup
+    // 移交列表加载：getList 会同步置 loading=true 并由它自己的票据在结束时复位
+    getList()
+  } catch {
+    if (!initGuard.isCurrent(ticket)) return
+    // 取不到任务信息时不能拿"无过滤的日志列表"冒充它的执行日志：
+    // 落失败态 + 重试（重试会重跑本函数），页面上不再出现一份看起来正常的空表（b110）
+    loadError.value = true
+    jobLogList.value = []
+    total.value = 0
+    // b611：失败必须结束骨架态，否则 SkeletonTable v-if="loading" 会永远盖住失败空态
+    loading.value = false
+  }
 }
 
 initPage()
