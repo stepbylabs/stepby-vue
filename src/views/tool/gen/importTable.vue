@@ -43,21 +43,29 @@
         ref="table"
         :data="dbTableList"
         :row-key="(row: GenTable) => row.tableName ?? ''"
+        :default-sort="sortArrow"
         @selection-change="handleSelectionChange"
+        @sort-change="handleSortChange"
         height="260px"
       >
         <!-- b311：本页是"选中集即载荷"的选择器（跨页勾选的表名都要导入），必须开跨页保留。
              row-key 已在上方（tableName），二者缺一不可；与 selectUser/authUser 同族。 -->
         <el-table-column type="selection" width="55" :reserve-selection="true"></el-table-column>
+        <!-- b604：DB_TABLE_SORTABLE_COLUMNS 只开放 table_name/table_comment；
+             createTime/updateTime 虽展示但不在白名单内，刻意不加 sortable（避免露出无效排序）。 -->
         <el-table-column
           prop="tableName"
           :label="t('gen.importTable.tableName')"
           show-overflow-tooltip
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
         ></el-table-column>
         <el-table-column
           prop="tableComment"
           :label="t('gen.importTable.tableComment')"
           show-overflow-tooltip
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
         ></el-table-column>
         <el-table-column prop="createTime" :label="t('common.column.createTime')">
           <template #default="scope">
@@ -97,8 +105,10 @@ import { listDbTable, importTable } from '@/api/tool/gen'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { useSortArrow } from '@/composables/useSortArrow'
 import modal from '@/plugins/modal'
 import type { GenQueryParams, GenTable } from '@/types/api/tool/gen'
+import { applySortChange } from '@/utils/sortDirection'
 
 const total = ref<number>(0)
 // 列表加载失败标记：失败置真（空态显示"加载失败 + 重试"），成功置假
@@ -117,8 +127,11 @@ const queryParams = reactive<GenQueryParams>({
   pageNum: 1,
   pageSize: 10,
   tableName: undefined,
-  tableComment: undefined
+  tableComment: undefined,
+  orderByColumn: undefined,
+  isAsc: undefined
 })
+const sortArrow = useSortArrow(queryParams)
 
 /** 关闭语义（b135）：勾选要导入的表之后按 Esc 原先会静默丢弃整批勾选 */
 const { beforeClose, cancel, markSaved } = useDialogDirtyGuard(visible, () => ({ tables: tables.value }))
@@ -137,6 +150,10 @@ function show(): void {
   queryParams.pageNum = 1
   queryParams.tableName = undefined
   queryParams.tableComment = undefined
+  // b604：排序同样随开窗归零，否则上次按表名/描述排序的残留会带入新一次导入检索
+  queryParams.orderByColumn = undefined
+  queryParams.isAsc = undefined
+  tableRef.value?.clearSort()
   // 选择集必须随开窗归零：`destroy-on-close` 重建表格时 Element Plus 只在选中集非空时
   // emit `selection-change`（table/src/store/watcher.mjs），不会补发一次 `[]`——残留的
   // 表名会让"屏幕上一个都没勾、点确定却把上次的表再导一遍"成立（b136 实测）
@@ -201,9 +218,18 @@ function handleQuery() {
   getList()
 }
 
+/** 排序事件（b604）：写查询参数、页码归 1 后重取当前筛选结果 */
+function handleSortChange(column: { prop?: string | null; order?: string | null }): void {
+  applySortChange(queryParams, column)
+  getList()
+}
+
 /** 重置按钮操作 */
 function resetQuery() {
   queryRefRef.value?.resetFields()
+  queryParams.orderByColumn = undefined
+  queryParams.isAsc = undefined
+  tableRef.value?.clearSort()
   handleQuery()
 }
 

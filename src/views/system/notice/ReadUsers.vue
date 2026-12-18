@@ -32,28 +32,57 @@
         </span>
       </el-form-item>
     </el-form>
-    <el-table v-loading="loading" :data="userList" size="small" stripe height="340px">
+    <el-table
+      ref="userTableRef"
+      v-loading="loading"
+      :data="userList"
+      size="small"
+      stripe
+      height="340px"
+      :default-sort="sortArrow"
+      @sort-change="handleSortChange"
+    >
       <el-table-column type="index" :label="t('notice.readUsers.column.id')" width="55" align="center" />
       <el-table-column
         :label="t('notice.readUsers.column.loginName')"
         prop="userName"
         align="center"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
       <el-table-column
         :label="t('notice.readUsers.column.userName')"
         prop="nickName"
         align="center"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
       <el-table-column
         :label="t('notice.readUsers.column.dept')"
         prop="deptName"
         align="center"
         show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
       />
-      <el-table-column :label="t('notice.readUsers.column.phone')" prop="phonenumber" align="center" width="120" />
-      <el-table-column :label="t('notice.readUsers.column.readTime')" prop="readTime" align="center" width="160">
+      <el-table-column
+        :label="t('notice.readUsers.column.phone')"
+        prop="phonenumber"
+        align="center"
+        width="120"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('notice.readUsers.column.readTime')"
+        prop="readTime"
+        align="center"
+        width="160"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <span>{{ parseTime(scope.row.readTime) }}</span>
         </template>
@@ -79,10 +108,13 @@ import { Search } from '@element-plus/icons-vue'
 import { listNoticeReadUsers } from '@/api/system/notice'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
+import { useSortArrow } from '@/composables/useSortArrow'
 import type { NoticeReadUser, NoticeReadUserQueryParams, SysNotice } from '@/types/api/system/notice'
+import { applySortChange } from '@/utils/sortDirection'
 
 const { t } = useI18n()
 const queryRefRef = useTemplateRef<FormInstance>('queryRef')
+const userTableRef = useTemplateRef('userTableRef')
 
 const visible = ref(false)
 const loading = ref(false)
@@ -98,14 +130,20 @@ const queryParams = reactive<NoticeReadUserQueryParams>({
   pageNum: 1,
   pageSize: 10,
   noticeId: undefined,
-  searchValue: undefined
+  searchValue: undefined,
+  orderByColumn: undefined,
+  isAsc: undefined
 })
+const sortArrow = useSortArrow(queryParams)
 
 function open(row: SysNotice) {
   queryParams.noticeId = row.noticeId
   noticeTitle.value = row.noticeTitle ?? ''
   queryParams.searchValue = undefined
   queryParams.pageNum = 1
+  queryParams.orderByColumn = undefined
+  queryParams.isAsc = undefined
+  userTableRef.value?.clearSort()
   visible.value = true
   getList()
 }
@@ -143,8 +181,17 @@ function handleQuery() {
   getList()
 }
 
+/** 排序事件（b604）：写查询参数、页码归 1 后重取（后端 READ_USER_SORTABLE_COLUMNS 白名单） */
+function handleSortChange(column: { prop?: string | null; order?: string | null }): void {
+  applySortChange(queryParams, column)
+  getList()
+}
+
 function resetQuery() {
   queryRefRef.value?.resetFields()
+  queryParams.orderByColumn = undefined
+  queryParams.isAsc = undefined
+  userTableRef.value?.clearSort()
   handleQuery()
 }
 
@@ -152,6 +199,8 @@ function handleClose() {
   userList.value = []
   total.value = 0
   queryParams.searchValue = undefined
+  queryParams.orderByColumn = undefined
+  queryParams.isAsc = undefined
 }
 
 defineExpose({

@@ -397,13 +397,17 @@ const {
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
 
+/**
+ * b604：`table.sort()` 必 emit `sort-change`。重置时先落默认排序并忽略该事件，
+ * 避免「handleQuery 一次 + sort-change 再取一次」双请求及排序方向漂移。
+ */
+let suppressSortChange = false
+
 /** 重置按钮操作（审计 2.5 修复：重置后必须刷新列表）
  * 清除日期范围、重置排序参数并重新触发查询；与原始行为一致（重置后重新应用默认排序）。
  */
 function resetQuery() {
   dateRange.value = []
-  queryParams.value.orderByColumn = undefined
-  queryParams.value.isAsc = undefined
   queryParams.value.tenantId = undefined
   queryRef.value?.resetFields()
   // 批六十四修复（F137⑤ 实证）：EP form-item initialValue 被「URL 同步 + fullPath 重挂载」
@@ -411,8 +415,13 @@ function resetQuery() {
   resetQueryDefaults(queryParams)
   // defaultSort 可能被 URL 恢复的排序回灌过（见上方），重置必须把它也拉回页面默认
   defaultSort.value = { prop: 'loginTime', order: 'descending' }
-  handleQuery()
+  queryParams.value.pageNum = 1
+  queryParams.value.orderByColumn = defaultSort.value.prop
+  queryParams.value.isAsc = defaultSort.value.order
+  suppressSortChange = true
   logininforRef.value?.sort(defaultSort.value.prop, defaultSort.value.order)
+  suppressSortChange = false
+  getList()
 }
 
 /** 多选框选中数据（在基类基础上记录用户名用于解锁） */
@@ -431,6 +440,7 @@ const sortArrow = useSortArrow(queryParams, () => defaultSort.value)
 
 /** 排序触发事件 */
 function handleSortChange(column: { prop: string | null; order: string | null }) {
+  if (suppressSortChange) return
   applySortChange(queryParams.value, column)
   getList()
 }

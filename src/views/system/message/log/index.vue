@@ -305,17 +305,26 @@ const logStatusOptions = computed(() => [
   { value: '2', label: t('msg.log.status.pending'), type: 'warning' }
 ])
 
+/**
+ * b604：`table.sort()` 必 emit `sort-change`。重置时先落默认排序并忽略该事件，
+ * 避免「handleQuery 一次 + sort-change 再取一次」双请求及排序方向漂移。
+ */
+let suppressSortChange = false
+
 /** 重置（含时间范围与排序状态，保留手写：需恢复表格默认排序） */
 function resetQuery(): void {
   dateRange.value = []
-  queryParams.value.orderByColumn = undefined
-  queryParams.value.isAsc = undefined
   queryRefRef.value?.resetFields()
   // 批六十四修复（F137⑤ 实证）：EP form-item initialValue 被「URL 同步 + fullPath 重挂载」
   // 污染为搜索值，resetFields 只会“重置回搜索值”——必须显式恢复页面定义的干净默认快照
   resetQueryDefaults(queryParams)
-  handleQuery()
+  queryParams.value.pageNum = 1
+  queryParams.value.orderByColumn = defaultSort.value.prop
+  queryParams.value.isAsc = defaultSort.value.order
+  suppressSortChange = true
   tableRef.value?.sort(defaultSort.value.prop, defaultSort.value.order)
+  suppressSortChange = false
+  getList()
 }
 
 /** 箭头由页面实际下发的排序参数派生（成因见 composables/useSortArrow） */
@@ -323,6 +332,7 @@ const sortArrow = useSortArrow(queryParams, () => defaultSort.value)
 
 /** 排序触发事件（服务端排序：透传 orderByColumn/isAsc，保留手写以维持既有参数语义） */
 function handleSortChange(column: { prop: string | null; order: string | null }): void {
+  if (suppressSortChange) return
   applySortChange(queryParams.value, column)
   getList()
 }

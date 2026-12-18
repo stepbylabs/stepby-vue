@@ -51,7 +51,9 @@ const TableStub = defineComponent({
     // b311：组件现在在 show() 里调 clearSelection（EP 内部选中集的真实来源），
     // 替身必须暴露同名方法，否则一开窗就 TypeError。记录次数供开窗归零用例断言。
     const clearSelection = vi.fn()
-    expose({ clearSelection })
+    // b604：show()/resetQuery() 现在还会清表头排序状态（clearSort 为 EP 表格同款实例方法）。
+    const clearSort = vi.fn()
+    expose({ clearSelection, clearSort })
     return () => h('div', { class: 'table-stub' }, [slots.default?.(), slots.empty?.()])
   }
 })

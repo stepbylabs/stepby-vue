@@ -5924,3 +5924,24 @@ E2E 全链证据在 main F158 ⑰⑱（开始→徽标 / axios 写被采集 / �
   绑定 `@sort-change` 与 `:default-sort`、并在每个可排序列上声明 `sortable="custom"`；手写列表页（字典数据）
   还要在 `resetQuery` 清掉 `orderByColumn` / `isAsc`。`src/views/listSortCoverage.guard.test.ts` 按页面到后端
   可排序列逐条钉住，漏任一列或关掉 supportsSort 即红。
+
+### 3.150 子列表/弹窗排序与重置排序回归（b604 新增）
+
+- **子列表排序回归 `sublist-sort-check.mjs`**：登录后逐个真实点击表头，断言 5 个"后端白名单已支持、前端后补接线"
+  的列表只发一次请求且带正确 `orderByColumn` / `isAsc`——`/tool/gen`（表名/表描述）、代码生成「导入」弹窗
+  （表名/表描述，且弹窗仅两列可排）、公告「阅读用户」弹窗（登录名称/阅读时间）、角色分配用户页与「选择用户」
+  弹窗（用户名称/创建时间，邮箱列不可排）；同时检查弹窗重置不带排序参数。还逐个验证 6 个手写重置恢复默认
+  排序的页面（代码生成、调度日志、登录日志、操作日志、消息发送日志、WebHook 投递日志）点击「重置」后**只发
+  一次请求**且显式带默认排序（如 `orderByColumn=createTime&isAsc=descending`）：
+  ```powershell
+  $env:STEPBY_TEST_USER='admin'; $env:STEPBY_TEST_PASS='admin123'
+  node sublist-sort-check.mjs
+  ```
+- **排序必达路由扩员**：`page-loop-probe.mjs` 的 `SORT_REQUIRED_ROUTES` 新增 `/tool/gen`（b604 为其表名/表描述
+  两列接上排序），`--selftest` 输出 `sortRequired=15`（仍为 72 条路由、10 组无重无漏）。
+- **b604 教训**：Element Plus 暴露的 `table.sort(prop, order)` 每次都会 emit `sort-change`（store `sort`
+  mutation 无条件 `changeSortCondition`），且 `applySortChange` 会把"同列同向"视作重挂载后的同一次点击而取反。
+  重置流程若先写回默认排序再调 `table.sort()`，会被 `handleSortChange` 二次处理成反方向；若先 `handleQuery()`
+  再 `table.sort()` 则会发两次请求。统一做法是：重置时显式写默认排序 → `suppressSortChange` 闸住程序化 `sort()`
+  的事件 → 末尾只 `getList()` 一次，并由 `subListSortCoverage.guard.test.ts` 钉住 6 个页面。同时前端只给后端
+  白名单内的列加 `sortable="custom"`（导入弹窗的创建/更新时间、角色用户邮箱列刻意不可排）。

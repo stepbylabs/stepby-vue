@@ -60,7 +60,9 @@
       v-loading="loading"
       :data="userList"
       :row-key="(row: SysUser) => String(row.userId)"
+      :default-sort="sortArrow"
       @selection-change="handleSelectionChange"
+      @sort-change="handleSortChange"
     >
       <template #empty>
         <list-empty :load-error="loadError" @retry="getList" />
@@ -70,16 +72,49 @@
            再勾 1 人，实际只撤销 1 人，界面照常弹"取消授权成功"（静默少做事）。
            row-key 已在，跨页保留只需 reserve-selection。 -->
       <el-table-column type="selection" width="55" align="center" :reserve-selection="true" />
-      <el-table-column :label="t('user.column.username')" prop="userName" show-overflow-tooltip />
-      <el-table-column :label="t('user.column.nickName')" prop="nickName" show-overflow-tooltip />
+      <!-- b604：AUTH_USER_SORTABLE_COLUMNS 白名单含 userName/nickName/phonenumber/status/createTime；
+           email 不在白名单内，刻意不露出排序入口（避免"表头可点但后端静默回退默认排序"）。 -->
+      <el-table-column
+        :label="t('user.column.username')"
+        prop="userName"
+        show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('user.column.nickName')"
+        prop="nickName"
+        show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
       <el-table-column :label="t('user.form.email')" prop="email" show-overflow-tooltip />
-      <el-table-column :label="t('user.column.phone')" prop="phonenumber" show-overflow-tooltip />
-      <el-table-column :label="t('user.column.status')" align="center" prop="status">
+      <el-table-column
+        :label="t('user.column.phone')"
+        prop="phonenumber"
+        show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('user.column.status')"
+        align="center"
+        prop="status"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
         </template>
       </el-table-column>
-      <el-table-column :label="t('user.column.createTime')" align="center" prop="createTime" width="180">
+      <el-table-column
+        :label="t('user.column.createTime')"
+        align="center"
+        prop="createTime"
+        width="180"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      >
         <template #default="scope">
           <span>{{ parseTime(scope.row.createTime) }}</span>
         </template>
@@ -116,11 +151,13 @@ import { useMobileFilter } from '@/composables/useMobileFilter'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { useSortArrow } from '@/composables/useSortArrow'
 import selectUser from './selectUser.vue'
 import { allocatedUserList, authUserCancel, authUserCancelAll } from '@/api/system/role'
 import type { SysUser, AuthUserQueryParams } from '@/types/api/system/user'
 import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
+import { applySortChange } from '@/utils/sortDirection'
 import { toPositiveInt } from '@/utils/validate'
 
 const route = useRoute()
@@ -150,8 +187,11 @@ const queryParams = reactive<AuthUserQueryParams>({
   pageSize: 10,
   roleId: toPositiveInt(route.params.roleId),
   userName: undefined,
-  phonenumber: undefined
+  phonenumber: undefined,
+  orderByColumn: undefined,
+  isAsc: undefined
 })
+const sortArrow = useSortArrow(queryParams)
 
 /** 查询授权用户列表 */
 function getList() {
@@ -194,9 +234,18 @@ function handleQuery() {
   getList()
 }
 
+/** 排序事件（b604）：写查询参数、页码归 1 后重取 */
+function handleSortChange(column: { prop?: string | null; order?: string | null }): void {
+  applySortChange(queryParams, column)
+  getList()
+}
+
 /** 重置按钮操作 */
 function resetQuery() {
   queryRefRef.value?.resetFields()
+  queryParams.orderByColumn = undefined
+  queryParams.isAsc = undefined
+  userTableRef.value?.clearSort()
   handleQuery()
 }
 

@@ -300,14 +300,23 @@ function handleQuery() {
   getList()
 }
 
+/**
+ * b604：`table.sort()` 必 emit `sort-change`（EP 无条件 changeSortCondition）。重置时先落默认排序，
+ * 同步表头箭头期间忽略该事件，避免「已 handleQuery 一次 + sort-change 再取一次」的双请求与方向漂移。
+ */
+let suppressSortChange = false
+
 /** 重置按钮操作 */
 function resetQuery() {
   dateRange.value = []
-  queryParams.value.orderByColumn = undefined
-  queryParams.value.isAsc = undefined
   queryRef.value?.resetFields()
-  handleQuery()
+  queryParams.value.pageNum = 1
+  queryParams.value.orderByColumn = defaultSort.value.prop
+  queryParams.value.isAsc = defaultSort.value.order
+  suppressSortChange = true
   jobLogTableRef.value?.sort(defaultSort.value.prop, defaultSort.value.order)
+  suppressSortChange = false
+  getList()
 }
 
 /** 箭头由页面实际下发的排序参数派生（成因见 composables/useSortArrow） */
@@ -315,6 +324,7 @@ const sortArrow = useSortArrow(queryParams, () => defaultSort.value)
 
 /** 排序触发事件（服务端排序：透传 orderByColumn/isAsc） */
 function handleSortChange(column: { prop: string | null; order: string | null }) {
+  if (suppressSortChange) return
   applySortChange(queryParams.value, column)
   getList()
 }

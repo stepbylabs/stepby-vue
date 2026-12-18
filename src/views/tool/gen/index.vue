@@ -106,8 +106,23 @@
           <span>{{ ((queryParams.pageNum ?? 1) - 1) * (queryParams.pageSize ?? 10) + scope.$index + 1 }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('gen.column.tableName')" align="center" prop="tableName" show-overflow-tooltip />
-      <el-table-column :label="t('gen.column.tableComment')" align="center" prop="tableComment" show-overflow-tooltip />
+      <!-- b604：后端 GenTableQueryDto 的 SORTABLE_COLUMNS 已开放表名/表描述，前端表头同步接线 -->
+      <el-table-column
+        :label="t('gen.column.tableName')"
+        align="center"
+        prop="tableName"
+        show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
+      <el-table-column
+        :label="t('gen.column.tableComment')"
+        align="center"
+        prop="tableComment"
+        show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['descending', 'ascending']"
+      />
       <el-table-column :label="t('gen.column.className')" align="center" prop="className" show-overflow-tooltip />
       <el-table-column
         :label="t('common.column.createTime')"
@@ -304,21 +319,29 @@ onActivated(() => {
   }
 })
 
+/**
+ * b604：程序化 `table.sort()` 一定会 emit `sort-change`（EP store 的 sort mutation 无条件
+ * `changeSortCondition`）。重置时 queryParams 已先落回默认排序，若让该事件进入
+ * `applySortChange`，同列同向会被判成"重挂载后的同一点击"而取反 ⇒ 重置后数据按升序、
+ * 表头向下却仍显示默认降序，且原本在默认排序时还会触发两次请求。
+ * 因此同步默认箭头期间忽略事件，重置末尾统一只取数一次。
+ */
+let suppressSortChange = false
+
 /** 重置按钮操作（保留手写：需恢复表格默认排序） */
 function resetQuery() {
-  const sortWasDefault =
-    queryParams.value.orderByColumn === defaultSort.value.prop && queryParams.value.isAsc === defaultSort.value.order
   dateRange.value = []
   queryRef.value?.resetFields()
   // 批六十四修复（F137⑤ 实证）：EP form-item initialValue 被「URL 同步 + fullPath 重挂载」
   // 污染为搜索值，resetFields 只会“重置回搜索值”——必须显式恢复页面定义的干净默认快照
   resetQueryDefaults(queryParams)
   queryParams.value.pageNum = 1
+  queryParams.value.orderByColumn = defaultSort.value.prop
+  queryParams.value.isAsc = defaultSort.value.order
+  suppressSortChange = true
   genRef.value?.sort(defaultSort.value.prop, defaultSort.value.order)
-  // b475：`sort(...)` 只在排序**真的变化时**才 emit sort-change（进而 getList）；用户本就
-  // 在默认排序下点「重置」时不会 emit ⇒ 筛选框清空而列表停在旧结果（看起来像"重置没生效"）。
-  // 故仅在"排序未变化"时补一次取数——排序变化时已由 handleSortChange 取过，避免双请求。
-  if (sortWasDefault) getList()
+  suppressSortChange = false
+  getList()
 }
 
 /** 预览按钮：打开代码预览弹窗（Prism 高亮） */
@@ -340,6 +363,7 @@ const sortArrow = useSortArrow(queryParams, () => defaultSort.value)
 
 /** 排序触发事件（保留手写以维持既有参数语义） */
 function handleSortChange(column: { prop: string | null; order: string | null }) {
+  if (suppressSortChange) return
   applySortChange(queryParams.value, column)
   getList()
 }

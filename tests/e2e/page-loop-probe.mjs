@@ -135,6 +135,7 @@ const SORT_REQUIRED_ROUTES = new Set([
   '/monitor/rateLimit',
   '/system/oauth/provider',
   '/system/webHook/index',
+  '/tool/gen',
   '/tool/recording'
 ])
 const EXT_NOISE_RE =

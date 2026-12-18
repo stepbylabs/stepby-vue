@@ -44,22 +44,56 @@
         ref="refTable"
         :data="userList"
         :row-key="(row: SysUser) => String(row.userId)"
+        :default-sort="sortArrow"
         @selection-change="handleSelectionChange"
+        @sort-change="handleSortChange"
         height="260px"
       >
         <!-- b309：跨页保留勾选。此前翻页/搜索后选中集被清空，而「确定」只提交当前页的勾选 ⇒
            用户在第 1 页勾了 3 人、翻页再勾 1 人，实际只授权 1 人且提示"成功"（静默少授权）。 -->
         <el-table-column type="selection" width="55" :reserve-selection="true"></el-table-column>
-        <el-table-column :label="t('user.column.username')" prop="userName" show-overflow-tooltip />
-        <el-table-column :label="t('user.column.nickName')" prop="nickName" show-overflow-tooltip />
+        <!-- b604：与 authUser.vue 同用 AUTH_USER_SORTABLE_COLUMNS 白名单；email 不可排、不露出入口。 -->
+        <el-table-column
+          :label="t('user.column.username')"
+          prop="userName"
+          show-overflow-tooltip
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        />
+        <el-table-column
+          :label="t('user.column.nickName')"
+          prop="nickName"
+          show-overflow-tooltip
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        />
         <el-table-column :label="t('user.form.email')" prop="email" show-overflow-tooltip />
-        <el-table-column :label="t('user.column.phone')" prop="phonenumber" show-overflow-tooltip />
-        <el-table-column :label="t('user.column.status')" align="center" prop="status">
+        <el-table-column
+          :label="t('user.column.phone')"
+          prop="phonenumber"
+          show-overflow-tooltip
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        />
+        <el-table-column
+          :label="t('user.column.status')"
+          align="center"
+          prop="status"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
           </template>
         </el-table-column>
-        <el-table-column :label="t('user.column.createTime')" align="center" prop="createTime" width="180">
+        <el-table-column
+          :label="t('user.column.createTime')"
+          align="center"
+          prop="createTime"
+          width="180"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
           <template #default="scope">
             <span>{{ parseTime(scope.row.createTime) }}</span>
           </template>
@@ -93,8 +127,10 @@ import { authUserSelectAll, unallocatedUserList } from '@/api/system/role'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { useSortArrow } from '@/composables/useSortArrow'
 import type { SysUser, UserQueryParams } from '@/types/api/system/user'
 import modal from '@/plugins/modal'
+import { applySortChange } from '@/utils/sortDirection'
 
 const props = defineProps({
   roleId: {
@@ -127,8 +163,11 @@ const queryParams = reactive<UserQueryParams>({
   pageSize: 10,
   roleId: undefined,
   userName: undefined,
-  phonenumber: undefined
+  phonenumber: undefined,
+  orderByColumn: undefined,
+  isAsc: undefined
 })
+const sortArrow = useSortArrow(queryParams)
 
 // 显示弹框
 function show() {
@@ -141,6 +180,10 @@ function show() {
   queryParams.pageNum = 1
   queryParams.userName = undefined
   queryParams.phonenumber = undefined
+  // b604：排序随开窗归零，避免上一次按某列排序的方向被带入另一个角色的候选列表
+  queryParams.orderByColumn = undefined
+  queryParams.isAsc = undefined
+  userTableRef.value?.clearSort()
   // `roleId` 形参声明成 `[Number, String]`（父组件给数字、深链可能给字符串），而后端要的是数字。
   // 在写进查询参数这一层归一，避免把 `'12'` 塞进类型标注为 number 的字段（本轮 vue-tsc 报出）。
   queryParams.roleId = props.roleId === undefined || props.roleId === '' ? undefined : Number(props.roleId)
@@ -200,9 +243,18 @@ function handleQuery() {
   getList()
 }
 
+/** 排序事件（b604）：写查询参数、页码归 1 后重取 */
+function handleSortChange(column: { prop?: string | null; order?: string | null }): void {
+  applySortChange(queryParams, column)
+  getList()
+}
+
 /** 重置按钮操作 */
 function resetQuery() {
   queryRefRef.value?.resetFields()
+  queryParams.orderByColumn = undefined
+  queryParams.isAsc = undefined
+  userTableRef.value?.clearSort()
   handleQuery()
 }
 
