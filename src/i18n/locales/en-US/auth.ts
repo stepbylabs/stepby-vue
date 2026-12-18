@@ -122,7 +122,11 @@ export default {
       unbindConfirm: 'Are you sure you want to unbind this third-party login?',
       unbindSelfLast:
         'This is your only third-party login binding. After unbinding you will not be able to log in via third-party. Continue?',
-      pendingHandoff: 'A pending third-party identity was detected and has been bound for you.'
+      pendingHandoff: 'A pending third-party identity was detected and has been bound for you.',
+      pendingBindConfirmTitle: 'Confirm third-party account linking',
+      pendingBindConfirm:
+        'A pending third-party identity was detected. Bind it to the currently signed-in account "{account}"?',
+      pendingBindDiscarded: 'The pending third-party identity was ignored.'
     },
     error: {
       loadFailed: 'Failed to load login provider list',

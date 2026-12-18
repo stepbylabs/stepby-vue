@@ -15,6 +15,9 @@ const {
   elAlert,
   elClose,
   resetSessionRequestState,
+  clearPendingHandoff,
+  errorHubClear,
+  resetFrontendErrorReporterSession,
   routerPush,
   i18nT,
   crossTab,
@@ -46,6 +49,10 @@ const {
     elClose: vi.fn(),
     // b618：会话边界统一收口请求层 401 对话框/队列/钳制提示状态
     resetSessionRequestState: vi.fn(),
+    // b621：会话边界清理 OAuth 待绑定 handoff、问题监控列表与遥测缓冲
+    clearPendingHandoff: vi.fn(),
+    errorHubClear: vi.fn(),
+    resetFrontendErrorReporterSession: vi.fn(),
     routerPush: vi.fn(),
     i18nT: vi.fn((k: string) => k),
     crossTab: { announceIdentityIfChanged: vi.fn(), announceSessionEnded: vi.fn() },
@@ -57,6 +64,9 @@ vi.mock('@/api/login', () => api)
 vi.mock('@/utils/auth', () => auth)
 // b618：user store 在会话边界调用请求层收口；不 mock 会把真实 axios 栈拖进本单测
 vi.mock('@/utils/request', () => ({ resetSessionRequestState }))
+vi.mock('@/utils/oauth', () => ({ clearPendingHandoff }))
+vi.mock('@/utils/errorHub', () => ({ errorHub: { clear: errorHubClear } }))
+vi.mock('@/utils/frontendErrorReporter', () => ({ resetFrontendErrorReporterSession }))
 vi.mock('@/utils/crossTab', () => crossTab)
 vi.mock('@/utils/passwordRule', () => ({
   setPwdChrType,
@@ -125,6 +135,9 @@ describe('store/modules/user', () => {
     elAlert.mockClear().mockImplementation(() => Promise.resolve())
     elClose.mockClear()
     resetSessionRequestState.mockClear()
+    clearPendingHandoff.mockClear()
+    errorHubClear.mockClear()
+    resetFrontendErrorReporterSession.mockClear()
     routerPush.mockClear()
     collaborators.lockStore.unlockScreen.mockClear()
     collaborators.notifStore.init.mockClear()
@@ -474,6 +487,10 @@ describe('store/modules/user', () => {
     expect(collaborators.tagsViewStore.delAllViews).toHaveBeenCalled()
     // b618：远程登出同样要收口请求层 401 对话框/队列与每会话钳制提示
     expect(resetSessionRequestState).toHaveBeenCalledTimes(1)
+    // b621：待绑定 OAuth handoff、问题监控列表与遥测缓冲都不得跨账号残留
+    expect(clearPendingHandoff).toHaveBeenCalledTimes(1)
+    expect(errorHubClear).toHaveBeenCalledTimes(1)
+    expect(resetFrontendErrorReporterSession).toHaveBeenCalledTimes(1)
     expect(auth.removeToken).toHaveBeenCalled()
     expect(store.token).toBe('')
     expect(store.roles).toEqual([])
@@ -524,6 +541,9 @@ describe('store/modules/user', () => {
     expect(collaborators.lockStore.unlockScreen).toHaveBeenCalled()
     // b618：跨页签 session-ended 的纯本地收尾也走同一份清理清单（请求层 401 流程收口）
     expect(resetSessionRequestState).toHaveBeenCalledTimes(1)
+    expect(clearPendingHandoff).toHaveBeenCalledTimes(1)
+    expect(errorHubClear).toHaveBeenCalledTimes(1)
+    expect(resetFrontendErrorReporterSession).toHaveBeenCalledTimes(1)
   })
 
   // b122：getInfo 拿到身份后广播（换账号时其他标签页据此重载）

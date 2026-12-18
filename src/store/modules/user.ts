@@ -12,6 +12,9 @@ import { announceIdentityIfChanged, announceSessionEnded } from '@/utils/crossTa
 import { registerReloginHandler } from '@/utils/reloginHandler'
 // b618：会话边界统一收口请求层模块级状态（旧 401 对话框/排队请求、每会话钳制提示）
 import { resetSessionRequestState } from '@/utils/request'
+import { clearPendingHandoff } from '@/utils/oauth'
+import { errorHub } from '@/utils/errorHub'
+import { resetFrontendErrorReporterSession } from '@/utils/frontendErrorReporter'
 import useLockStore from '@/store/modules/lock'
 import useSettingsStore from '@/store/modules/settings'
 import usePermissionStore from '@/store/modules/permission'
@@ -358,6 +361,11 @@ const useUserStore = defineStore('user', {
       // b618：旧 401 对话框/排队请求按会话结束收口，每会话一次的分页钳制提示复位；
       // 放在本地态清理链内，跨页签 session-ended 与远程登出共用同一份清理清单。
       resetSessionRequestState()
+      // b621：待绑定 OAuth handoff 是跨会话一次性凭据，会话结束必须丢弃；
+      // 问题监控列表与遥测缓冲同属当前登录者，残留会把上个账号的错误带给下个账号
+      clearPendingHandoff()
+      errorHub.clear()
+      resetFrontendErrorReporterSession()
       this.token = ''
       this.roles = []
       this.permissions = []

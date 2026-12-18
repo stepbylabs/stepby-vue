@@ -219,7 +219,7 @@
 
 <script setup lang="ts">
 const { t } = useI18n()
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { errorHub } from '@/utils/errorHub'
 import { getCodeImg } from '@/api/login'
 import { listEnabledProviders, getAuthorizeUrl, bindOauth } from '@/api/oauth'
@@ -390,22 +390,8 @@ watch(
   { immediate: true }
 )
 
-// 登录成功后的统一处理（密码登录与通行密钥登录共用同一套，避免两套链路漂移）：
-// 重置 loading、处理待绑定第三方身份、解析并跳转目标（拉取用户信息由路由守卫完成）。
-function afterLoginSuccess(): void {
-  // P1 修复：成功路径也重置 loading，避免 router.push 被守卫拒绝/重复导航失败时按钮永久 loading
-  loading.value = false
-  // P0 OAuth：登录成功后，若存在待绑定的第三方身份（授权回调归档的 handoff），自动完成绑定
-  const pendingHandoff = takePendingHandoff()
-  if (pendingHandoff) {
-    bindOauth(pendingHandoff)
-      .then(() => {
-        ElMessage.success(t('oauth.tip.pendingHandoff'))
-      })
-      .catch(() => {
-        // 绑定失败不阻塞登录，稍后可到个人中心「OAuth 绑定」页手动处理
-      })
-  }
+// 登录成功后按用户选择完成导航（拉取用户信息由路由守卫完成）。
+function navigateAfterLogin(): void {
   // F1 审计加固：校验用户可控的 redirect，防止开放重定向 / 协议相对路径；
   // 后端协议路由（SSO authorize/logout）非 SPA 路由，必须整页跳转交给后端
   // （判定逻辑与原因见 utils/redirect.ts resolveLoginTarget，已有单测钉死）。
@@ -416,6 +402,48 @@ function afterLoginSuccess(): void {
   }
   // SPA 路由：以字符串形式导航，保留 target 内嵌的 query/hash（对象 path 形式会丢查询）。
   router.push(target).catch(() => {})
+}
+
+/**
+ * 登录成功后处理待绑定的第三方身份（b621）。
+ *
+ * 待绑定 handoff 来自同一标签页上一次第三方授权回调，本身不携带“它属于谁”的信息：
+ * 共享浏览器上 A 发起授权后未完成登录，B 随即用密码/通行密钥登录时，原先会自动把
+ * A 的第三方身份绑到 B 的账号上（之后 A 用第三方登录会直接进入 B 的账号）。
+ * 因此必须让刚登录的用户确认“将其绑定到当前账号 xxx”，取消则丢弃该 handoff。
+ * 确认弹窗关闭前保持 loading 占位，避免重复点击登录再次触发本流程。
+ */
+function afterLoginSuccess(): void {
+  const pendingHandoff = takePendingHandoff()
+  const finish = () => {
+    // P1 修复：成功路径也重置 loading，避免 router.push 被守卫拒绝/重复导航失败时按钮永久 loading
+    loading.value = false
+    navigateAfterLogin()
+  }
+  if (!pendingHandoff) {
+    finish()
+    return
+  }
+  const account = loginForm.value.username.trim()
+  ElMessageBox.confirm(t('oauth.tip.pendingBindConfirm', { account }), t('oauth.tip.pendingBindConfirmTitle'), {
+    type: 'warning',
+    confirmButtonText: t('common.confirm'),
+    cancelButtonText: t('common.cancel')
+  })
+    .then(() => {
+      bindOauth(pendingHandoff)
+        .then(() => {
+          ElMessage.success(t('oauth.tip.pendingHandoff'))
+        })
+        .catch(() => {
+          // 绑定失败不阻塞登录，稍后可到个人中心「OAuth 绑定」页手动处理
+        })
+    })
+    .catch(() => {
+      // 用户取消：丢弃一次性 handoff，绝不绑定到当前账号
+      ElMessage.info(t('oauth.tip.pendingBindDiscarded'))
+    })
+    .finally(finish)
 }
 
 function handleLogin(): void {

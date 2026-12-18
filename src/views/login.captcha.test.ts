@@ -24,7 +24,10 @@ const hoisted = vi.hoisted(() => ({
   warning: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
-  takePendingHandoff: vi.fn(() => null)
+  info: vi.fn(),
+  confirm: vi.fn(),
+  bindOauth: vi.fn<(handoff: string) => Promise<unknown>>(() => Promise.resolve({})),
+  takePendingHandoff: vi.fn<() => string | null>(() => null)
 }))
 
 vi.mock('vue-i18n', async (orig) => {
@@ -33,13 +36,22 @@ vi.mock('vue-i18n', async (orig) => {
 })
 vi.mock('element-plus', async (orig) => {
   const actual = await orig<typeof import('element-plus')>()
-  return { ...actual, ElMessage: { warning: hoisted.warning, error: hoisted.error, success: hoisted.success } }
+  return {
+    ...actual,
+    ElMessage: {
+      warning: hoisted.warning,
+      error: hoisted.error,
+      success: hoisted.success,
+      info: hoisted.info
+    },
+    ElMessageBox: { ...(actual.ElMessageBox || {}), confirm: hoisted.confirm }
+  }
 })
 vi.mock('@/api/login', () => ({ getCodeImg: (...a: unknown[]) => hoisted.getCodeImg(...a) }))
 vi.mock('@/api/oauth', () => ({
   listEnabledProviders: () => Promise.resolve({ data: [] }),
   getAuthorizeUrl: vi.fn(),
-  bindOauth: vi.fn(() => Promise.resolve())
+  bindOauth: hoisted.bindOauth
 }))
 vi.mock('@/api/webauthn', () => ({ webauthnLoginStart: vi.fn(), webauthnLoginFinish: vi.fn() }))
 vi.mock('@/store/modules/user', () => ({
@@ -141,7 +153,8 @@ async function mountLogin() {
 }
 
 function signInButton(w: VueWrapper) {
-  return w.findAll('button').find((b) => b.text().includes('common.login'))
+  // loading 态按钮文案切换为 common.logging，提交闸用例需要仍能再次点击同一个按钮
+  return w.findAll('button').find((b) => b.text().includes('common.login') || b.text().includes('common.logging'))
 }
 
 beforeEach(() => {
@@ -149,6 +162,10 @@ beforeEach(() => {
   hoisted.getCodeImg.mockReset()
   hoisted.login.mockReset()
   hoisted.login.mockResolvedValue(undefined)
+  hoisted.info.mockClear()
+  hoisted.confirm.mockReset().mockResolvedValue(undefined)
+  hoisted.bindOauth.mockReset().mockResolvedValue({})
+  hoisted.takePendingHandoff.mockReset().mockReturnValue(null)
 })
 
 describe('login 验证码读取失败', () => {
@@ -207,5 +224,60 @@ describe('login 验证码读取失败', () => {
     await signInButton(w)!.trigger('click')
     await flushPromises()
     expect(hoisted.login).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('login 待绑定第三方身份确认（b621）', () => {
+  async function submitLoginAndFlush(): Promise<void> {
+    hoisted.getCodeImg.mockResolvedValueOnce({ captchaEnabled: false, uuid: '' })
+    const w = await mountLogin()
+    await flushPromises()
+    await signInButton(w)!.trigger('click')
+    await flushPromises()
+    await flushPromises()
+  }
+
+  it('登录成功存在待绑定 handoff：先弹确认，确认后才调用 bindOauth', async () => {
+    hoisted.takePendingHandoff.mockReturnValueOnce('handoff-ok')
+    await submitLoginAndFlush()
+
+    expect(hoisted.confirm).toHaveBeenCalledTimes(1)
+    expect(hoisted.confirm.mock.calls[0][0]).toBe('oauth.tip.pendingBindConfirm')
+    expect(hoisted.confirm.mock.calls[0][1]).toBe('oauth.tip.pendingBindConfirmTitle')
+    expect(hoisted.bindOauth).toHaveBeenCalledWith('handoff-ok')
+  })
+
+  it('用户取消确认：丢弃 handoff，绝不绑定到当前账号，仍正常完成登录导航', async () => {
+    hoisted.takePendingHandoff.mockReturnValueOnce('handoff-other-user')
+    hoisted.confirm.mockRejectedValueOnce(new Error('cancel'))
+    await submitLoginAndFlush()
+
+    expect(hoisted.bindOauth).not.toHaveBeenCalled()
+    expect(hoisted.info).toHaveBeenCalledWith('oauth.tip.pendingBindDiscarded')
+    expect(hoisted.takePendingHandoff).toHaveBeenCalledTimes(1)
+  })
+
+  it('确认框未关闭期间保持 loading 占位：重复点击登录不会再次发起 /login', async () => {
+    let resolveConfirm!: () => void
+    hoisted.takePendingHandoff.mockReturnValueOnce('handoff-pending')
+    hoisted.confirm.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        resolveConfirm = resolve
+      })
+    )
+    hoisted.getCodeImg.mockResolvedValueOnce({ captchaEnabled: false, uuid: '' })
+    const w = await mountLogin()
+    await flushPromises()
+    await signInButton(w)!.trigger('click')
+    await flushPromises()
+
+    await signInButton(w)!.trigger('click')
+    await flushPromises()
+    expect(hoisted.login).toHaveBeenCalledTimes(1)
+
+    resolveConfirm()
+    await flushPromises()
+    await flushPromises()
+    expect(hoisted.bindOauth).toHaveBeenCalledWith('handoff-pending')
   })
 })

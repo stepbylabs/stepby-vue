@@ -272,6 +272,22 @@ export function __resetAssetDedupe(): void {
   reportedAssets.clear()
 }
 
+/**
+ * 会话边界复位（b621）：缓冲区、待冲刷定时器与去重表都属于"当前登录者"。
+ *
+ * 不清理时 A 登出后 2 秒内 B 登录，A 留存的错误/性能条目会被 `flush()` 以 B 的
+ * token 落到后端（遥测归属污染）；资源去重表残留还会把 B 会话里同名资源失败吞掉。
+ */
+export function resetFrontendErrorReporterSession(): void {
+  if (flushTimer) {
+    clearTimeout(flushTimer)
+    flushTimer = null
+  }
+  buffer = []
+  lastVitalValues.clear()
+  reportedAssets.clear()
+}
+
 /** errorReporter transport：把错误项标准化后入队（此处 console/角标已由 errorHub 负责，本处只做持久化） */
 function transport(err: unknown, context?: Record<string, unknown>): void {
   const level = (context?.level as ErrorLevel) ?? 'error'
@@ -415,9 +431,7 @@ export const __testables = {
   shouldReportAsset,
   reportedAssetCount: (): number => reportedAssets.size,
   reset: (): void => {
-    buffer = []
-    lastVitalValues.clear()
-    reportedAssets.clear()
+    resetFrontendErrorReporterSession()
   }
 }
 

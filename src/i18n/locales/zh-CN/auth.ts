@@ -119,7 +119,10 @@ export default {
       unbindSuccess: '解绑成功',
       unbindConfirm: '确认解绑该第三方登录绑定？',
       unbindSelfLast: '这是您唯一的第三方登录绑定，解绑后无法通过第三方登录，确定继续？',
-      pendingHandoff: '检测到待绑定的第三方身份，已为您完成绑定。'
+      pendingHandoff: '检测到待绑定的第三方身份，已为您完成绑定。',
+      pendingBindConfirmTitle: '确认绑定第三方账号',
+      pendingBindConfirm: '检测到待绑定的第三方身份。是否将其绑定到当前登录账号「{account}」？',
+      pendingBindDiscarded: '已忽略待绑定的第三方身份。'
     },
     error: {
       loadFailed: '加载登录提供商列表失败',

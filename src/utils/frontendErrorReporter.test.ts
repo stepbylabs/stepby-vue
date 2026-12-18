@@ -11,7 +11,11 @@ vi.mock('@/utils/auth', () => ({
   getToken: () => getTokenMock()
 }))
 
-import { setupFrontendErrorReporter, __testables } from '@/utils/frontendErrorReporter'
+import {
+  setupFrontendErrorReporter,
+  resetFrontendErrorReporterSession,
+  __testables
+} from '@/utils/frontendErrorReporter'
 
 type FetchCall = { url: string; init: RequestInit }
 let fetchCalls: FetchCall[] = []
@@ -32,6 +36,26 @@ describe('frontendErrorReporter', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('resetFrontendErrorReporterSession 清除缓冲/定时器：登出后的旧会话错误不会借新账号 token 上报（b621）', () => {
+    vi.useFakeTimers()
+    try {
+      __testables.transport(new Error('old-account-error'), { level: 'error', source: 'vue' })
+      getTokenMock.mockReturnValue('new-account-token')
+      resetFrontendErrorReporterSession()
+      vi.advanceTimersByTime(5000)
+      __testables.flush()
+      expect(fetchCalls).toHaveLength(0)
+      // 去重表一并复位：新会话同名资源失败不被旧会话的一小时窗口吞掉
+      expect(__testables.shouldReportAsset('https://example.test/static/a.webp', 1000)).toBe(true)
+      expect(__testables.shouldReportAsset('https://example.test/static/a.webp', 2000)).toBe(false)
+      resetFrontendErrorReporterSession()
+      expect(__testables.reportedAssetCount()).toBe(0)
+      expect(__testables.shouldReportAsset('https://example.test/static/a.webp', 3000)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('setup 安装 transport 且幂等', () => {
