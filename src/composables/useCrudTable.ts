@@ -1,7 +1,21 @@
-import { nextTick, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue'
+import {
+  getCurrentScope,
+  nextTick,
+  onActivated,
+  onDeactivated,
+  onMounted,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  watch,
+  type Ref,
+  type ShallowRef
+} from 'vue'
 import modal from '@/plugins/modal'
 import { download } from '@/utils/request'
 import { buildUrlQuery, readUrlQueryInto } from '@/utils/queryUrl'
+import { registerFilterContext } from '@/composables/useFilterSchemes'
+import type { FilterSchemeQueryValue } from '@/types'
 import { useI18n } from 'vue-i18n'
 import { useRouter, useRoute, type RouteLocationNormalizedLoaded, type Router } from 'vue-router'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
@@ -981,6 +995,79 @@ export function useCrudTable<T extends object, Q extends CrudPageQuery = CrudPag
       reload: getList,
       republish: syncUrlQuery
     })
+  }
+
+  /**
+   * b628：当前列表页可另存的标量筛选条件快照。
+   *
+   * 与 `syncUrlQuery` 共用同一口径（只收 string/number/boolean，丢弃空串/对象/分页），
+   * 因此保存的筛选方案与地址栏分享的筛选状态一致，刷新/跨设备应用不会出现类型漂移。
+   */
+  function snapshotFilterQuery(): Record<string, FilterSchemeQueryValue> {
+    const src = queryParams.value as unknown as Record<string, unknown>
+    const defaults = QUERY_DEFAULTS.get(queryParams.value)
+    const out: Record<string, FilterSchemeQueryValue> = {}
+    for (const [k, v] of Object.entries(src)) {
+      if (k === 'pageNum' || k === 'pageSize') continue
+      if (k === '__proto__' || k === 'prototype' || k === 'constructor') continue
+      const defaultValue = defaults && Object.prototype.hasOwnProperty.call(defaults, k) ? defaults[k] : undefined
+      if (typeof v === 'string') {
+        if (v.trim() !== '' && v !== defaultValue) out[k] = v
+      } else if (typeof v === 'number') {
+        if (Number.isFinite(v) && v !== defaultValue) out[k] = v
+      } else if (typeof v === 'boolean') {
+        if (v !== defaultValue) out[k] = v
+      }
+    }
+    return out
+  }
+
+  /**
+   * b628：应用筛选方案（先回页面默认值，再按白名单标量注入当前 query 对象并重查）。
+   *
+   * 只注入当前 queryParams 自有键，服务端返回的脏键/新增键不会进请求；分页固定回第 1 页。
+   */
+  function applyFilterScheme(query: Record<string, unknown>): void {
+    if (!query || typeof query !== 'object' || Array.isArray(query)) return
+    onReset?.()
+    queryRef.value?.resetFields()
+    resetQueryDefaults(queryParams)
+    const target = queryParams.value as unknown as Record<string, unknown>
+    const allowed: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(query)) {
+      if (k === 'pageNum' || k === 'pageSize') continue
+      if (k === '__proto__' || k === 'prototype' || k === 'constructor') continue
+      if (!Object.prototype.hasOwnProperty.call(target, k)) continue
+      if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') continue
+      allowed[k] = v
+    }
+    readUrlQueryInto(target, allowed)
+    handleQuery()
+  }
+
+  // b628：把当前列表页上下文注册给全局筛选方案菜单。
+  // keep-alive 缓存页离开时 onDeactivated 摘除上下文，回来时 onActivated 重新挂上，
+  // 避免在 Dashboard 等非列表页仍显示上一个列表页的方案菜单。
+  let disposeFilterContext: (() => void) | null = null
+  function attachFilterContext(): void {
+    if (disposeFilterContext || !route || !route.path) return
+    disposeFilterContext = registerFilterContext({
+      pageKey: route.path,
+      snapshot: snapshotFilterQuery,
+      hasActiveFilters: () => Object.keys(snapshotFilterQuery()).length > 0,
+      apply: applyFilterScheme,
+      reset: resetQuery
+    })
+  }
+  function detachFilterContext(): void {
+    disposeFilterContext?.()
+    disposeFilterContext = null
+  }
+  if (getCurrentScope()) {
+    onMounted(attachFilterContext)
+    onActivated(attachFilterContext)
+    onDeactivated(detachFilterContext)
+    onScopeDispose(detachFilterContext)
   }
 
   // 只读模式（未注入 getApi/addApi/updateApi）不暴露新增/修改/提交流程

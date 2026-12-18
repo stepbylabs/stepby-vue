@@ -1131,6 +1131,12 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - ⚠️ 教训：本轮 `nginx.conf` 已去重（单条 Cache-Control）而 Helm 变体仍为 `expires 1y` + `add_header`
   （两条头），且 Helm 变体**整块缺失** SW 禁缓存块 ⇒ 改 nginx 缓存必须**两处同改**并各自实测。
 
+#### (4.1) 筛选方案另存（b628）
+
+- 接口实测（登录后携带 `Authorization: Bearer <token>`）：`GET /system/profile/filter-schemes` 首次返回 `data: []`；`POST /system/profile/filter-schemes` 提交 `{pageKey:"/system/user",name:"启用用户",query:{status:"0",pageNum:1,pageSize:10,deptId:null,keyword:""}}` 返回完整方案列表且保存后的 `query` 仅 `{status:"0"}`（分页/null/空串被剔除）；同页同名再保存覆盖并保留 `id`；带 `id` 改名更新；`name` 为空/`pageKey` 无 `/`/`query` 嵌套或数组/`__proto__`/`constructor` 均返回 400；`DELETE /system/profile/filter-schemes/{id}` 删除存在返回剩余列表、重复删除返回 404；写删前后 `GET /system/profile/pref` 的 `tourSeenVersion` 等字段保持不变；未携带 token 返回 401。
+- UI 实测（e2e/手工）：在任一 `useCrudTable` 列表页（如 `/system/user`）设置标量筛选条件 → 顶栏筛选方案菜单「保存当前筛选」输入名称（1–30 字符，同页同名提示覆盖）→ 重置筛选后从菜单应用该方案，确认条件回填并重新请求列表；删除方案后菜单移除；切换账号/登出后菜单不再残留上一账号缓存。keep-alive 页签切走再切回菜单仍可保存/应用当前页方案。
+- 注意：筛选方案只保存与 URL query 同步口径一致的标量条件，不包含页面私有日期区间等非 URL 同步 ref；`integration_tests::sys_user_pref` 需本机 Redis 6379 可用，无 Redis 时以服务层真实迁移库+LocalStore 回归 `cargo test --lib service::sys_user_pref_service` 为判据。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`

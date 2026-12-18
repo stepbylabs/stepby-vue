@@ -6,6 +6,7 @@ import { isHttp, isEmpty } from '@/utils/validate'
 import { clearAllApiCache } from '@/utils/apiCache'
 import { purgeSessionSwCaches } from '@/utils/swCache'
 import { clearAllSearchPersistence } from '@/composables/useSearchPersistence'
+import { clearFilterSchemeCache } from '@/composables/useFilterSchemes'
 import { resetCaptureForLogout } from '@/utils/opRecordingCapture'
 import { clearDashboardLayout } from '@/views/dashboard/useDashboardLayout'
 import { announceIdentityIfChanged, announceSessionEnded } from '@/utils/crossTab'
@@ -395,6 +396,9 @@ const useUserStore = defineStore('user', {
       // b305：搜索条件持久化键不含 uid（search-persist:{pageKey}）——不清则下个账号
       // 打开同页自动恢复上一个账号的筛选条件（跨账号操作上下文泄漏）
       clearAllSearchPersistence()
+      // b628：个人筛选方案是服务端按账号隔离的数据，本地会话缓存必须随登出清空，
+      // 防止下一个账号在列表页菜单里看到上个账号的方案名。
+      clearFilterSchemeCache()
       // b326：user-prefs 同样是不含 uid 的全局单键，且 settings store 的 userPrefs 是
       // 模块级 const（切号不重载）——不清则账号 B 沿用 A 的列显隐/水印/密度/时区/快捷键
       useSettingsStore().resetUserPrefs()

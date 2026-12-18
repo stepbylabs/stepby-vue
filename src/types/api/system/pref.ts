@@ -36,3 +36,26 @@ export interface MessagePrefForm {
   /** 引导版本（**展示成功后**回写；空串表示清除） */
   tourSeenVersion?: string
 }
+
+/** 筛选方案可保存的标量条件值（与 URL query 同步口径一致） */
+export type FilterSchemeQueryValue = string | number | boolean
+
+/** 已保存的列表筛选方案（后端 SavedFilterScheme，camelCase） */
+export interface SavedFilterScheme {
+  id: string
+  /** 页面路由 path（不含 query），如 /system/user */
+  pageKey: string
+  name: string
+  query: Record<string, FilterSchemeQueryValue>
+  /** 最近更新时间（Unix 毫秒） */
+  updatedAt: number
+}
+
+/** 保存 / 覆盖筛选方案入参 */
+export interface FilterSchemeSaveForm {
+  /** 为空=新建（同页同名覆盖）；提供=按 id 更新 */
+  id?: string
+  pageKey: string
+  name: string
+  query: Record<string, FilterSchemeQueryValue>
+}

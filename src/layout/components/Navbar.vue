@@ -20,6 +20,9 @@
         <!-- 菜单搜索（放大镜语义） -->
         <header-search id="header-search" class="right-menu-item" />
 
+        <!-- 列表筛选方案（仅在列表页注册上下文后显示，跨设备存档） -->
+        <filter-scheme-menu />
+
         <!-- 命令面板触发器（使用 Operation 图标区分菜单搜索的放大镜） -->
         <el-tooltip :content="safeT('layout.navbar.commandPalette')" effect="dark" placement="bottom">
           <div
@@ -205,6 +208,7 @@ import Hamburger from '@/components/Hamburger/index.vue'
 import Screenfull from '@/components/Screenfull/index.vue'
 import SizeSelect from '@/components/SizeSelect/index.vue'
 import HeaderSearch from '@/components/HeaderSearch/index.vue'
+import FilterSchemeMenu from '@/components/FilterSchemeMenu/index.vue'
 import StepbyGit from '@/components/Stepby/Git/index.vue'
 import StepbyDoc from '@/components/Stepby/Doc/index.vue'
 import LangSelect from '@/components/LangSelect/index.vue'

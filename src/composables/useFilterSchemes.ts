@@ -1,0 +1,123 @@
+/**
+ * 列表筛选方案（服务端个人筛选视图）前端上下文与缓存。
+ *
+ * 设计：
+ * - `useCrudTable` 在页面 setup 内注册唯一活动上下文（pageKey + 当前 query 快照 +
+ *   应用/重置动作），布局层 Navbar 的筛选方案菜单据此决定是否显示、保存什么、应用到哪。
+ * - 方案列表来自 `/system/profile/filter-schemes`，与 `sys_user_pref.extra.filterSchemes`
+ *   同源，因此跨浏览器/设备可用；本模块只缓存当前登录会话内的一份列表，登出清空。
+ * - 只保存标量条件（与 URL query 同步口径一致），分页参数与页面私有 ref 不入方案。
+ */
+import { ref, shallowRef } from 'vue'
+import { deleteFilterScheme, listFilterSchemes, saveFilterScheme } from '@/api/system/pref'
+import type { FilterSchemeQueryValue, FilterSchemeSaveForm, SavedFilterScheme } from '@/types'
+
+/** 当前列表页注册给全局菜单的最小上下文 */
+export interface FilterSchemeContext {
+  /** 注册实例令牌：卸载时只清理自己，避免旧页迟到清理误伤新页 */
+  token: symbol
+  pageKey: string
+  /** 当前页面可保存的标量筛选条件 */
+  snapshot: () => Record<string, FilterSchemeQueryValue>
+  hasActiveFilters: () => boolean
+  /** 把已保存方案应用到当前列表并重新查询 */
+  apply: (query: Record<string, unknown>) => void
+  /** 重置当前列表筛选（回默认值并重新查询） */
+  reset: () => void
+}
+
+const activeContext = shallowRef<FilterSchemeContext | null>(null)
+const schemes = ref<SavedFilterScheme[]>([])
+const loaded = ref(false)
+const loading = ref(false)
+let inflight: Promise<void> | null = null
+let cacheEpoch = 0
+
+/** 注册当前列表页上下文；返回清理函数（仅当自己仍是活动上下文时清空）。 */
+export function registerFilterContext(ctx: Omit<FilterSchemeContext, 'token'>): () => void {
+  const token = Symbol('filter-scheme-context')
+  activeContext.value = { ...ctx, token }
+  return () => {
+    if (activeContext.value?.token === token) activeContext.value = null
+  }
+}
+
+function applyServerList(res: { data?: SavedFilterScheme[] | null }): void {
+  const data = Array.isArray(res.data) ? res.data : []
+  schemes.value = data
+  loaded.value = true
+}
+
+/** 清空筛选方案缓存并中止在途响应落地（登出/换账号唯一清理入口）。 */
+export function clearFilterSchemeCache(): void {
+  cacheEpoch += 1
+  schemes.value = []
+  loaded.value = false
+  loading.value = false
+  inflight = null
+  activeContext.value = null
+}
+
+/** 当前活动的列表页筛选上下文（只读 ref）。 */
+export function useActiveFilterContext() {
+  return activeContext
+}
+
+/** 筛选方案状态与操作（Navbar 菜单和测试共用）。 */
+export function useFilterSchemes() {
+  /** 当前页面已保存的方案（按后端 updatedAt 倒序）。 */
+  function listForPage(pageKey: string | undefined): SavedFilterScheme[] {
+    if (!pageKey) return []
+    return schemes.value.filter((item) => item.pageKey === pageKey)
+  }
+
+  /** 首次加载（或强制刷新）当前用户的筛选方案；并发调用共享同一个请求。 */
+  function ensureLoaded(force = false): Promise<void> {
+    if (loaded.value && !force) return Promise.resolve()
+    if (inflight) return inflight
+    const epoch = cacheEpoch
+    loading.value = true
+    const task = listFilterSchemes()
+      .then((res) => {
+        if (epoch !== cacheEpoch) return
+        applyServerList(res)
+      })
+      .finally(() => {
+        if (epoch === cacheEpoch) {
+          loading.value = false
+          inflight = null
+        }
+      })
+    inflight = task
+    return task
+  }
+
+  /** 保存 / 覆盖方案；成功后用服务端返回的完整列表替换本地缓存。 */
+  async function saveScheme(payload: FilterSchemeSaveForm): Promise<SavedFilterScheme[]> {
+    const epoch = cacheEpoch
+    const res = await saveFilterScheme(payload)
+    if (epoch !== cacheEpoch) return []
+    applyServerList(res)
+    return schemes.value
+  }
+
+  /** 删除方案；成功后用服务端返回的完整列表替换本地缓存。 */
+  async function removeScheme(schemeId: string): Promise<SavedFilterScheme[]> {
+    const epoch = cacheEpoch
+    const res = await deleteFilterScheme(schemeId)
+    if (epoch !== cacheEpoch) return []
+    applyServerList(res)
+    return schemes.value
+  }
+
+  return {
+    activeContext,
+    schemes,
+    loaded,
+    loading,
+    ensureLoaded,
+    listForPage,
+    saveScheme,
+    removeScheme
+  }
+}

@@ -431,6 +431,30 @@ export default {
     recovered: '网络连接已恢复',
     ariaLabel: '网络连接状态'
   },
+  // b628：列表筛选方案（服务端个人筛选视图）菜单与弹窗文案
+  filterScheme: {
+    title: '筛选方案',
+    saveCurrent: '保存当前筛选…',
+    resetCurrent: '重置当前筛选',
+    empty: '当前页面暂无已保存方案',
+    loading: '加载中…',
+    manage: '管理已保存方案…',
+    saveTitle: '保存筛选方案',
+    nameLabel: '方案名称',
+    namePlaceholder: '请输入方案名称（同页同名将覆盖）',
+    saveTip: '保存当前筛选条件，可在任意设备上从筛选方案菜单应用；仅保存输入框、下拉等标量条件，不保存分页位置。',
+    save: '保存',
+    cancel: '取消',
+    delete: '删除',
+    deleteAria: '删除筛选方案 {name}',
+    deleteConfirm: '确认删除筛选方案「{name}」吗？',
+    manageTitle: '管理筛选方案',
+    saved: '已保存筛选方案「{name}」',
+    deleted: '已删除筛选方案「{name}」',
+    applied: '已应用筛选方案「{name}」',
+    nameRequired: '请输入方案名称',
+    defaultName: '方案'
+  },
   // b151：字典"没加载出来"的全局出口（N-150-A）。
   // 立案事实：下拉/单选/状态标签在字典读取失败时与"这个字典本来就没有项"逐像素同形。
   // 文案只此一处定义，各页面不得再补第二条同义提示（b125⑤：同一次失败只许一句）。

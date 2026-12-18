@@ -431,6 +431,31 @@ export default {
     ariaLabel: 'Network connection status'
   },
   // b151: the global exit for "this dictionary did not load" (N-150-A).
+  // b628: saved list filter schemes (server-side personal filter views)
+  filterScheme: {
+    title: 'Filter Schemes',
+    saveCurrent: 'Save Current Filter…',
+    resetCurrent: 'Reset Current Filter',
+    empty: 'No saved schemes for this page',
+    loading: 'Loading…',
+    manage: 'Manage Saved Schemes…',
+    saveTitle: 'Save Filter Scheme',
+    nameLabel: 'Scheme Name',
+    namePlaceholder: 'Enter a scheme name (same name on this page overwrites)',
+    saveTip:
+      'Saves the current filter conditions for use on any device from the filter schemes menu. Only scalar inputs and selects are saved; pagination is not.',
+    save: 'Save',
+    cancel: 'Cancel',
+    delete: 'Delete',
+    deleteAria: 'Delete filter scheme {name}',
+    deleteConfirm: 'Delete filter scheme “{name}”?',
+    manageTitle: 'Manage Filter Schemes',
+    saved: 'Saved filter scheme “{name}”',
+    deleted: 'Deleted filter scheme “{name}”',
+    applied: 'Applied filter scheme “{name}”',
+    nameRequired: 'Please enter a scheme name',
+    defaultName: 'Scheme'
+  },
   // Before this, a failed dictionary looked pixel-identical to a legitimately empty one
   // in selects, radio groups and status tags. Wording is defined here only (b125⑤).
   dictNotice: {

@@ -1,0 +1,207 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, nextTick } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+
+const api = vi.hoisted(() => ({
+  listFilterSchemes: vi.fn(),
+  saveFilterScheme: vi.fn(),
+  deleteFilterScheme: vi.fn()
+}))
+const modal = vi.hoisted(() => ({
+  msgSuccess: vi.fn(),
+  msgWarning: vi.fn(),
+  msgError: vi.fn(),
+  confirm: vi.fn(() => Promise.resolve())
+}))
+
+vi.mock('@/api/system/pref', () => api)
+vi.mock('@/plugins/modal', () => ({ default: modal }))
+vi.mock('vue-i18n', () => ({
+  useI18n: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params && params.name ? `${key}:${String(params.name)}` : key
+  })
+}))
+
+import FilterSchemeMenu from './index.vue'
+import { clearFilterSchemeCache, registerFilterContext, useFilterSchemes } from '@/composables/useFilterSchemes'
+import type { SavedFilterScheme } from '@/types'
+
+const scheme: SavedFilterScheme = {
+  id: 'fs_1',
+  pageKey: '/system/user',
+  name: '启用账号',
+  query: { status: '0', userName: 'admin' },
+  updatedAt: 1700000000000
+}
+
+const ok = (data: SavedFilterScheme[]) => ({ code: 200, msg: 'ok', data })
+
+const ElDropdownStub = defineComponent({
+  name: 'ElDropdown',
+  emits: ['command', 'visible-change'],
+  setup(_, { slots }) {
+    return () => h('div', { class: 'el-dropdown' }, [slots.default?.(), slots.dropdown?.()])
+  }
+})
+
+const ElDialogStub = defineComponent({
+  name: 'ElDialog',
+  props: { modelValue: Boolean },
+  emits: ['update:modelValue'],
+  setup(props, { slots }) {
+    return () => (props.modelValue ? h('div', { class: 'el-dialog' }, [slots.default?.(), slots.footer?.()]) : null)
+  }
+})
+
+const ElInputStub = defineComponent({
+  name: 'ElInput',
+  props: { modelValue: { type: String, default: '' } },
+  emits: ['update:modelValue', 'keyup'],
+  setup(props, { emit }) {
+    return () =>
+      h('input', {
+        class: 'el-input',
+        value: props.modelValue,
+        onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value),
+        onKeyup: (e: KeyboardEvent) => emit('keyup', e)
+      })
+  }
+})
+
+const ElButtonStub = defineComponent({
+  name: 'ElButton',
+  emits: ['click'],
+  setup(_, { slots, emit }) {
+    return () => h('button', { class: 'el-button', onClick: (e: Event) => emit('click', e) }, slots.default?.())
+  }
+})
+
+const passthrough = (name: string, tag = 'div') =>
+  defineComponent({
+    name,
+    setup(_, { slots }) {
+      return () => h(tag, slots.default?.())
+    }
+  })
+
+function mountMenu() {
+  return mount(FilterSchemeMenu, {
+    global: {
+      stubs: {
+        ElTooltip: passthrough('ElTooltip'),
+        ElDropdown: ElDropdownStub,
+        ElDropdownMenu: passthrough('ElDropdownMenu', 'ul'),
+        ElDropdownItem: passthrough('ElDropdownItem', 'li'),
+        ElDialog: ElDialogStub,
+        ElForm: passthrough('ElForm', 'form'),
+        ElFormItem: passthrough('ElFormItem'),
+        ElInput: ElInputStub,
+        ElButton: ElButtonStub,
+        ElIcon: passthrough('ElIcon', 'i'),
+        Filter: passthrough('Filter', 'i'),
+        Plus: passthrough('Plus', 'i'),
+        RefreshLeft: passthrough('RefreshLeft', 'i'),
+        Setting: passthrough('Setting', 'i')
+      }
+    }
+  })
+}
+
+describe('components/FilterSchemeMenu', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    clearFilterSchemeCache()
+    api.listFilterSchemes.mockResolvedValue(ok([]))
+  })
+
+  it('无活动列表上下文时不渲染入口', () => {
+    const wrapper = mountMenu()
+    expect(wrapper.find('.filter-scheme-trigger').exists()).toBe(false)
+  })
+
+  it('保存当前筛选：调用 saveFilterScheme 并提示成功', async () => {
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({ status: '0', userName: 'admin' }),
+      hasActiveFilters: () => true,
+      apply: vi.fn(),
+      reset: vi.fn()
+    })
+    api.saveFilterScheme.mockResolvedValueOnce(ok([scheme]))
+    const wrapper = mountMenu()
+    await flushPromises()
+    expect(api.listFilterSchemes).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.filter-scheme-trigger').exists()).toBe(true)
+
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', '__save__')
+    await nextTick()
+    const input = wrapper.find('input.el-input')
+    expect(input.exists()).toBe(true)
+    await input.setValue('启用账号')
+    const saveBtn = wrapper.findAll('button').find((b) => b.text().includes('filterScheme.save'))
+    expect(saveBtn).toBeTruthy()
+    await saveBtn!.trigger('click')
+    await flushPromises()
+
+    expect(api.saveFilterScheme).toHaveBeenCalledWith({
+      pageKey: '/system/user',
+      name: '启用账号',
+      query: { status: '0', userName: 'admin' }
+    })
+    expect(modal.msgSuccess).toHaveBeenCalledWith('filterScheme.saved:启用账号')
+    expect(wrapper.find('.el-dialog').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('应用与删除已保存方案：上下文收到 query，删除走接口并刷新', async () => {
+    const apply = vi.fn()
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({}),
+      hasActiveFilters: () => false,
+      apply,
+      reset: vi.fn()
+    })
+    api.listFilterSchemes.mockResolvedValue(ok([scheme]))
+    api.deleteFilterScheme.mockResolvedValueOnce(ok([]))
+    const wrapper = mountMenu()
+    await flushPromises()
+    expect(wrapper.find('.filter-scheme-count').text()).toBe('1')
+
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', 'apply:fs_1')
+    expect(apply).toHaveBeenCalledWith({ status: '0', userName: 'admin' })
+    expect(modal.msgSuccess).toHaveBeenCalledWith('filterScheme.applied:启用账号')
+
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', '__manage__')
+    await nextTick()
+    expect(wrapper.text()).toContain('启用账号')
+    const deleteBtn = wrapper.findAll('button').find((b) => b.text().includes('filterScheme.delete'))
+    expect(deleteBtn).toBeTruthy()
+    await deleteBtn!.trigger('click')
+    await flushPromises()
+    expect(modal.confirm).toHaveBeenCalledWith('filterScheme.deleteConfirm:启用账号')
+    expect(api.deleteFilterScheme).toHaveBeenCalledWith('fs_1')
+    expect(modal.msgSuccess).toHaveBeenCalledWith('filterScheme.deleted:启用账号')
+    expect(wrapper.find('.filter-scheme-count').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('无筛选条件时保存入口禁用，不打开弹窗', async () => {
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({}),
+      hasActiveFilters: () => false,
+      apply: vi.fn(),
+      reset: vi.fn()
+    })
+    const wrapper = mountMenu()
+    await flushPromises()
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', '__save__')
+    await nextTick()
+    expect(wrapper.find('.el-dialog').exists()).toBe(false)
+    // 确认上下文确实处于无筛选状态
+    expect(useFilterSchemes().activeContext.value?.hasActiveFilters()).toBe(false)
+    wrapper.unmount()
+  })
+})
