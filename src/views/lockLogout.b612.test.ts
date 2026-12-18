@@ -78,8 +78,8 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
 })
 
-describe('锁屏页退出登录闸（b612）', () => {
-  it('连点退出登录只发一次 logOut，完成后只跳转一次 /login 并复位按钮', async () => {
+describe('锁屏页退出登录闸（b612 / b623）', () => {
+  it('连点退出登录只发一次 logOut；锁态保留到登出落定，完成后解锁并只跳转一次 /login', async () => {
     let release!: () => void
     hoisted.logOut.mockReturnValue(new Promise<void>((r) => (release = r)))
     const w = mountLock()
@@ -91,13 +91,27 @@ describe('锁屏页退出登录闸（b612）', () => {
     await flushPromises()
     expect(hoisted.logOut).toHaveBeenCalledTimes(1)
     expect(btn.attributes('data-loading')).toBe('true')
-    expect(hoisted.lockStoreUnlock).toHaveBeenCalledTimes(1)
+    // b623：登出请求未落定前不得解屏——否则此刻刷新页面会绕过锁屏。
+    expect(hoisted.lockStoreUnlock).not.toHaveBeenCalled()
 
     release()
     await flushPromises()
+    expect(hoisted.lockStoreUnlock).toHaveBeenCalledTimes(1)
     expect(hoisted.push).toHaveBeenCalledTimes(1)
     expect(hoisted.push).toHaveBeenCalledWith('/login')
     expect(btn.attributes('data-loading')).toBe('false')
+    w.unmount()
+  })
+
+  it('远程登出失败仍要在本地解屏并回登录页（不把用户困在锁屏页）', async () => {
+    hoisted.logOut.mockRejectedValue(new Error('network down'))
+    const w = mountLock()
+    await flushPromises()
+
+    await w.find('.logout-btn').trigger('click')
+    await flushPromises()
+    expect(hoisted.lockStoreUnlock).toHaveBeenCalledTimes(1)
+    expect(hoisted.push).toHaveBeenCalledWith('/login')
     w.unmount()
   })
 

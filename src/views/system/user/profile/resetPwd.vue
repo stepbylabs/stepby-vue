@@ -40,7 +40,6 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount } from 'vue'
 import { ElLoading } from 'element-plus'
 import { usePasswordRule } from '@/utils/passwordRule'
 import { updateUserPwd } from '@/api/system/user'
@@ -87,15 +86,6 @@ const rules = {
   ]
 }
 
-/** 修改密码成功后的登出跳转句柄，组件卸载时清理 */
-let logoutTimer: ReturnType<typeof setTimeout> | null = null
-onBeforeUnmount(() => {
-  if (logoutTimer !== null) {
-    clearTimeout(logoutTimer)
-    logoutTimer = null
-  }
-})
-
 /** 提交按钮 */
 function submit() {
   // b259：占闸挪到 validate 之前（回调里才置位 = 假闸，改密双投会触发两次 token 失效）
@@ -113,22 +103,26 @@ function submit() {
           pwdRefRef.value?.resetFields()
           // FE-25: 提示用户需重新登录（密码修改后后端会使旧 token 失效）
           modal.msgSuccess(t('profile.tip.modifyPwdSuccess'))
-          // V-2 修复: 密码修改后后端立即失效旧 token，必须立即登出，避免延迟期间用户操作触发 401
-          // 使用全屏 loading 阻止任何交互，1500ms 仅用于让用户看到成功提示
+          // V-2 修复: 密码修改后后端立即失效旧 token，必须立即登出。
+          // b623：原实现用 setTimeout(1500) 等提示，再在 onBeforeUnmount 里 clearTimeout——
+          // 用户在这 1.5s 内切路由/关页签会取消登出，留下"后端已撤销凭据、前端仍按登录态
+          // 渲染（mustChangePassword 也仍为 true）"的半登出态。登出改为与本次改密同一条
+          // Promise 链：组件卸载不会取消已经发起的收场，成功提示由 ElLoading 持续承载。
           const loading = ElLoading.service({
             lock: true,
             text: t('profile.tip.modifyPwdSuccess'),
             background: 'rgba(0, 0, 0, 0.7)'
           })
-          logoutTimer = setTimeout(() => {
-            userStore.logOut().finally(() => {
+          void userStore
+            .logOut()
+            .catch(() => {})
+            .finally(() => {
               loading.close()
               goLogin()
+              submitLoading.value = false
             })
-          }, 1500)
         })
-        .catch(() => {})
-        .finally(() => {
+        .catch(() => {
           submitLoading.value = false
         })
     }

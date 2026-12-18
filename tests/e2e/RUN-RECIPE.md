@@ -327,7 +327,7 @@ STEPBY_TEST_USER=admin STEPBY_TEST_PASS=admin123 node collect-warnings.mjs
 - **写路径闭环自清理**：真实执行产生数据的用例（如「执行一次」写 sys_job_log）必须 API 复核三段收尾——
   基线 total → 断言 `=基线+1`（证明真落库）→ UI 删除 → 断言 `还原基线`（证明不留残留），两者同为可证伪断言。
   选「系统默认（无参）」任务：注册处理器仅写日志、无业务副作用。
-- **危险成功路径只测拦截**：改密成功会使旧 token 失效并强制登出（resetPwd 里 1500ms ElLoading+logOut），
+- **危险成功路径只测拦截**：改密成功会使旧 token 失效并强制登出（resetPwd 里 ElLoading+立即 logOut；b623 起登出与改密同一条 Promise 链，不再有 1.5s 可卸载窗口），
   共享浏览器会话会被摧毁——此类用例断言止步于"客户端校验拦截（is-error≥N）+ `PUT updatePwd` 请求计数=0"，
   绝不填对旧密码触发成功。
 - **资料正例保存链要"改-验-还原"**：改昵称→PUT 200+Toast+GET 复核持久化后，必须再改回原值并复核+

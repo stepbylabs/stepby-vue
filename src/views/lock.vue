@@ -50,13 +50,19 @@
           :aria-label="t('lock.passwordPlaceholder')"
           @keyup.enter="handleUnlock"
           autocomplete="current-password"
-          :disabled="loading || loggingOut"
+          :disabled="loading || loggingOut || retryLocked"
         />
         <button
           class="unlock-btn w-[42px] h-[42px] rounded-full border-none text-white text-lg cursor-pointer flex items-center justify-center shrink-0"
           @click="handleUnlock"
-          :disabled="loading || loggingOut"
-          :aria-label="loading ? t('lock.unlocking') : t('lock.unlock')"
+          :disabled="loading || loggingOut || retryLocked"
+          :aria-label="
+            retryLocked
+              ? t('common.retryAfterSeconds', { seconds: retryRemaining })
+              : loading
+                ? t('lock.unlocking')
+                : t('lock.unlock')
+          "
         >
           <Transition mode="out-in" name="fade">
             <span v-if="!loading" key="arrow">→</span>
@@ -64,6 +70,15 @@
           </Transition>
         </button>
       </div>
+
+      <!-- b623：解锁与登录是同一套失败计数锁（login_fail:{user}，5 次 / 10 分钟）。
+           后端 429 已带 Retry-After，锁定期内即使密码正确也会被拒；这里必须把剩余
+           秒数说清楚并真正禁用提交，否则用户只能反复点、反复换回同一条 429。 -->
+      <Transition name="fade">
+        <div v-if="retryLocked" class="lock-retry mt-[14px] text-[#ffd66b] text-[13px] text-center" role="status">
+          {{ t('common.retryAfterSeconds', { seconds: retryRemaining }) }}
+        </div>
+      </Transition>
 
       <Transition name="fade">
         <div v-if="errorMsg" class="error-msg mt-[14px] text-danger text-[13px] text-center">{{ errorMsg }}</div>
@@ -84,12 +99,20 @@ import { useRouter } from 'vue-router'
 import useUserStore from '@/store/modules/user'
 import useLockStore from '@/store/modules/lock'
 import { unlockScreen } from '@/api/login'
+import { useRetryAfterLock } from '@/composables/useRetryAfterLock'
 import defAva from '@/assets/images/profile.webp'
 import { createAvatarErrorHandler } from '@/utils/avatarFallback'
 
 const router = useRouter()
 const userStore = useUserStore()
 const lockStore = useLockStore()
+// b623：解锁失败计数（与登录共用 login_fail 键）锁定时的倒计时闸门。
+const {
+  remaining: retryRemaining,
+  locked: retryLocked,
+  startFrom: startRetryLock,
+  stop: stopRetryLock
+} = useRetryAfterLock()
 
 const password = ref<string>('')
 const loading = ref<boolean>(false)
@@ -177,7 +200,7 @@ const handleUnlock = async () => {
   // b339：Enter 是第二条提交入口。加载中再按回车会并发发出第二次解锁请求
   // （弱网下常见）：可能触发 429/失败计数，或首个成功后第二个响应把错误渲染在
   // 正在跳转的页面上。登录/注册页都有同步早退，本页此前漏了。
-  if (loading.value || loggingOut.value) return
+  if (loading.value || loggingOut.value || retryLocked.value) return
   if (!password.value) {
     showError(t('lock.passwordRequired'))
     return
@@ -186,10 +209,13 @@ const handleUnlock = async () => {
   errorMsg.value = ''
   try {
     await unlockScreen(password.value)
+    stopRetryLock()
     const lockPath = lockStore.lockPath
     lockStore.unlockScreen()
     router.replace(lockPath)
-  } catch {
+  } catch (err) {
+    // b623：只有 429 带 retryAfterSeconds 时才真正起锁；普通密码错误行为不变。
+    startRetryLock(err)
     // P0 修复：拦截器已通过 ElMessage 显示后端错误信息，这里不再重复 showError
     // 仅做交互反馈：抖动动画 + 清空密码 + 重新聚焦
     isShaking.value = true
@@ -198,7 +224,7 @@ const handleUnlock = async () => {
       isShaking.value = false
     }, 600)
     password.value = ''
-    nextTick(() => passwordInput.value?.focus())
+    if (!retryLocked.value) nextTick(() => passwordInput.value?.focus())
   } finally {
     loading.value = false
   }
@@ -219,12 +245,15 @@ const showError = (msg: string) => {
 const goLogin = async () => {
   if (loggingOut.value || loading.value) return
   loggingOut.value = true
-  lockStore.unlockScreen()
   try {
     await userStore.logOut()
   } catch {
     // 远程登出失败不得阻断本地返回登录页（与旧 then/catch 双分支语义一致）
   }
+  // b623：解屏必须在登出落定之后。原实现先 unlockScreen 再 await logOut，
+  // 登录撤销请求未完成时刷新页面会读到「未锁定」——锁屏被一次 F5 绕过。
+  // 放在这里既保证登出前锁态的持久性，也覆盖远程登出失败（本地仍收场）。
+  lockStore.unlockScreen()
   await router.push('/login').catch(() => {})
   loggingOut.value = false
 }
