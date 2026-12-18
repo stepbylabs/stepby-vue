@@ -8,7 +8,7 @@
             {{ t('aiConfig.title') }}
           </span>
           <div class="flex items-center gap-3">
-            <el-button :loading="testing" type="warning" plain icon="Connection" @click="onTest">
+            <el-button :loading="testing" type="warning" plain icon="Connection" :disabled="!loaded" @click="onTest">
               {{ t('aiConfig.btn.test') }}
             </el-button>
             <el-button
@@ -175,6 +175,7 @@ function buildPayload() {
 
 async function onSave() {
   if (!loaded.value) return
+  if (saving.value) return
   saving.value = true
   try {
     await updateAiConfig(buildPayload())
@@ -189,6 +190,10 @@ async function onSave() {
 }
 
 async function onTest() {
+  // 与保存同一道闸：未读到服务端配置时屏上只是空默认值，拿它当草稿测试会把
+  // “屏上这份配置”的承诺变成测试库里的旧值；加载中/加载失败同样不得出网。
+  if (!loaded.value) return
+  if (testing.value) return
   testing.value = true
   try {
     // b341：测的是**屏上这份配置**（未保存的改动一并生效），不是库里的旧值

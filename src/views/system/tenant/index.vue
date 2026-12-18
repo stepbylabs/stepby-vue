@@ -632,6 +632,7 @@ async function loadCapabilities() {
 /** 保存套餐能力位（后端会做三道校验并立即收敛该套餐下全部租户的角色菜单授权） */
 async function saveCapabilities() {
   if (!capabilityPackageId.value) return
+  if (capabilitySaving.value) return
   // 读失败时表单是空的：保存等于把该套餐的能力位全部清掉（安全闸，不只靠按钮 disabled）
   if (capabilityLoadFailed.value) return
   capabilitySaving.value = true

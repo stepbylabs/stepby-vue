@@ -381,6 +381,7 @@ function handleCreate() {
  * ④ 响应带 `truncatedTables` 时不得再说"导出成功"——必须警告包内数据不完整（b486）。
  */
 async function handleSelfExport() {
+  if (selfExporting.value) return
   selfExporting.value = true
   try {
     const res = await selfExportTenantPackage()

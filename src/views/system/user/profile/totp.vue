@@ -224,6 +224,7 @@ async function loadStatus(): Promise<void> {
 }
 
 async function handleSetup(): Promise<void> {
+  if (setupLoading.value) return
   setupLoading.value = true
   try {
     const res = await setupTotp()

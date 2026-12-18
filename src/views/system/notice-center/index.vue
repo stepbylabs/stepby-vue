@@ -432,6 +432,7 @@ async function handleDialogMarkRead(row: SysNotice) {
 
 // 批量标记已读
 async function handleBatchRead() {
+  if (batchReadLoading.value) return
   if (selectedIds.value.length === 0) return
   batchReadLoading.value = true
   try {
@@ -455,6 +456,7 @@ async function handleBatchRead() {
 
 // 全部标记已读
 async function handleMarkAllRead() {
+  if (markAllLoading.value) return
   if (unreadCount.value === 0) return
   markAllLoading.value = true
   try {

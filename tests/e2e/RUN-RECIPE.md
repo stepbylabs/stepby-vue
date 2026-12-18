@@ -5946,6 +5946,33 @@ E2E 全链证据在 main F158 ⑰⑱（开始→徽标 / axios 写被采集 / �
   的事件 → 末尾只 `getList()` 一次，并由 `subListSortCoverage.guard.test.ts` 钉住 6 个页面。同时前端只给后端
   白名单内的列加 `sortable="custom"`（导入弹窗的创建/更新时间、角色用户邮箱列刻意不可排）。
 
+### 3.152 写/测动作同步在途闸与配置加载失败闸回归（b606 新增）
+
+- **配置加载失败闸运行态检查 `config-load-gate-check.mjs`**：真实登录后在 Playwright 路由层分别拦截
+  `GET /system/aiConfig`、`GET /system/uploadConfig`、`GET /system/ipLocation/config` 返回 500，验证
+  `aiConfig`/`uploadConfig` 的测试连通按钮禁用且零 `/test` 出站请求、`ipLocation` 的“配置”“立即更新”按钮禁用且
+  零 update 请求/无确认弹窗、无 pageerror（单测 `aiConfigPage.test.ts`/`uploadConfigPage.test.ts`/`ipLocationPage.test.ts`
+  另锁处理器绕过 disabled 的早退与连点单请求）：
+  ```powershell
+  $env:STEPBY_TEST_USER='admin'; $env:STEPBY_TEST_PASS='admin123'
+  node config-load-gate-check.mjs
+  ```
+- **动作按钮守卫 `src/utils/buttonActionGate.guard.test.ts`**：采集面取自模板 `<el-button :loading="裸标识符">`，
+  要求对应 `GATE.value = true` 的最外层具名函数在首个 `await` 之前存在 `if (...GATE.value...) return`；只读加载器、
+  上游同步闸回调、别名同步闸逐条带自足理由列入 `BUTTON_ACTION_GATE_EXEMPT`，并断言每个豁免键仍被源码观测到，
+  防止豁免表腐化。新增/修改按钮 loading 处理器后跑：
+  ```powershell
+  npx vitest run src/utils/buttonActionGate.guard.test.ts
+  ```
+- **b606 教训**：
+  1. `:loading` 是下一帧渲染反馈，同一拍连点或程序化二次触发看不到它；写/批量/清理/提交动作必须在函数首部放
+     `if (gate.value) return`，且早退点必须在首个 `await` 之前（与 `busyGateOrder.guard` 同口径）。
+  2. 配置读取失败时页面上的默认对象不是“用户草稿”；配置表单的保存/测试/基于配置的更新都必须由“配置已读到”闸
+     （加载状态 + 服务端 `configAvailable` 三态）统一封住。
+  3. E2E 路由拦截注意页面路由与配置 API 同路径（`/system/aiConfig`、`/system/uploadConfig`）：Playwright route
+     会同时命中 SPA 文档请求，必须先按 `resourceType() === 'document'` 放行，只拦 XHR/fetch；按钮实际中文文案为
+     “测试连通”，断言禁用前先 `waitFor({ state: 'visible' })`，否则缺元素会被 `isDisabled().catch(...)` 折成 false。
+
 ### 3.151 剩余已支持排序列补齐与“我的登录”重置排序回归（b605 新增）
 
 - **补齐 13 列后逐列真实点击回归 `sortable-completion-check.mjs`**：登录后逐页点击此前后端白名单已支持、前端漏写

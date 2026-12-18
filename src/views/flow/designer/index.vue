@@ -873,6 +873,8 @@ function buildGraphJson(): string {
 }
 
 async function handleSave(): Promise<void> {
+  // 同步在途闸：按钮 :loading 要等下一次渲染才生效，同一拍连点/程序化二次触发必须在这里挡住。
+  if (saving.value) return
   // 写侧的安全边界（b133 ①：按钮的 `:disabled` 是 UI 约定，函数首行这一判才是边界；两处都要有）：
   // 画布内容是"读不出来的原图 + 空占位"时，保存等于把原存储覆盖成空流程，不可逆。
   if (graphDirty.value && !graphOverwriteConfirmed.value) {
@@ -974,9 +976,10 @@ function openGraphSubmit(row: FlowDefinition): void {
 }
 
 async function confirmGraphSubmit(): Promise<void> {
+  if (graphSubmitting.value) return
   // b231（busyGateGuard）：占闸必须是函数体第一件事——校验/JSON 解析里都有 await，
   // 旧写法在它们之后才置 graphSubmitting=true，两次点击都停在 await 上、都还没占闸 ⇒
-  // 同一份单据提交两次。同步占闸后，第二次点击被按钮的 :loading 挡住。
+  // 同一份单据提交两次。同步早退 + 占闸后，第二次点击在这里就被挡回（:loading 只是下一帧的视觉反馈）。
   graphSubmitting.value = true
   try {
     // 兜底判据与 rules 同口径：表单实例未挂载时仍不许空标题出站。

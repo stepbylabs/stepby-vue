@@ -732,6 +732,8 @@ function openAct(row: SysFlowTask, action: ActKind) {
 }
 
 async function handleAct() {
+  // 同步在途闸：按钮 :loading 要等下一次渲染；重复审批/加签/减签必须在此挡住。
+  if (acting.value) return
   if (needsTargetUser.value && !actToUserId.value) {
     ElMessage.warning(t('flow.rules.toUserRequired'))
     return

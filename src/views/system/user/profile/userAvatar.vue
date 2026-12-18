@@ -283,6 +283,7 @@ async function onDrop(e: DragEvent): Promise<void> {
 /** 上传图片 */
 function uploadImg() {
   cropperRef.value?.getCropBlob((data: Blob) => {
+    if (submitLoading.value) return
     const formData = new FormData()
     formData.append('avatarfile', data, options.filename)
     submitLoading.value = true

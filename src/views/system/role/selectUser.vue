@@ -261,6 +261,7 @@ function resetQuery() {
 const emit = defineEmits(['ok'])
 /** 选择授权用户操作 */
 function handleSelectUser() {
+  if (submitLoading.value) return
   const roleId = queryParams.roleId
   const uIds = userIds.value.join(',')
   if (uIds === '') {

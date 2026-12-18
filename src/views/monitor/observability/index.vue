@@ -392,6 +392,7 @@ async function handleClearSlow(): Promise<void> {
   // 占闸必须是函数体第一件事（b152）：原先排在 `await modal.confirm` 之后，
   // 两次点击会各自弹一个确认框、各自清空一次（慢 SQL 表被清两遍，第二次是空表上的无害写，
   // 但操作日志里会留下两条"清空"事实，审计面失真）。
+  if (slowClearing.value) return
   slowClearing.value = true
   try {
     await modal.confirm(t('observability.slow.confirmClear'))
@@ -478,7 +479,8 @@ function handleErrorReset(): void {
 }
 
 async function handleClearError(): Promise<void> {
-  // 同 handleClearSlow：闸先占，确认框期间第二次点击直接被 :loading 挡住
+  // 同 handleClearSlow：同步早退占闸先于确认框，确认框期间第二次点击在这里就被挡住
+  if (errorClearing.value) return
   errorClearing.value = true
   try {
     await modal.confirm(t('observability.error.confirmClear'))

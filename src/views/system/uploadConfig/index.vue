@@ -178,6 +178,7 @@ function draftPayload(): UploadConfigUpdateForm {
 
 async function onSave() {
   if (!loaded.value) return
+  if (saving.value) return
   saving.value = true
   try {
     await updateUploadConfig(draftPayload())
@@ -196,6 +197,7 @@ async function onTest() {
   // 未读到服务端配置 ⇒ 表单里的空默认值不是"用户清空了这些字段"，而是"还不知道"，
   // 拿它当草稿探活会得到一句与真实配置无关的结论。与保存同一道闸（按钮同时禁用）。
   if (!loaded.value) return
+  if (testing.value) return
   testing.value = true
   try {
     const res = await testUploadConfig(draftPayload())

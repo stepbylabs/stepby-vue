@@ -432,6 +432,7 @@ function handleView(row: SysWebHookLog) {
 
 /** 清空按钮操作 */
 function handleClean() {
+  if (cleanLoading.value) return
   cleanLoading.value = true
   modal
     .confirm(t('webHook.log.tip.confirmClean'))

@@ -166,6 +166,7 @@ function load(): void {
 function handleSave(): void {
   // 纵深防御：按钮已禁用，这里再挡一次（读失败时保存 = 用默认值覆盖真实偏好）
   if (!loaded.value) return
+  if (saving.value) return
   if (form.dndEnabled === '1' && (!form.dndStart || !form.dndEnd)) {
     errorHub.report('warning', 'other', t('profile.pref.timeRequired'))
     return

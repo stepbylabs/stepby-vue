@@ -39,6 +39,7 @@
           plain
           icon="Download"
           :loading="updating"
+          :disabled="!configReady"
           @click="handleUpdate"
           v-hasPermi="['monitor:iplocation:edit']"
         >
@@ -46,7 +47,14 @@
         </el-button>
       </el-col>
       <el-col :span="1.5">
-        <el-button type="info" plain icon="Setting" @click="handleOpenConfig" v-hasPermi="['monitor:iplocation:edit']">
+        <el-button
+          type="info"
+          plain
+          icon="Setting"
+          :disabled="!configReady"
+          @click="handleOpenConfig"
+          v-hasPermi="['monitor:iplocation:edit']"
+        >
           {{ t('ipLocation.btn.config') }}
         </el-button>
       </el-col>
@@ -370,6 +378,9 @@ const refreshError = ref(false)
  * 所以这里不需要为"字段悄悄没了"再设一道哨兵。
  */
 const configAvailable = computed(() => status.value?.configAvailable !== false)
+/** 服务端配置是否成功读到：失败时页面只剩默认值，任何基于表单的写/测动作都必须先过这道闸。 */
+const configLoaded = ref(false)
+const configReady = computed(() => configLoaded.value && configAvailable.value)
 
 const accountIdState = computed<CredentialTagState>(() =>
   credentialTagState({
@@ -491,9 +502,13 @@ async function loadConfig(): Promise<boolean> {
     const res = await getIpLocationConfig()
     if (res.data) {
       config.value = res.data
+      configLoaded.value = true
+      return true
     }
-    return true
+    configLoaded.value = false
+    return false
   } catch {
+    configLoaded.value = false
     refreshError.value = true
     return false
   }
@@ -562,6 +577,7 @@ function handleReloadXdb() {
 // ==================== 立即更新 ====================
 
 function handleUpdate() {
+  if (!configReady.value) return
   updateSource.value = config.value.updateSource || 'p3terx'
   updateOpen.value = true
 }
@@ -569,6 +585,7 @@ function handleUpdate() {
 async function confirmUpdate() {
   // b588：`updating` 是「立即更新」的唯一在途闸；按钮 :loading 要等下一次渲染才置位，
   // 连点两次会在首次请求尚未返回时再发一次下载更新（后端只回「更新进行中」错误并打断提示）。
+  if (!configReady.value) return
   if (updating.value) return
   updating.value = true
   try {
@@ -598,6 +615,7 @@ async function confirmUpdate() {
 // ==================== 配置保存 ====================
 
 function handleOpenConfig() {
+  if (!configReady.value) return
   // 同步当前配置到表单
   configForm.updateSource = config.value.updateSource || 'p3terx'
   configForm.maxmindAccountId = ''
@@ -609,6 +627,7 @@ function handleOpenConfig() {
 
 async function submitConfig() {
   if (!configFormRef.value) return
+  if (!configReady.value) return
   // b140（项8 C2）：占闸必须早于任何 await。原先 `saving` 排在 validate 之后，
   // 连点会各自等校验、各自通过、各自发一次保存（按钮 :loading 在第一次点击时还是 false）。
   if (saving.value) return

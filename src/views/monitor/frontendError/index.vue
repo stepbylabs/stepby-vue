@@ -538,6 +538,7 @@ function handleDetail(row: SysFrontendError) {
 }
 
 function handleClean() {
+  if (cleanLoading.value) return
   // b419：区间判据/参数与 operlog/logininfor 同源（两侧都有效才算区间）。
   const params = cleanupRangeParams(dateRange.value)
   const tip = params

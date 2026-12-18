@@ -202,6 +202,7 @@ function submitDataScope() {
     modal.msgError(t('role.tip.treeNotLoaded'))
     return
   }
+  if (dataScopeLoading.value) return
   if (form.value!.roleId != undefined) {
     dataScopeLoading.value = true
     form.value!.deptIds = getDeptAllCheckedKeys()

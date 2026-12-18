@@ -337,7 +337,8 @@ async function openEdit(row?: ReportDataset) {
 async function handleSave() {
   // b231（busyGateGuard）：占闸必须是函数体第一件事——validateForm 是 await，
   // 旧写法在它之后才置 saving=true，两次点击都停在校验上、都还没占闸 ⇒ 同一数据集提交两次。
-  // 同步占闸后第二次点击被按钮的 :loading 挡住；校验/解析失败在 finally 里释放。
+  // 同步早退 + 同步占闸后，第二次点击在这里就被挡回（:loading 只是下一帧的视觉反馈）；校验/解析失败在 finally 里释放。
+  if (saving.value) return
   saving.value = true
   try {
     // 兜底判据与 rules 同口径：表单实例未挂载（如组件单测桩）时也不得跳过必填校验。

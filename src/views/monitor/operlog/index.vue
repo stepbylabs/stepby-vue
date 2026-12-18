@@ -757,6 +757,7 @@ function handleDetail(row: SysOperLog) {
 
 /** 清空按钮操作：选了时间范围就只清该区间（b419，与后端 cleanup_range 同判据） */
 function handleClean() {
+  if (cleanLoading.value) return
   const params = cleanupRangeParams(dateRange.value)
   const tip = params
     ? t('operlog.tip.confirmClearRange', { begin: dateRange.value[0], end: dateRange.value[1] })
@@ -831,6 +832,7 @@ function handleExportWithFields(fields: string[] | null) {
 
 /** PDF 打印当前表格 */
 async function handlePrintPdf() {
+  if (printLoading.value) return
   printLoading.value = true
   try {
     const { exportTableToPdf } = await import('@/utils/pdf')
@@ -854,6 +856,7 @@ const verifyResult = ref<ChainVerifyResult | null>(null)
 
 /** 校验操作日志防篡改 HMAC 链完整性，弹窗展示结果 */
 function handleVerifyChain() {
+  if (verifyLoading.value) return
   verifyLoading.value = true
   verifyChain()
     .then((res) => {

@@ -193,6 +193,7 @@ const statusTagType = computed<'success' | 'danger' | 'info'>(() => {
 })
 
 async function send(): Promise<void> {
+  if (loading.value) return
   const url = form.url.trim()
   if (!url) {
     errorHub.report('warning', 'other', t('httpDebug.urlRequired'))

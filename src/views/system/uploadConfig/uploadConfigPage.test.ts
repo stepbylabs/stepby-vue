@@ -255,4 +255,39 @@ describe('uploadConfig 草稿：测试与保存同源（b146）', () => {
     expect(hoisted.success).not.toHaveBeenCalled()
     expect(wrapper.find('.form-stub').exists()).toBe(true)
   })
+
+  it('测试连接与保存同一拍连点两次各只发一次请求（b606）', async () => {
+    hoisted.getUploadConfig.mockResolvedValue({ data: okVo() })
+    let releaseTest: (v: unknown) => void = () => {}
+    let releaseSave: (v: unknown) => void = () => {}
+    hoisted.testUploadConfig.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseTest = resolve
+      })
+    )
+    hoisted.updateUploadConfig.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseSave = resolve
+      })
+    )
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const testBtn = buttonByText(wrapper, 'uploadConfig.btn.test')
+    await testBtn.trigger('click')
+    await testBtn.trigger('click')
+    await flushPromises()
+    expect(hoisted.testUploadConfig).toHaveBeenCalledTimes(1)
+    releaseTest({ msg: 'ok' })
+    await flushPromises()
+
+    const saveBtn = buttonByText(wrapper, 'common.save')
+    await saveBtn.trigger('click')
+    await saveBtn.trigger('click')
+    await flushPromises()
+    expect(hoisted.updateUploadConfig).toHaveBeenCalledTimes(1)
+    releaseSave({})
+    await flushPromises()
+    expect(hoisted.success).toHaveBeenCalled()
+  })
 })

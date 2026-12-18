@@ -70,7 +70,10 @@ const stubs = {
     template: '<div class="desc-item" :data-label="label"><slot /></div>'
   },
   'el-dialog': { template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>', props: ['modelValue'] },
-  'el-form': { template: '<div><slot /></div>' },
+  'el-form': {
+    template: '<div><slot /></div>',
+    methods: { validate: () => Promise.resolve(true) }
+  },
   'el-form-item': { template: '<div><slot /></div>' },
   'el-input': { template: '<input />' },
   'el-radio-group': { template: '<div><slot /></div>' },
@@ -360,6 +363,82 @@ describe('ip-location 连点只发一次请求（b588）', () => {
 
     expect(hoisted.updateIpLocationNow).toHaveBeenCalledTimes(1)
     releaseUpdate({ data: { newSize: 2048, elapsedSeconds: 1.25 } })
+    await flushPromises()
+    expect(hoisted.msgSuccess).toHaveBeenCalled()
+  })
+})
+
+/**
+ * b606：配置未成功读到（配置请求失败或 status.configAvailable=false）时，
+ * 「配置」「立即更新」都必须不可用 —— 否则用户打开的是回落默认值表单，
+ * 保存会把真实更新源/自动更新开关覆盖成默认值，成为静默的配置破坏。
+ */
+describe('ip-location 配置未读到不得让默认表单驱动写/更新（b606）', () => {
+  function buttonByText(wrapper: ReturnType<typeof mountPage>, text: string) {
+    return wrapper.findAll('.btn-stub').find((b) => b.text().includes(text))!
+  }
+
+  it('配置请求失败：配置与立即更新按钮禁用，绕过点击也不得打开弹窗或发更新请求', async () => {
+    hoisted.getIpLocationStatus.mockResolvedValue({ data: statusVo })
+    hoisted.getIpLocationConfig.mockRejectedValue(new Error('config failed'))
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const configBtn = buttonByText(wrapper, 'ipLocation.btn.config')
+    const updateBtn = buttonByText(wrapper, 'ipLocation.btn.updateNow')
+    expect(configBtn.attributes('disabled')).toBeDefined()
+    expect(updateBtn.attributes('disabled')).toBeDefined()
+
+    await configBtn.trigger('click')
+    await updateBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.btn-stub').some((b) => b.text().includes('ipLocation.btn.confirmUpdate'))).toBe(false)
+    expect(hoisted.saveIpLocationConfig).not.toHaveBeenCalled()
+    expect(hoisted.updateIpLocationNow).not.toHaveBeenCalled()
+  })
+
+  it('status.configAvailable=false：即便配置接口回了默认值也视为未就绪，所有配置入口同闸', async () => {
+    hoisted.getIpLocationStatus.mockResolvedValue({ data: { ...statusVo, configAvailable: false } })
+    hoisted.getIpLocationConfig.mockResolvedValue({ data: configVo })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="ip-location-config-unavailable"]').exists()).toBe(true)
+    const configBtn = buttonByText(wrapper, 'ipLocation.btn.config')
+    const updateBtn = buttonByText(wrapper, 'ipLocation.btn.updateNow')
+    expect(configBtn.attributes('disabled')).toBeDefined()
+    expect(updateBtn.attributes('disabled')).toBeDefined()
+    await configBtn.trigger('click')
+    await updateBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.btn-stub').some((b) => b.text().includes('ipLocation.btn.confirmUpdate'))).toBe(false)
+    expect(hoisted.updateIpLocationNow).not.toHaveBeenCalled()
+  })
+
+  it('配置保存同一拍连点两次只发一次保存请求', async () => {
+    hoisted.getIpLocationStatus.mockResolvedValue({ data: statusVo })
+    hoisted.getIpLocationConfig.mockResolvedValue({ data: configVo })
+    let releaseSave: (v: unknown) => void = () => {}
+    hoisted.saveIpLocationConfig.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseSave = resolve
+      })
+    )
+
+    const wrapper = mountPage()
+    await flushPromises()
+    await buttonByText(wrapper, 'ipLocation.btn.config').trigger('click')
+    await flushPromises()
+
+    const saveBtn = buttonByText(wrapper, 'common.save')
+    await saveBtn.trigger('click')
+    await saveBtn.trigger('click')
+    await flushPromises()
+    expect(hoisted.saveIpLocationConfig).toHaveBeenCalledTimes(1)
+
+    releaseSave({})
     await flushPromises()
     expect(hoisted.msgSuccess).toHaveBeenCalled()
   })

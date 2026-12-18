@@ -202,6 +202,7 @@ function resetShortcut(action: string): void {
  */
 
 async function handleSave() {
+  if (submitLoading.value) return
   submitLoading.value = true
   try {
     const persisted = settingsStore.updateUserPrefs(form.value)

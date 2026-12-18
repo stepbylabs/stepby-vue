@@ -1145,6 +1145,7 @@ function fillStepForm(step: OpRecordingStep): void {
 }
 
 async function submitStepEdit(): Promise<void> {
+  if (stepEditSaving.value) return
   if (!detailRecordingId.value) return
   const payload = {
     method: stepEditForm.method,
@@ -1219,6 +1220,7 @@ async function onImportFilePicked(ev: Event): Promise<void> {
 }
 
 async function submitImport(): Promise<void> {
+  if (importSaving.value) return
   const raw = importText.value.trim()
   if (!raw) {
     importError.value = t('recording.importEmpty')
@@ -1368,6 +1370,7 @@ function parseVars(): Record<string, string> | null {
 }
 
 async function submitReplay(): Promise<void> {
+  if (replayLoading.value) return
   if (!replayRecordingId.value) return
   const vars = parseVars()
   if (vars === null) return

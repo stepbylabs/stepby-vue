@@ -110,6 +110,14 @@ describe('aiConfig 页面加载失败态', () => {
     await flushPromises()
     expect(hoisted.updateAiConfig).not.toHaveBeenCalled()
     expect(hoisted.success).not.toHaveBeenCalled()
+
+    // b606：测试连接与保存同一道加载闸——未读到服务端配置不得拿空默认值当草稿出网
+    const testBtn = wrapper.findAll('.btn-stub').find((b) => b.text().includes('aiConfig.btn.test'))!
+    expect(testBtn.attributes('disabled')).toBeDefined()
+    await testBtn.trigger('click')
+    await flushPromises()
+    expect(hoisted.testAiConfig).not.toHaveBeenCalled()
+    expect(hoisted.success).not.toHaveBeenCalled()
   })
 
   it('加载成功：错误条消失、表单可用、保存载荷来自服务端值', async () => {
@@ -195,5 +203,51 @@ describe('测试连接以屏上这份配置为准（b341）', () => {
       allowedTables: ['sys_user']
     })
     expect(hoisted.success).toHaveBeenCalled()
+  })
+})
+
+describe('aiConfig 保存/测试连接同步防重入（b606）', () => {
+  it('测试连接同一拍连点两次只发一次请求', async () => {
+    hoisted.getAiConfig.mockResolvedValue({ data: okVo() })
+    let release: (v: unknown) => void = () => {}
+    hoisted.testAiConfig.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve
+      })
+    )
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const testBtn = wrapper.findAll('.btn-stub').find((b) => b.text().includes('aiConfig.btn.test'))!
+    await testBtn.trigger('click')
+    await testBtn.trigger('click')
+    await flushPromises()
+    expect(hoisted.testAiConfig).toHaveBeenCalledTimes(1)
+
+    release({ msg: '连通正常' })
+    await flushPromises()
+    expect(hoisted.success).toHaveBeenCalledTimes(1)
+  })
+
+  it('保存同一拍连点两次只发一次写请求', async () => {
+    hoisted.getAiConfig.mockResolvedValue({ data: okVo() })
+    let release: (v: unknown) => void = () => {}
+    hoisted.updateAiConfig.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve
+      })
+    )
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const saveBtn = wrapper.findAll('.btn-stub').find((b) => b.text().includes('common.save'))!
+    await saveBtn.trigger('click')
+    await saveBtn.trigger('click')
+    await flushPromises()
+    expect(hoisted.updateAiConfig).toHaveBeenCalledTimes(1)
+
+    release({})
+    await flushPromises()
+    expect(hoisted.success).toHaveBeenCalledTimes(1)
   })
 })

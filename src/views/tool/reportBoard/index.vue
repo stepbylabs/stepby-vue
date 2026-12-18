@@ -656,6 +656,7 @@ async function createBoard(): Promise<void> {
 
 /** 新建看板的实际写入：整页遮罩由这一层持有，占闸必须是函数体第一件事 */
 async function postNewBoard(name: string): Promise<void> {
+  if (loading.value) return
   loading.value = true
   try {
     const resp = await addBoard({ name, config: { cards: [] } })
