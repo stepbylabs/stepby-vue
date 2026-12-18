@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 
 const hoisted = vi.hoisted(() => ({
@@ -304,6 +304,74 @@ describe('components/CommandPalette', () => {
     await retryBtn!.trigger('click')
     await vi.waitFor(() => expect(w.text()).toContain('Bob'))
     expect(w.text()).not.toContain('Search failed')
+  })
+
+  // b617：旧查询在防抖窗口内回包时仍持最新票据，会把旧结果写进新查询结果区并提前
+  // 结束 loading；输入一变就必须作废旧票并清空旧结果。
+  it('b617：输入变化立即作废在飞搜索，防抖窗口内旧响应不得污染新查询', async () => {
+    vi.useFakeTimers()
+    let resolveOld!: (v: unknown) => void
+    hoisted.globalSearch
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveOld = resolve
+          })
+      )
+      .mockResolvedValueOnce({
+        data: [{ type: 'user', id: 2, title: 'Bob', subtitle: 'b', url: '/system/user/2' }]
+      })
+    const w = factory()
+    await nextTick()
+    await w.find('input').setValue('al')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(hoisted.globalSearch).toHaveBeenCalledWith('al', 20)
+    // 旧请求仍在途时改写为新词
+    await w.find('input').setValue('bob')
+    await nextTick()
+    resolveOld({ data: [{ type: 'user', id: 1, title: 'Alice', subtitle: 'a', url: '/system/user/1' }] })
+    await flushPromises()
+    await nextTick()
+    expect(w.text()).not.toContain('Alice')
+    expect(w.text()).toContain('Searching')
+    // 新词防抖到点后才允许新结果落地
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    await nextTick()
+    expect(hoisted.globalSearch).toHaveBeenCalledWith('bob', 20)
+    expect(w.text()).toContain('Bob')
+    expect(w.text()).not.toContain('Alice')
+  })
+
+  it('b617：关闭面板取消未触发防抖并作废在飞搜索，重开不继承旧结果', async () => {
+    vi.useFakeTimers()
+    let resolveOld!: (v: unknown) => void
+    hoisted.globalSearch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOld = resolve
+        })
+    )
+    const w = factory()
+    await nextTick()
+    await w.find('input').setValue('al')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(300)
+    await w.setProps({ visible: false })
+    await nextTick()
+    resolveOld({ data: [{ type: 'user', id: 1, title: 'Alice', subtitle: 'a', url: '/system/user/1' }] })
+    await flushPromises()
+    await w.setProps({ visible: true })
+    await nextTick()
+    expect(w.text()).not.toContain('Alice')
+    // 关闭期间输入新词但未到防抖点即关：不得继续发请求
+    await w.find('input').setValue('zz')
+    await nextTick()
+    await w.setProps({ visible: false })
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(600)
+    expect(hoisted.globalSearch).toHaveBeenCalledTimes(1)
   })
 
   it('执行命令抛异常 → modal.msgError 兜底', async () => {

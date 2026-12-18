@@ -154,6 +154,9 @@ export function useRemoteOptions<T>(
     if (disposed) return Promise.resolve()
     if (next !== undefined) keyword.value = next.trim()
     cancelPendingDebounce()
+    // b617：新关键字一进来就作废在飞的旧关键字请求；旧实现只在 300ms 后 search() 里换票，
+    // 防抖窗口内旧响应仍是最新票，会把旧关键字的候选/总数写回屏幕并提前把 loading 置 false。
+    guard.invalidate()
     return new Promise<void>((resolve) => {
       debouncePendingResolvers.push(resolve)
       debounceTimer = setTimeout(() => {

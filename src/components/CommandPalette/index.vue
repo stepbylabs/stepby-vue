@@ -198,6 +198,16 @@ const triggerEl = ref<HTMLElement | null>(null)
 const { nextZIndex } = useZIndex()
 const maskZ = ref(3000)
 
+/** 取消尚未触发的搜索防抖，并作废已在途的搜索请求（关闭/卸载/重开共用） */
+function cancelPendingSearch(): void {
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
+  searchGuard.invalidate()
+  searchLoading.value = false
+}
+
 watch(
   () => props.visible,
   (v: boolean) => {
@@ -206,10 +216,16 @@ watch(
       // 记录当前焦点元素（触发按钮或其他），用于关闭后恢复焦点
       const active = document.activeElement as HTMLElement | null
       triggerEl.value = active && active !== document.body ? active : null
+      cancelPendingSearch()
+      searchResults.value = []
+      searchFailed.value = false
       query.value = ''
       activeIndex.value = 0
       nextTick(() => inputRef.value?.focus())
     } else {
+      // b617：关闭即作废在飞搜索并撤销未触发防抖，否则关面板后仍会发请求、
+      // 回包还会改写隐藏面板的 loading/结果（下次重开若未换票则短窗沿用旧结果）。
+      cancelPendingSearch()
       // 关闭后返回焦点到触发元素
       const el = triggerEl.value
       triggerEl.value = null
@@ -381,9 +397,11 @@ function scheduleGlobalSearch(): void {
     clearTimeout(searchTimer)
     searchTimer = null
   }
+  // b617：输入一变化就作废旧查询并清空旧结果，防抖窗口内旧响应不得落地污染新查询
+  searchGuard.invalidate()
+  searchResults.value = []
   const q = query.value.trim()
   if (q.length < 2) {
-    searchResults.value = []
     searchFailed.value = false
     searchLoading.value = false
     return
@@ -391,7 +409,7 @@ function scheduleGlobalSearch(): void {
   searchFailed.value = false
   searchLoading.value = true
   searchTimer = setTimeout(() => {
-    runGlobalSearch(q)
+    void runGlobalSearch(q)
   }, 300)
 }
 
@@ -455,6 +473,7 @@ onBeforeUnmount(() => {
     clearTimeout(searchTimer)
     searchTimer = null
   }
+  searchGuard.invalidate()
 })
 
 function handleKeydown(e: KeyboardEvent) {

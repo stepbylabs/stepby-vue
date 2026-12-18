@@ -229,6 +229,15 @@ let dataSearchTimer: ReturnType<typeof setTimeout> | null = null
 // 已 await 在途的旧请求因其票据失效而无法落地，杜绝"回到相同字符串"时重复追加。
 const dataSearchGuard = createLatestGuard()
 
+/** b617：取消尚未触发的数据搜索并作废在飞请求（输入切换 / 关闭面板 / 卸载共用） */
+function cancelPendingDataSearch(): void {
+  if (dataSearchTimer) {
+    clearTimeout(dataSearchTimer)
+    dataSearchTimer = null
+  }
+  dataSearchGuard.invalidate()
+}
+
 const search = ref<string>('')
 const options = ref<SearchItem[]>([])
 const searchPool = ref<SearchItem[]>([])
@@ -275,7 +284,11 @@ const locale = computed(() => getLanguage())
 function click(): void {
   show.value = !show.value
   if (show.value) {
+    cancelPendingDataSearch()
     options.value = searchPool.value
+  } else {
+    // 点入口收起时同样立即撤销在飞数据搜索，不等 el-dialog 的 close 事件
+    cancelPendingDataSearch()
   }
 }
 
@@ -287,6 +300,7 @@ function onDialogOpened(): void {
 
 function close(): void {
   if (headerSearchSelectRef.value) headerSearchSelectRef.value.blur()
+  cancelPendingDataSearch()
   search.value = ''
   options.value = searchPool.value
   show.value = false
@@ -370,14 +384,23 @@ function generateRoutes(routes: AppRouteRecord[], basePath = '', prefixTitle: st
   return res
 }
 
+/** b617：防抖到点后的数据搜索；请求期间已有新票据时丢弃旧结果，失败不破坏菜单结果 */
+async function runDataSearch(keyword: string): Promise<void> {
+  const ticket = dataSearchGuard.begin()
+  try {
+    const dataHits = await searchData(keyword)
+    // b191：票据判废取代文本相等——同词重输时旧票据已被 invalidate，不能重复追加
+    if (!dataSearchGuard.isCurrent(ticket)) return
+    options.value = [...options.value, ...dataHits]
+  } catch {
+    // 数据补充搜索失败只在面板内静默降级，菜单检索结果仍可用
+  }
+}
+
 function querySearch(query: string): void {
   activeIndex.value = -1
   // b191：关键词一变，在飞的数据搜索立即失去写权（含"删空→重输相同词"这一文本判废盲区）
-  dataSearchGuard.invalidate()
-  if (dataSearchTimer) {
-    clearTimeout(dataSearchTimer)
-    dataSearchTimer = null
-  }
+  cancelPendingDataSearch()
   if (query !== '') {
     const q = query.toLowerCase()
     const pathMatches = searchPool.value.filter((item: SearchItem) => item.path.toLowerCase().includes(q))
@@ -391,14 +414,9 @@ function querySearch(query: string): void {
     options.value = merged
     // UX-9：菜单结果立刻呈现，数据结果防抖补齐（停手 250ms 后）
     if (query.trim().length >= DATA_SEARCH_MIN_LEN) {
-      dataSearchTimer = setTimeout(async () => {
-        const ticket = dataSearchGuard.begin()
-        const dataHits = await searchData(query.trim())
-        // b191：票据判废取代文本相等——"回到相同字符串"时旧票据已被新 querySearch invalidate，
-        // 这里 isCurrent 为 false ⇒ 丢弃，不再把同一批数据重复追加进 options。
-        if (!dataSearchGuard.isCurrent(ticket)) return
-        const all = [...options.value, ...dataHits]
-        options.value = all
+      dataSearchTimer = setTimeout(() => {
+        dataSearchTimer = null
+        void runDataSearch(query.trim())
       }, 250)
     }
   } else {
@@ -456,11 +474,7 @@ watch(searchPool, (list: SearchItem[]) => {
 // 卸载后定时器回调仍写 options.value（已卸载组件）虽不崩溃，却是无谓的副作用，
 // 且与 CommandPalette 已有的 onBeforeUnmount 清理口径不一致。
 onBeforeUnmount(() => {
-  if (dataSearchTimer) {
-    clearTimeout(dataSearchTimer)
-    dataSearchTimer = null
-  }
-  dataSearchGuard.invalidate()
+  cancelPendingDataSearch()
 })
 </script>
 

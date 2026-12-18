@@ -118,6 +118,7 @@ function factory() {
           name: 'ElInputStub',
           props: ['modelValue'],
           emits: ['update:modelValue', 'input'],
+          methods: { focus() {}, blur() {} },
           template:
             '<input class="inp" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value); $emit(\'input\', $event.target.value)" />'
         },
@@ -146,6 +147,7 @@ function api(vm: ReturnType<typeof factory>) {
   return vm.vm as unknown as {
     generateRoutes: (routes: unknown[], basePath?: string, prefixTitle?: string[]) => GeneratedItem[]
     querySearch: (q: string) => void
+    close: () => void
     searchData: (k: string) => Promise<GeneratedItem[]>
     highlightText: (t: string) => string
     activeStyle: (i: number) => Record<string, string>
@@ -518,6 +520,41 @@ describe('components/HeaderSearch', () => {
     await Promise.resolve()
     expect(hoisted.listUser).not.toHaveBeenCalled()
     expect(api(vm).options.length).toBeGreaterThanOrEqual(1)
+  })
+
+  // b617：关闭面板时必须撤销未触发防抖并作废在飞数据搜索——旧实现只在 onBeforeUnmount
+  // 清理，close() 后 timer 仍发请求、在飞响应仍向隐藏面板的 options 追加旧查询结果，
+  // 快速重开或删词时污染结果列表。
+  it('b617：close 取消未触发防抖，关闭后在飞旧响应不得回填 options', async () => {
+    vi.useFakeTimers()
+    hoisted.listRole.mockImplementation(() => Promise.resolve({ rows: [] }))
+    hoisted.listType.mockImplementation(() => Promise.resolve({ rows: [] }))
+    let resolveUser!: (v: { rows: unknown[] }) => void
+    hoisted.listUser.mockImplementation(
+      () =>
+        new Promise<{ rows: unknown[] }>((resolve) => {
+          resolveUser = resolve
+        })
+    )
+    hoisted.setDefaultRoutes?.([R({ path: '/system' })])
+    const vm = factory()
+    await nextTick()
+    // 1) 防抖窗口内关闭 ⇒ 到点不得发请求
+    api(vm).querySearch('adm')
+    api(vm).close()
+    await vi.advanceTimersByTimeAsync(400)
+    expect(hoisted.listUser).not.toHaveBeenCalled()
+    // 2) 请求已在飞时关闭 ⇒ 回包必须被票据丢弃，不得向已重置的 options 追加旧结果
+    api(vm).querySearch('adm')
+    await vi.advanceTimersByTimeAsync(260)
+    expect(hoisted.listUser).toHaveBeenCalledTimes(1)
+    api(vm).close()
+    resolveUser({ rows: [{ userName: 'stale', nickName: '旧结果' }] })
+    await Promise.resolve()
+    await Promise.resolve()
+    await nextTick()
+    const leftovers = (api(vm).options as Array<{ group?: string }>).filter((o) => o.group === 'user')
+    expect(leftovers.length).toBe(0)
   })
 
   // b191 P2-2 证伪："在途旧请求 → 清空 → 重输相同词 → 旧请求返回"时，文本相等判废

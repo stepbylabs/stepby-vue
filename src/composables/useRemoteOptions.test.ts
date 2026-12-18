@@ -184,6 +184,31 @@ describe('useRemoteOptions：远程候选源的四条义务（b134）', () => {
     expect(fetchPage).toHaveBeenLastCalledWith('later', 1, SERVER_MAX_PAGE_SIZE)
   })
 
+  // b617：防抖窗口内旧关键字的在飞响应不得落地——旧实现只在 300ms 后 search() 里
+  // guard.begin()，新关键字刚输入的前 300ms 内旧响应仍是最新票据，会覆盖候选/总数并
+  // 提前清 loading。输入变化时立即 guard.invalidate()，旧响应零副作用。
+  it('b617：searchDebounced 输入变化立即作废旧在飞请求，防抖窗口内旧响应不得覆盖新关键字', async () => {
+    const oldReq = deferred<{ rows: string[]; total: number }>()
+    const fetchPage = vi
+      .fn()
+      .mockReturnValueOnce(oldReq.promise)
+      .mockResolvedValueOnce({ rows: ['new-row'], total: 1 })
+    const src = useRemoteOptions<string>(fetchPage)
+    const pOld = src.search('old')
+    const pNew = src.searchDebounced('new')
+    // 防抖窗口内旧请求晚到：票据已失效，不得写候选/总数/提前清 loading
+    oldReq.resolve({ rows: ['old-row'], total: 9 })
+    await pOld
+    expect(src.options.value).toEqual([])
+    expect(src.loadError.value).toBe(false)
+    expect(src.loading.value).toBe(true)
+    await vi.advanceTimersByTimeAsync(300)
+    await pNew
+    expect(fetchPage).toHaveBeenLastCalledWith('new', 1, SERVER_MAX_PAGE_SIZE)
+    expect(src.options.value).toEqual(['new-row'])
+    expect(src.loading.value).toBe(false)
+  })
+
   it('reset 取消 pending 防抖：关闭弹窗后窗口到点不得发请求', async () => {
     const fetchPage = vi.fn(async () => ({ rows: ['a'], total: 1 }))
     const src = useRemoteOptions<string>(fetchPage)
