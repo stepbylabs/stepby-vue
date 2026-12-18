@@ -182,7 +182,13 @@
           <span class="passkey-divider-text">{{ t('login.passkeyDivider') }}</span>
         </el-divider>
         <el-form-item class="w-full">
-          <el-button size="large" class="w-full" :loading="webauthnLoading" @click.prevent="handlePasskeyLogin">
+          <el-button
+            size="large"
+            class="w-full"
+            :loading="webauthnLoading"
+            :disabled="retryLocked"
+            @click.prevent="handlePasskeyLogin"
+          >
             <svg-icon icon-class="lock" class="passkey-icon" />
             {{ t('login.passkeyLogin') }}
           </el-button>
@@ -506,7 +512,7 @@ function handleLogin(): void {
 // 取用户名 → login/start → navigator.credentials.get → login/finish →
 // 复用密码登录同一套成功链路（写 token + 成功处理，用户信息由路由守卫拉取、跳转）。
 async function handlePasskeyLogin(): Promise<void> {
-  if (webauthnLoading.value) return
+  if (webauthnLoading.value || retryLocked.value) return
   const username = loginForm.value.username.trim()
   if (!username) {
     ElMessage.warning(t('login.passkeyUsernameRequired'))
@@ -537,6 +543,16 @@ async function handlePasskeyLogin(): Promise<void> {
   } catch (err) {
     // 用户取消认证器交互（NotAllowedError）：安静返回，不报错刷红
     if (isUserCancelled(err)) return
+    // b622：passkey 与密码登录共用同一套后端契约——429（含 Retry-After）必须起锁，
+    // 1003（TOTP 第二因素：需验证码 / 验证码错误 / 尝试过多）必须进入/停留在 TOTP
+    // 输入步骤。此前这条 catch 两件都没做：用户启用 TOTP 后用 passkey 登录，前端
+    // 既不显示 TOTP 输入框也不提示，表现为"点了没反应"；密码登录早已处理过同两件事。
+    const authErr = err as (Error & { code?: number; retryAfterSeconds?: number }) | undefined
+    startRetryLock(err)
+    if (authErr?.code === 1003) {
+      totpRequired.value = true
+      return
+    }
     // b126：浏览器能力失败的结局必须可见——此前这里只写"已由拦截器展示"，
     // 而 SecurityError / NotSupportedError / TypeError 根本不经过拦截器。
     const kind = classifyWebauthnFailure(err)

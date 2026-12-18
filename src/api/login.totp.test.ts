@@ -38,4 +38,16 @@ describe('TOTP 登录链路透传 totpCode（P0-4）', () => {
     expect(LOGIN_VUE).toMatch(/totpCode: ''/)
     expect(LOGIN_VUE).toMatch(/err\?\.code === 1003/)
   })
+
+  it('b622：Passkey 登录失败同样消费 1003 与 Retry-After（不得成为第二套口径）', () => {
+    const LOGIN_VUE = read('../views/login.vue')
+    const start = LOGIN_VUE.indexOf('async function handlePasskeyLogin')
+    const end = LOGIN_VUE.indexOf('function getCode', start)
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    const block = LOGIN_VUE.slice(start, end)
+    expect(block).toContain('startRetryLock(err)')
+    expect(block).toMatch(/authErr\?\.code === 1003/)
+    expect(block).toContain('totpRequired.value = true')
+  })
 })

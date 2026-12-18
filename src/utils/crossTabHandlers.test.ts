@@ -71,10 +71,20 @@ describe('utils/crossTabHandlers', () => {
     expect(h.goLogin).toHaveBeenCalledWith({ redirect: '/index?tab=1', reason: 'cross-tab-logout' })
   })
 
-  it('session-ended：已站在免登录页时不重复导航', () => {
+  it('session-ended：已站在免登录页且内存有会话 ⇒ 仍清本地会话，但不重复提示/导航', () => {
+    h.router.currentRoute.value = { path: '/403', fullPath: '/403' }
+    handleCrossTabEvent({ type: 'session-ended', at: 1, reason: 'logout' })
+    expect(h.user.clearLocalSession).toHaveBeenCalledTimes(1)
+    expect(h.warning).not.toHaveBeenCalled()
+    expect(h.goLogin).not.toHaveBeenCalled()
+  })
+
+  it('session-ended：免登录页本来就没有内存会话 ⇒ 不调用清理、不提示、不导航', () => {
     h.router.currentRoute.value = { path: '/login', fullPath: '/login' }
+    h.user.token = ''
     handleCrossTabEvent({ type: 'session-ended', at: 1, reason: 'logout' })
     expect(h.user.clearLocalSession).not.toHaveBeenCalled()
+    expect(h.warning).not.toHaveBeenCalled()
     expect(h.goLogin).not.toHaveBeenCalled()
   })
 

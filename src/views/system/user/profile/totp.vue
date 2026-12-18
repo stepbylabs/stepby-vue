@@ -63,8 +63,8 @@
             />
           </el-form-item>
           <el-form-item>
-            <el-button type="danger" :loading="disableLoading" @click="handleDisable">
-              {{ t('common.confirm') }}
+            <el-button type="danger" :loading="disableLoading" :disabled="retryLocked" @click="handleDisable">
+              {{ retryLocked ? t('profile.totp.retryIn', { seconds: retryRemaining }) : t('common.confirm') }}
             </el-button>
             <el-button @click="showDisable = false">{{ t('common.cancel') }}</el-button>
           </el-form-item>
@@ -277,17 +277,24 @@ async function handleVerify(): Promise<void> {
 }
 
 async function handleDisable(): Promise<void> {
-  if (!disableRef.value || disableLoading.value) return
+  if (!disableRef.value || disableLoading.value || retryLocked.value) return
   disableLoading.value = true
   try {
     if (!(await validateForm(disableRef.value))) return
     await disableTotp(disableForm.password, disableForm.code)
+    // 成功即解锁：与 verify 成功路径同口径，避免管理员清计数后按钮仍被旧倒计时占着
+    stopRetryLock()
     modal.msgSuccess(t('profile.totp.disableSuccess'))
     status.value.enabled = false
     showDisable.value = false
     disableForm.password = ''
     disableForm.code = ''
   } catch (err) {
+    // b622：disable 与 verify 共用后端同一失败计数键与 429 Retry-After 契约
+    // （totp_handler::disable 锁定分支与 verify 同口径返回 429 + Retry-After）。
+    // 旧实现只给 verify 起锁，关闭表单在锁定窗口仍可反复点确认，既没有剩余时间提示
+    // 也会持续把锁定请求打到后端；这里必须消费同一个 startRetryLock。
+    startRetryLock(err)
     if (import.meta.env.DEV) console.error('[TOTP] Disable failed:', err)
   } finally {
     disableLoading.value = false

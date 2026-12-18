@@ -46,7 +46,6 @@ export function handleCrossTabEvent(event: CrossTabEvent): void {
   }
   if (event.type === 'session-ended') {
     const current = router.currentRoute.value
-    if (isAnonymousPath(current.path)) return
     // 判"本页是否有会话"只能用**内存里的 token**，不能用 getToken()：
     // Cookie 是同一浏览器共享的，写方在广播之前就已经把它删了——用 Cookie 判
     // 会让接收页刚好读到"没有会话"，于是把真正要处理的那条事件静默吞掉
@@ -54,7 +53,12 @@ export function handleCrossTabEvent(event: CrossTabEvent): void {
     const store = useUserStore()
     if (!store.token) return
     const redirect = current.fullPath
+    // b622：免登录白名单页（/403、/500、/privacy 等）也可能带着已登录会话打开
+    // （用户信息/权限仍在内存里）。旧实现先按路径早退，导致另一页登出后本页
+    // 仍保留旧账号的 memory token / roles / permissions，直到下一次导航才被动失效。
+    // 本地清理必须无条件执行；免登录页只是不再重复提示/导航。
     store.clearLocalSession()
+    if (isAnonymousPath(current.path)) return
     ElMessage.warning(i18n.global.t('common.crossTabLogout'))
     goLogin({ redirect, reason: 'cross-tab-logout' })
     return

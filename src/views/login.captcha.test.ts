@@ -10,7 +10,7 @@
  * ② 重试成功后图片出现、失败条消失；
  * ③ 提交闸：uuid 缺失时点击登录不得打出 /login（对照组：uuid 就绪时照常提交）。
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import type { VNode } from 'vue'
@@ -27,7 +27,13 @@ const hoisted = vi.hoisted(() => ({
   info: vi.fn(),
   confirm: vi.fn(),
   bindOauth: vi.fn<(handoff: string) => Promise<unknown>>(() => Promise.resolve({})),
-  takePendingHandoff: vi.fn<() => string | null>(() => null)
+  takePendingHandoff: vi.fn<() => string | null>(() => null),
+  startRetryLock: vi.fn(),
+  webauthnSupported: false,
+  webauthnLoginStart: vi.fn(),
+  webauthnLoginFinish: vi.fn(),
+  assertionToDto: vi.fn((...args: unknown[]) => ({ args })),
+  classifyWebauthnFailure: vi.fn((..._args: unknown[]) => 'unknown')
 }))
 
 vi.mock('vue-i18n', async (orig) => {
@@ -53,7 +59,10 @@ vi.mock('@/api/oauth', () => ({
   getAuthorizeUrl: vi.fn(),
   bindOauth: hoisted.bindOauth
 }))
-vi.mock('@/api/webauthn', () => ({ webauthnLoginStart: vi.fn(), webauthnLoginFinish: vi.fn() }))
+vi.mock('@/api/webauthn', () => ({
+  webauthnLoginStart: (...a: unknown[]) => hoisted.webauthnLoginStart(...a),
+  webauthnLoginFinish: (...a: unknown[]) => hoisted.webauthnLoginFinish(...a)
+}))
 vi.mock('@/store/modules/user', () => ({
   default: () => ({ login: hoisted.login, applyLoginToken: hoisted.applyLoginToken })
 }))
@@ -62,11 +71,11 @@ vi.mock('js-cookie', () => ({
 }))
 vi.mock('@/utils/oauth', () => ({ takePendingHandoff: hoisted.takePendingHandoff }))
 vi.mock('@/utils/webauthn', () => ({
-  isWebauthnSupported: () => false,
+  isWebauthnSupported: () => hoisted.webauthnSupported,
   isUserCancelled: () => false,
-  classifyWebauthnFailure: () => 'unknown',
+  classifyWebauthnFailure: (...a: unknown[]) => hoisted.classifyWebauthnFailure(...a),
   toRequestOptions: (x: unknown) => x,
-  assertionToDto: () => ({})
+  assertionToDto: (...a: unknown[]) => hoisted.assertionToDto(...a)
 }))
 vi.mock('@/utils/redirect', () => ({ resolveLoginTarget: () => ({ kind: 'spa', target: '/' }) }))
 vi.mock('@/composables/useRetryAfterLock', async () => {
@@ -75,7 +84,7 @@ vi.mock('@/composables/useRetryAfterLock', async () => {
     useRetryAfterLock: () => ({
       remaining: ref(0),
       locked: ref(false),
-      startFrom: vi.fn(),
+      startFrom: (...a: unknown[]) => hoisted.startRetryLock(...a),
       stop: vi.fn()
     })
   }
@@ -130,8 +139,10 @@ const stubs = {
   'el-form': ElFormStub,
   'el-form-item': { template: '<div><slot /></div>' },
   'el-input': {
-    props: ['name', 'placeholder'],
-    template: '<input :name="name" :placeholder="placeholder" />'
+    props: ['name', 'placeholder', 'modelValue'],
+    emits: ['update:modelValue'],
+    template:
+      '<input :name="name" :placeholder="placeholder" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
   },
   // 必须把原生事件透出去：模板里用了 `@click.prevent`，组件事件不携带 $event 时
   // withModifiers 会在 preventDefault 上抛错（处理器根本不会执行）
@@ -166,6 +177,16 @@ beforeEach(() => {
   hoisted.confirm.mockReset().mockResolvedValue(undefined)
   hoisted.bindOauth.mockReset().mockResolvedValue({})
   hoisted.takePendingHandoff.mockReset().mockReturnValue(null)
+  hoisted.startRetryLock.mockClear()
+  hoisted.webauthnSupported = false
+  hoisted.webauthnLoginStart.mockReset()
+  hoisted.webauthnLoginFinish.mockReset()
+  hoisted.assertionToDto.mockClear()
+  hoisted.classifyWebauthnFailure.mockClear()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('login 验证码读取失败', () => {
@@ -279,5 +300,61 @@ describe('login 待绑定第三方身份确认（b621）', () => {
     await flushPromises()
     await flushPromises()
     expect(hoisted.bindOauth).toHaveBeenCalledWith('handoff-pending')
+  })
+})
+
+describe('login Passkey 第二因素与锁定（b622）', () => {
+  async function mountPasskeyLogin() {
+    hoisted.webauthnSupported = true
+    hoisted.getCodeImg.mockResolvedValueOnce({
+      captchaEnabled: false,
+      uuid: '',
+      webauthnEnabled: true,
+      registerEnabled: false
+    })
+    const w = await mountLogin()
+    await flushPromises()
+    await w.find('input[name="username"]').setValue('alice')
+    hoisted.webauthnLoginStart.mockResolvedValue({ data: { challenge: 'c' } })
+    vi.stubGlobal('navigator', { credentials: { get: vi.fn().mockResolvedValue({ id: 'cred' }) } })
+    return w
+  }
+  function passkeyButton(w: VueWrapper) {
+    return w.findAll('button').find((b) => b.text().includes('login.passkeyLogin'))
+  }
+
+  it('finish 返回 1003：进入 TOTP 输入步骤，第二次携带验证码可完成登录', async () => {
+    const totpErr = Object.assign(new Error('totp required'), { code: 1003 })
+    hoisted.webauthnLoginFinish.mockRejectedValueOnce(totpErr)
+    const w = await mountPasskeyLogin()
+    await passkeyButton(w)!.trigger('click')
+    await flushPromises()
+
+    expect(hoisted.startRetryLock, '1003 同样要经过 Retry-After 锁定入口（无头时不锁）').toHaveBeenCalledWith(totpErr)
+    expect(w.find('input[placeholder="login.totpCode"]').exists(), '必须显示 TOTP 输入框').toBe(true)
+    expect(hoisted.applyLoginToken).not.toHaveBeenCalled()
+
+    await w.find('input[placeholder="login.totpCode"]').setValue('123456')
+    hoisted.webauthnLoginFinish.mockResolvedValueOnce({ token: 'tok-after-totp' })
+    await passkeyButton(w)!.trigger('click')
+    await flushPromises()
+
+    expect(hoisted.assertionToDto).toHaveBeenLastCalledWith({ id: 'cred' }, 'alice', '123456')
+    expect(hoisted.applyLoginToken).toHaveBeenCalledWith('tok-after-totp')
+  })
+
+  it('finish 返回 429 Retry-After：交给统一锁定闸（与密码登录同口径）且不误报其它浏览器错误', async () => {
+    const lockedErr = Object.assign(new Error('locked'), {
+      response: { status: 429 },
+      retryAfterSeconds: 30
+    })
+    hoisted.webauthnLoginFinish.mockRejectedValueOnce(lockedErr)
+    const w = await mountPasskeyLogin()
+    await passkeyButton(w)!.trigger('click')
+    await flushPromises()
+
+    expect(hoisted.startRetryLock).toHaveBeenCalledWith(lockedErr)
+    expect(hoisted.error).not.toHaveBeenCalled()
+    expect(w.find('input[placeholder="login.totpCode"]').exists()).toBe(false)
   })
 })
