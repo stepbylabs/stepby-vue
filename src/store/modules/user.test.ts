@@ -12,6 +12,7 @@ const {
   clearDashboardLayout,
   resetCaptureForLogout,
   elConfirm,
+  resetSessionRequestState,
   routerPush,
   i18nT,
   crossTab,
@@ -39,6 +40,8 @@ const {
     clearDashboardLayout: vi.fn(),
     resetCaptureForLogout: vi.fn(),
     elConfirm: vi.fn(() => Promise.resolve()),
+    // b618：会话边界统一收口请求层 401 对话框/队列/钳制提示状态
+    resetSessionRequestState: vi.fn(),
     routerPush: vi.fn(),
     i18nT: vi.fn((k: string) => k),
     crossTab: { announceIdentityIfChanged: vi.fn(), announceSessionEnded: vi.fn() },
@@ -48,6 +51,8 @@ const {
 
 vi.mock('@/api/login', () => api)
 vi.mock('@/utils/auth', () => auth)
+// b618：user store 在会话边界调用请求层收口；不 mock 会把真实 axios 栈拖进本单测
+vi.mock('@/utils/request', () => ({ resetSessionRequestState }))
 vi.mock('@/utils/crossTab', () => crossTab)
 vi.mock('@/utils/passwordRule', () => ({
   setPwdChrType,
@@ -113,6 +118,7 @@ describe('store/modules/user', () => {
     setPwdChrType.mockClear()
     clearAllApiCache.mockClear()
     elConfirm.mockClear().mockImplementation(() => Promise.resolve())
+    resetSessionRequestState.mockClear()
     routerPush.mockClear()
     collaborators.lockStore.unlockScreen.mockClear()
     collaborators.notifStore.init.mockClear()
@@ -412,6 +418,8 @@ describe('store/modules/user', () => {
     expect(clearDashboardLayout).toHaveBeenCalled()
     expect(resetCaptureForLogout).toHaveBeenCalled()
     expect(collaborators.tagsViewStore.delAllViews).toHaveBeenCalled()
+    // b618：远程登出同样要收口请求层 401 对话框/队列与每会话钳制提示
+    expect(resetSessionRequestState).toHaveBeenCalledTimes(1)
     expect(auth.removeToken).toHaveBeenCalled()
     expect(store.token).toBe('')
     expect(store.roles).toEqual([])
@@ -459,6 +467,8 @@ describe('store/modules/user', () => {
     // 会被弹回 /lock（token 已清 ⇒ 解锁接口 401 ⇒ 卡死在锁屏页）。变异：删掉
     // clearLocalSession 里的 unlockScreen 调用，本断言红。
     expect(collaborators.lockStore.unlockScreen).toHaveBeenCalled()
+    // b618：跨页签 session-ended 的纯本地收尾也走同一份清理清单（请求层 401 流程收口）
+    expect(resetSessionRequestState).toHaveBeenCalledTimes(1)
   })
 
   // b122：getInfo 拿到身份后广播（换账号时其他标签页据此重载）

@@ -12,18 +12,19 @@ import { AxiosError, type AxiosResponse } from 'axios'
 
 const h = vi.hoisted(() => ({
   confirm: vi.fn(),
+  close: vi.fn(),
   goLogin: vi.fn(),
   msg: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), warning: vi.fn() })
 }))
 
 vi.mock('element-plus', () => ({
-  ElMessageBox: { confirm: h.confirm },
+  ElMessageBox: { confirm: h.confirm, close: h.close },
   ElMessage: h.msg,
   ElLoading: { service: () => ({ close: () => {} }) }
 }))
 vi.mock('@/utils/navigation', () => ({ goLogin: h.goLogin }))
 
-import service, { isRelogin, notifySessionExpired, __testables } from '@/utils/request'
+import service, { isRelogin, notifySessionExpired, resetSessionRequestState, __testables } from '@/utils/request'
 import { registerReloginHandler } from '@/utils/reloginHandler'
 import { errorHub } from '@/utils/errorHub'
 import i18n from '@/i18n'
@@ -56,6 +57,7 @@ async function request401(headers: Record<string, string> = {}): Promise<TracedE
 
 beforeEach(() => {
   h.confirm.mockReset()
+  h.close.mockReset()
   h.goLogin.mockReset()
   // b186：401 队列是模块级状态，跨用例必须复位，否则上一例挂起的 reloginPromise
   // 会让下一例的 waitFor(show) 恒假（半成品两例连坐超时的第二个根因）。
@@ -203,5 +205,133 @@ describe('401 重新登录对话框：登出动作由 user store 注入', () => 
     const err = await queued
     expect(err.message).toBe(i18n.global.t('common.reloginCanceled'))
     expect(h.confirm).toHaveBeenCalledTimes(1)
+  })
+
+  // ---- b618 会话结束收口：旧对话框/排队请求不得跨会话存活 ----
+
+  it('会话结束收口：挂起对话框被关闭、排队 401 按会话过期结清，迟到确认不登出/不跳转/不误清闸(b618)', async () => {
+    let releaseOld!: (v: unknown) => void
+    h.confirm.mockImplementation(
+      () =>
+        new Promise((res) => {
+          releaseOld = res
+        })
+    )
+    const logout = vi.fn(async () => {})
+    registerReloginHandler(logout)
+
+    const first = request401({ 'X-Request-Id': 'b618-old-ONE' })
+    await vi.waitFor(() => expect(isRelogin.show).toBe(true))
+    const second = request401({ 'X-Request-Id': 'b618-old-TWO' })
+    await vi.waitFor(() => expect(__testables.pending401Count()).toBe(2))
+    expect(__testables.pending401TimerCount()).toBe(2)
+
+    // 跨页签 session-ended / WS 强退 / 超时登出统一走 clearLocalSession -> 此收口函数
+    resetSessionRequestState()
+
+    expect(h.close).toHaveBeenCalledTimes(1)
+    expect(__testables.pending401Count()).toBe(0)
+    expect(__testables.pending401TimerCount()).toBe(0)
+    // 会话已结束闸为 true：到新会话建权完成前，迟到 401 不得再弹对话框
+    expect(isRelogin.show).toBe(true)
+
+    const [e1, e2] = await Promise.all([first, second])
+    const expiredText = i18n.global.t('common.sessionExpired')
+    expect(e1?.message).toBe(expiredText)
+    expect(e2?.message).toBe(expiredText)
+    expect(e1?.httpStatus).toBe(401)
+    expect(e2?.httpStatus).toBe(401)
+    expect(e1?.traceId).toBe('b618-old-ONE')
+    expect(e2?.traceId).toBe('b618-old-TWO')
+
+    // 旧对话框迟到落定的"确认"：流程已作废，不得对当前/新会话执行登出或跳转
+    releaseOld('confirm')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(logout).not.toHaveBeenCalled()
+    expect(h.goLogin).not.toHaveBeenCalled()
+    // 旧 finally 也不得把结束闸清成 false
+    expect(isRelogin.show).toBe(true)
+  })
+
+  it('旧流程迟到落定后，新会话重新打开 401 对话框仍可正常确认收场(b618)', async () => {
+    let releaseOld!: (v: unknown) => void
+    h.confirm.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          releaseOld = res
+        })
+    )
+    const oldLogout = vi.fn(async () => {})
+    registerReloginHandler(oldLogout)
+    const oldReq = request401()
+    await vi.waitFor(() => expect(isRelogin.show).toBe(true))
+    resetSessionRequestState()
+    // 新会话建立时 permission.ts 会把结束闸复位
+    isRelogin.show = false
+
+    const newLogout = vi.fn(async () => {})
+    registerReloginHandler(newLogout)
+    h.confirm.mockResolvedValueOnce('confirm')
+    const newReq = request401()
+    await vi.waitFor(() => expect(h.goLogin).toHaveBeenCalledTimes(1))
+    const newErr = await newReq
+    expect(newErr.httpStatus).toBe(401)
+
+    // 旧对话框此刻才以"取消"落定：不得清掉新流程状态、不影响新会话结局
+    releaseOld('cancel')
+    await oldReq
+    await new Promise((r) => setTimeout(r, 20))
+    expect(oldLogout).not.toHaveBeenCalled()
+    expect(newLogout).toHaveBeenCalledTimes(1)
+    expect(h.goLogin).toHaveBeenCalledTimes(1)
+    expect(isRelogin.show).toBe(false)
+    expect(__testables.pending401Count()).toBe(0)
+    expect(__testables.pending401TimerCount()).toBe(0)
+  })
+
+  it('用户确认触发登出清理链时不误关全局弹窗，队列照常结清且仍跳登录页(b618)', async () => {
+    h.confirm.mockResolvedValue('confirm')
+    const logout = vi.fn(async () => {
+      // 真实链：logOut().finally -> clearLocalSession() -> resetSessionRequestState()
+      resetSessionRequestState()
+    })
+    registerReloginHandler(logout)
+
+    // confirm 立即落定，入队与确认收口可能在同一轮微任务内完成——直接等请求结局
+    const pending = request401()
+    const err = await pending
+    expect(logout).toHaveBeenCalledTimes(1)
+    expect(h.goLogin).toHaveBeenCalledTimes(1)
+    expect(err.message).toBe(i18n.global.t('common.sessionExpired'))
+    expect(err.httpStatus).toBe(401)
+    expect(__testables.pending401Count()).toBe(0)
+    expect(__testables.pending401TimerCount()).toBe(0)
+    // 确认框已由用户点掉，登出阶段不应再调用全局 close
+    expect(h.close).not.toHaveBeenCalled()
+  })
+
+  it('会话结束闸为 true 且无流程时，直连通道迟到 401 不再弹对话框(b618)', async () => {
+    resetSessionRequestState()
+    await notifySessionExpired()
+    expect(h.confirm).not.toHaveBeenCalled()
+    expect(isRelogin.show).toBe(true)
+  })
+
+  it('会话结束复位每会话一次的分页钳制提示，新账号仍能收到提示(b618)', () => {
+    resetSessionRequestState()
+    isRelogin.show = false
+    h.msg.warning.mockClear()
+    __testables.attachPageNumClampNotice({ 'x-page-num-clamped': '1000' }, {})
+    __testables.attachPageSizeClampNotice({ 'x-page-size-clamped': '100' }, {})
+    expect(h.msg.warning).toHaveBeenCalledTimes(2)
+    // 同会话后续钳制不重复刷屏
+    __testables.attachPageNumClampNotice({ 'x-page-num-clamped': '1000' }, {})
+    __testables.attachPageSizeClampNotice({ 'x-page-size-clamped': '100' }, {})
+    expect(h.msg.warning).toHaveBeenCalledTimes(2)
+
+    resetSessionRequestState()
+    __testables.attachPageNumClampNotice({ 'x-page-num-clamped': '1000' }, {})
+    __testables.attachPageSizeClampNotice({ 'x-page-size-clamped': '100' }, {})
+    expect(h.msg.warning).toHaveBeenCalledTimes(4)
   })
 })

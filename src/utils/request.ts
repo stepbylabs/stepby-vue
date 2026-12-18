@@ -88,6 +88,11 @@ function clear401Timer(item: Pending401): void {
 // 用户明确选择留在当前页却把队列请求以"会话已过期"(httpStatus=401) reject，语义相反。
 type ReloginDecision = 'confirm' | 'cancel'
 let reloginPromise: Promise<ReloginDecision> | null = null
+// b618：当前 401 对话框流程的身份与阶段。会话被其它出口（跨页签 session-ended /
+// WS 强制下线 / 超时登出 / 手动登出）结束时，旧对话框必须立即作废；迟到才落定的
+// 确认不得再对已经切换的新会话执行 logOut/goLogin，旧 finally 也不得清掉新流程状态。
+type ReloginFlow = { active: boolean; logoutInFlight: boolean }
+let activeReloginFlow: ReloginFlow | null = null
 
 /**
  * b251：标记"重新登录流程内部发出的请求"（当前只有 /logout）。
@@ -114,12 +119,17 @@ function triggerReloginDialog(): Promise<ReloginDecision> {
   // 若已有进行中的对话框 Promise，直接复用（队列合并）
   if (reloginPromise) return reloginPromise
   isRelogin.show = true
-  reloginPromise = ElMessageBox.confirm(t('common.reloginConfirm'), t('common.tip'), {
+  const flow: ReloginFlow = { active: true, logoutInFlight: false }
+  activeReloginFlow = flow
+  const promise = ElMessageBox.confirm(t('common.reloginConfirm'), t('common.tip'), {
     confirmButtonText: t('common.relogin'),
     cancelButtonText: t('common.cancel'),
     type: 'warning'
   })
     .then(async (): Promise<ReloginDecision> => {
+      // b618：对话框还挂着时会话已被其它出口收场（跨页签/强制下线/超时）：旧对话框
+      // 迟到落定的"确认"不得对当前（可能已是新账号的）会话再次执行登出与跳转。
+      if (!flow.active) return 'cancel'
       // b124：登出动作由 user store 注册（见 utils/reloginHandler 的循环依赖说明）。
       // 未注册时直接去登录页——与 logOut 失败时的既有结局一致。
       const logout = getReloginHandler()
@@ -127,12 +137,15 @@ function triggerReloginDialog(): Promise<ReloginDecision> {
         goLogin()
         return 'confirm'
       }
+      flow.logoutInFlight = true
       try {
         await logout()
         // P1 修复: logOut 后应跳 /login 而非 /index，避免二次重定向
         goLogin()
       } catch {
         goLogin()
+      } finally {
+        flow.logoutInFlight = false
       }
       return 'confirm'
     })
@@ -148,13 +161,20 @@ function triggerReloginDialog(): Promise<ReloginDecision> {
       // 60s 兜底超时；而 `reloginPromise` 在 `.finally` 里先置空、外层 flush 尚未跑的
       // 微任务窗口里，新 401 还会再弹一次对话框。这里把"决策 → 清队列 → 释放状态"
       // 收成一个连续动作，三条入口共用同一结局。
-      flush401Queue(queueRejectionFor(decision))
+      // b618：会话结束的收口（resetSessionRequestState）已按"会话过期"清过队列并作废
+      // 本流程；迟到的旧决策不得再清一遍（那会误伤新会话刚入队的 401）。
+      if (flow.active) flush401Queue(queueRejectionFor(decision))
       return decision
     })
     .finally(() => {
-      isRelogin.show = false
-      reloginPromise = null
+      // b618：只清理属于本流程的模块级状态；新会话/新流程可能已建立。
+      if (activeReloginFlow === flow) activeReloginFlow = null
+      if (reloginPromise === promise) {
+        isRelogin.show = false
+        reloginPromise = null
+      }
     })
+  reloginPromise = promise
   return reloginPromise
 }
 
@@ -166,6 +186,10 @@ function triggerReloginDialog(): Promise<ReloginDecision> {
  * 用户只能反复点击直到别的请求把他踢出去）。
  */
 export function notifySessionExpired(): Promise<void> {
+  // b618：会话已收场（跨页签 session-ended / WS 强退或到期 / 手动登出后的过渡期）
+  // 时全局闸为 true 且没有流程在跑，直连通道的迟到 401 不得再弹一个对话框盖住
+  // 登出提示或登录页；直接按"已收场"返回，调用方仍拿到自己的 401 失败结局。
+  if (!reloginPromise && isRelogin.show) return Promise.resolve()
   // b186：显式把对话框决策映射回 void——公开契约仍是 Promise<void>（blobRequest / 下载
   // 通道的调用方只 await 不读结果，两个 mock 也都是 mockResolvedValue(undefined)），
   // 不能因为内部改成回传决策就把签名泄露出去。
@@ -409,6 +433,40 @@ function attachPageSizeClampNotice(headers: Record<string, unknown> | undefined,
     pageSizeClampNotified = true
     ElMessage.warning(t('common.pageSizeClamped', { max: clamped }))
   }
+}
+
+/**
+ * b618：会话边界（`user.clearLocalSession`）统一收口请求层模块级状态。
+ *
+ * 旧实现里 401 对话框/排队请求只由对话框自己的决策链收场：跨页签 `session-ended`、
+ * WS `forceLogout`/`sessionExpired`、超时登出等路径清掉会话后，旧对话框仍盖在页面上，
+ * 排队等待的请求只能挂到 60s 兜底超时；旧对话框迟到确认还会对已经切换的新会话再执行
+ * 一次 logOut/goLogin。分页钳制提示的 "每会话一次" 标志也从未在会话边界复位——SPA
+ * 切换账号后第二个账号永远不再收到钳制提示。
+ *
+ * 这里按会话结束语义收口：作废旧对话框流程、关闭仍在显示的对话框（用户确认触发的
+ * 登出阶段它已关闭，跳过全局 close 以免误关其它弹窗）、排队 401 统一按"会话已过期"
+ * 拒绝并清掉兜底定时器、置会话结束闸防止过渡期迟到 401 再弹框、复位两条每会话提示。
+ */
+export function resetSessionRequestState(): void {
+  const flow = activeReloginFlow
+  const hadDialog = reloginPromise !== null || flow !== null
+  if (flow) flow.active = false
+  activeReloginFlow = null
+  reloginPromise = null
+  flush401Queue(queueRejectionFor('confirm'))
+  // 与 sessionExpiry b101 同一口径：会话结束后到下一次登录建权完成前，任何 401 都
+  // 直接按会话过期拒绝；permission.ts 的新会话 bootstrap 收尾处会把它复位为 false。
+  isRelogin.show = true
+  if (hadDialog && !(flow && flow.logoutInFlight)) {
+    try {
+      ElMessageBox.close()
+    } catch {
+      // 对话框已自行关闭或运行环境无实例：收口其余状态即可，不得让登出清理链中断
+    }
+  }
+  pageNumClampNotified = false
+  pageSizeClampNotified = false
 }
 
 // 创建axios实例
@@ -1077,6 +1135,7 @@ export const __testables = {
     // 计数只服务测试；兜底归零，避免某次异常路径把观测值永久留成非 0
     pending401TimerCount = 0
     reloginPromise = null
+    activeReloginFlow = null
     isRelogin.show = false
   },
   /** b484：驱动两条分页钳制侧道头，验证 `Pagination` / `useCrudTable` 的消费口径。 */
@@ -1089,6 +1148,9 @@ export default service
 // M3: HMR 热更新时清理 401 等待队列，避免模块级 pending401Queue 跨实例残留导致挂起请求泄漏
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
+    if (activeReloginFlow) activeReloginFlow.active = false
+    activeReloginFlow = null
+    reloginPromise = null
     flush401Queue(() => new Error('HMR'))
   })
 }

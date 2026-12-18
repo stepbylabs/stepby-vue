@@ -10,6 +10,8 @@ import { resetCaptureForLogout } from '@/utils/opRecordingCapture'
 import { clearDashboardLayout } from '@/views/dashboard/useDashboardLayout'
 import { announceIdentityIfChanged, announceSessionEnded } from '@/utils/crossTab'
 import { registerReloginHandler } from '@/utils/reloginHandler'
+// b618：会话边界统一收口请求层模块级状态（旧 401 对话框/排队请求、每会话钳制提示）
+import { resetSessionRequestState } from '@/utils/request'
 import useLockStore from '@/store/modules/lock'
 import useSettingsStore from '@/store/modules/settings'
 import usePermissionStore from '@/store/modules/permission'
@@ -312,6 +314,9 @@ const useUserStore = defineStore('user', {
       // 它的唯一清理出口）走到这里时 token 已清，锁屏页的解锁接口必然 401，
       // 用户卡死在锁屏页。本页登出同走此出口，登出后停在锁屏页同样不合理。
       useLockStore().unlockScreen()
+      // b618：旧 401 对话框/排队请求按会话结束收口，每会话一次的分页钳制提示复位；
+      // 放在本地态清理链内，跨页签 session-ended 与远程登出共用同一份清理清单。
+      resetSessionRequestState()
       this.token = ''
       this.roles = []
       this.permissions = []
