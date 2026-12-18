@@ -198,7 +198,12 @@
             >
               {{ t('aiPanel.history.replay') }}
             </el-button>
-            <el-button link type="danger" @click="removeHistory(scope.row.id)">
+            <el-button
+              link
+              type="danger"
+              :loading="removingHistoryIds.includes(scope.row.id)"
+              @click="removeHistory(scope.row.id)"
+            >
               {{ t('common.delete') }}
             </el-button>
           </template>
@@ -226,6 +231,7 @@ import { formatClockTime } from '@/utils'
 import { csvEscape } from '@/utils/csv'
 import { saveBlob } from '@/utils/saveBlob'
 import { confirmAction } from '@/utils/confirm'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useWidgetLoad } from '@/composables/useWidgetLoad'
 import { useRouter } from 'vue-router'
 import { checkPermi } from '@/utils/permission'
@@ -297,15 +303,23 @@ const historyStaleHint = computed(() =>
   t('common.staleDataHintAt', { time: formatClockTime(historyLastSuccessAt.value) })
 )
 
+const { runningIds: removingHistoryIds, guarded: guardHistoryRemove } = useRowActionGuard<number>()
+
 async function removeHistory(id: number) {
-  // 历史行是用户可见数据的物理删除：先确认，取消不是错误（confirmAction 折叠成 false）
-  if (!(await confirmAction(t('aiPanel.history.confirmRemove')))) return
-  try {
-    await request({ url: `/system/ai/history/${id}`, method: 'delete' })
-    historyRows.value = historyRows.value.filter((r: HistoryItem) => r.id !== id)
-  } catch (e) {
-    if (import.meta.env.DEV) console.error('[aiPanel] removeHistory failed:', e)
-  }
+  // 历史行是用户可见数据的物理删除：先确认，取消不是错误（confirmAction 折叠成 false）。
+  // 闸必须包住"确认 + 删除"全程：否则确认后请求在途时再点一次会重新弹框并重复 DELETE。
+  await guardHistoryRemove(
+    id,
+    () => confirmAction(t('aiPanel.history.confirmRemove')),
+    async () => {
+      try {
+        await request({ url: `/system/ai/history/${id}`, method: 'delete' })
+        historyRows.value = historyRows.value.filter((r: HistoryItem) => r.id !== id)
+      } catch (e) {
+        if (import.meta.env.DEV) console.error('[aiPanel] removeHistory failed:', e)
+      }
+    }
+  )
 }
 
 // AI-02 决策 2：重放本人历史（历史 SQL 重新走服务端守卫 + 受控执行）

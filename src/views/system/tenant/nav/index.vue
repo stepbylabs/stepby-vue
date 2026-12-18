@@ -122,6 +122,7 @@
               link
               type="danger"
               icon="Delete"
+              :loading="deletingIds.includes(row.l3Id)"
               @click="handleDelete(row as SysTenantMenuVo)"
             >
               {{ t('common.delete') }}
@@ -215,6 +216,7 @@ import { computed } from 'vue'
 import type { ComponentInternalInstance } from 'vue'
 import { checkPermi } from '@/utils/permission'
 import { confirmAction } from '@/utils/confirm'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { createLatestGuard } from '@/composables/latestRequest'
 import { validateForm } from '@/utils/formValidate'
@@ -253,6 +255,7 @@ const isPlatform = isPlatformTenant(userStore.tenantId)
 
 const loading = ref(false)
 const saving = ref(false)
+const { runningIds: deletingIds, guarded: guardDelete } = useRowActionGuard<number>()
 const rows = ref<SysTenantMenuVo[]>([])
 const menuOptions = ref<TenantNavMenuOptionVo[]>([])
 const blocked = ref(false)
@@ -477,16 +480,20 @@ async function submitForm() {
 }
 
 async function handleDelete(row: SysTenantMenuVo) {
-  const ok = await confirmAction(t('tenantNav.deleteConfirm', { name: row.refMenuName }))
-  if (!ok) return
-  try {
-    await delTenantNav(row.l3Id)
-    proxy?.$modal.msgSuccess(t('common.success'))
-    await loadAll()
-  } catch (e) {
-    // 拦截器已提示；阻止拒绝逸出
-    if (import.meta.env.DEV) console.error('[tenantNav] delete:', e)
-  }
+  await guardDelete(
+    row.l3Id,
+    () => confirmAction(t('tenantNav.deleteConfirm', { name: row.refMenuName })),
+    async () => {
+      try {
+        await delTenantNav(row.l3Id)
+        proxy?.$modal.msgSuccess(t('common.success'))
+        await loadAll()
+      } catch (e) {
+        // 拦截器已提示；阻止拒绝逸出
+        if (import.meta.env.DEV) console.error('[tenantNav] delete:', e)
+      }
+    }
+  )
 }
 
 onMounted(() => {

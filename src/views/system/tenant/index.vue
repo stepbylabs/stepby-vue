@@ -183,6 +183,7 @@
               link
               type="danger"
               icon="Delete"
+              :loading="statusLoadingIds.includes(row.tenantId)"
               @click="handleDelete(row as TenantVo)"
             >
               {{ t('common.delete') }}
@@ -193,6 +194,7 @@
               link
               type="success"
               icon="RefreshLeft"
+              :loading="statusLoadingIds.includes(row.tenantId)"
               @click="handleRestore(row as TenantVo)"
             >
               {{ t('tenant.restore') }}
@@ -884,28 +886,36 @@ async function handleStatusChange(row: TenantVo): Promise<void> {
 }
 
 async function handleDelete(row: TenantVo) {
-  const ok = await confirmAction(t('tenant.deleteConfirm', { name: row.tenantName }))
-  if (!ok) return
-  try {
-    await delTenant(row.tenantId)
-    proxy?.$modal.msgSuccess(t('common.success'))
-    getList()
-  } catch (e) {
-    // 全局拦截器已提示；这里只阻止拒绝逸出（async 事件处理器的拒绝会被全局 errorHandler 接管并卸载页面）
-    if (import.meta.env.DEV) console.error('[tenant] delete:', e)
-  }
+  await guarded(
+    row.tenantId,
+    () => confirmAction(t('tenant.deleteConfirm', { name: row.tenantName })),
+    async () => {
+      try {
+        await delTenant(row.tenantId)
+        proxy?.$modal.msgSuccess(t('common.success'))
+        getList()
+      } catch (e) {
+        // 全局拦截器已提示；这里只阻止拒绝逸出（async 事件处理器的拒绝会被全局 errorHandler 接管并卸载页面）
+        if (import.meta.env.DEV) console.error('[tenant] delete:', e)
+      }
+    }
+  )
 }
 
 async function handleRestore(row: TenantVo) {
-  const ok = await confirmAction(t('tenant.restoreConfirm', { name: row.tenantName }))
-  if (!ok) return
-  try {
-    await restoreTenant(row.tenantId)
-    proxy?.$modal.msgSuccess(t('common.restoreSuccess'))
-    getList()
-  } catch (e) {
-    if (import.meta.env.DEV) console.error('[tenant] restore:', e)
-  }
+  await guarded(
+    row.tenantId,
+    () => confirmAction(t('tenant.restoreConfirm', { name: row.tenantName })),
+    async () => {
+      try {
+        await restoreTenant(row.tenantId)
+        proxy?.$modal.msgSuccess(t('common.restoreSuccess'))
+        getList()
+      } catch (e) {
+        if (import.meta.env.DEV) console.error('[tenant] restore:', e)
+      }
+    }
+  )
 }
 
 /**
@@ -916,44 +926,46 @@ async function handleRestore(row: TenantVo) {
  * 只导出不导入（租户级恢复不支持）；平台租户（tid=0）同样可导出。
  */
 async function handleExport(row: TenantVo) {
-  const ok = await confirmAction(t('tenant.exportConfirm', { name: row.tenantName }))
-  if (!ok) return
-  // 双击防重：同一租户已在途则直接忽略（不是错误，不弹提示——按钮此时本来就在转圈）
-  if (exportingIds.value.includes(row.tenantId)) return
-  exportingIds.value = [...exportingIds.value, row.tenantId]
-  try {
-    const res = await exportTenantPackage(row.tenantId)
-    const created = res.data
-    if (!created?.backupId) {
-      // 200 但没有备份记录 ⇒ 不能报"已导出"：界面会显示成功而「数据备份」里什么都没有
-      proxy?.$modal.msgWarning(t('tenant.exportUnknown'))
-      return
-    }
-    const saved = await downloadBackup(created.backupId, created.fileName)
-    // 保存通道认账才说"已导出并开始下载"：旧写法把 `await` 走通当成成功，
-    // 而 downloadBackup 在"0 字节备份 / 保存被拒"时同样正常返回（b146 立案），
-    // 用户于是同时看到一条失败理由与一句成功提示。
-    if (saved) {
-      // b486：单表触顶时离线包不完整，不能只说成功；与租户自助导出共用同一句文案。
-      const truncated = created.truncatedTables ?? []
-      if (truncated.length > 0) {
-        proxy?.$modal.msgWarning(
-          t('tenant.exportTruncated', {
-            tables: formatTruncatedTables(truncated),
-            count: truncated.length
-          })
-        )
-      } else {
-        proxy?.$modal.msgSuccess(t('tenant.exportSuccess'))
+  await guarded(
+    row.tenantId,
+    () => confirmAction(t('tenant.exportConfirm', { name: row.tenantName })),
+    async () => {
+      exportingIds.value = [...exportingIds.value, row.tenantId]
+      try {
+        const res = await exportTenantPackage(row.tenantId)
+        const created = res.data
+        if (!created?.backupId) {
+          // 200 但没有备份记录 ⇒ 不能报"已导出"：界面会显示成功而「数据备份」里什么都没有
+          proxy?.$modal.msgWarning(t('tenant.exportUnknown'))
+          return
+        }
+        const saved = await downloadBackup(created.backupId, created.fileName)
+        // 保存通道认账才说"已导出并开始下载"：旧写法把 `await` 走通当成成功，
+        // 而 downloadBackup 在"0 字节备份 / 保存被拒"时同样正常返回（b146 立案），
+        // 用户于是同时看到一条失败理由与一句成功提示。
+        if (saved) {
+          // b486：单表触顶时离线包不完整，不能只说成功；与租户自助导出共用同一句文案。
+          const truncated = created.truncatedTables ?? []
+          if (truncated.length > 0) {
+            proxy?.$modal.msgWarning(
+              t('tenant.exportTruncated', {
+                tables: formatTruncatedTables(truncated),
+                count: truncated.length
+              })
+            )
+          } else {
+            proxy?.$modal.msgSuccess(t('tenant.exportSuccess'))
+          }
+        }
+      } catch (e) {
+        // 失败提示由拦截器统一弹出；导出按钮 loading 必须在 finally 复位，拒绝不得逸出（b141）
+        if (import.meta.env.DEV) console.error('[tenant] handleExport:', e)
+      } finally {
+        // 只清自己这一行：别的租户若也在导出，它们的转圈不能被误清
+        exportingIds.value = exportingIds.value.filter((id) => id !== row.tenantId)
       }
     }
-  } catch (e) {
-    // 失败提示由拦截器统一弹出；导出按钮 loading 必须在 finally 复位，拒绝不得逸出（b141）
-    if (import.meta.env.DEV) console.error('[tenant] handleExport:', e)
-  } finally {
-    // 只清自己这一行：别的租户若也在导出，它们的转圈不能被误清
-    exportingIds.value = exportingIds.value.filter((id) => id !== row.tenantId)
-  }
+  )
 }
 
 onMounted(() => {

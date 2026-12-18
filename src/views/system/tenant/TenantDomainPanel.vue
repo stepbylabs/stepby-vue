@@ -67,6 +67,7 @@
           link
           type="primary"
           icon="CircleCheck"
+          :loading="statusLoadingIds.includes(row.domainId)"
           @click="handleVerify(row as TenantDomainVo)"
         >
           {{ t('tenantDomain.verify') }}
@@ -77,6 +78,7 @@
           link
           type="warning"
           icon="Star"
+          :loading="statusLoadingIds.includes(row.domainId)"
           @click="handleSetPrimary(row as TenantDomainVo)"
         >
           {{ t('tenantDomain.setPrimary') }}
@@ -86,6 +88,7 @@
           link
           type="danger"
           icon="Delete"
+          :loading="statusLoadingIds.includes(row.domainId)"
           @click="handleDelete(row as TenantDomainVo)"
         >
           {{ t('common.delete') }}
@@ -364,17 +367,31 @@ async function saveAdd() {
   }
 }
 
+/**
+ * 行级互斥 + 在途态（同一 domainId 的验证/设主/启停/删除共用一把闸）：
+ * 旧实现只有启停接了 guard，验证/设主/删除像"确认框已挡住"——但 `confirmAction`
+ * 只在弹框期间互斥，确认后请求在途时再次点击仍会重新弹框并重复写；验证更是无弹框，
+ * 双击直接发两次外部 DNS 校验。共享闸还避免同一行上两个写动作并发互相覆盖状态。
+ */
+const { runningIds: statusLoadingIds, guarded } = useRowActionGuard<number>()
+
 async function handleVerify(row: TenantDomainVo) {
-  try {
-    const res = await verifyTenantDomain(row.domainId)
-    verifyResult.value = res.data ?? null
-    verifyVisible.value = true
-    await loadList()
-    emit('refresh')
-  } catch (e) {
-    // 拦截器已提示；阻止拒绝逸出（async 事件处理器逸出会被全局 errorHandler 接管）
-    if (import.meta.env.DEV) console.error('[tenantDomain] verify:', e)
-  }
+  await guarded(
+    row.domainId,
+    async () => true,
+    async () => {
+      try {
+        const res = await verifyTenantDomain(row.domainId)
+        verifyResult.value = res.data ?? null
+        verifyVisible.value = true
+        await loadList()
+        emit('refresh')
+      } catch (e) {
+        // 拦截器已提示；阻止拒绝逸出（async 事件处理器逸出会被全局 errorHandler 接管）
+        if (import.meta.env.DEV) console.error('[tenantDomain] verify:', e)
+      }
+    }
+  )
 }
 
 async function copyTxtValue() {
@@ -387,23 +404,21 @@ async function copyTxtValue() {
 }
 
 async function handleSetPrimary(row: TenantDomainVo) {
-  const ok = await confirmAction(t('tenantDomain.setPrimaryConfirm', { domain: row.domain }))
-  if (!ok) return
-  try {
-    await setPrimaryTenantDomain(row.domainId)
-    proxy?.$modal.msgSuccess(t('common.success'))
-    await loadList()
-    emit('refresh')
-  } catch (e) {
-    if (import.meta.env.DEV) console.error('[tenantDomain] setPrimary:', e)
-  }
+  await guarded(
+    row.domainId,
+    () => confirmAction(t('tenantDomain.setPrimaryConfirm', { domain: row.domain })),
+    async () => {
+      try {
+        await setPrimaryTenantDomain(row.domainId)
+        proxy?.$modal.msgSuccess(t('common.success'))
+        await loadList()
+        emit('refresh')
+      } catch (e) {
+        if (import.meta.env.DEV) console.error('[tenantDomain] setPrimary:', e)
+      }
+    }
+  )
 }
-
-/**
- * 启停切换（**行级**互斥 + 在途态，b106）：b102 已修过"失败不回滚/拒绝逸出"，
- * 本轮补上**在途互斥**——同一域名连点会叠两次确认并发出两个方向相反的状态请求。
- */
-const { runningIds: statusLoadingIds, guarded } = useRowActionGuard<number>()
 
 async function handleStatusChange(row: TenantDomainVo): Promise<void> {
   const oldVal = row.status === '0' ? '1' : '0'
@@ -430,16 +445,20 @@ async function handleStatusChange(row: TenantDomainVo): Promise<void> {
 }
 
 async function handleDelete(row: TenantDomainVo) {
-  const ok = await confirmAction(t('tenantDomain.deleteConfirm', { domain: row.domain }))
-  if (!ok) return
-  try {
-    await delTenantDomain(row.domainId)
-    proxy?.$modal.msgSuccess(t('common.success'))
-    await loadList()
-    emit('refresh')
-  } catch (e) {
-    if (import.meta.env.DEV) console.error('[tenantDomain] delete:', e)
-  }
+  await guarded(
+    row.domainId,
+    () => confirmAction(t('tenantDomain.deleteConfirm', { domain: row.domain })),
+    async () => {
+      try {
+        await delTenantDomain(row.domainId)
+        proxy?.$modal.msgSuccess(t('common.success'))
+        await loadList()
+        emit('refresh')
+      } catch (e) {
+        if (import.meta.env.DEV) console.error('[tenantDomain] delete:', e)
+      }
+    }
+  )
 }
 
 // 抽屉 destroy-on-close：每次打开重新挂载即拉取；页面模式下进入页面拉取

@@ -20,6 +20,9 @@ const hoisted = vi.hoisted(() => ({
   getPackageFeatures: vi.fn(),
   updatePackageFeatures: vi.fn(),
   exportTenantPackage: vi.fn(),
+  delTenant: vi.fn(),
+  restoreTenant: vi.fn(),
+  confirmAction: vi.fn(async () => true),
   downloadBackup: vi.fn(),
   msgSuccess: vi.fn(),
   msgWarning: vi.fn(),
@@ -32,8 +35,8 @@ vi.mock('@/api/system/tenant', () => ({
   addTenant: vi.fn(),
   updateTenant: vi.fn(),
   changeTenantStatus: vi.fn(),
-  delTenant: vi.fn(),
-  restoreTenant: vi.fn(),
+  delTenant: (...a: unknown[]) => hoisted.delTenant(...a),
+  restoreTenant: (...a: unknown[]) => hoisted.restoreTenant(...a),
   listTenantPackageOptions: (...a: unknown[]) => hoisted.listTenantPackageOptions(...a),
   exportTenantPackage: (...a: unknown[]) => hoisted.exportTenantPackage(...a),
   getPackageFeatures: (...a: unknown[]) => hoisted.getPackageFeatures(...a),
@@ -46,7 +49,7 @@ vi.mock('@/api/system/backup', () => ({
 
 vi.mock('@/store/modules/user', () => ({ default: () => ({ tenantId: 0 }) }))
 vi.mock('@/utils/permission', () => ({ checkPermi: () => true }))
-vi.mock('@/utils/confirm', () => ({ confirmAction: async () => true }))
+vi.mock('@/utils/confirm', () => ({ confirmAction: () => hoisted.confirmAction() }))
 
 /**
  * `$modal` 走**真实安装通道**（`plugins/index.ts`），桩打在它导入的模块上。
@@ -125,10 +128,13 @@ type Vm = {
   capabilityForm: Record<string, string>
   capabilitySaving: boolean
   exportingIds: number[]
+  statusLoadingIds: number[]
   openCapabilities: (row: Record<string, unknown>) => Promise<void>
   loadCapabilities: () => Promise<void>
   saveCapabilities: () => Promise<void>
   handleExport: (row: Record<string, unknown>) => Promise<void>
+  handleDelete: (row: Record<string, unknown>) => Promise<void>
+  handleRestore: (row: Record<string, unknown>) => Promise<void>
 }
 
 const row = { tenantId: 7, tenantName: 'T7', packageId: 3, packageName: 'P3' }
@@ -137,6 +143,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   hoisted.listTenant.mockResolvedValue({ data: [] })
   hoisted.listTenantPackageOptions.mockResolvedValue({ data: [] })
+  hoisted.delTenant.mockResolvedValue({ data: null })
+  hoisted.restoreTenant.mockResolvedValue({ data: null })
   hoisted.getPackageFeatures.mockResolvedValue({
     data: { items: [{ key: 'ai.chat', modes: ['off', 'full'], mode: 'off' }], platformEnabled: ['ai.chat'] }
   })
@@ -260,6 +268,73 @@ describe('租户导出：没有备份记录不得报"已导出"（b141）', () =
 
     expect(hoisted.downloadBackup).toHaveBeenCalledWith(9, 't7.json')
     expect(hoisted.msgSuccess).not.toHaveBeenCalled()
+    expect(vmOf(w).exportingIds).toEqual([])
+  })
+})
+
+describe('租户行级写动作闸（b607：确认框封装后仍不得重入）', () => {
+  it('删除双击：确认与删除请求在途期间共享行闸，只确认并删除一次', async () => {
+    let resolveDel: ((v: unknown) => void) | undefined
+    hoisted.delTenant.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolveDel = r
+        })
+    )
+    const w = await mountPage()
+    const p1 = vmOf(w).handleDelete(row)
+    const p2 = vmOf(w).handleDelete(row)
+    await flushPromises()
+
+    expect(hoisted.confirmAction).toHaveBeenCalledTimes(1)
+    expect(hoisted.delTenant).toHaveBeenCalledTimes(1)
+    expect(vmOf(w).statusLoadingIds).toContain(7)
+    resolveDel?.({ data: null })
+    await Promise.all([p1, p2])
+    await flushPromises()
+    expect(vmOf(w).statusLoadingIds).not.toContain(7)
+  })
+
+  it('恢复双击：同一行闸挡住第二次确认与第二次恢复请求', async () => {
+    const recycleRow = { ...row, delFlag: '2' }
+    let resolveRestore: ((v: unknown) => void) | undefined
+    hoisted.restoreTenant.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolveRestore = r
+        })
+    )
+    const w = await mountPage()
+    const p1 = vmOf(w).handleRestore(recycleRow)
+    const p2 = vmOf(w).handleRestore(recycleRow)
+    await flushPromises()
+
+    expect(hoisted.confirmAction).toHaveBeenCalledTimes(1)
+    expect(hoisted.restoreTenant).toHaveBeenCalledTimes(1)
+    resolveRestore?.({ data: null })
+    await Promise.all([p1, p2])
+    await flushPromises()
+  })
+
+  it('导出双击：确认只弹一次，导出请求在途时第二次点击不再弹框也不重复导出', async () => {
+    let resolveExport: ((v: unknown) => void) | undefined
+    hoisted.exportTenantPackage.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolveExport = r
+        })
+    )
+    const w = await mountPage()
+    const p1 = vmOf(w).handleExport(row)
+    const p2 = vmOf(w).handleExport(row)
+    await flushPromises()
+
+    expect(hoisted.confirmAction).toHaveBeenCalledTimes(1)
+    expect(hoisted.exportTenantPackage).toHaveBeenCalledTimes(1)
+    expect(vmOf(w).exportingIds).toContain(7)
+    resolveExport?.({ data: { backupId: 9, fileName: 't7.json' } })
+    await Promise.all([p1, p2])
+    await flushPromises()
     expect(vmOf(w).exportingIds).toEqual([])
   })
 })

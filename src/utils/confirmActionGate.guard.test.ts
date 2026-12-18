@@ -85,11 +85,14 @@ const SRC_DIR = resolve(VUE_ROOT, 'src')
  * **判据的采集面缺口**：那 33 处里有闸没闸都看不见。按 ⑬「锁的输入必须实测」，采集面缺口只能
  * 由放宽**采集**补，不得由豁免补（豁免是把看不见的东西签成合法，这里是把看不见的东西**变成看得见**）。
  */
-const DIALOG = '(?:ElMessageBox|modal)\\s*\\.\\s*(?:confirm|prompt)'
+const DIALOG = '(?:(?:ElMessageBox|modal)\\s*\\.\\s*(?:confirm|prompt)|confirmAction)'
 const DIALOG_RE = new RegExp(`\\b${DIALOG}\\s*\\(`)
 const DIALOG_SCAN_RE = new RegExp(`\\b${DIALOG}\\s*\\(`, 'g')
 /** 具名导入与默认导入都算（默认导入的命名空间形态 `api.x()` 由同一条正则取绑定名） */
 const API_IMPORT_RE = /import\s+(?:\{([^}]*)\}|([\w$]+))\s+from\s+['"]@\/api\/[^'"]+['"]/g
+/** b607：本仓写入也有直接走 `request({ url, method })` 的（AI 历史删除等），
+ *  只认 `@/api/*` 绑定会让「弹框后直接 request」整族隐身；默认导入同样按出网调用计入。 */
+const REQUEST_IMPORT_RE = /import\s+([\w$]+)\s+from\s+['"]@\/utils\/request['"]/g
 const GUARD_DESTRUCTURE_RE = /const\s*\{([^}]*)\}\s*=\s*useRowActionGuard/g
 /** 同步占位：对任一 ref 的赋值（`==`/`===` 不参与——负向前查把比较排除掉）。
  * 刻意**不带 g**：带 g 的 `.test()` 会推进 lastIndex，同一把尺两次调用结果不同（用例会假红）。 */
@@ -121,6 +124,10 @@ function apiBindings(masked: string): string[] {
         .trim()
       if (name) out.push(name)
     }
+  }
+  for (const m of masked.matchAll(REQUEST_IMPORT_RE)) {
+    const name = m[1]?.trim()
+    if (name) out.push(name)
   }
   return [...new Set(out)]
 }
@@ -528,5 +535,37 @@ function outer(id: number): void {
     // 期望行号由夹具自己算，不手抄数字（手抄的数换了写法就漂，72(a)）
     const dialogLine = nested.split('\n').findIndex((l) => l.includes('ElMessageBox.confirm')) + 1
     expect(hits[0]).toContain(`第 ${dialogLine} 行`)
+  })
+
+  it('⑬ confirmAction 封装与直接 request 出网同样入面；先占闸/走守卫才放行', () => {
+    const unguarded = `<script setup>
+import { confirmAction } from '@/utils/confirm'
+import request from '@/utils/request'
+async function removeHistory(id: number): Promise<void> {
+  if (!(await confirmAction('确认删除？'))) return
+  await request({ url: '/system/ai/history/' + id, method: 'delete' })
+}
+</script>`
+    const hits = auditConfirmGates('synthetic/wrapper.vue', unguarded)
+    expect(hits).toHaveLength(1)
+    expect(hits[0]).toContain('request')
+    // 仅导入但不调用 request 的本地清理确认不得被误判（证明命中来自调用而非 import）
+    const localOnly = unguarded.replace(
+      "await request({ url: '/system/ai/history/' + id, method: 'delete' })",
+      'history.value = []'
+    )
+    expect(auditConfirmGates('synthetic/wrapper-local.vue', localOnly)).toEqual([])
+    const guarded = `<script setup>
+import { confirmAction } from '@/utils/confirm'
+import request from '@/utils/request'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
+const { guarded: guardRemove } = useRowActionGuard<number>()
+async function removeHistory(id: number): Promise<void> {
+  await guardRemove(id, () => confirmAction('确认删除？'), async () => {
+    await request({ url: '/system/ai/history/' + id, method: 'delete' })
+  })
+}
+</script>`
+    expect(auditConfirmGates('synthetic/wrapper-guarded.vue', guarded)).toEqual([])
   })
 })
