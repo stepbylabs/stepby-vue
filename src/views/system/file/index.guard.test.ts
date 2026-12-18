@@ -98,3 +98,33 @@ describe('文件管理页列表排序与修改时间筛选（b591）', () => {
     expect(SRC).toMatch(/onReset:\s*\(\)\s*=>\s*\{\s*dateRange\.value = \[\]\s*\}/)
   })
 })
+
+describe('文件管理页 Office 在线预览（b629）', () => {
+  it('docx/xlsx/pptx 接入预览入口与上传白名单/MIME 校验', () => {
+    expect(SRC).toMatch(/function isOffice\(/)
+    expect(SRC).toMatch(/'docx',\s*'xlsx',\s*'pptx'/)
+    expect(SRC).toMatch(/pptx:\s*'application\/vnd\.openxmlformats-officedocument\.presentationml\.presentation'/)
+    expect(SRC).toMatch(/extOptions\s*=\s*\[[^\]]*'pptx'/)
+    expect(SRC).toMatch(/handleOfficePreview\(row as FileInfo\)/)
+  })
+
+  it('预览弹窗复用 latest-ticket / AbortController，并在关闭与卸载时清理数据', () => {
+    expect(SRC).toMatch(/previewOfficeFile\(row\.fileName,\s*controller\.signal\)/)
+    expect(SRC).toMatch(/officePreview\.data\s*=\s*data/)
+    expect(SRC).toMatch(/@closed="clearOfficePreview"/)
+    expect(SRC).toMatch(/function clearOfficePreview\(\)/)
+    expect(SRC).toMatch(/previewController\?\.abort\(\)/)
+    const unmount = SRC.slice(SRC.indexOf('onBeforeUnmount('))
+    expect(unmount.slice(0, 260)).toMatch(/officePreview\.data = null/)
+  })
+
+  it('三种格式在弹窗内均有真实渲染分支（docx 标题/表格、xlsx 工作表切换、pptx 幻灯片）', () => {
+    expect(SRC).toMatch(/officePreview\.data\.format === 'docx'/)
+    expect(SRC).toMatch(/block\.kind === 'heading'/)
+    expect(SRC).toMatch(/block\.kind === 'table'/)
+    expect(SRC).toMatch(/officePreview\.data\.format === 'xlsx'/)
+    expect(SRC).toMatch(/activeOfficeSheet\.rows/)
+    expect(SRC).toMatch(/officePreview\.data\.format === 'pptx'/)
+    expect(SRC).toMatch(/slide\.paragraphs/)
+  })
+})

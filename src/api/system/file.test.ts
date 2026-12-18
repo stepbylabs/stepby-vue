@@ -67,12 +67,26 @@ describe('api/system/file.ts 契约', () => {
     expect(fn).toMatch(/responseType: 'blob'/)
     expect(fn).toMatch(/timeout: FILE_DOWNLOAD_TIMEOUT/)
   })
+
+  it('b629：previewOfficeFile 走 GET /system/file/preview + 长任务超时 + 可中止', () => {
+    const fnBody = API_SRC.slice(API_SRC.indexOf('export function previewOfficeFile'))
+    const fn = fnBody.slice(0, fnBody.indexOf('\n}'))
+    expect(fn).toMatch(/url: '\/system\/file\/preview'/)
+    expect(fn).toMatch(/method: 'get'/)
+    expect(fn).toMatch(/params: \{ fileName \}/)
+    expect(fn).toMatch(/timeout: LONG_TASK_TIMEOUT/)
+    expect(fn).toMatch(/signal\?: AbortSignal/)
+    expect(API_SRC).toMatch(/export interface OfficePreviewResult/)
+    expect(API_SRC).toMatch(/blocks: OfficeBlock\[\]/)
+    expect(API_SRC).toMatch(/sheets: OfficeSheet\[\]/)
+    expect(API_SRC).toMatch(/slides: OfficeSlide\[\]/)
+  })
 })
 
 describe('views/system/file/index.vue 接线守卫（b70 双轨漂移修复）', () => {
-  it('页面 import 类型化 api/system/file 五个函数', () => {
+  it('页面 import 类型化 api/system/file 六个函数', () => {
     expect(PAGE_SRC).toMatch(
-      /import \{ listFiles, uploadFile, deleteFile, downloadFileBlob, batchDownloadFiles \} from '@\/api\/system\/file'/
+      /import \{[\s\S]{0,200}?listFiles[\s\S]{0,120}?uploadFile[\s\S]{0,120}?deleteFile[\s\S]{0,120}?downloadFileBlob[\s\S]{0,120}?previewOfficeFile[\s\S]{0,120}?batchDownloadFiles[\s\S]{0,40}?\} from '@\/api\/system\/file'/
     )
   })
 
@@ -82,7 +96,8 @@ describe('views/system/file/index.vue 接线守卫（b70 双轨漂移修复）',
   })
 
   it('FileInfo 类型单一事实源（页面不再本地重复定义接口）', () => {
-    expect(PAGE_SRC).toMatch(/import type \{ FileInfo(?:, FileQueryParams)? \} from '@\/api\/system\/file'/)
+    expect(PAGE_SRC).toMatch(/import type \{[^}]*\bFileInfo\b[^}]*\} from '@\/api\/system\/file'/)
+    expect(PAGE_SRC).toMatch(/import type \{[^}]*\bOfficePreviewResult\b[^}]*\} from '@\/api\/system\/file'/)
     expect(PAGE_SRC).not.toMatch(/^interface FileInfo \{/m)
   })
 

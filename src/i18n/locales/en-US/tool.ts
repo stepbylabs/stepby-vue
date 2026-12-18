@@ -119,13 +119,17 @@ export default {
       batchDownload: 'Batch Download',
       copyLink: 'Copy Link',
       previewPdf: 'Preview PDF',
-      previewText: 'Preview Text'
+      previewText: 'Preview Text',
+      previewOffice: 'Preview Office Document'
     },
     tip: {
       confirmDelete: 'Are you sure to delete file "{name}"?',
       confirmBatchDelete: 'Are you sure to delete {count} selected files?',
       batchDownloadStarted: 'Download started. Please check your browser downloads',
       textPreviewTruncated: 'The file is too long; only the beginning is shown. Download to view the full content',
+      officePreviewTruncated:
+        'The document is too long; only part of the content is shown. Download to view the full file',
+      officePreviewFailed: 'Preview data is empty. Please try again later',
       linkCopied: 'Link copied',
       unsupportedType: 'Unsupported file type',
       externalLinkBlocked: 'External links are not allowed to download due to security risk',
@@ -134,12 +138,18 @@ export default {
         'Too many files in storage: the list and search only cover a scanned subset. Please clean up unused files and retry'
     },
     unknownType: 'Unknown',
+    office: {
+      sheet: 'Sheet',
+      slide: 'Slide {index}',
+      noContent: 'No previewable content'
+    },
     ariaLabel: {
       previewPdf: 'Preview PDF',
       download: 'Download',
       copyLink: 'Copy Link',
       preview: 'Preview image',
-      previewText: 'Preview text'
+      previewText: 'Preview text',
+      previewOffice: 'Preview Office document'
     }
   },
   crontab: {

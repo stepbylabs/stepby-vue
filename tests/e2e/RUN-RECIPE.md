@@ -1137,6 +1137,12 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - UI 实测（e2e/手工）：在任一 `useCrudTable` 列表页（如 `/system/user`）设置标量筛选条件 → 顶栏筛选方案菜单「保存当前筛选」输入名称（1–30 字符，同页同名提示覆盖）→ 重置筛选后从菜单应用该方案，确认条件回填并重新请求列表；删除方案后菜单移除；切换账号/登出后菜单不再残留上一账号缓存。keep-alive 页签切走再切回菜单仍可保存/应用当前页方案。
 - 注意：筛选方案只保存与 URL query 同步口径一致的标量条件，不包含页面私有日期区间等非 URL 同步 ref；`integration_tests::sys_user_pref` 需本机 Redis 6379 可用，无 Redis 时以服务层真实迁移库+LocalStore 回归 `cargo test --lib service::sys_user_pref_service` 为判据。
 
+#### (4.2) Office 文档在线预览（b629）
+
+- 接口实测（登录后携带 `Authorization: Bearer <token>`）：`POST /system/file/upload` 上传最小 docx/xlsx/pptx（multipart 字段 `file`）成功并返回 `data.fileName`；`GET /system/file/preview?fileName=<fileName>` 返回 `code=200`，docx 的 `data.format=docx` 且 `blocks` 含 heading/paragraph/list/table 与实体解码；xlsx 返回多 `sheets` 与数值单元格；pptx 按 `slides` 顺序返回段落。`fileName` 为 legacy `.doc`/`.xls` 返回 400 `仅支持在线预览 docx、xlsx、pptx 文件`；损坏 docx（ZIP magic 但非法内容）返回 400；缺失文件返回 404；`../` 路径穿越返回 400；含 513 个 ZIP 条目的 docx 返回 413；未登录返回 401。`/metrics` 应包含 `stepby_resource_gate_permits{entry="file:office-preview"}`。测试后通过 `DELETE /system/file/delete`（body `{fileName}`）清理上传文件。
+- UI 实测（e2e/手工）：在 `/system/file` 文件管理页上传/筛选 docx/xlsx/pptx 文件后，预览列点击 Office 入口打开弹窗：docx 展示标题/段落/列表/表格，xlsx 多工作表可切换 tab（越界回退首表）且表格横向滚动，pptx 展示幻灯片卡片；超限文档显示截断提示；损坏/不支持文件失败后弹窗关闭并恢复按钮可用；打开 PDF/TXT 预览会先收起 Office 弹窗，关闭页面/切换路由时在途预览请求被取消且无旧数据残留；`extOptions` 提供 pptx 上传选项，中英文文案齐全。
+- 注意：只支持现代 OOXML `.docx/.xlsx/.pptx`，legacy `.doc/.xls` 不做转换预览只返回 400 并保留下载；预览读取上限 16MB 与 ZIP 条目/文本/行列/页数硬上限见 `common/office_preview.rs`；`integration_tests::file_common::test_file_office_preview_chain` 需本机 Redis 6379，无 Redis 时以 `cargo test --lib common::office_preview`、`_logs/b629_probe.py` 与运行态 `/health` 为判据。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`

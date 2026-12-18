@@ -1,4 +1,4 @@
-import request, { FILE_DOWNLOAD_TIMEOUT } from '@/utils/request'
+import request, { FILE_DOWNLOAD_TIMEOUT, LONG_TASK_TIMEOUT } from '@/utils/request'
 import type { AjaxResult, TableDataInfo } from '@/types'
 
 /** 文件信息 */
@@ -43,6 +43,38 @@ export interface FileUploadResponse {
   fileName: string
   fileSize: number
   ext: string
+}
+
+/** Office 文档预览块（docx） */
+export interface OfficeBlock {
+  /** heading / paragraph / list / table */
+  kind: string
+  /** 标题级别 1-6；非标题为 0 */
+  level: number
+  text: string
+  rows: string[][]
+}
+
+/** Office 工作表（xlsx） */
+export interface OfficeSheet {
+  name: string
+  rows: string[][]
+  truncated: boolean
+}
+
+/** Office 幻灯片（pptx） */
+export interface OfficeSlide {
+  index: number
+  paragraphs: string[]
+}
+
+/** Office 在线预览结构化内容（docx/xlsx/pptx） */
+export interface OfficePreviewResult {
+  format: string
+  truncated: boolean
+  blocks: OfficeBlock[]
+  sheets: OfficeSheet[]
+  slides: OfficeSlide[]
 }
 
 // 文件列表（分页）
@@ -92,6 +124,18 @@ export function downloadFileBlob(fileName: string, signal?: AbortSignal): Promis
     timeout: FILE_DOWNLOAD_TIMEOUT,
     signal
   }) as unknown as Promise<Blob>
+}
+
+// Office 文档在线预览（docx/xlsx/pptx；后端解析为结构化 JSON，不支持 legacy doc/xls）
+// 服务端在有界读取（≤16MB）后于阻塞线程池解析，给足长任务超时；取消信号与 PDF/文本预览共用生命周期。
+export function previewOfficeFile(fileName: string, signal?: AbortSignal): Promise<AjaxResult<OfficePreviewResult>> {
+  return request({
+    url: '/system/file/preview',
+    method: 'get',
+    params: { fileName },
+    timeout: LONG_TASK_TIMEOUT,
+    signal
+  })
 }
 
 // 批量打包下载（POST JSON → ZIP blob）；租户隔离、路径穿越校验、总大小上限由后端裁决。

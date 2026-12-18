@@ -96,7 +96,9 @@ const stubs = {
   'el-image': { template: '<div />' },
   'el-upload': { template: '<div><slot /></div>' },
   'el-alert': { template: '<div><slot /></div>' },
-  'el-dialog': { template: '<div><slot /></div>' }
+  'el-dialog': { template: '<div><slot /></div>' },
+  'el-tabs': { template: '<div><slot /></div>' },
+  'el-tab-pane': { template: '<div />' }
 }
 
 /**

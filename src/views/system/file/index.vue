@@ -158,6 +158,20 @@
               <Document />
             </el-icon>
           </el-tooltip>
+          <el-tooltip v-else-if="isOffice(row.ext)" :content="t('file.btn.previewOffice')" placement="top">
+            <el-icon
+              size="32"
+              class="cursor-pointer text-text-secondary transition-all duration-200 hover:scale-110 hover:text-primary"
+              role="button"
+              tabindex="0"
+              :aria-label="t('file.ariaLabel.previewOffice')"
+              @click="handleOfficePreview(row as FileInfo)"
+              @keydown.enter.prevent="handleOfficePreview(row as FileInfo)"
+              @keydown.space.prevent="handleOfficePreview(row as FileInfo)"
+            >
+              <Document />
+            </el-icon>
+          </el-tooltip>
           <el-icon v-else size="32" class="transition-all duration-200 hover:scale-110" :aria-label="row.fileName">
             <Document />
           </el-icon>
@@ -269,6 +283,100 @@
         <pre v-if="!textPreview.loading" class="text-preview-body">{{ textPreview.content }}</pre>
       </div>
     </el-dialog>
+    <!-- Office 在线预览（b629）：后端解析 docx/xlsx/pptx 为结构化 JSON，前端只读渲染；
+         与 PDF/文本预览共用 latest-ticket / AbortController 生命周期 -->
+    <el-dialog
+      v-model="officePreview.open"
+      :title="officePreview.name"
+      width="min(94%, 1100px)"
+      top="5vh"
+      append-to-body
+      destroy-on-close
+      @closed="clearOfficePreview"
+    >
+      <div v-loading="officePreview.loading" class="office-preview-body">
+        <el-alert
+          v-if="officePreview.data?.truncated && !officePreview.loading"
+          class="mb-3"
+          type="info"
+          :closable="false"
+          show-icon
+          :title="t('file.tip.officePreviewTruncated')"
+        />
+        <template v-if="!officePreview.loading && officePreview.data">
+          <template v-if="officePreview.data.format === 'docx'">
+            <p v-if="!officePreview.data.blocks.length" class="office-empty">
+              {{ t('file.office.noContent') }}
+            </p>
+            <template v-for="(block, bi) in officePreview.data.blocks" :key="bi">
+              <p v-if="block.kind === 'heading'" class="office-heading" :data-level="block.level">
+                {{ block.text }}
+              </p>
+              <p v-else-if="block.kind === 'list'" class="office-list-item">• {{ block.text }}</p>
+              <div v-else-if="block.kind === 'table'" class="office-table-wrap">
+                <table class="office-table">
+                  <tbody>
+                    <tr v-for="(tr, ri) in block.rows" :key="ri">
+                      <td v-for="(cell, ci) in tr" :key="ci">{{ cell }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p v-else class="office-paragraph">{{ block.text }}</p>
+            </template>
+          </template>
+          <template v-else-if="officePreview.data.format === 'xlsx'">
+            <el-tabs v-if="officePreview.data.sheets.length > 1" v-model="officeSheetTab">
+              <el-tab-pane
+                v-for="(sheet, si) in officePreview.data.sheets"
+                :key="si"
+                :label="sheet.name"
+                :name="String(si)"
+              />
+            </el-tabs>
+            <template v-if="activeOfficeSheet">
+              <el-alert
+                v-if="activeOfficeSheet.truncated"
+                class="mb-3"
+                type="info"
+                :closable="false"
+                show-icon
+                :title="t('file.tip.officePreviewTruncated')"
+              />
+              <p v-if="!activeOfficeSheet.rows.length" class="office-empty">
+                {{ t('file.office.noContent') }}
+              </p>
+              <div v-else class="office-table-wrap">
+                <table class="office-table">
+                  <tbody>
+                    <tr v-for="(tr, ri) in activeOfficeSheet.rows" :key="ri" :class="{ 'office-table-head': ri === 0 }">
+                      <td v-for="(cell, ci) in tr" :key="ci">{{ cell }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </template>
+            <p v-else class="office-empty">{{ t('file.office.noContent') }}</p>
+          </template>
+          <template v-else-if="officePreview.data.format === 'pptx'">
+            <p v-if="!officePreview.data.slides.length" class="office-empty">
+              {{ t('file.office.noContent') }}
+            </p>
+            <div v-for="slide in officePreview.data.slides" :key="slide.index" class="office-slide-card">
+              <div class="office-slide-title">
+                {{ t('file.office.slide', { index: slide.index }) }}
+              </div>
+              <p v-if="!slide.paragraphs.length" class="office-empty">
+                {{ t('file.office.noContent') }}
+              </p>
+              <p v-for="(para, pi) in slide.paragraphs" :key="pi" class="office-paragraph">
+                {{ para }}
+              </p>
+            </div>
+          </template>
+        </template>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -285,8 +393,15 @@ import type { UploadRequestOptions } from 'element-plus'
 import type { FormInstance } from 'element-plus'
 import download from '@/plugins/download'
 import modal from '@/plugins/modal'
-import { listFiles, uploadFile, deleteFile, downloadFileBlob, batchDownloadFiles } from '@/api/system/file'
-import type { FileInfo, FileQueryParams } from '@/api/system/file'
+import {
+  listFiles,
+  uploadFile,
+  deleteFile,
+  downloadFileBlob,
+  previewOfficeFile,
+  batchDownloadFiles
+} from '@/api/system/file'
+import type { FileInfo, FileQueryParams, OfficePreviewResult } from '@/api/system/file'
 import { saveHttpBlob } from '@/utils/saveHttpBlob'
 import { buildTextPreview } from '@/utils/textPreview'
 import { uploadFileChunked, shouldChunk } from '@/api/upload'
@@ -376,7 +491,7 @@ void _unusedShowSearch
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）
 useMobileFilter(showSearch)
 
-const extOptions = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'zip', 'txt']
+const extOptions = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'pptx', 'zip', 'txt']
 // accept 属性：el-upload 需要逗号分隔字符串（扩展名或 MIME 类型）
 const acceptTypes = extOptions.join(',')
 // 扩展名 → MIME 类型映射，用于 beforeUpload 对 file.type 精确匹配（避免子串误判）
@@ -390,6 +505,7 @@ const extToMime: Record<string, string> = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xls: 'application/vnd.ms-excel',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   zip: 'application/zip',
   txt: 'text/plain'
 }
@@ -400,7 +516,7 @@ function isImage(ext: string): boolean {
 function extTagType(ext: string): 'success' | 'warning' | 'info' | 'danger' | 'primary' {
   if (isImage(ext)) return 'success'
   if (['pdf'].includes(ext)) return 'danger'
-  if (['doc', 'docx', 'xls', 'xlsx'].includes(ext)) return 'warning'
+  if (['doc', 'docx', 'xls', 'xlsx', 'pptx'].includes(ext)) return 'warning'
   if (['zip'].includes(ext)) return 'info'
   return 'primary'
 }
@@ -504,6 +620,32 @@ const textPreview = reactive<{ open: boolean; loading: boolean; name: string; co
   truncated: false
 })
 
+/** Office 在线预览状态（b629）：与 PDF/文本共享同一 latest-ticket 与 abort 生命周期 */
+const officePreview = reactive<{
+  open: boolean
+  loading: boolean
+  name: string
+  data: OfficePreviewResult | null
+}>({
+  open: false,
+  loading: false,
+  name: '',
+  data: null
+})
+const officeSheetTab = ref<string | number>('0')
+const activeOfficeSheet = computed(() => {
+  const data = officePreview.data
+  if (!data || data.format !== 'xlsx') return null
+  const index = Number.parseInt(String(officeSheetTab.value), 10)
+  return data.sheets[Number.isFinite(index) ? index : 0] || data.sheets[0] || null
+})
+
+function clearOfficePreview(): void {
+  officePreview.data = null
+  officePreview.loading = false
+  officeSheetTab.value = '0'
+}
+
 /**
  * 预览取数的票据（b119 三条义务）。
  *
@@ -533,11 +675,18 @@ function isText(ext?: string): boolean {
   return (ext || '').toLowerCase() === 'txt'
 }
 
+function isOffice(ext?: string): boolean {
+  return ['docx', 'xlsx', 'pptx'].includes((ext || '').toLowerCase())
+}
+
 async function handlePdfPreview(row: FileInfo): Promise<void> {
-  // 同一时刻只保留一个预览框：切到 PDF 时收起文本预览并清掉正文
+  // 同一时刻只保留一个预览框：切到 PDF 时收起文本/Office 预览并清掉正文
   textPreview.open = false
   textPreview.loading = false
   textPreview.content = ''
+  officePreview.open = false
+  officePreview.loading = false
+  officePreview.data = null
   // 起手先**回收上一枚** objectURL：改造前这里是 `pdfPreview.url = ''`——只丢句柄，Blob 由浏览器
   // 一直攥到文档卸载。最典型的孤儿来自"在途时用户已经关掉框"（见下面 open=false 那一支）：
   // `@closed` 那时 url 还是空串，一次 revoke 都没发生，而下一次预览又把句柄抹掉。
@@ -585,11 +734,14 @@ function revokePdfUrl(): void {
 }
 
 async function handleTextPreview(row: FileInfo): Promise<void> {
-  // 文本预览与 PDF 预览共用同一预览槽与 latest-ticket：先收起 PDF 框并回收 objectURL，
+  // 文本预览与 PDF/Office 预览共用同一预览槽与 latest-ticket：先收起其它框并回收 objectURL，
   // 再中止旧的下载请求，避免两份大文件同时在途或旧响应覆盖新选择的正文。
   pdfPreview.open = false
   pdfPreview.loading = false
   revokePdfUrl()
+  officePreview.open = false
+  officePreview.loading = false
+  officePreview.data = null
   previewController?.abort()
   const controller = new AbortController()
   previewController = controller
@@ -620,6 +772,47 @@ async function handleTextPreview(row: FileInfo): Promise<void> {
   }
 }
 
+async function handleOfficePreview(row: FileInfo): Promise<void> {
+  // 与 PDF/文本预览共用同一预览槽与 latest-ticket：先收起其它框并回收 objectURL，
+  // 再中止上一请求，避免旧响应覆盖新选择的 Office 文档。
+  pdfPreview.open = false
+  pdfPreview.loading = false
+  revokePdfUrl()
+  textPreview.open = false
+  textPreview.loading = false
+  textPreview.content = ''
+  previewController?.abort()
+  const controller = new AbortController()
+  previewController = controller
+  const ticket = previewGuard.begin()
+  officePreview.open = true
+  officePreview.loading = true
+  officePreview.name = row.fileName
+  officePreview.data = null
+  officeSheetTab.value = '0'
+  try {
+    const res = await previewOfficeFile(row.fileName, controller.signal)
+    if (!previewGuard.isCurrent(ticket)) return
+    if (!officePreview.open) return
+    const data = res?.data
+    if (!data) {
+      modal.msgError(t('file.tip.officePreviewFailed'))
+      officePreview.open = false
+      return
+    }
+    officePreview.data = data
+  } catch (err) {
+    if (!previewGuard.isCurrent(ticket)) return
+    if (isRequestAborted(err) || controller.signal.aborted) return
+    // HTTP/解析错误已由全局拦截器提示，避免重复 toast；关闭预览框并仅保留 DEV 日志
+    if (import.meta.env.DEV) console.error('[FileMgr] office preview failed:', err)
+    officePreview.open = false
+  } finally {
+    if (previewGuard.isCurrent(ticket)) officePreview.loading = false
+    if (previewController === controller) previewController = null
+  }
+}
+
 // 页面被销毁（关页签 / 缓存被回收）时框可能还开着：`@closed` 那条通道一次都不会触发，
 // 整份 PDF 的 blob 就永久挂在 objectURL 表上。失活（deactivated）**不**回收——
 // 用户回来时框还在、url 还得能用（与 b154 项2 同一口径：缓存页的"离开"不是"结束"）。
@@ -632,6 +825,7 @@ onBeforeUnmount(() => {
   previewController?.abort()
   previewController = null
   revokePdfUrl()
+  officePreview.data = null
 })
 
 /** 获取完整 URL（相对路径自动拼接 origin，s3 后端返回的已是绝对 URL） */
@@ -763,5 +957,99 @@ onMounted(getList)
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+.office-preview-body {
+  max-height: 76vh;
+  overflow: auto;
+  padding-right: 4px;
+  min-height: 200px;
+}
+
+.office-heading {
+  margin: 14px 0 8px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--el-text-color-primary);
+
+  &[data-level='1'] {
+    font-size: 22px;
+  }
+
+  &[data-level='2'] {
+    font-size: 19px;
+  }
+
+  &[data-level='3'] {
+    font-size: 17px;
+  }
+
+  &[data-level='4'],
+  &[data-level='5'],
+  &[data-level='6'] {
+    font-size: 15px;
+  }
+}
+
+.office-paragraph {
+  margin: 6px 0;
+  line-height: 1.7;
+  color: var(--el-text-color-regular);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.office-list-item {
+  margin: 4px 0 4px 18px;
+  line-height: 1.7;
+  color: var(--el-text-color-regular);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.office-table-wrap {
+  margin: 10px 0;
+  overflow: auto;
+}
+
+.office-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+
+  td {
+    border: 1px solid var(--el-border-color);
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+}
+
+.office-table-head td {
+  background: var(--el-fill-color-light);
+  font-weight: 600;
+}
+
+.office-slide-card {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+}
+
+.office-slide-title {
+  margin-bottom: 8px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.office-empty {
+  margin: 0;
+  padding: 24px 0;
+  text-align: center;
+  color: var(--el-text-color-secondary);
 }
 </style>
