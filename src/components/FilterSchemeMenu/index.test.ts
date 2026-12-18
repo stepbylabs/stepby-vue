@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 const api = vi.hoisted(() => ({
   listFilterSchemes: vi.fn(),
+  listSharedFilterSchemes: vi.fn(),
   saveFilterScheme: vi.fn(),
   deleteFilterScheme: vi.fn()
 }))
@@ -69,6 +70,23 @@ const ElInputStub = defineComponent({
   }
 })
 
+const ElCheckboxStub = defineComponent({
+  name: 'ElCheckbox',
+  props: { modelValue: Boolean },
+  emits: ['update:modelValue'],
+  setup(props, { slots, emit }) {
+    return () =>
+      h('label', { class: 'el-checkbox' }, [
+        h('input', {
+          type: 'checkbox',
+          checked: props.modelValue,
+          onChange: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).checked)
+        }),
+        slots.default?.()
+      ])
+  }
+})
+
 const ElButtonStub = defineComponent({
   name: 'ElButton',
   emits: ['click'],
@@ -97,6 +115,7 @@ function mountMenu() {
         ElForm: passthrough('ElForm', 'form'),
         ElFormItem: passthrough('ElFormItem'),
         ElInput: ElInputStub,
+        ElCheckbox: ElCheckboxStub,
         ElButton: ElButtonStub,
         ElIcon: passthrough('ElIcon', 'i'),
         Filter: passthrough('Filter', 'i'),
@@ -113,6 +132,7 @@ describe('components/FilterSchemeMenu', () => {
     vi.clearAllMocks()
     clearFilterSchemeCache()
     api.listFilterSchemes.mockResolvedValue(ok([]))
+    api.listSharedFilterSchemes.mockResolvedValue(ok([]))
   })
 
   it('无活动列表上下文时不渲染入口', () => {
@@ -147,7 +167,8 @@ describe('components/FilterSchemeMenu', () => {
     expect(api.saveFilterScheme).toHaveBeenCalledWith({
       pageKey: '/system/user',
       name: '启用账号',
-      query: { status: '0', userName: 'admin' }
+      query: { status: '0', userName: 'admin' },
+      shared: false
     })
     expect(modal.msgSuccess).toHaveBeenCalledWith('filterScheme.saved:启用账号')
     expect(wrapper.find('.el-dialog').exists()).toBe(false)
@@ -202,6 +223,106 @@ describe('components/FilterSchemeMenu', () => {
     expect(wrapper.find('.el-dialog').exists()).toBe(false)
     // 确认上下文确实处于无筛选状态
     expect(useFilterSchemes().activeContext.value?.hasActiveFilters()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('保存弹窗勾选分享后随保存请求提交 shared:true', async () => {
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({ status: '0' }),
+      hasActiveFilters: () => true,
+      apply: vi.fn(),
+      reset: vi.fn()
+    })
+    api.saveFilterScheme.mockResolvedValueOnce(ok([{ ...scheme, shared: true, ownerName: 'admin' }]))
+    const wrapper = mountMenu()
+    await flushPromises()
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', '__save__')
+    await nextTick()
+    await wrapper.find('input.el-input').setValue('团队方案')
+    await wrapper.find('input[type="checkbox"]').setValue(true)
+    const saveBtn = wrapper.findAll('button').find((b) => b.text().includes('filterScheme.save'))
+    await saveBtn!.trigger('click')
+    await flushPromises()
+    expect(api.saveFilterScheme).toHaveBeenCalledWith({
+      pageKey: '/system/user',
+      name: '团队方案',
+      query: { status: '0' },
+      shared: true
+    })
+    wrapper.unmount()
+  })
+
+  it('下拉展示团队共享方案并可应用，应用时回传共享方案 query', async () => {
+    const apply = vi.fn()
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({}),
+      hasActiveFilters: () => false,
+      apply,
+      reset: vi.fn()
+    })
+    const sharedScheme: SavedFilterScheme = {
+      ...scheme,
+      id: 'fs_shared',
+      name: '团队启用',
+      shared: true,
+      ownerName: 'alice'
+    }
+    api.listSharedFilterSchemes.mockResolvedValue(ok([sharedScheme]))
+    const wrapper = mountMenu()
+    await flushPromises()
+    expect(api.listSharedFilterSchemes).toHaveBeenCalledWith('/system/user')
+    expect(wrapper.find('.filter-scheme-owner').text()).toBe('alice')
+    expect(wrapper.find('.filter-scheme-count').text()).toBe('1')
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', 'applyShared:fs_shared')
+    expect(apply).toHaveBeenCalledWith({ status: '0', userName: 'admin' })
+    expect(modal.msgSuccess).toHaveBeenCalledWith('filterScheme.sharedApplied:团队启用')
+    wrapper.unmount()
+  })
+
+  it('管理弹窗可分享与取消分享个人方案，并同步更新分享标识', async () => {
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({}),
+      hasActiveFilters: () => false,
+      apply: vi.fn(),
+      reset: vi.fn()
+    })
+    api.listFilterSchemes.mockResolvedValue(ok([scheme]))
+    api.saveFilterScheme.mockResolvedValueOnce(ok([{ ...scheme, shared: true, ownerName: 'admin' }]))
+    api.saveFilterScheme.mockResolvedValueOnce(ok([{ ...scheme, shared: false }]))
+    const wrapper = mountMenu()
+    await flushPromises()
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', '__manage__')
+    await nextTick()
+    expect(wrapper.find('.filter-scheme-shared-badge').exists()).toBe(false)
+
+    const findShareBtn = () => wrapper.findAll('button').find((b) => b.text() === 'filterScheme.share')
+    await findShareBtn()!.trigger('click')
+    await flushPromises()
+    expect(api.saveFilterScheme).toHaveBeenNthCalledWith(1, {
+      id: 'fs_1',
+      pageKey: '/system/user',
+      name: '启用账号',
+      query: { status: '0', userName: 'admin' },
+      shared: true
+    })
+    expect(modal.msgSuccess).toHaveBeenCalledWith('filterScheme.sharedDone:启用账号')
+    expect(wrapper.find('.filter-scheme-shared-badge').exists()).toBe(true)
+
+    const findUnshareBtn = () => wrapper.findAll('button').find((b) => b.text() === 'filterScheme.unshare')
+    await findUnshareBtn()!.trigger('click')
+    await flushPromises()
+    expect(api.saveFilterScheme).toHaveBeenNthCalledWith(2, {
+      id: 'fs_1',
+      pageKey: '/system/user',
+      name: '启用账号',
+      query: { status: '0', userName: 'admin' },
+      shared: false
+    })
+    expect(modal.msgSuccess).toHaveBeenCalledWith('filterScheme.unsharedDone:启用账号')
+    expect(wrapper.find('.filter-scheme-shared-badge').exists()).toBe(false)
     wrapper.unmount()
   })
 })

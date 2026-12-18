@@ -16,7 +16,7 @@
       >
         <el-icon><Filter /></el-icon>
         <Transition name="fade">
-          <span v-if="pageSchemes.length" class="filter-scheme-count">{{ pageSchemes.length }}</span>
+          <span v-if="totalCount" class="filter-scheme-count">{{ totalCount }}</span>
         </Transition>
       </div>
       <template #dropdown>
@@ -39,6 +39,21 @@
           <el-dropdown-item v-if="pageSchemes.length > 0" divided command="__manage__">
             <el-icon><Setting /></el-icon>
             {{ t('filterScheme.manage') }}
+          </el-dropdown-item>
+          <div class="filter-scheme-head filter-scheme-shared-head">{{ t('filterScheme.sharedSection') }}</div>
+          <el-dropdown-item v-if="sharedLoading && visibleSharedSchemes.length === 0" :disabled="true">
+            {{ t('filterScheme.loading') }}
+          </el-dropdown-item>
+          <el-dropdown-item v-else-if="visibleSharedSchemes.length === 0" :disabled="true">
+            {{ t('filterScheme.sharedEmpty') }}
+          </el-dropdown-item>
+          <el-dropdown-item
+            v-for="item in visibleSharedSchemes"
+            :key="`shared-${item.id}`"
+            :command="`applyShared:${item.id}`"
+          >
+            <span class="filter-scheme-item-name" :title="item.name">{{ item.name }}</span>
+            <span class="filter-scheme-owner" :title="sharedOwnerTitle(item)">{{ item.ownerName }}</span>
           </el-dropdown-item>
         </el-dropdown-menu>
       </template>
@@ -64,6 +79,16 @@
           @keyup.enter="confirmSave"
         />
       </el-form-item>
+      <el-form-item>
+        <el-checkbox
+          :model-value="saveForm.shared"
+          :aria-label="t('filterScheme.shareLabel')"
+          @update:model-value="onSharedChange"
+        >
+          {{ t('filterScheme.shareLabel') }}
+        </el-checkbox>
+      </el-form-item>
+      <p class="filter-scheme-tip filter-scheme-share-hint">{{ t('filterScheme.shareHint') }}</p>
       <p class="filter-scheme-tip">{{ t('filterScheme.saveTip') }}</p>
     </el-form>
     <template #footer>
@@ -83,16 +108,36 @@
     <div v-if="pageSchemes.length === 0" class="filter-scheme-manage-empty">{{ t('filterScheme.empty') }}</div>
     <ul v-else class="filter-scheme-manage-list">
       <li v-for="item in pageSchemes" :key="item.id">
-        <span class="filter-scheme-manage-name" :title="item.name">{{ item.name }}</span>
-        <el-button
-          link
-          type="danger"
-          :loading="deletingId === item.id"
-          :aria-label="t('filterScheme.deleteAria', { name: item.name })"
-          @click="confirmDelete(item)"
-        >
-          {{ t('filterScheme.delete') }}
-        </el-button>
+        <span class="filter-scheme-manage-main">
+          <span class="filter-scheme-manage-name" :title="item.name">{{ item.name }}</span>
+          <span v-if="item.shared" class="filter-scheme-shared-badge">{{ t('filterScheme.sharedBadge') }}</span>
+        </span>
+        <span class="filter-scheme-manage-actions">
+          <el-button
+            link
+            type="primary"
+            :loading="togglingId === item.id"
+            :disabled="deletingId === item.id || (!!togglingId && togglingId !== item.id)"
+            :aria-label="
+              item.shared
+                ? t('filterScheme.unshareAria', { name: item.name })
+                : t('filterScheme.shareAria', { name: item.name })
+            "
+            @click="toggleShare(item)"
+          >
+            {{ item.shared ? t('filterScheme.unshare') : t('filterScheme.share') }}
+          </el-button>
+          <el-button
+            link
+            type="danger"
+            :loading="deletingId === item.id"
+            :disabled="!!togglingId && togglingId === item.id"
+            :aria-label="t('filterScheme.deleteAria', { name: item.name })"
+            @click="confirmDelete(item)"
+          >
+            {{ t('filterScheme.delete') }}
+          </el-button>
+        </span>
       </li>
     </ul>
   </el-dialog>
@@ -107,22 +152,47 @@ import { useFilterSchemes } from '@/composables/useFilterSchemes'
 import type { SavedFilterScheme } from '@/types'
 
 const { t } = useI18n()
-const { activeContext, loading, ensureLoaded, listForPage, saveScheme, removeScheme } = useFilterSchemes()
+const {
+  activeContext,
+  loading,
+  ensureLoaded,
+  listForPage,
+  saveScheme,
+  removeScheme,
+  sharedSchemes,
+  sharedPageKey,
+  sharedLoading,
+  loadShared
+} = useFilterSchemes()
 
 const context = computed(() => activeContext.value)
 const pageSchemes = computed(() => listForPage(context.value?.pageKey))
+const visibleSharedSchemes = computed(() => (sharedPageKey.value === context.value?.pageKey ? sharedSchemes.value : []))
+const totalCount = computed(() => pageSchemes.value.length + visibleSharedSchemes.value.length)
 
 const saveVisible = ref(false)
 const manageVisible = ref(false)
 const saving = ref(false)
 const deletingId = ref('')
-const saveForm = reactive({ name: '' })
+const togglingId = ref('')
+const saveForm = reactive({ name: '', shared: false })
+
+function sharedOwnerTitle(item: SavedFilterScheme): string {
+  return t('filterScheme.sharedOwner', { owner: item.ownerName ?? '' })
+}
+
+function refreshShared(pageKey: string | undefined): Promise<void> {
+  return loadShared(pageKey, true).catch(() => {
+    // 失败提示由 request 拦截器统一给出；共享区保持空态并可下次展开重试
+  })
+}
 
 function handleVisibleChange(visible: boolean): void {
   if (!visible || !context.value) return
   ensureLoaded().catch(() => {
     // 失败提示由 request 拦截器统一给出；菜单保持可再次展开重试
   })
+  refreshShared(context.value.pageKey)
 }
 
 watch(
@@ -130,6 +200,7 @@ watch(
   (pageKey) => {
     if (!pageKey) return
     ensureLoaded().catch(() => {})
+    refreshShared(pageKey)
   }
 )
 
@@ -145,7 +216,12 @@ function nextDefaultName(): string {
 function openSaveDialog(): void {
   if (!context.value?.hasActiveFilters()) return
   saveForm.name = nextDefaultName()
+  saveForm.shared = false
   saveVisible.value = true
+}
+
+function onSharedChange(value: string | number | boolean): void {
+  saveForm.shared = value === true
 }
 
 function handleCommand(command: string | number | object): void {
@@ -168,6 +244,14 @@ function handleCommand(command: string | number | object): void {
     if (!scheme) return
     context.value?.apply(scheme.query)
     modal.msgSuccess(t('filterScheme.applied', { name: scheme.name }))
+    return
+  }
+  if (command.startsWith('applyShared:')) {
+    const id = command.slice('applyShared:'.length)
+    const scheme = visibleSharedSchemes.value.find((item) => item.id === id)
+    if (!scheme) return
+    context.value?.apply(scheme.query)
+    modal.msgSuccess(t('filterScheme.sharedApplied', { name: scheme.name, owner: scheme.ownerName ?? '' }))
   }
 }
 
@@ -182,13 +266,33 @@ async function confirmSave(): Promise<void> {
   }
   saving.value = true
   try {
-    await saveScheme({ pageKey: ctx.pageKey, name, query: ctx.snapshot() })
+    await saveScheme({ pageKey: ctx.pageKey, name, query: ctx.snapshot(), shared: saveForm.shared })
     modal.msgSuccess(t('filterScheme.saved', { name }))
     saveVisible.value = false
   } catch {
     // 失败原因由 request 拦截器统一提示；保留弹窗与已填名称便于重试
   } finally {
     saving.value = false
+  }
+}
+
+async function toggleShare(item: SavedFilterScheme): Promise<void> {
+  if (togglingId.value || deletingId.value) return
+  const nextShared = !item.shared
+  togglingId.value = item.id
+  try {
+    await saveScheme({
+      id: item.id,
+      pageKey: item.pageKey,
+      name: item.name,
+      query: item.query,
+      shared: nextShared
+    })
+    modal.msgSuccess(t(nextShared ? 'filterScheme.sharedDone' : 'filterScheme.unsharedDone', { name: item.name }))
+  } catch {
+    // 失败原因由 request 拦截器统一提示；保留原分享状态便于重试
+  } finally {
+    togglingId.value = ''
   }
 }
 
@@ -247,12 +351,52 @@ function confirmDelete(item: SavedFilterScheme): void {
   white-space: nowrap;
 }
 
+.filter-scheme-shared-head {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.filter-scheme-owner {
+  margin-left: 8px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.filter-scheme-share-hint {
+  margin-bottom: 6px;
+}
+
 .filter-scheme-tip {
   margin: 0;
   padding-left: 96px;
   color: var(--el-text-color-secondary);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.filter-scheme-manage-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.filter-scheme-manage-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.filter-scheme-shared-badge {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--el-color-success-light-9);
+  color: var(--el-color-success);
+  font-size: 11px;
+  line-height: 18px;
 }
 
 .filter-scheme-manage-list {

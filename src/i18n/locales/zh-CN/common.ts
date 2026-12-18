@@ -453,7 +453,20 @@ export default {
     deleted: '已删除筛选方案「{name}」',
     applied: '已应用筛选方案「{name}」',
     nameRequired: '请输入方案名称',
-    defaultName: '方案'
+    defaultName: '方案',
+    sharedSection: '团队共享',
+    sharedBadge: '已共享',
+    sharedOwner: '由 {owner} 共享',
+    shareLabel: '分享给团队成员',
+    shareHint: '同一租户的成员可在本页筛选方案菜单中看到并应用此方案（仅共享筛选条件，不含个人数据）',
+    shareAria: '分享筛选方案 {name}',
+    unshareAria: '取消分享筛选方案 {name}',
+    unshare: '取消分享',
+    share: '分享',
+    sharedDone: '已分享筛选方案「{name}」',
+    unsharedDone: '已取消分享筛选方案「{name}」',
+    sharedApplied: '已应用 {owner} 共享的方案「{name}」',
+    sharedEmpty: '当前页面暂无团队共享方案'
   },
   // b151：字典"没加载出来"的全局出口（N-150-A）。
   // 立案事实：下拉/单选/状态标签在字典读取失败时与"这个字典本来就没有项"逐像素同形。

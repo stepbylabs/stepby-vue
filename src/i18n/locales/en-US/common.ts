@@ -454,7 +454,21 @@ export default {
     deleted: 'Deleted filter scheme “{name}”',
     applied: 'Applied filter scheme “{name}”',
     nameRequired: 'Please enter a scheme name',
-    defaultName: 'Scheme'
+    defaultName: 'Scheme',
+    sharedSection: 'Team Shared',
+    sharedBadge: 'Shared',
+    sharedOwner: 'Shared by {owner}',
+    shareLabel: 'Share with team members',
+    shareHint:
+      'Members of the same tenant can see and apply this scheme from the filter schemes menu on this page (only filter conditions are shared, no personal data).',
+    shareAria: 'Share filter scheme {name}',
+    unshareAria: 'Unshare filter scheme {name}',
+    unshare: 'Unshare',
+    share: 'Share',
+    sharedDone: 'Shared filter scheme “{name}”',
+    unsharedDone: 'Unshared filter scheme “{name}”',
+    sharedApplied: 'Applied shared scheme “{name}” from {owner}',
+    sharedEmpty: 'No team shared schemes for this page'
   },
   // Before this, a failed dictionary looked pixel-identical to a legitimately empty one
   // in selects, radio groups and status tags. Wording is defined here only (b125⑤).

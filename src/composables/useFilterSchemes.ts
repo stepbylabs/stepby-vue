@@ -9,7 +9,7 @@
  * - 只保存标量条件（与 URL query 同步口径一致），分页参数与页面私有 ref 不入方案。
  */
 import { ref, shallowRef } from 'vue'
-import { deleteFilterScheme, listFilterSchemes, saveFilterScheme } from '@/api/system/pref'
+import { deleteFilterScheme, listFilterSchemes, listSharedFilterSchemes, saveFilterScheme } from '@/api/system/pref'
 import type { FilterSchemeQueryValue, FilterSchemeSaveForm, SavedFilterScheme } from '@/types'
 
 /** 当前列表页注册给全局菜单的最小上下文 */
@@ -32,6 +32,14 @@ const loaded = ref(false)
 const loading = ref(false)
 let inflight: Promise<void> | null = null
 let cacheEpoch = 0
+
+// b630：当前页面同租户其他成员共享的筛选方案（按 pageKey 缓存，epoch 防跨账号迟到落地）
+const sharedSchemes = ref<SavedFilterScheme[]>([])
+const sharedPageKey = ref('')
+const sharedLoaded = ref(false)
+const sharedLoading = ref(false)
+let sharedInflight: Promise<void> | null = null
+let sharedEpoch = 0
 
 /** 注册当前列表页上下文；返回清理函数（仅当自己仍是活动上下文时清空）。 */
 export function registerFilterContext(ctx: Omit<FilterSchemeContext, 'token'>): () => void {
@@ -56,6 +64,12 @@ export function clearFilterSchemeCache(): void {
   loading.value = false
   inflight = null
   activeContext.value = null
+  sharedEpoch += 1
+  sharedSchemes.value = []
+  sharedPageKey.value = ''
+  sharedLoaded.value = false
+  sharedLoading.value = false
+  sharedInflight = null
 }
 
 /** 当前活动的列表页筛选上下文（只读 ref）。 */
@@ -110,6 +124,59 @@ export function useFilterSchemes() {
     return schemes.value
   }
 
+  /**
+   * 加载当前页面团队共享方案（同页去重并发；切换 pageKey 或强制刷新立即作废旧响应）。
+   * 失败时保持 sharedLoaded=false，下次展开菜单可重试。
+   */
+  function loadShared(pageKey: string | undefined, force = false): Promise<void> {
+    const key = (pageKey ?? '').trim()
+    if (!key) {
+      sharedEpoch += 1
+      sharedPageKey.value = ''
+      sharedSchemes.value = []
+      sharedLoaded.value = false
+      sharedLoading.value = false
+      sharedInflight = null
+      return Promise.resolve()
+    }
+    if (sharedPageKey.value !== key) {
+      sharedPageKey.value = key
+      sharedSchemes.value = []
+      sharedLoaded.value = false
+      sharedLoading.value = false
+      sharedEpoch += 1
+      sharedInflight = null
+    }
+    if (sharedLoaded.value && !force) return Promise.resolve()
+    if (sharedInflight) return sharedInflight
+    const epoch = sharedEpoch
+    sharedLoading.value = true
+    const task = listSharedFilterSchemes(key)
+      .then((res) => {
+        if (epoch !== sharedEpoch || sharedPageKey.value !== key) return
+        sharedSchemes.value = Array.isArray(res.data) ? res.data : []
+        sharedLoaded.value = true
+      })
+      .finally(() => {
+        if (epoch === sharedEpoch) {
+          sharedLoading.value = false
+          sharedInflight = null
+        }
+      })
+    sharedInflight = task
+    return task
+  }
+
+  /** 本地共享状态失效（分享/取消分享/删除后调用），下次 loadShared 重新请求。 */
+  function invalidateShared(pageKey?: string): void {
+    sharedEpoch += 1
+    sharedInflight = null
+    sharedLoading.value = false
+    sharedLoaded.value = false
+    sharedSchemes.value = []
+    if (pageKey !== undefined) sharedPageKey.value = pageKey
+  }
+
   return {
     activeContext,
     schemes,
@@ -118,6 +185,12 @@ export function useFilterSchemes() {
     ensureLoaded,
     listForPage,
     saveScheme,
-    removeScheme
+    removeScheme,
+    sharedSchemes,
+    sharedPageKey,
+    sharedLoaded,
+    sharedLoading,
+    loadShared,
+    invalidateShared
   }
 }

@@ -49,6 +49,10 @@ export interface SavedFilterScheme {
   query: Record<string, FilterSchemeQueryValue>
   /** 最近更新时间（Unix 毫秒） */
   updatedAt: number
+  /** 是否分享给同租户团队成员（旧数据缺省按 false 展示） */
+  shared?: boolean
+  /** 共享方案的分享人展示名（仅共享方案返回，用户名为快照） */
+  ownerName?: string
 }
 
 /** 保存 / 覆盖筛选方案入参 */
@@ -58,4 +62,6 @@ export interface FilterSchemeSaveForm {
   pageKey: string
   name: string
   query: Record<string, FilterSchemeQueryValue>
+  /** 是否分享给同租户团队成员；省略时新建默认 false、更新保留原状态 */
+  shared?: boolean
 }

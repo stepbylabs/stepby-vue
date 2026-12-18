@@ -1143,6 +1143,14 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - UI 实测（e2e/手工）：在 `/system/file` 文件管理页上传/筛选 docx/xlsx/pptx 文件后，预览列点击 Office 入口打开弹窗：docx 展示标题/段落/列表/表格，xlsx 多工作表可切换 tab（越界回退首表）且表格横向滚动，pptx 展示幻灯片卡片；超限文档显示截断提示；损坏/不支持文件失败后弹窗关闭并恢复按钮可用；打开 PDF/TXT 预览会先收起 Office 弹窗，关闭页面/切换路由时在途预览请求被取消且无旧数据残留；`extOptions` 提供 pptx 上传选项，中英文文案齐全。
 - 注意：只支持现代 OOXML `.docx/.xlsx/.pptx`，legacy `.doc/.xls` 不做转换预览只返回 400 并保留下载；预览读取上限 16MB 与 ZIP 条目/文本/行列/页数硬上限见 `common/office_preview.rs`；`integration_tests::file_common::test_file_office_preview_chain` 需本机 Redis 6379，无 Redis 时以 `cargo test --lib common::office_preview`、`_logs/b629_probe.py` 与运行态 `/health` 为判据。
 
+#### (4.3) 团队共享筛选视图（b630）
+
+- 接口实测（`Authorization: Bearer <token>`）：用户 A `POST /system/profile/filter-schemes` 保存 `{pageKey:"/system/role",name:"b630_probe_shared",query:{status:"0",userName:"admin",pageNum:9,pageSize:100},shared:true}` 返回 `data` 含 `shared=true`、`ownerName="admin"` 且 query 剔除 `pageNum/pageSize`/空值；再保存一条 `shared:false` 私有方案。A 调 `GET /system/profile/filter-schemes/shared?pageKey=%2Fsystem%2Frole` 不包含自己的方案（排除自己）；未登录调该接口 401。
+- 跨用户与隔离：管理员 `POST /system/user` 创建第二个用户（如 `b630probe` / `Stepby@12345`）并登录，B 调 `GET /system/profile/filter-schemes/shared?pageKey=%2Fsystem%2Frole` 只能看到 A 的共享方案（含 `ownerName=admin` 与共享 query），看不到 A 的私有方案；查 `/system/user` 不串页；传 `pageKey=bad?x=1` 返回 400；B 即使无 RBAC 角色也可访问（仅登录接口）。
+- 覆盖与取消分享：A 对同名方案再 `POST` 且省略 `shared`，返回仍 `shared=true`、id 不变、ownerName 保持；A 按 `id` `POST` `{...,shared:false}` 后返回 `shared=false`、`ownerName` 省略，B 再查共享列表不再包含该 id。`DELETE /system/profile/filter-schemes/{schemeId}` 清理 A 的两条方案；独立探针库随后删除。
+- UI 实测：在任意注册 `useCrudTable` 上下文的列表页（如 `/system/user`、`/system/role`）设置筛选条件→顶栏筛选方案菜单→保存弹窗输入名称并勾选“分享给团队成员”保存，管理弹窗该方案显示“已共享”徽标与“取消分享”按钮；另一同租户账号打开同页面菜单，下拉“团队共享”区显示方案名与分享人，点击后应用筛选条件并重查，菜单角标统计个人+共享数量；管理弹窗点击“取消分享”，对方再次展开菜单该方案消失；切页/切账号不会残留旧共享列表，加载失败保留原状态可再次展开重试。
+- 注意：共享列表仅在同租户登录用户间可见且排除本人、最多返回 50 条（按 updatedAt 倒序）；ownerName 为保存时 `operator.username()` 快照（不展示昵称/邮箱）；共享仅包含过滤后的标量筛选条件，不含分页与个人数据；不新增权限键/表/迁移。无 Redis 环境集成测试不运行（`cargo test --no-run` 编译 + `_logs/b630_probe.py` 18 项覆盖）；探针脚本运行后删除探针库并恢复 8080 服务 `/health` UP。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`
