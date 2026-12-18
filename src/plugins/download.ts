@@ -134,6 +134,16 @@ export default {
   zip(url: string, name: string): Promise<boolean> {
     return runDownload({ url }, name, { mime: 'application/zip', useHeaderName: false })
   },
+  /**
+   * b632：下载异步大导出任务产物（GET，后端按任务归属/租户校验后回传 xlsx/csv）。
+   *
+   * 走同一 `runDownload` 骨架：全屏 loading、`download-filename` 头解析（后端按任务名 +
+   * taskId 生成真实文件名）、200 非 blob 错误体解析、401 会话失效都由原语承担。
+   * fallbackName 仅在响应头缺失时兜底（不含扩展名时浏览器按保存名原样落盘）。
+   */
+  asyncExport(taskId: number, fallbackName: string): Promise<boolean> {
+    return runDownload({ url: `/system/async-task/${taskId}/download` }, fallbackName)
+  },
   saveAs,
   printErrMsg
 }

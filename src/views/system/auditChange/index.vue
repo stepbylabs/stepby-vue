@@ -77,6 +77,19 @@
           {{ t('common.export') }}
         </el-button>
       </el-col>
+      <!-- b632：通用异步大导出（当前筛选条件提交后台，任务中心查看进度并下载） -->
+      <el-col :span="1.5">
+        <el-button
+          type="warning"
+          plain
+          icon="Timer"
+          :loading="asyncExportLoading"
+          @click="handleAsyncExport"
+          v-hasPermi="['system:audit-change:export']"
+        >
+          {{ t('common.asyncExport') }}
+        </el-button>
+      </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
@@ -237,6 +250,8 @@ import { useSortArrow } from '@/composables/useSortArrow'
 import type { SortEffect } from '@/utils/sortDirection'
 import TenantColumn from '@/components/TenantColumn/index.vue'
 import { listAuditChange, exportAuditChange } from '@/api/system/auditChange'
+import { submitAsyncExport } from '@/api/system/asyncExport'
+import modal from '@/plugins/modal'
 import { addDateRange } from '@/utils/stepby'
 import type { SysAuditChange, AuditChangeQueryParams } from '@/types/api/system/auditChange'
 import { useCrudTable } from '@/composables/useCrudTable'
@@ -250,6 +265,7 @@ const queryRef = useTemplateRef<FormInstance>('queryRef')
 const actionOptions = ['INSERT', 'UPDATE', 'DELETE']
 
 const exportLoading = ref(false)
+const asyncExportLoading = ref(false)
 const dateRange = ref<string[]>([])
 const defaultSort = ref<SortEffect>({ prop: 'operatedAt', order: 'descending' })
 
@@ -324,6 +340,26 @@ function handleExport(): void {
     .catch(() => {})
     .finally(() => {
       exportLoading.value = false
+    })
+}
+
+/** b632：异步导出——提交当前筛选条件到后台任务，完成后在任务中心下载 */
+function handleAsyncExport(): void {
+  if (asyncExportLoading.value) return
+  asyncExportLoading.value = true
+  const filterParams = addDateRange(queryParams.value as unknown as Record<string, unknown>, dateRange.value) as Record<
+    string,
+    unknown
+  >
+  delete filterParams.pageNum
+  delete filterParams.pageSize
+  submitAsyncExport({ module: 'audit_change', filters: filterParams })
+    .then(() => {
+      modal.msgSuccess(t('common.asyncExportSubmitted'))
+    })
+    .catch(() => {})
+    .finally(() => {
+      asyncExportLoading.value = false
     })
 }
 

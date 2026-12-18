@@ -11,6 +11,7 @@
             class="w-[160px]"
           >
             <el-option :label="t('task.form.taskTypeOperLog')" value="operlog_export" />
+            <el-option :label="t('task.form.taskTypeAsyncExport')" value="async_export" />
             <el-option :label="t('task.form.taskTypeReplay')" value="replay" />
             <el-option :label="t('task.form.taskTypeOther')" value="other" />
           </el-select>
@@ -200,7 +201,7 @@
         <el-table-column
           :label="t('common.column.operation')"
           align="center"
-          width="160"
+          width="220"
           class-name="small-padding fixed-width"
         >
           <template #default="scope">
@@ -227,6 +228,17 @@
               v-hasPermi="['tool:recording:list']"
             >
               {{ t('task.btn.viewRecording') }}
+            </el-button>
+            <el-button
+              v-if="scope.row.taskType === 'async_export' && scope.row.status === 'success'"
+              link
+              type="primary"
+              icon="Download"
+              :loading="exportDownloadingId === scope.row.taskId"
+              @click="handleDownloadExport(scope.row as SysTask)"
+              v-hasPermi="['system:task:list']"
+            >
+              {{ t('task.btn.downloadExport') }}
             </el-button>
             <el-button
               link
@@ -273,6 +285,7 @@ import { listTask, delTask, getTaskReplayRef } from '@/api/system/task'
 import type { SysTask, TaskQueryParams } from '@/api/system/task'
 import { addDateRange } from '@/utils/stepby'
 import modal from '@/plugins/modal'
+import download from '@/plugins/download'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import EmptyState from '@/components/EmptyState/index.vue'
 import useSettingsStore from '@/store/modules/settings'
@@ -436,6 +449,8 @@ function taskTypeLabel(s: string): string {
   switch (s) {
     case 'operlog_export':
       return t('task.form.taskTypeOperLog')
+    case 'async_export':
+      return t('task.form.taskTypeAsyncExport')
     case 'replay':
       return t('task.form.taskTypeReplay')
     case 'other':
@@ -526,9 +541,28 @@ const refLoadingId = ref<number | null>(null)
 // b609：同步单飞闸 + 最新票据 + 存活/失活守卫——连点只发一次；离页/被 KeepAlive 失活后迟到的响应不得把用户拽走
 const refNavGuard = createLatestGuard()
 const isAlive = useAliveGuard()
+// ==================== b632：异步导出产物下载 ====================
+/** 正在下载产物的任务行（按钮转圈 + 单飞闸；下载通道自带全屏 loading/错误上报） */
+const exportDownloadingId = ref<number | null>(null)
+
+/**
+ * 下载异步导出任务产物：仅 `async_export` + `success` 行显示按钮；归属/租户由后端二次校验
+ * （非创建者 403、文件不存在 404 均由 download 原语统一上报），按钮闸防同拍双击。
+ */
+async function handleDownloadExport(row: SysTask): Promise<void> {
+  if (exportDownloadingId.value !== null) return
+  exportDownloadingId.value = row.taskId
+  try {
+    await download.asyncExport(row.taskId, `${row.taskName || 'export'}_${row.taskId}`)
+  } finally {
+    if (exportDownloadingId.value === row.taskId) exportDownloadingId.value = null
+  }
+}
+
 onDeactivated(() => {
   refNavGuard.invalidate()
   refLoadingId.value = null
+  exportDownloadingId.value = null
 })
 
 /**

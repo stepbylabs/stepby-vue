@@ -1296,6 +1296,7 @@ export default {
     },
     form: {
       taskTypeOperLog: 'Operation Log Export',
+      taskTypeAsyncExport: 'Async Export',
       taskTypeReplay: 'Replay',
       taskTypeBackup: 'Data Backup',
       taskTypeOther: 'Other',
@@ -1314,7 +1315,8 @@ export default {
     },
     btn: {
       viewBackups: 'View Backups',
-      viewRecording: 'View Recording'
+      viewRecording: 'View Recording',
+      downloadExport: 'Download'
     }
   },
   backup: {

@@ -515,4 +515,25 @@ describe('plugins/download', () => {
     await expect(download.zip('/tool/gen/genCode/t', 't.zip')).resolves.toBe(false)
     expect(hub.issues).toHaveLength(1)
   })
+
+  // b632：异步大导出产物下载走 GET /system/async-task/{taskId}/download，文件名由后端
+  // download-filename（任务名 + taskId + 扩展名）决定；失败路径与其它下载通道同骨架。
+  it('asyncExport() 请求契约：GET 任务下载端点并采用 download-filename 头文件名', async () => {
+    h.axiosRequest.mockResolvedValue({
+      data: blobOf('xlsx-bytes', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+      headers: { 'download-filename': encodeURIComponent('操作日志导出_7.xlsx') }
+    })
+
+    await expect(download.asyncExport(7, 'fallback_7')).resolves.toBe(true)
+    expect(h.axiosRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'get',
+        url: '/mock-base/system/async-task/7/download',
+        responseType: 'blob'
+      })
+    )
+    const savedName = h.saveAs.mock.calls[0]?.[1]
+    expect(savedName).toBe('操作日志导出_7.xlsx')
+    expect(h.closeFns[0]).toHaveBeenCalledTimes(1)
+  })
 })

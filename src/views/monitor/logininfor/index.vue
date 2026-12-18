@@ -112,6 +112,19 @@
               {{ t('common.export') }}
             </el-button>
           </el-col>
+          <!-- b632：通用异步大导出（当前筛选条件提交后台，任务中心查看进度并下载） -->
+          <el-col :span="1.5">
+            <el-button
+              type="warning"
+              plain
+              icon="Timer"
+              :loading="asyncExportLoading"
+              @click="handleAsyncExport"
+              v-hasPermi="['monitor:logininfor:export']"
+            >
+              {{ t('common.asyncExport') }}
+            </el-button>
+          </el-col>
           <right-toolbar v-model:showSearch="showSearch" :columns="columns" @queryTable="getList"></right-toolbar>
         </el-row>
 
@@ -240,6 +253,7 @@ import TenantFilter from '@/components/TenantFilter/index.vue'
 import { list, delLogininfor, cleanLogininfor, unlockLogininfor } from '@/api/monitor/logininfor'
 import type { FormInstance, TabPaneName } from 'element-plus'
 import modal from '@/plugins/modal'
+import { submitAsyncExport } from '@/api/system/asyncExport'
 import { addDateRange, cleanupRangeParams } from '@/utils/stepby'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
@@ -507,6 +521,24 @@ const { handleExport: rawHandleExport } = useExport('/monitor/logininfor/export'
 })
 function handleExport() {
   rawHandleExport(addDateRange({ ...queryParams.value }, dateRange.value))
+}
+
+/** b632：异步导出——提交当前筛选条件到后台任务，完成后在任务中心下载 */
+const asyncExportLoading = ref(false)
+function handleAsyncExport() {
+  if (asyncExportLoading.value) return
+  asyncExportLoading.value = true
+  const filters: Record<string, unknown> = { ...addDateRange({ ...queryParams.value }, dateRange.value) }
+  delete filters.pageNum
+  delete filters.pageSize
+  submitAsyncExport({ module: 'logininfor', filters })
+    .then(() => {
+      modal.msgSuccess(t('common.asyncExportSubmitted'))
+    })
+    .catch(() => {})
+    .finally(() => {
+      asyncExportLoading.value = false
+    })
 }
 
 // TierS-7: 接入自动刷新（读取 userPrefs.autoRefreshInterval，0 表示禁用）

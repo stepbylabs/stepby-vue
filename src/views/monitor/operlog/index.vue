@@ -109,6 +109,19 @@
           {{ t('common.export') }}
         </el-button>
       </el-col>
+      <!-- b632：通用异步大导出（复用同一字段选择对话框；提交后到任务中心查看进度并下载） -->
+      <el-col :span="1.5">
+        <el-button
+          type="warning"
+          plain
+          icon="Timer"
+          :loading="exportLoading"
+          @click="handleAsyncExport"
+          v-hasPermi="['monitor:operlog:export']"
+        >
+          {{ t('common.asyncExport') }}
+        </el-button>
+      </el-col>
       <el-col :span="1.5">
         <el-button
           type="info"
@@ -518,6 +531,7 @@ import {
 } from '@/api/monitor/operlog'
 import type { FormInstance } from 'element-plus'
 import modal from '@/plugins/modal'
+import { submitAsyncExport } from '@/api/system/asyncExport'
 import { download } from '@/utils/request'
 import { saveHttpBlob } from '@/utils/saveHttpBlob'
 import { addDateRange, cleanupRangeParams } from '@/utils/stepby'
@@ -782,6 +796,8 @@ function handleClean() {
 
 /** 导出按钮操作：弹字段选择对话框 */
 const exportDialogVisible = ref(false)
+/** 导出模式：sync=请求内直接下载；async=提交后台任务（b632，共用字段选择对话框） */
+const exportMode = ref<'sync' | 'async'>('sync')
 /** 导出下载进行中：对话框按钮的 loading 由这里持有，失败必须复位（否则永久转圈、无法重试） */
 const exportLoading = ref(false)
 // b208：computed 随 locale 重算 label（setup 期静态 t() 快照切语言后不更新）。
@@ -804,6 +820,13 @@ const exportColumns = computed<ExportField[]>(() => [
 ])
 
 function handleExport() {
+  exportMode.value = 'sync'
+  exportDialogVisible.value = true
+}
+
+/** b632：异步导出入口——同样弹字段选择对话框，确认后提交后台任务 */
+function handleAsyncExport() {
+  exportMode.value = 'async'
   exportDialogVisible.value = true
 }
 
@@ -816,6 +839,23 @@ function handleExportWithFields(fields: string[] | null) {
   // 字段、serde 会忽略——继续发只会让读到请求的人以为导出受页大小限制。
   delete params.pageNum
   delete params.pageSize
+  if (exportMode.value === 'async') {
+    exportLoading.value = true
+    submitAsyncExport({
+      module: 'operlog',
+      filters: params,
+      fields: fields && fields.length > 0 ? fields : undefined
+    })
+      .then(() => {
+        exportDialogVisible.value = false
+        modal.msgSuccess(t('common.asyncExportSubmitted'))
+      })
+      .catch(() => {})
+      .finally(() => {
+        exportLoading.value = false
+      })
+    return
+  }
   if (fields && fields.length > 0) {
     params.fields = fields.join(',')
   }

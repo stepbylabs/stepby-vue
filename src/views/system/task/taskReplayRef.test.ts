@@ -13,6 +13,7 @@ const hoisted = vi.hoisted(() => ({
   listTask: vi.fn(),
   delTask: vi.fn(),
   getTaskReplayRef: vi.fn(),
+  asyncExport: vi.fn(),
   push: vi.fn()
 }))
 
@@ -20,6 +21,11 @@ vi.mock('@/api/system/task', () => ({
   listTask: (...a: unknown[]) => hoisted.listTask(...a),
   delTask: (...a: unknown[]) => hoisted.delTask(...a),
   getTaskReplayRef: (...a: unknown[]) => hoisted.getTaskReplayRef(...a)
+}))
+vi.mock('@/plugins/download', () => ({
+  default: {
+    asyncExport: (...a: unknown[]) => hoisted.asyncExport(...a)
+  }
 }))
 vi.mock('@/store/modules/settings', () => ({
   default: () => ({
@@ -90,6 +96,8 @@ function deferred<T>() {
 type Vm = {
   handleViewRecording: (row: { taskId: number }) => Promise<void>
   refLoadingId: number | null
+  handleDownloadExport: (row: { taskId: number; taskName?: string }) => Promise<void>
+  exportDownloadingId: number | null
 }
 
 beforeEach(() => {
@@ -141,5 +149,25 @@ describe('task 查看录制引用解析（b609）', () => {
     late.resolve({ data: { recordingId: 99 } })
     await flushPromises()
     expect(hoisted.push).not.toHaveBeenCalled()
+  })
+
+  // b632：异步大导出产物下载——同步单飞闸防同拍双击；fallback 名带任务名与 taskId，
+  // 下载通道返回（无论成功失败）后必须复位闸，否则按钮永久转圈且无法重试。
+  it('异步导出下载：在途双击只发一次，完成后复位下载闸', async () => {
+    const pending = deferred<boolean>()
+    hoisted.asyncExport.mockReturnValueOnce(pending.promise)
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as Vm
+
+    void vm.handleDownloadExport({ taskId: 31, taskName: '操作日志导出' })
+    void vm.handleDownloadExport({ taskId: 31, taskName: '操作日志导出' })
+    expect(hoisted.asyncExport).toHaveBeenCalledTimes(1)
+    expect(hoisted.asyncExport).toHaveBeenCalledWith(31, '操作日志导出_31')
+    expect(vm.exportDownloadingId).toBe(31)
+
+    pending.resolve(true)
+    await flushPromises()
+    expect(vm.exportDownloadingId).toBeNull()
   })
 })

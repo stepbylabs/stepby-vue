@@ -138,6 +138,9 @@ export default {
     downloadError: 'Download error, please contact the administrator!',
     exportTruncated:
       'Export reached the row limit; only partial records were exported (narrow your query for full export)',
+    // b632: generic async large export entry and submission toast
+    asyncExport: 'Async Export',
+    asyncExportSubmitted: 'Background export task submitted; view progress and download it in Task Center',
     // b432: deep-paging clamp notice (see zh-CN comment for the reason)
     pageNumClamped:
       'Too many records; only the first {max} pages can be browsed (showing page {max}). Narrow your filters or use Export for older data',
