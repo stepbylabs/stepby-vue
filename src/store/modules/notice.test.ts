@@ -546,4 +546,205 @@ describe('store/modules/notice', () => {
     await expect(p).resolves.toBe(3)
     expect(mocked.listNoticeTop).not.toHaveBeenCalled()
   })
+
+  // b614：打开铃铛弹层会触发一次列表刷新；若用户在它回来前点"全部已读"，
+  // 在途响应读的是标记前的数据。旧实现复用该 promise 会把清零的未读数倒回旧值。
+  it('b614: 在途列表刷新不得覆盖“全部已读”结果，写成功后补取 trailing 快照', async () => {
+    let resolveStale!: (v: SysNoticeTopResult) => void
+    mocked.listNoticeTop
+      .mockResolvedValueOnce({
+        data: [{ noticeId: 5, isRead: false }],
+        unreadCount: 1,
+        totalCount: 1
+      } as SysNoticeTopResult)
+      .mockImplementationOnce(
+        () =>
+          new Promise<SysNoticeTopResult>((resolve) => {
+            resolveStale = resolve
+          })
+      )
+      .mockResolvedValueOnce({
+        data: [{ noticeId: 5, isRead: true }],
+        unreadCount: 0,
+        totalCount: 1
+      } as SysNoticeTopResult)
+    mocked.markAllUnreadNoticeRead.mockResolvedValue({ data: 1 } as AjaxResult<number>)
+    const store = useNoticeStore()
+    await store.refreshTopNotices()
+    expect(store.unreadCount).toBe(1)
+
+    const staleRefresh = store.refreshTopNotices() // 弹层打开触发的在途刷新
+    const markAllP = store.markAllUnreadRead()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mocked.listNoticeTop).toHaveBeenCalledTimes(2) // 在途期间不并发，等补取
+
+    resolveStale({
+      data: [{ noticeId: 5, isRead: false }],
+      unreadCount: 1,
+      totalCount: 1
+    } as SysNoticeTopResult)
+    await Promise.all([staleRefresh, markAllP])
+
+    expect(mocked.listNoticeTop).toHaveBeenCalledTimes(3) // 旧快照作废并补取一轮
+    expect(store.readIds.has(5)).toBe(true)
+    expect(store.unreadCount).toBe(0)
+    expect(store.readCount).toBe(1)
+  })
+
+  // b614：刷新先发、已读后发（写发生在刷新在途期间）——旧响应不得覆盖乐观已读，
+  // 写结算后自动补刷，最终回到服务端权威态。
+  it('b614: 在途刷新期间发生的已读写入不被旧快照覆盖，写结算后自动补刷', async () => {
+    let resolveStale!: (v: SysNoticeTopResult) => void
+    let resolveMark!: (v: AjaxResult) => void
+    mocked.listNoticeTop
+      .mockResolvedValueOnce({
+        data: [{ noticeId: 5, isRead: false }],
+        unreadCount: 1,
+        totalCount: 1
+      } as SysNoticeTopResult)
+      .mockImplementationOnce(
+        () =>
+          new Promise<SysNoticeTopResult>((resolve) => {
+            resolveStale = resolve
+          })
+      )
+      .mockResolvedValueOnce({
+        data: [{ noticeId: 5, isRead: true }],
+        unreadCount: 0,
+        totalCount: 1
+      } as SysNoticeTopResult)
+    mocked.markNoticeRead.mockImplementationOnce(
+      () =>
+        new Promise<AjaxResult>((resolve) => {
+          resolveMark = resolve
+        })
+    )
+    const store = useNoticeStore()
+    await store.refreshTopNotices()
+
+    const staleRefresh = store.refreshTopNotices() // 先发起的旧刷新
+    const markP = store.markRead(5) // 后发起的乐观已读
+    expect(store.unreadCount).toBe(0)
+
+    resolveStale({
+      data: [{ noticeId: 5, isRead: false }],
+      unreadCount: 1,
+      totalCount: 1
+    } as SysNoticeTopResult)
+    await staleRefresh
+    // 旧快照不能把乐观已读倒回未读
+    expect(store.readIds.has(5)).toBe(true)
+    expect(store.unreadCount).toBe(0)
+
+    resolveMark({} as AjaxResult)
+    await markP
+    await new Promise((r) => setTimeout(r, 0))
+    expect(mocked.listNoticeTop).toHaveBeenCalledTimes(3)
+    expect(store.readIds.has(5)).toBe(true)
+    expect(store.unreadCount).toBe(0)
+  })
+
+  // b614：刷新在写操作开始之后才发出，但读到了提交前的旧数据集并落地；写成功后
+  // 必须再补一轮 trailing 快照收口（否则已读状态永久停在未读）。
+  it('b614: 写期间落地了旧刷新快照时，写成功后仍以 trailing 刷新收口', async () => {
+    mocked.listNoticeTop
+      .mockResolvedValueOnce({
+        data: [{ noticeId: 5, isRead: false }],
+        unreadCount: 1,
+        totalCount: 1
+      } as SysNoticeTopResult)
+      .mockResolvedValueOnce({
+        data: [{ noticeId: 5, isRead: false }],
+        unreadCount: 1,
+        totalCount: 1
+      } as SysNoticeTopResult)
+      .mockResolvedValueOnce({
+        data: [{ noticeId: 5, isRead: true }],
+        unreadCount: 0,
+        totalCount: 1
+      } as SysNoticeTopResult)
+    let resolveMark!: (v: AjaxResult) => void
+    mocked.markNoticeRead.mockImplementationOnce(
+      () =>
+        new Promise<AjaxResult>((resolve) => {
+          resolveMark = resolve
+        })
+    )
+    const store = useNoticeStore()
+    await store.refreshTopNotices()
+
+    const markP = store.markRead(5)
+    await store.refreshTopNotices() // 写开始后发出的刷新，但读到的是提交前旧快照
+    expect(store.isRead(5)).toBe(false)
+
+    resolveMark({} as AjaxResult)
+    await markP
+    await new Promise((r) => setTimeout(r, 0))
+    expect(mocked.listNoticeTop).toHaveBeenCalledTimes(3)
+    expect(store.isRead(5)).toBe(true)
+    expect(store.unreadCount).toBe(0)
+  })
+
+  // b614：并发写中先成功的一方不是最后一个结算者时，其 trailing 刷新需求必须保留，
+  // 不能被后结算失败的另一方吞掉（否则先成功的已读被旧刷新快照永久覆盖）。
+  it('b614: 并发写先成功后失败时仍保留成功方的 trailing 刷新需求', async () => {
+    let resolveMark!: (v: AjaxResult) => void
+    let rejectBatch!: (e: Error) => void
+    mocked.listNoticeTop
+      .mockResolvedValueOnce({
+        data: [
+          { noticeId: 1, isRead: false },
+          { noticeId: 2, isRead: false }
+        ],
+        unreadCount: 2,
+        totalCount: 2
+      } as SysNoticeTopResult)
+      .mockResolvedValueOnce({
+        data: [
+          { noticeId: 1, isRead: false },
+          { noticeId: 2, isRead: false }
+        ],
+        unreadCount: 2,
+        totalCount: 2
+      } as SysNoticeTopResult)
+      .mockResolvedValueOnce({
+        data: [
+          { noticeId: 1, isRead: true },
+          { noticeId: 2, isRead: false }
+        ],
+        unreadCount: 1,
+        totalCount: 2
+      } as SysNoticeTopResult)
+    mocked.markNoticeRead.mockImplementationOnce(
+      () =>
+        new Promise<AjaxResult>((resolve) => {
+          resolveMark = resolve
+        })
+    )
+    mocked.markNoticeReadAll.mockImplementationOnce(
+      () =>
+        new Promise<AjaxResult>((_resolve, reject) => {
+          rejectBatch = reject
+        })
+    )
+    const store = useNoticeStore()
+    await store.refreshTopNotices()
+
+    const markP = store.markRead(1)
+    const batchP = store.markBatchRead([2])
+    await store.refreshTopNotices() // 写期间落地的旧快照（两条都未读）
+    expect(store.readIds.has(1)).toBe(false)
+
+    resolveMark({} as AjaxResult)
+    await markP
+    rejectBatch(new Error('batch fail'))
+    await expect(batchP).rejects.toThrow('batch fail')
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(mocked.listNoticeTop).toHaveBeenCalledTimes(3)
+    expect(store.readIds.has(1)).toBe(true)
+    expect(store.readIds.has(2)).toBe(false)
+    expect(store.unreadCount).toBe(1)
+  })
 })

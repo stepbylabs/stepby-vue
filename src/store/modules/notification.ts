@@ -43,12 +43,15 @@ const onOpen = () => {
   store._setConnected(true)
   // b255：手动重试或任何原因重新连上后清除耗尽标记（横幅随之消失）
   store._setReconnectFailed(false)
-  if (hasConnectedOnce) store._markNoticeDataChanged()
+  const isReconnect = hasConnectedOnce
+  if (isReconnect) store._markNoticeDataChanged()
   hasConnectedOnce = true
   // R12：重连后补全断线期间错过的通知（首次连接也会加载顶部公告，幂等无副作用）
-  useNoticeStore()
-    .refreshTopNotices()
-    .catch(() => {})
+  // b614：重连是"服务端可能已变更"的新事件。若断线前的顶部公告刷新仍在途，它读的是
+  // 断线前的数据集；直接复用会把重连补刷吞掉（铃铛角标停在旧值直到用户手动打开弹层）。
+  // 首次连接仍不带 trailing，避免首屏挂载并发刷新被多补一轮请求。
+  const refresh = isReconnect ? useNoticeStore().refreshTopNotices(true) : useNoticeStore().refreshTopNotices()
+  refresh.catch(() => {})
 }
 const onClose = () => {
   useNotificationStore()._setConnected(false)

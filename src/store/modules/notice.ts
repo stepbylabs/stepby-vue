@@ -49,6 +49,19 @@ interface NoticeState {
   /** 在途期间又来了"代表新事件"的刷新请求（WS 公告帧），当前轮结束后必须补一轮 */
   refreshQueued: boolean
   /**
+   * b614：读状态写操作序号与在途计数。
+   *
+   * 乐观已读（markRead / markBatchRead / markAllUnreadRead）与列表刷新并行时，刷新响应
+   * 可能读的是写提交前的旧数据集：直接落地会把乐观已读/清零的未读数倒回旧值。写操作
+   * 序号用于识别"刷新在途时有写发生"，在途计数用于把快照延后到写结算后再落地。
+   */
+  mutationSeq: number
+  pendingReadMutations: number
+  /** b614：是否有刷新因在途读状态写被推迟，写结算后由 _endReadMutation 补刷一次 */
+  refreshDeferred: boolean
+  /** b614：有写成功且需要写提交后的 trailing 刷新，待所有在途写结算后触发一次 */
+  refreshTrailingPending: boolean
+  /**
    * 会话内服务端状态版本（b552）：每次 refreshTopNotices 成功落地服务端返回的
    * topNotices/unreadCount/readIds 时递增。乐观已读在途期间若已有更新的服务端快照落地，
    * 失败回滚必须放弃旧快照（否则把更新后的列表/未读数倒回请求前）。
@@ -74,6 +87,10 @@ const useNoticeStore = defineStore('notice', {
     loadFailed: false,
     refreshPromise: null,
     refreshQueued: false,
+    mutationSeq: 0,
+    pendingReadMutations: 0,
+    refreshDeferred: false,
+    refreshTrailingPending: false,
     stateVersion: 0,
     sessionEpoch: 0
   }),
@@ -93,6 +110,31 @@ const useNoticeStore = defineStore('notice', {
     readCount: (state): number => Math.max(0, state.totalCount - state.unreadCount)
   },
   actions: {
+    /** 内部使用：登记一次读状态写操作（先于乐观状态变更调用） */
+    _beginReadMutation() {
+      this.mutationSeq += 1
+      this.pendingReadMutations += 1
+    },
+    /**
+     * 内部使用：读状态写操作结算（成功/失败均调用）。
+     * - 若刷新因"请求在途时发生了写"被判为陈旧并推迟（refreshDeferred），最后一个写
+     *   结算后补刷一轮；
+     * - 若写成功且期间已有刷新落地/仍在途（trailingRefresh），补一轮 trailing 取到
+     *   写提交后的服务端快照，避免"写前读到的响应"把已读状态停留在旧值；
+     * - markAllUnreadRead 会显式等待自己的 trailing 刷新，可传 autoRefresh=false。
+     */
+    _endReadMutation(epochAtStart: number, autoRefresh = true, trailingRefresh = false) {
+      if (this.sessionEpoch !== epochAtStart) return
+      // 并发写中先成功的一方可能不是最后一个结算者：把 trailing 需求持久到共享标记，
+      // 否则后续写失败/静默结算时会把先成功写所需的提交后刷新丢掉。
+      if (trailingRefresh) this.refreshTrailingPending = true
+      if (this.pendingReadMutations > 0) this.pendingReadMutations -= 1
+      if (this.pendingReadMutations === 0 && autoRefresh && (this.refreshDeferred || this.refreshTrailingPending)) {
+        this.refreshDeferred = false
+        this.refreshTrailingPending = false
+        void this.refreshTopNotices(true).catch(() => {})
+      }
+    },
     /**
      * 刷新顶部公告列表 + 未读数 + 已读 ID 集合
      *
@@ -118,6 +160,8 @@ const useNoticeStore = defineStore('notice', {
         if (trailing) this.refreshQueued = true
         return this.refreshPromise
       }
+      this.refreshDeferred = false
+      this.refreshTrailingPending = false
       this.refreshPromise = (async () => {
         // b272：在途判活票——闭包开头记录代次，写回前对表；clearAll 递增代次后，
         // 旧账号在途响应的回写整体作废（不写任何状态字段，也不续跑补刷循环）。
@@ -126,9 +170,20 @@ const useNoticeStore = defineStore('notice', {
         try {
           do {
             this.refreshQueued = false
+            const seqAtStart = this.mutationSeq
             this.loading = true
             const res = await listNoticeTop()
             if (!alive()) return
+            if (this.mutationSeq !== seqAtStart) {
+              // 请求在途时发生了读状态写：这份响应早于写提交，不能覆盖乐观状态。
+              // 写仍在途则丢弃本轮、等写结算后补刷；写已结算则立即重取（沿用本轮 promise）。
+              if (this.pendingReadMutations > 0) {
+                this.refreshDeferred = true
+                return
+              }
+              this.refreshQueued = true
+              continue
+            }
             this.topNotices = res.data || []
             this.unreadCount =
               res.unreadCount !== undefined
@@ -181,6 +236,7 @@ const useNoticeStore = defineStore('notice', {
       // 同口径：闭包开头记录代次，回滚前对表，代次已变则整体放弃写回（错误仍上抛给调用方）。
       const epochAtStart = this.sessionEpoch
       const versionAtStart = this.stateVersion
+      this._beginReadMutation()
       // 乐观更新
       const wasInTop = this.topNotices.findIndex((n: SysNotice) => n.noticeId === noticeId)
       const oldItem = wasInTop !== -1 ? { ...this.topNotices[wasInTop] } : null
@@ -190,8 +246,10 @@ const useNoticeStore = defineStore('notice', {
       if (wasInTop !== -1 && oldItem) {
         this.topNotices[wasInTop] = { ...oldItem, isRead: true }
       }
+      let succeeded = false
       try {
         await markNoticeRead(noticeId)
+        succeeded = true
       } catch (e) {
         // 仅在会话未切换且没有更新的服务端列表落地时回滚：否则旧回滚会覆盖
         // 期间已刷新的 topNotices/unreadCount（b552 stale rollback）。
@@ -203,6 +261,9 @@ const useNoticeStore = defineStore('notice', {
           }
         }
         throw e
+      } finally {
+        const needsTrailing = succeeded && (this.stateVersion !== versionAtStart || this.refreshPromise !== null)
+        this._endReadMutation(epochAtStart, true, needsTrailing)
       }
     },
 
@@ -221,6 +282,7 @@ const useNoticeStore = defineStore('notice', {
       // b279 P1：与 markRead 同口径的会话代次判活——批量回滚不得污染换号后的新会话。
       const epochAtStart = this.sessionEpoch
       const versionAtStart = this.stateVersion
+      this._beginReadMutation()
       // 乐观更新
       const unreadSet = new Set(unreadIds)
       const oldTopById = new Map<number, SysNotice>(
@@ -234,8 +296,10 @@ const useNoticeStore = defineStore('notice', {
       this.topNotices = this.topNotices.map((n: SysNotice) =>
         unreadSet.has(n.noticeId as number) ? { ...n, isRead: true } : n
       )
+      let succeeded = false
       try {
         await markNoticeReadAll(unreadIds.join(','))
+        succeeded = true
       } catch (e) {
         // 仅回滚本批涉及的条目，保留在途期间其他公告的乐观/刷新结果（b552）。
         if (this.sessionEpoch === epochAtStart && this.stateVersion === versionAtStart) {
@@ -247,6 +311,9 @@ const useNoticeStore = defineStore('notice', {
           this.unreadCount += optimisticDelta
         }
         throw e
+      } finally {
+        const needsTrailing = succeeded && (this.stateVersion !== versionAtStart || this.refreshPromise !== null)
+        this._endReadMutation(epochAtStart, true, needsTrailing)
       }
     },
 
@@ -260,13 +327,23 @@ const useNoticeStore = defineStore('notice', {
      */
     async markAllUnreadRead(): Promise<number> {
       const epochAtStart = this.sessionEpoch
-      const res = await markAllUnreadNoticeRead()
-      const count = (res.data as number) || 0
-      // 换号/登出后在途的"全部已读"不得借新会话发起额外刷新
-      if (this.sessionEpoch !== epochAtStart) return count
-      // 刷新顶部公告列表 + readIds + unreadCount
-      await this.refreshTopNotices()
-      return count
+      this._beginReadMutation()
+      let settled = false
+      try {
+        const res = await markAllUnreadNoticeRead()
+        const count = (res.data as number) || 0
+        // 换号/登出后在途的"全部已读"不得借新会话发起额外刷新
+        if (this.sessionEpoch !== epochAtStart) return count
+        this._endReadMutation(epochAtStart, false)
+        settled = true
+        // 刷新顶部公告列表 + readIds + unreadCount。
+        // b614：全部已读是明确的读状态写事件，必须 trailing 补取；若弹层打开触发的
+        // 列表刷新仍在途（读的是标记前数据），复用它会立刻把清零的未读数倒回旧值。
+        await this.refreshTopNotices(true)
+        return count
+      } finally {
+        if (!settled) this._endReadMutation(epochAtStart)
+      }
     },
 
     /**
@@ -285,6 +362,10 @@ const useNoticeStore = defineStore('notice', {
       this.loadFailed = false
       this.refreshPromise = null
       this.refreshQueued = false
+      this.mutationSeq = 0
+      this.pendingReadMutations = 0
+      this.refreshDeferred = false
+      this.refreshTrailingPending = false
     }
   }
 })

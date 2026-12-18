@@ -323,6 +323,28 @@ describe('layout/components/HeaderNotice', () => {
     expect(hoisted.msgSuccess).not.toHaveBeenCalled()
   })
 
+  it('b614: markAllRead：在途期间连点只发一次请求、只提示一次', async () => {
+    hoisted.unreadCount = 2
+    let resolveAll!: () => void
+    hoisted.markAllUnreadRead.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveAll = resolve
+        })
+    )
+    const vm = factory()
+    await nextTick()
+    const first = api(vm).markAllRead()
+    const second = api(vm).markAllRead()
+    await nextTick()
+    expect(hoisted.markAllUnreadRead).toHaveBeenCalledTimes(1)
+    resolveAll()
+    await Promise.all([first, second])
+    await flushPromises()
+    expect(hoisted.markAllUnreadRead).toHaveBeenCalledTimes(1)
+    expect(hoisted.msgSuccess).toHaveBeenCalledTimes(1)
+  })
+
   it('previewNotice：未读项 → 先 markRead 成功再打开详情', async () => {
     const vm = factory()
     await nextTick()

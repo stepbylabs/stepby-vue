@@ -15,3 +15,10 @@ describe('公告管理创建时间筛选（b598）', () => {
     expect(SRC).toMatch(/dateRange\.value\.length > 0/)
   })
 })
+
+describe('公告写后刷新铃铛（b614）', () => {
+  it('新增/修改/删除回调使用 trailing 刷新，避免在途旧响应覆盖 CRUD 结果', () => {
+    expect(SRC.match(/noticeStore\.refreshTopNotices\(true\)/g)).toHaveLength(2)
+    expect(SRC).not.toMatch(/noticeStore\.refreshTopNotices\(\)/)
+  })
+})

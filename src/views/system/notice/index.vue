@@ -426,12 +426,13 @@ const {
   onAfterSubmit: () => {
     // P1 修复: 公告新增/修改后同步刷新 HeaderNotice 铃铛列表和未读数
     // 否则顶部铃铛仍显示旧列表，用户新建的公告不会出现在通知列表中
-    noticeStore.refreshTopNotices().catch(() => {})
+    // b614：CRUD 是明确的新事件，trailing=true 防止复用写提交前已在途的旧列表响应
+    noticeStore.refreshTopNotices(true).catch(() => {})
   },
   onAfterDelete: () => {
     // P1 修复: 公告删除后同步刷新 HeaderNotice 铃铛列表和未读数
     // 否则已删除的公告仍留在铃铛列表中，且未读数不会减少
-    noticeStore.refreshTopNotices().catch(() => {})
+    noticeStore.refreshTopNotices(true).catch(() => {})
   }
 })
 

@@ -223,6 +223,19 @@ describe('store/modules/notification', () => {
     store.disconnect()
   })
 
+  it('b614: 重连（第二次 open）以 trailing 刷新顶部公告，不吞断线期间的新公告', () => {
+    const store = useNotificationStore()
+    store.init()
+    h.handlers.get('open')!()
+    expect(h.refreshTopNotices).toHaveBeenLastCalledWith()
+    h.refreshTopNotices.mockClear()
+    // 断线重连走 close → 自动重连 → open，不经过显式 disconnect()
+    h.handlers.get('close')!()
+    h.handlers.get('open')!()
+    expect(h.refreshTopNotices).toHaveBeenCalledWith(true)
+    store.disconnect()
+  })
+
   it('noticeEventSeq：显式 disconnect 是会话边界——下次连接不再算重连', () => {
     const store = useNotificationStore()
     store.init()

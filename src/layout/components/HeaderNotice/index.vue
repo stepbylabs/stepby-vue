@@ -19,8 +19,11 @@
           <span class="notice-title">{{ t('notice.title') }}</span>
           <span
             class="notice-mark-all"
+            :class="{ 'is-busy': markingAllRead }"
             role="button"
             tabindex="0"
+            :aria-disabled="markingAllRead"
+            :aria-busy="markingAllRead"
             @click="markAllRead"
             @keydown.enter="markAllRead"
             @keydown.space.prevent="markAllRead"
@@ -162,6 +165,9 @@ const triggerAriaLabel = computed(() => {
   return noticeLoadFailed.value ? `${base}${t('layout.headerNotice.ariaStaleSuffix')}` : base
 })
 const noticeVisible = ref<boolean>(false)
+// b614：全部已读为写操作——服务端返回前 unreadCount 仍 > 0，必须同步占闸，
+// 否则连点会并发重复提交、多次成功提示并叠加多轮补刷。
+const markingAllRead = ref<boolean>(false)
 const noticeLeaveTimer = ref<ReturnType<typeof setTimeout> | null>(null)
 // FE-004：保存 popper 元素引用，用于卸载时移除事件监听器
 let boundPopper: PopperElement | null = null
@@ -312,12 +318,15 @@ async function previewNotice(item: SysNotice): Promise<void> {
 async function markAllRead(): Promise<void> {
   // P1 修复: 使用服务端 markAllUnreadRead 接口，确保跨页未读也被清除
   // 原 markNoticeReadAll(ids) 仅能标记当前页可见的 ID，跨页未读会遗漏
-  if (noticeStore.unreadCount === 0) return
+  if (noticeStore.unreadCount === 0 || markingAllRead.value) return
+  markingAllRead.value = true
   try {
     await noticeStore.markAllUnreadRead()
     modal.msgSuccess(t('noticeCenter.markAllReadSuccess'))
   } catch {
     // 失败时不改变本地状态，由拦截器统一提示
+  } finally {
+    markingAllRead.value = false
   }
 }
 </script>
@@ -383,6 +392,10 @@ async function markAllRead(): Promise<void> {
 }
 .notice-popover .notice-mark-all:hover {
   color: var(--el-color-primary-light-3);
+}
+.notice-popover .notice-mark-all.is-busy {
+  opacity: 0.55;
+  cursor: progress;
 }
 .notice-popover .notice-loading,
 .notice-popover .notice-empty {
