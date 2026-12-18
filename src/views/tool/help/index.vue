@@ -249,6 +249,8 @@ import { isExternal, isHttp } from '@/utils/validate'
 import { writeIf } from '@/utils/epModel'
 import cache from '@/plugins/cache'
 import useSettingsStore, { DEFAULT_HOTKEYS } from '@/store/modules/settings'
+import useUserStore from '@/store/modules/user'
+import { accountScopedKey, TOUR_LOCAL_STORAGE_BASE } from '@/utils/accountScopedStorage'
 import { formatHotkey } from '@/utils/hotkeys'
 import {
   QuestionFilled,
@@ -268,6 +270,7 @@ const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const settingsStore = useSettingsStore()
+const userStore = useUserStore()
 
 const scrollbarRef = ref<InstanceType<(typeof import('element-plus'))['ElScrollbar']> | null>(null)
 const searchKeyword = ref('')
@@ -341,7 +344,10 @@ function goTo(path: string): void {
  * 而用户在别处（例如刷新后）再进来又看不到引导 —— 一个按钮两种结局，比没按钮更糟。
  */
 function replayTour(): void {
-  cache.local.remove('stepby-layout-tour')
+  // 引导本地镜像已按账号分区（b620）：清当前账号的镜像键，同时清历史无分区旧键，
+  // 否则旧键在迁移窗口内残留但新逻辑不再读取；显式 `?tour` 参数负责立即重开引导。
+  cache.local.remove(accountScopedKey(TOUR_LOCAL_STORAGE_BASE, userStore.id))
+  cache.local.remove(TOUR_LOCAL_STORAGE_BASE)
   // 用时间戳而不是固定值：连续点两次必须产生两次**不同**的 query，
   // 否则第二次 `router.push` 与当前 fullPath 相同、被当作重复导航丢掉
   // ——按钮会变成"点一次能用、第二次没反应"。

@@ -30,14 +30,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, onMounted, watch } from 'vue'
 const { t } = useI18n()
 import { WarningFilled, InfoFilled, SuccessFilled, Close } from '@element-plus/icons-vue'
 import { listNotice } from '@/api/system/notice'
 import cache from '@/plugins/cache'
 import { navigate } from '@/utils/navigation'
 import { commitIfPersisted } from '@/utils/persistResult'
+import { accountScopedKey, ANNOUNCEMENT_DISMISS_STORAGE_BASE } from '@/utils/accountScopedStorage'
 import useNotificationStore from '@/store/modules/notification'
+import useUserStore from '@/store/modules/user'
 import { createLatestGuard } from '@/composables/latestRequest'
 
 interface Props {
@@ -60,7 +62,10 @@ const iconMap = {
   success: SuccessFilled
 }
 
-const DISMISS_KEY = 'announcement-banner-dismissed'
+// b620：关闭记录必须按账号分区——原先全浏览器单键，账号 A 关闭公告后，共用电脑的账号 B
+// 读到的仍是 A 的记录，公告被 A 永久"代关"；按 userId 分键后各账号各自记住关闭。
+const userStore = useUserStore()
+const DISMISS_KEY = computed(() => accountScopedKey(ANNOUNCEMENT_DISMISS_STORAGE_BASE, userStore.id))
 
 /**
  * 关闭记录是否仍在时效内。
@@ -85,6 +90,11 @@ const loadGuard = createLatestGuard()
 
 onMounted(async () => {
   await loadAnnouncement()
+})
+
+onBeforeUnmount(() => {
+  // 卸载后作废在飞的公告请求，避免迟到响应继续写已销毁组件的状态
+  loadGuard.invalidate()
 })
 
 // b116：公告数据变更（WS notice 帧 / 重连后补帧）时重取"最新一条公告"。
@@ -138,7 +148,7 @@ async function loadAnnouncement() {
     // 检查是否在 dismiss 时效内
     const currentId = noticeId.value
     if (currentId !== null) {
-      const dismissed = cache.local.getJSON(DISMISS_KEY)
+      const dismissed = cache.local.getJSON(DISMISS_KEY.value)
       if (isDismissedWithinWindow(dismissed, currentId, props.dismissHours * 3600 * 1000)) {
         // 回落到一条已被用户关闭过的公告时也要收回：留着的是上一条的旧文案
         hideBanner()
@@ -165,9 +175,13 @@ function dismiss(): void {
     hideBanner()
     return
   }
-  commitIfPersisted(DISMISS_KEY, cache.local.setJSON(DISMISS_KEY, { noticeId: noticeId.value, at: Date.now() }), () => {
-    hideBanner()
-  })
+  commitIfPersisted(
+    DISMISS_KEY.value,
+    cache.local.setJSON(DISMISS_KEY.value, { noticeId: noticeId.value, at: Date.now() }),
+    () => {
+      hideBanner()
+    }
+  )
 }
 
 function handleLink() {

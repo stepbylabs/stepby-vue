@@ -22,10 +22,12 @@ import { describe, expect, it } from 'vitest'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const LAYOUT = resolve(HERE, '../layout/index.vue')
 const TOUR = resolve(HERE, '../components/Tour/index.vue')
+const HELP = resolve(HERE, '../views/tool/help/index.vue')
 
 describe('新手引导只提示一次（b436）', () => {
   const layout = readFileSync(LAYOUT, 'utf8')
   const tour = readFileSync(TOUR, 'utf8')
+  const help = readFileSync(HELP, 'utf8')
 
   it('"看没看过"取自每用户服务端偏好（不是只有 localStorage）', () => {
     expect(layout).toContain('getMessagePref')
@@ -68,5 +70,22 @@ describe('新手引导只提示一次（b436）', () => {
     expect(awaitIdx, 'decideAutoTour 必须等待偏好请求').toBeGreaterThan(-1)
     expect(guardIdx, 'decideAutoTour 必须有卸载判活').toBeGreaterThan(-1)
     expect(guardIdx > awaitIdx, '判活必须排在 await 之后、排期 setTimeout 之前').toBe(true)
+  })
+
+  it('b620 引导本地镜像按账号分区（共用浏览器第二个账号不得继承前一个账号的已看标记）', () => {
+    expect(layout).toMatch(
+      /import\s*\{\s*accountScopedKey,\s*TOUR_LOCAL_STORAGE_BASE\s*\}\s*from\s*['"]@\/utils\/accountScopedStorage['"]/
+    )
+    expect(layout).toMatch(
+      /const\s+tourStorageKey\s*=\s*computed\(\(\)\s*=>\s*accountScopedKey\(TOUR_LOCAL_STORAGE_BASE,\s*userStore\.id\)\)/
+    )
+    // 传给 Tour 组件自身的 storageKey 也必须是分区后的键，否则 finish/skip 仍写回全浏览器单键
+    expect(layout).toContain(':storage-key="tourStorageKey"')
+    expect(layout).not.toContain('storage-key="stepby-layout-tour"')
+    expect(layout).toMatch(/cache\.local\.get\(tourStorageKey\.value\)/)
+    expect(layout).toMatch(/cache\.local\.set\(tourStorageKey\.value,\s*TOUR_VERSION\)/)
+    // 帮助中心"重看引导"：清当前账号的分区键，并清历史无分区旧键
+    expect(help).toMatch(/accountScopedKey\(TOUR_LOCAL_STORAGE_BASE,\s*userStore\.id\)/)
+    expect(help).toContain('cache.local.remove(TOUR_LOCAL_STORAGE_BASE)')
   })
 })

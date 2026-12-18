@@ -40,7 +40,7 @@
     <Tour
       v-model:visible="tourVisible"
       :steps="tourSteps"
-      storage-key="stepby-layout-tour"
+      :storage-key="tourStorageKey"
       @shown="markTourSeenLocal"
       @finish="onTourDone"
       @skip="onTourDone"
@@ -82,9 +82,11 @@ import Tour from '@/components/Tour/index.vue'
 import type { TourStep } from '@/components/Tour/index.vue'
 import cache from '@/plugins/cache'
 import { getMessagePref, updateMessagePref } from '@/api/system/pref'
+import { accountScopedKey, TOUR_LOCAL_STORAGE_BASE } from '@/utils/accountScopedStorage'
 
 const settingsStore = useSettingsStore()
 const appStore = useAppStore()
+const userStore = useUserStore()
 const theme = computed(() => settingsStore.theme)
 const sidebar = computed(() => appStore.sidebar)
 const device = computed(() => appStore.device)
@@ -127,7 +129,7 @@ function normalizeSeen(raw: string | null): string | null {
  * 后端抖、无权限）退回本地镜像 —— 否则一次网络失败会让引导重回"每次登录都弹"。
  */
 async function resolveTourSeen(): Promise<string | null> {
-  const local = normalizeSeen(cache.local.get(TOUR_STORAGE_KEY))
+  const local = normalizeSeen(cache.local.get(tourStorageKey.value))
   try {
     const res = await getMessagePref()
     const seen = res.data?.tourSeenVersion ?? null
@@ -154,7 +156,7 @@ async function decideAutoTour(): Promise<void> {
 
 /** 展示成功/用户关闭时先写本地：这是"这台设备不会再弹"的即时保证 */
 function markTourSeenLocal(): void {
-  cache.local.set(TOUR_STORAGE_KEY, TOUR_VERSION)
+  cache.local.set(tourStorageKey.value, TOUR_VERSION)
 }
 
 /** 用户主动结束引导时把版本落库（每用户一次，换设备不再重复看） */
@@ -231,7 +233,6 @@ watch(
 // 关闭时传入空字符串，水印指令会跳过绘制（buildWatermark 内 text 为空时 return）
 const watermarkValue = computed(() => {
   if (!settingsStore.userPrefs.watermarkEnabled) return ''
-  const userStore = useUserStore()
   // 携带日期+时间（精确到秒）：截图溯源时可定位到具体时刻
   return `${userStore.name}\n${new Date().toLocaleString()}`
 })
@@ -284,8 +285,8 @@ watch(locale, () => {
  */
 const TOUR_VERSION = '1'
 
-/** 本地镜像键：写库失败时用它兜底，避免"刚看完又弹一次" */
-const TOUR_STORAGE_KEY = 'stepby-layout-tour'
+/** 本地镜像键：按账号分区，写库失败时用它兜底，避免"刚看完又弹一次"；不得跨账号共用 */
+const tourStorageKey = computed(() => accountScopedKey(TOUR_LOCAL_STORAGE_BASE, userStore.id))
 
 /** 改造前的取值（只有完成/跳过两种），它们代表"看过当前这版" */
 const LEGACY_TOUR_SEEN = ['completed', 'skipped']

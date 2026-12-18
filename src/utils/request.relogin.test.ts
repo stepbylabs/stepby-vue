@@ -334,4 +334,14 @@ describe('401 重新登录对话框：登出动作由 user store 注入', () => 
     __testables.attachPageSizeClampNotice({ 'x-page-size-clamped': '100' }, {})
     expect(h.msg.warning).toHaveBeenCalledTimes(4)
   })
+
+  it('会话结束清掉防重复提交账本 sessionObj，新账号首个同 URL/载荷请求不被误拒(b620)', () => {
+    sessionStorage.setItem(
+      'sessionObj',
+      JSON.stringify({ url: '/system/user', data: '{"userName":"alice"}', time: Date.now() })
+    )
+    expect(sessionStorage.getItem('sessionObj')).not.toBeNull()
+    resetSessionRequestState()
+    expect(sessionStorage.getItem('sessionObj')).toBeNull()
+  })
 })

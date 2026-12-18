@@ -467,6 +467,10 @@ export function resetSessionRequestState(): void {
   }
   pageNumClampNotified = false
   pageSizeClampNotified = false
+  // b620：防重复提交账本存在 sessionStorage 的 `sessionObj`，既不分账号也不随登出清理：
+  // 同一标签页里账号 A 刚提交的 POST/PUT 若在 interval 内被账号 B 提交同 URL 同载荷，
+  // 会被当成"重复提交"在出网前拒绝。会话边界必须把它一并清掉。
+  cache.session.remove('sessionObj')
 }
 
 // 创建axios实例

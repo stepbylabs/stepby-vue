@@ -17,11 +17,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import { errorHub } from '@/utils/errorHub'
 import { __resetPersistPromptForTest } from '@/utils/persistResult'
 
+const userState = vi.hoisted(() => ({ id: '100' }))
+
 const hoisted = vi.hoisted(() => ({
   listNotice: vi.fn(),
-  getJSON: vi.fn((): unknown => null),
+  getJSON: vi.fn((_key: string): unknown => null),
   // 生产形状：`cache.local.setJSON` **不抛**，写不进去时返回 false（b89 通道契约，㉓）
-  setJSON: vi.fn((): boolean => true),
+  setJSON: vi.fn((_key: string, _value: unknown): boolean => true),
   navigate: vi.fn()
 }))
 
@@ -32,6 +34,7 @@ vi.mock('@/plugins/cache', () => ({
   }
 }))
 vi.mock('@/utils/navigation', () => ({ navigate: hoisted.navigate }))
+vi.mock('@/store/modules/user', () => ({ default: () => userState }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (k: string) => k }) }))
 // 真实的 notification store 会 import 全局 i18n 实例；这里不需要翻译，直接给最小桩
 vi.mock('@/i18n', () => ({ default: { global: { t: (k: string) => `T:${k}` } } }))
@@ -72,6 +75,7 @@ describe('components/AnnouncementBanner', () => {
     __resetPersistPromptForTest()
     errorHub.clear()
     errorHub.setToastHandler(() => {})
+    userState.id = '100'
     hoisted.listNotice.mockReset()
     hoisted.getJSON.mockReset().mockReturnValue(null)
     hoisted.setJSON.mockReset().mockReturnValue(true)
@@ -218,7 +222,7 @@ describe('components/AnnouncementBanner', () => {
     await closeButton(w).trigger('click')
     await flushPromises()
 
-    expect(hoisted.setJSON).toHaveBeenCalledWith('announcement-banner-dismissed', {
+    expect(hoisted.setJSON).toHaveBeenCalledWith('announcement-banner-dismissed:100', {
       noticeId: 11,
       at: expect.any(Number)
     })
@@ -256,5 +260,49 @@ describe('components/AnnouncementBanner', () => {
     expect(errorHub.issues).toHaveLength(1)
     expect(errorHub.issues[0].count).toBe(1)
     w.unmount()
+  })
+
+  it('b620 关闭记录按账号分区：A 关闭的公告不会替共用浏览器的 B 关闭', async () => {
+    const store = new Map<string, unknown>()
+    hoisted.getJSON.mockImplementation((key: string) => store.get(key) ?? null)
+    hoisted.setJSON.mockImplementation((key: string, value: unknown) => {
+      store.set(key, value)
+      return true
+    })
+    hoisted.listNotice.mockResolvedValue({ rows: [mkNotice({ noticeId: 21, noticeTitle: '账号A公告' })] })
+
+    userState.id = '100'
+    const a = factory()
+    await flushPromises()
+    await closeButton(a).trigger('click')
+    await flushPromises()
+    expect(store.has('announcement-banner-dismissed:100')).toBe(true)
+    expect(store.has('announcement-banner-dismissed')).toBe(false)
+    a.unmount()
+
+    // 共用浏览器换账号 B：服务端仍下发同一公告，B 的键空间为空 ⇒ 必须仍然显示
+    userState.id = '200'
+    const b = factory()
+    await flushPromises()
+    expect(bannerText(b)).toBe('账号A公告')
+    expect(b.find('.announcement-banner').exists()).toBe(true)
+    b.unmount()
+  })
+
+  it('b620 卸载后作废在飞的公告请求：迟到响应不得继续写状态', async () => {
+    let resolveLate!: (v: unknown) => void
+    hoisted.listNotice.mockImplementation(
+      () =>
+        new Promise((res) => {
+          resolveLate = res
+        })
+    )
+    const w = factory()
+    await nextTick() // 请求已发出但未返回
+    w.unmount()
+    // 卸载钩子已 invalidate：迟到响应落地时 loadGuard 判定非当前，不写 visible/message
+    resolveLate({ rows: [mkNotice({ noticeId: 31, noticeTitle: '迟到公告' })] })
+    await flushPromises()
+    expect((w.vm as unknown as { message: string }).message).toBe('')
   })
 })
