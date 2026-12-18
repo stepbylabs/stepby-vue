@@ -23,6 +23,23 @@ export interface RouteAuth {
   roles: string[]
 }
 
+/** b616：冷加载建权调用方可传入当前会话仍有效的判据；失效时抛此专用错误由守卫静默取消导航 */
+export interface GenerateRoutesOptions {
+  isCurrent?: () => boolean
+}
+
+export class RouteBootstrapCanceledError extends Error {
+  constructor() {
+    super('[generateRoutes] route bootstrap canceled')
+    this.name = 'RouteBootstrapCanceledError'
+  }
+}
+
+// 模块级路由代次：resetRoutes（登出/切换账号/失败回滚/新一次 generateRoutes 开头）递增。
+// generateRoutes 等待 getRouters 期间若代次变化，说明旧会话已失效或新会话已接管，
+// 旧响应不得再写 store / 注册路由，否则会把上一账号菜单带进下一会话。
+let routesEpoch = 0
+
 function hasPermiOr(permissions: string[], userPermissions: string[]): boolean {
   return permissions.some((p) => userPermissions.some((up: string) => up === ALL_PERMISSION || up === p))
 }
@@ -60,9 +77,17 @@ const usePermissionStore = defineStore('permission', {
     addRoutes: [] as AppRouteRecord[],
     defaultRoutes: [] as AppRouteRecord[],
     topbarRouters: [] as AppRouteRecord[],
-    sidebarRouters: [] as AppRouteRecord[]
+    sidebarRouters: [] as AppRouteRecord[],
+    // b616：区分"角色已拉回"与"动态路由已注册完成"。守卫此前以 roles.length 判冷加载，
+    // getInfo 一返回就为真，而 generateRoutes 仍在校验/注册路由，期间并发导航会绕过建权
+    // 直接放行到尚未注册的地址（404）。就绪位只在 guard 完成 router.addRoute 后置 true，
+    // resetRoutes（登出/失败回滚）清 false。
+    routesReady: false
   }),
   actions: {
+    markRoutesReady() {
+      this.routesReady = true
+    },
     setRoutes(routes: AppRouteRecord[]) {
       this.addRoutes = routes
       this.routes = [...constantRoutes, ...routes] as AppRouteRecord[]
@@ -77,12 +102,17 @@ const usePermissionStore = defineStore('permission', {
       this.sidebarRouters = routes
     },
     // 改用 async/await，确保异常能被调用方捕获（P0-45）
-    async generateRoutes(auth: RouteAuth): Promise<AppRouteRecord[]> {
+    async generateRoutes(auth: RouteAuth, options: GenerateRoutesOptions = {}): Promise<AppRouteRecord[]> {
       try {
         // 先清空旧路由缓存，确保使用最新权限（P0-43）
         this.resetRoutes()
+        const epochAtStart = routesEpoch
         // 向后端请求路由数据
         const res = await getRouters()
+        // b616：在途期间若发生登出/切号/新一轮建权，旧响应直接丢弃（静默取消，不是故障）。
+        if (routesEpoch !== epochAtStart || (options.isCurrent && !options.isCurrent())) {
+          throw new RouteBootstrapCanceledError()
+        }
         // b274（W-3）：`data` 是 200 分支的必要契约——缺省/非数组时 structuredClone
         // 后续 filter 链 TypeError（守卫兜底落通用 /500，无精确诊断）。fail-fast 报
         // 明确错误，由守卫归一处理。
@@ -115,6 +145,8 @@ const usePermissionStore = defineStore('permission', {
         this.setTopbarRoutes(defaultRoutes)
         return rewriteRoutes
       } catch (e) {
+        // 会话已切换导致的主动取消不当作错误日志刷屏，仍上抛给守卫识别
+        if (e instanceof RouteBootstrapCanceledError) throw e
         // §5.35：不吞异常——守卫按 HTTP status 分类跳转（403/500）依赖此处
         // 上抛；吞掉会导致守卫拿到空路由集只能落 404，错误分类失效。
         // request.ts 拦截器已统一弹错误提示，此处抛出不会造成静默。
@@ -125,6 +157,8 @@ const usePermissionStore = defineStore('permission', {
     // 重置路由：移除所有动态添加的路由，只保留常量路由（P0-60）
     // 在登出或权限变更时调用，防止旧权限的路由残留导致权限泄漏
     resetRoutes() {
+      // 递增路由代次：让仍在等待 getRouters 的旧 generateRoutes 响应失效（b616）
+      routesEpoch += 1
       // b275 AG-1：`Index` / `Profile` 的 name 挂在 extraConstantRoutes 的**子路由**
       // 上（router/index.ts:146/159），顶层路由本身无 name。此前只 map 顶层 name ⇒
       // 集合为空 ⇒ getRouters 抖动失败时 resetRoutes 把这两个具名路由删掉且不再重注册，
@@ -142,6 +176,7 @@ const usePermissionStore = defineStore('permission', {
       this.defaultRoutes = []
       this.topbarRouters = []
       this.sidebarRouters = []
+      this.routesReady = false
       // M8 修复: 清空 loadView 缓存，避免多用户切换时使用旧权限加载的组件缓存
       // 场景: 用户A登录加载了 /system/user 组件并缓存，登出后用户B（无该权限）登录，
       // 若不清空缓存，loadView 仍会命中旧组件引用，可能导致权限泄漏或组件状态残留

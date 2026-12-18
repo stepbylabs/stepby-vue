@@ -187,6 +187,30 @@ describe('store/modules/user', () => {
     expect(setPwdChrType).toHaveBeenCalledWith('2')
   })
 
+  it('b616 getInfo 在途令牌变化：旧响应直接丢弃，不写用户态也不广播身份', async () => {
+    let releaseInfo!: (value: unknown) => void
+    api.getInfo.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseInfo = resolve
+      })
+    )
+    auth.getToken.mockReturnValue('old-token')
+    const store = useUserStore()
+    const pending = store.getInfo()
+    auth.getToken.mockReturnValue('new-token')
+    releaseInfo({
+      user: { userId: 7, userName: 'old-user', nickName: 'Old' },
+      roles: ['admin'],
+      permissions: ['a:b']
+    })
+    const res = await pending
+    expect(res.roles).toEqual(['admin'])
+    expect(store.roles).toEqual([])
+    expect(store.permissions).toEqual([])
+    expect(store.id).toBe('')
+    expect(crossTab.announceIdentityIfChanged).not.toHaveBeenCalled()
+  })
+
   // b174：主部门名随 getInfo 一次下发（工作台「所属部门」的唯一数据来源——此前后端
   // 从未下发该字段，而前端一直在读 `userStore.deptName`，有部门的用户也恒显示"未分配部门"）。
   // 缺字段 ⇒ ''（fail-safe，展示层回落 noDept 文案）；登出必须清（切换账号不得残留）

@@ -66,6 +66,7 @@ import usePermissionStore, {
   filterDynamicRoutes,
   joinRoutePath,
   loadView,
+  RouteBootstrapCanceledError,
   withKeepAliveName
 } from './permission'
 import type { AppRouteRecord } from '@/types'
@@ -154,10 +155,21 @@ describe('store/modules/permission', () => {
   })
 
   describe('resetRoutes', () => {
+    it('markRoutesReady 置就绪位，resetRoutes 清回未就绪（b616）', () => {
+      const store = usePermissionStore()
+      expect(store.routesReady).toBe(false)
+      store.markRoutesReady()
+      expect(store.routesReady).toBe(true)
+      store.resetRoutes()
+      expect(store.routesReady).toBe(false)
+    })
+
     it('removes non-constant named routes and clears state + calls loadView cache reset', () => {
       const store = usePermissionStore()
       store.setRoutes([{ path: '/x' }] as never)
+      store.markRoutesReady()
       store.resetRoutes()
+      expect(store.routesReady).toBe(false)
       // dynamic names removed, constant names kept
       expect(h.router.removeRoute).toHaveBeenCalledWith('DynamicOne')
       expect(h.router.removeRoute).toHaveBeenCalledWith('DynamicTwo')
@@ -267,6 +279,35 @@ describe('store/modules/permission', () => {
       h.getRouters.mockRejectedValue(new Error('boom'))
       const store = usePermissionStore()
       await expect(store.generateRoutes({ permissions: [], roles: [] })).rejects.toThrow('boom')
+    })
+
+    it('b616：等待 getRouters 期间发生 resetRoutes（登出/切号）⇒ 旧响应取消，不写 store/不注册路由', async () => {
+      let resolveRouters!: (value: { data: unknown[] }) => void
+      h.getRouters.mockReturnValueOnce(
+        new Promise<{ data: unknown[] }>((resolve) => {
+          resolveRouters = resolve
+        })
+      )
+      const store = usePermissionStore()
+      const pending = store.generateRoutes({ permissions: [], roles: [] })
+      await Promise.resolve()
+      // 模拟会话边界 clearLocalSession 触发的路由复位（代次递增）
+      store.resetRoutes()
+      resolveRouters({ data: [{ path: '/stale', component: 'Layout', children: [] }] })
+      await expect(pending).rejects.toBeInstanceOf(RouteBootstrapCanceledError)
+      expect(store.routes).toEqual([])
+      expect(store.routesReady).toBe(false)
+      expect(h.router.addRoute).not.toHaveBeenCalled()
+    })
+
+    it('b616：isCurrent 在响应落地前变 false ⇒ 同样取消，不注册任何路由', async () => {
+      h.getRouters.mockResolvedValue({ data: [{ path: '/stale', component: 'Layout', children: [] }] })
+      const store = usePermissionStore()
+      await expect(
+        store.generateRoutes({ permissions: [], roles: [] }, { isCurrent: () => false })
+      ).rejects.toBeInstanceOf(RouteBootstrapCanceledError)
+      expect(store.routes).toEqual([])
+      expect(h.router.addRoute).not.toHaveBeenCalled()
     })
 
     it('handles an empty menu payload (no-permission branch)', async () => {

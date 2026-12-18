@@ -157,7 +157,12 @@ const useUserStore = defineStore('user', {
     },
     // 获取用户信息
     async getInfo() {
+      const tokenAtStart = getToken()
       const res = await getInfo()
+      // b616：请求在途期间若已登出/切换账号，旧响应不得再写用户态（否则旧 roles/权限/身份
+      // 会覆盖新会话或回流到已登出的 store，配合路由就绪位还可能带出上一账号菜单）。
+      // 令牌未变（含单测里稳定返回空串的桩）才落库。
+      if (getToken() !== tokenAtStart) return res
       // b274（W-2）：`user`/`roles`/`permissions` 是 200 分支的必要契约——此前 `res.user`
       // 未判空，契约漂移时 `user.avatar` 直接 TypeError（守卫兜底落到通用 /500，
       // 无精确诊断）。按契约 fail-fast：缺字段即明确报错，由守卫归一处理。

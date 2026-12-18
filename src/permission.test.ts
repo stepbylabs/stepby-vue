@@ -34,8 +34,15 @@ type ErrLike = { response?: { status?: number }; message?: string; code?: string
 
 const mocks = vi.hoisted(() => {
   const hooks: GuardFn[] = []
+  class RouteBootstrapCanceledError extends Error {
+    constructor() {
+      super('[generateRoutes] route bootstrap canceled')
+      this.name = 'RouteBootstrapCanceledError'
+    }
+  }
   return {
     hooks,
+    RouteBootstrapCanceledError,
     router: {
       beforeEach: (fn: GuardFn) => hooks.push(fn),
       afterEach: (_fn: () => void) => undefined,
@@ -51,7 +58,16 @@ const mocks = vi.hoisted(() => {
     },
     lock: { isLock: false },
     settings: { setTitle: vi.fn() },
-    permission: { generateRoutes: vi.fn(async () => [] as RouteRecord[]) },
+    permission: {
+      routesReady: false,
+      generateRoutes: vi.fn(async () => [] as RouteRecord[]),
+      markRoutesReady: vi.fn(() => {
+        mocks.permission.routesReady = true
+      }),
+      resetRoutes: vi.fn(() => {
+        mocks.permission.routesReady = false
+      })
+    },
     isRelogin: { show: false },
     errorReport: vi.fn(),
     doneProgress: vi.fn(),
@@ -72,7 +88,10 @@ vi.mock('@/utils/progress', () => ({ startProgress: mocks.startProgress, donePro
 vi.mock('@/store/modules/user', () => ({ default: () => mocks.user }))
 vi.mock('@/store/modules/lock', () => ({ default: () => mocks.lock }))
 vi.mock('@/store/modules/settings', () => ({ default: () => mocks.settings }))
-vi.mock('@/store/modules/permission', () => ({ default: () => mocks.permission }))
+vi.mock('@/store/modules/permission', () => ({
+  default: () => mocks.permission,
+  RouteBootstrapCanceledError: mocks.RouteBootstrapCanceledError
+}))
 vi.mock('@/i18n', () => ({ default: { global: { t: (k: string) => k } } }))
 vi.mock('@/composables/useMenuTitle', () => ({
   translateTitle: (m: { title?: string; i18nKey?: string }) => m.title ?? ''
@@ -106,8 +125,11 @@ beforeEach(() => {
   mocks.user.getInfo.mockClear()
   mocks.user.logOut.mockClear()
   mocks.lock.isLock = false
+  mocks.permission.routesReady = false
   mocks.permission.generateRoutes.mockClear()
   mocks.permission.generateRoutes.mockResolvedValue([])
+  mocks.permission.markRoutesReady.mockClear()
+  mocks.permission.resetRoutes.mockClear()
   mocks.isRelogin.show = true
   mocks.errorReport.mockClear()
 })
@@ -126,6 +148,7 @@ describe('① 锁屏绕过防线（P0-62）', () => {
   it('锁屏中访问 /lock 本身放行（否则会自死循环）', async () => {
     mocks.getToken.value = 't'
     mocks.user.roles = ['admin']
+    mocks.permission.routesReady = true
     mocks.lock.isLock = true
     const g = await guard()
     await expect(g(to('/lock'), {})).resolves.toBe(true)
@@ -157,16 +180,20 @@ describe('② 强制改密拦截', () => {
     mocks.getToken.value = 't'
     mocks.user.roles = ['admin']
     mocks.user.mustChangePassword = true
+    mocks.permission.routesReady = true
     const g = await guard()
     await expect(g(to('/user/profile'), {})).resolves.toBe(true)
+    expect(mocks.user.getInfo).not.toHaveBeenCalled()
   })
 
   it('资料页改密路径 /user/profile/resetPwd 放行（params 目标二次进入守卫不成死循环）', async () => {
     mocks.getToken.value = 't'
     mocks.user.roles = ['admin']
     mocks.user.mustChangePassword = true
+    mocks.permission.routesReady = true
     const g = await guard()
     await expect(g(to('/user/profile/resetPwd'), {})).resolves.toBe(true)
+    expect(mocks.user.getInfo).not.toHaveBeenCalled()
   })
 
   it('b343：兄弟页签不再放行——强改用户访问 pat/passkeys 一律转回改密页（白名单精确化）', async () => {
@@ -270,5 +297,134 @@ describe('④ 冷加载失败的 5 路分类', () => {
     const g = await guard()
     await expect(g(to('/login'), {})).resolves.toEqual({ path: '/' })
     expect(mocks.user.getInfo).not.toHaveBeenCalled()
+  })
+})
+
+describe('⑤ 冷加载路由未就绪期间的并发导航（b616）', () => {
+  it('getInfo 已填 roles 但路由尚未 addRoute 时，后发导航等待同一 bootstrap 而非提前放行', async () => {
+    mocks.getToken.value = 't'
+    let releaseRoutes!: (routes: RouteRecord[]) => void
+    mocks.permission.generateRoutes.mockReturnValueOnce(
+      new Promise<RouteRecord[]>((resolve) => {
+        releaseRoutes = resolve
+      })
+    )
+    const g = await guard()
+    const pA = g(to('/system/user'), {})
+    await vi.waitFor(() => expect(mocks.permission.generateRoutes).toHaveBeenCalledTimes(1))
+    // 模拟真实时序：getInfo 已把角色填满，但 getRouters/addRoute 还没完成
+    mocks.user.roles = ['admin']
+    const infoCalls = mocks.user.getInfo.mock.calls.length
+    const pB = g(to('/system/role'), {})
+    let settledB = false
+    void pB.then(() => {
+      settledB = true
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(settledB, '路由未注册时后发导航必须等待 bootstrap').toBe(false)
+    expect(mocks.user.getInfo.mock.calls.length, '不得再起第二套 getInfo').toBe(infoCalls)
+    expect(mocks.permission.generateRoutes).toHaveBeenCalledTimes(1)
+
+    releaseRoutes([{ path: '/system/user' }])
+    await expect(pA).resolves.toEqual({ path: '/system/user', query: {}, hash: '', replace: true })
+    await expect(pB).resolves.toEqual({ path: '/system/role', query: {}, hash: '', replace: true })
+    expect(mocks.permission.markRoutesReady).toHaveBeenCalledTimes(1)
+    expect(mocks.permission.routesReady).toBe(true)
+  })
+
+  it('并发导航共享失败结果：401 只登出/提示一次，每个导航都拿到重定向', async () => {
+    mocks.getToken.value = 't'
+    let rejectInfo!: (err: unknown) => void
+    mocks.user.getInfo.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((_resolve, reject) => {
+          rejectInfo = reject
+        })
+    )
+    const g = await guard()
+    const pA = g(to('/system/user'), {})
+    await vi.waitFor(() => expect(mocks.user.getInfo).toHaveBeenCalledTimes(1))
+    const pB = g(to('/system/role'), {})
+    rejectInfo({ response: { status: 401 }, message: 'expired' })
+    await expect(pA).resolves.toEqual({ path: '/' })
+    await expect(pB).resolves.toEqual({ path: '/' })
+    expect(mocks.user.logOut).toHaveBeenCalledTimes(1)
+    expect(mocks.errorReport).toHaveBeenCalledTimes(1)
+    expect(mocks.permission.resetRoutes).toHaveBeenCalledTimes(1)
+    expect(mocks.isRelogin.show).toBe(false)
+  })
+
+  it('单飞 Promise 结束后清空：失败后的下一次导航可重新建权', async () => {
+    mocks.getToken.value = 't'
+    mocks.user.getInfo
+      .mockRejectedValueOnce({ response: { status: 500 }, message: 'boom' })
+      .mockResolvedValueOnce(undefined)
+    const g = await guard()
+    await expect(g(to('/system/user'), {})).resolves.toEqual({ path: '/500' })
+    expect(mocks.permission.routesReady).toBe(false)
+    await expect(g(to('/system/user'), {})).resolves.toEqual({
+      path: '/system/user',
+      query: {},
+      hash: '',
+      replace: true
+    })
+    expect(mocks.user.getInfo).toHaveBeenCalledTimes(2)
+    expect(mocks.permission.markRoutesReady).toHaveBeenCalledTimes(1)
+  })
+
+  it('bootstrap 在途令牌被清（跨标签登出/本地登出）：旧导航取消且不置就绪位、不重复登出', async () => {
+    mocks.getToken.value = 't'
+    let releaseRoutes!: (routes: RouteRecord[]) => void
+    mocks.permission.generateRoutes.mockReturnValueOnce(
+      new Promise<RouteRecord[]>((resolve) => {
+        releaseRoutes = resolve
+      })
+    )
+    const g = await guard()
+    const pending = g(to('/system/user'), {})
+    await vi.waitFor(() => expect(mocks.permission.generateRoutes).toHaveBeenCalledTimes(1))
+    // 模拟 clearLocalSession：先 resetRoutes 清路由，再删 token
+    mocks.permission.resetRoutes()
+    mocks.getToken.value = ''
+    releaseRoutes([{ path: '/system/user' }])
+
+    await expect(pending).resolves.toBe(false)
+    expect(mocks.permission.markRoutesReady).not.toHaveBeenCalled()
+    expect(mocks.user.logOut).not.toHaveBeenCalled()
+    expect(mocks.errorReport).not.toHaveBeenCalled()
+    expect(mocks.permission.routesReady).toBe(false)
+  })
+
+  it('bootstrap 在途切换新令牌：旧导航取消，新会话独立建权且不被旧响应污染', async () => {
+    mocks.getToken.value = 'token-A'
+    let releaseOld!: (routes: RouteRecord[]) => void
+    mocks.permission.generateRoutes
+      .mockReturnValueOnce(
+        new Promise<RouteRecord[]>((resolve) => {
+          releaseOld = resolve
+        })
+      )
+      .mockResolvedValueOnce([])
+    const g = await guard()
+    const oldNav = g(to('/system/user'), {})
+    await vi.waitFor(() => expect(mocks.permission.generateRoutes).toHaveBeenCalledTimes(1))
+
+    mocks.getToken.value = 'token-B'
+    await expect(g(to('/index'), {})).resolves.toEqual({
+      path: '/index',
+      query: {},
+      hash: '',
+      replace: true
+    })
+    expect(mocks.permission.generateRoutes).toHaveBeenCalledTimes(2)
+    expect(mocks.permission.markRoutesReady).toHaveBeenCalledTimes(1)
+    expect(mocks.permission.routesReady).toBe(true)
+
+    releaseOld([{ path: '/system/user' }])
+    await expect(oldNav).resolves.toBe(false)
+    expect(mocks.permission.markRoutesReady).toHaveBeenCalledTimes(1)
+    expect(mocks.permission.routesReady).toBe(true)
+    expect(mocks.errorReport).not.toHaveBeenCalled()
   })
 })

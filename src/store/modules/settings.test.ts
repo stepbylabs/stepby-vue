@@ -132,6 +132,11 @@ describe('store/modules/settings', () => {
     })
     for (const k of Object.keys(cacheMock.local._store)) delete cacheMock.local._store[k]
     vi.stubGlobal('matchMedia', matchMediaMock)
+    matchMediaMock.mockImplementation(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }))
   })
 
   afterEach(() => {
@@ -271,6 +276,40 @@ describe('store/modules/settings', () => {
     expect(store.dynamicTitle).toBe(DEFAULT_SETTINGS.dynamicTitle)
     expect(store.footerVisible).toBe(DEFAULT_SETTINGS.footerVisible)
     expect(cacheMock.local.remove).toHaveBeenCalledWith('layout-setting')
+  })
+
+  it('b616 resetLayoutSettings 同步 DOM 主题态：系统亮色下清掉上一账号暗色类并重涂出厂主色', async () => {
+    localStorage.setItem('layout-setting', JSON.stringify({ theme: '#123456' }))
+    holder.darkRef.value = true
+    const store = await loadSettingsStore()
+    toggleDark.mockClear()
+    handleThemeStyle.mockClear()
+
+    store.resetLayoutSettings()
+
+    expect(toggleDark).toHaveBeenCalledWith(false)
+    expect(store.isDark).toBe(false)
+    await nextTick()
+    expect(handleThemeStyle).toHaveBeenCalledWith('#409EFF')
+  })
+
+  it('b616 resetLayoutSettings 按默认跟随系统偏好同步 useDark：系统暗色时切换为暗色并重涂色阶', async () => {
+    matchMediaMock.mockImplementation(() => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }))
+    const store = await loadSettingsStore()
+    holder.darkRef.value = false
+    toggleDark.mockClear()
+    handleThemeStyle.mockClear()
+
+    store.resetLayoutSettings()
+
+    expect(toggleDark).toHaveBeenCalledWith(true)
+    expect(store.isDark).toBe(true)
+    await nextTick()
+    expect(handleThemeStyle).toHaveBeenCalledWith('#409EFF')
   })
 
   it('survives corrupt layout-setting JSON by falling back to defaults', async () => {

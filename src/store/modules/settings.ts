@@ -112,6 +112,15 @@ export const DEFAULT_HOTKEYS: Record<string, string> = {
 // 系统暗色模式监听器（单例，模块加载时初始化）
 let systemDarkUnwatch: (() => void) | null = null
 
+function systemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  try {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches === true
+  } catch {
+    return false
+  }
+}
+
 function setupSystemDarkWatcher(store: { userPrefs: UserPrefs; isDark: boolean; theme: string }) {
   if (systemDarkUnwatch) systemDarkUnwatch()
   const mql = window.matchMedia('(prefers-color-scheme: dark)')
@@ -370,6 +379,17 @@ const useSettingsStore = defineStore('settings', {
       // 一起删。留着它会让下一个账号登录后 `applyPlatformSideTheme` 永久返回 false，
       // 平台刚下发的新缺省对这个人完全无效（死旋钮复辟）。
       clearUserChosenSideTheme()
+      // b616：会话边界必须把上一账号留在 DOM 上的主题态一并清掉。App.vue 只在整页
+      // mount 时跑一次 handleThemeStyle，SPA 登出→登录不重挂载；只复位 store 与存档时，
+      // `--el-color-primary*` 等内联 CSS 变量仍是 A 的自定义主色，useDark 的 class 也可能
+      // 停留在 A 手动切换的暗色上（登录页/B 账号继承）。按复位后的默认偏好
+      // （followSystemDark=true 时跟随系统、否则亮色）同步 useDark，并在 class 更新后
+      // 用新主色重新生成整套色阶，保证 DOM 与 store 缺省一致。
+      const wantDark = DEFAULT_USER_PREFS.followSystemDark ? systemPrefersDark() : false
+      toggleDark(wantDark)
+      nextTick(() => {
+        handleThemeStyle(this.theme)
+      })
     },
     // 初始化系统暗色模式监听（在 App.vue 或 layout onMounted 调用）
     initSystemDarkWatcher() {
