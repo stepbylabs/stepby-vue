@@ -60,6 +60,38 @@ export interface ErrorStats {
   byLevel: StatBucket[]
 }
 
+// ====== 链路追踪（b631） ======
+
+export interface TraceSpanRecord {
+  /** span 唯一 ID（16 位十六进制） */
+  spanId: string
+  /** 父 span ID；根 span 为空 */
+  parentSpanId?: string
+  /** 阶段名（如 timeout / auth / permission / handler） */
+  name: string
+  /** 类型：server | middleware | handler */
+  kind: string
+  /** 相对链路起点的偏移（毫秒） */
+  startOffsetMs: number
+  /** 阶段耗时（毫秒） */
+  durationMs: number
+}
+
+export interface TraceRecord {
+  /** W3C trace-id（32 位十六进制） */
+  traceId: string
+  /** 既有请求 ID（X-Request-Id） */
+  requestId: string
+  method: string
+  path: string
+  status: number
+  durationMs: number
+  /** 发生时间（RFC3339） */
+  startedAt: string
+  /** 根 span 在首位，其余按开始偏移升序 */
+  spans: TraceSpanRecord[]
+}
+
 // ====== Redis 运行指标 ======
 
 export interface RedisStats {
@@ -99,6 +131,16 @@ export interface ErrorLogQueryParams {
   level?: string
   pageNum: number
   pageSize: number
+}
+
+export interface TraceQueryParams {
+  pageNum: number
+  pageSize: number
+  method?: string
+  path?: string
+  requestId?: string
+  status?: number
+  minDurationMs?: number
 }
 
 // ====== API 函数 ======
@@ -149,6 +191,31 @@ export function errorLogStats(): Promise<AjaxResult<ErrorStats>> {
 export function clearErrorLog(): Promise<AjaxResult<{ cleared: number }>> {
   return request({
     url: '/monitor/error-log/clear',
+    method: 'delete'
+  })
+}
+
+// 链路追踪列表（过滤 + 分页，最新在前）
+export function listTraces(params: TraceQueryParams): Promise<TableDataInfo<TraceRecord>> {
+  return request({
+    url: '/monitor/trace/list',
+    method: 'get',
+    params
+  })
+}
+
+// 链路详情（按 traceId，兼容 requestId）
+export function getTraceDetail(traceId: string): Promise<AjaxResult<TraceRecord>> {
+  return request({
+    url: `/monitor/trace/${encodeURIComponent(traceId)}`,
+    method: 'get'
+  })
+}
+
+// 清空链路缓冲
+export function clearTraces(): Promise<AjaxResult<{ cleared: number }>> {
+  return request({
+    url: '/monitor/trace/clear',
     method: 'delete'
   })
 }

@@ -270,6 +270,216 @@
           </el-col>
         </el-row>
       </el-tab-pane>
+
+      <!-- ===== 链路追踪 ===== -->
+      <el-tab-pane :label="t('observability.tab.trace')" name="trace">
+        <el-form :model="traceQuery" :inline="true" class="mb8" @submit.prevent>
+          <el-form-item :label="t('observability.trace.method')">
+            <el-select
+              v-model="traceQuery.method"
+              clearable
+              :aria-label="t('observability.trace.method')"
+              :placeholder="t('observability.trace.phMethod')"
+              style="width: 130px"
+            >
+              <el-option v-for="m in TRACE_METHODS" :key="m" :label="m" :value="m" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="t('observability.trace.column.path')">
+            <el-input
+              v-model="traceQuery.path"
+              clearable
+              :aria-label="t('observability.trace.column.path')"
+              :placeholder="t('observability.trace.phPath')"
+              style="width: 200px"
+              @keyup.enter="handleTraceQuery"
+            />
+          </el-form-item>
+          <el-form-item :label="t('observability.trace.column.requestId')">
+            <el-input
+              v-model="traceQuery.requestId"
+              clearable
+              :aria-label="t('observability.trace.column.requestId')"
+              :placeholder="t('observability.trace.phRequestId')"
+              style="width: 220px"
+              @keyup.enter="handleTraceQuery"
+            />
+          </el-form-item>
+          <el-form-item :label="t('observability.trace.minDuration')">
+            <el-select
+              v-model="traceQuery.minDurationMs"
+              clearable
+              :aria-label="t('observability.trace.minDuration')"
+              :placeholder="t('observability.trace.phMinDuration')"
+              style="width: 140px"
+            >
+              <el-option
+                v-for="ms in TRACE_MIN_DURATIONS"
+                :key="ms"
+                :label="`${ms}${t('observability.slow.ms')}`"
+                :value="ms"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" plain icon="Search" @click="handleTraceQuery">
+              {{ t('observability.search') }}
+            </el-button>
+            <el-button icon="Refresh" @click="handleTraceReset">{{ t('observability.reset') }}</el-button>
+          </el-form-item>
+        </el-form>
+
+        <el-row :gutter="10" class="mb8">
+          <el-col :span="24">
+            <el-button plain icon="Refresh" :loading="traceLoading" @click="getTraceList()">
+              {{ t('observability.refresh') }}
+            </el-button>
+            <el-button
+              type="danger"
+              plain
+              icon="Delete"
+              v-hasPermi="['monitor:slowSql:remove']"
+              :loading="traceClearing"
+              @click="handleClearTrace"
+            >
+              {{ t('observability.trace.clear') }}
+            </el-button>
+          </el-col>
+        </el-row>
+
+        <el-alert
+          v-if="traceListErrorBar"
+          class="observability-error-bar mb-2"
+          type="error"
+          :closable="false"
+          show-icon
+          :title="t('common.loadFailed')"
+        >
+          <el-button link type="primary" @click="getTraceList()">{{ t('common.retry') }}</el-button>
+        </el-alert>
+        <el-table v-loading="traceLoading" :data="traceList" class="mb8">
+          <el-table-column :label="t('observability.trace.column.traceId')" min-width="180" show-overflow-tooltip>
+            <template #default="scope">
+              <span class="trace-id-text">{{ scope.row.traceId }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column
+            :label="t('observability.trace.column.requestId')"
+            prop="requestId"
+            min-width="180"
+            show-overflow-tooltip
+          />
+          <el-table-column :label="t('observability.trace.column.method')" align="center" width="90">
+            <template #default="scope">
+              <el-tag :type="methodTagType(scope.row.method)" size="small">{{ scope.row.method }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column
+            :label="t('observability.trace.column.path')"
+            prop="path"
+            min-width="200"
+            show-overflow-tooltip
+          />
+          <el-table-column :label="t('observability.trace.column.status')" align="center" width="80">
+            <template #default="scope">
+              <span :class="{ 'text-danger': scope.row.status >= 500 }">{{ scope.row.status }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('observability.trace.column.duration')" align="center" width="100">
+            <template #default="scope">{{ scope.row.durationMs }}{{ t('observability.slow.ms') }}</template>
+          </el-table-column>
+          <el-table-column
+            :label="t('observability.trace.column.startedAt')"
+            prop="startedAt"
+            align="center"
+            width="210"
+          />
+          <el-table-column :label="t('observability.trace.column.action')" align="center" width="100">
+            <template #default="scope">
+              <el-button link type="primary" @click="handleViewTrace(scope.row as TraceRecord)">
+                {{ t('observability.trace.detail') }}
+              </el-button>
+            </template>
+          </el-table-column>
+          <template #empty>
+            <list-empty :load-error="traceListError" @retry="getTraceList" />
+          </template>
+        </el-table>
+
+        <pagination
+          v-show="traceTotal > 0"
+          :total="traceTotal"
+          v-model:page="traceQuery.pageNum"
+          v-model:limit="traceQuery.pageSize"
+          @pagination="getTraceList"
+        />
+
+        <el-dialog
+          v-model="traceDetailVisible"
+          :title="t('observability.trace.detailTitle')"
+          width="860px"
+          append-to-body
+        >
+          <el-alert
+            v-if="traceDetailError"
+            class="observability-error-bar mb-2"
+            type="error"
+            :closable="false"
+            show-icon
+            :title="t('common.loadFailed')"
+          >
+            <el-button link type="primary" @click="retryTraceDetail">{{ t('common.retry') }}</el-button>
+          </el-alert>
+          <div v-loading="traceDetailLoading">
+            <div v-if="traceDetail" class="trace-meta">
+              <div>
+                <span>{{ t('observability.trace.column.traceId') }}：</span>
+                {{ traceDetail.traceId }}
+              </div>
+              <div>
+                <span>{{ t('observability.trace.column.requestId') }}：</span>
+                {{ traceDetail.requestId }}
+              </div>
+              <div>
+                <span>{{ t('observability.trace.column.path') }}：</span>
+                {{ traceDetail.method }} {{ traceDetail.path }}
+              </div>
+              <div>
+                <span>{{ t('observability.trace.column.status') }}：</span>
+                {{ traceDetail.status }} · {{ traceDetail.durationMs }}{{ t('observability.slow.ms') }} ·
+                {{ traceDetail.startedAt }}
+              </div>
+            </div>
+            <el-table v-if="traceDetail" :data="traceDetail.spans">
+              <el-table-column :label="t('observability.trace.span.name')" min-width="130">
+                <template #default="scope">
+                  <span class="trace-span-name">{{ scope.row.name }}</span>
+                  <el-tag size="small" type="info" class="ml8">{{ scope.row.kind }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('observability.trace.span.waterfall')" min-width="300">
+                <template #default="scope">
+                  <div class="trace-span-track">
+                    <div
+                      class="trace-span-bar"
+                      :style="{
+                        marginLeft: spanLeft(scope.row as TraceSpanRecord) + '%',
+                        width: spanWidth(scope.row as TraceSpanRecord) + '%'
+                      }"
+                    />
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('observability.trace.span.timing')" align="right" width="170">
+                <template #default="scope">
+                  +{{ scope.row.startOffsetMs }}{{ t('observability.slow.ms') }} / {{ scope.row.durationMs
+                  }}{{ t('observability.slow.ms') }}
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+        </el-dialog>
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -287,10 +497,16 @@ import {
   listErrorLog,
   errorLogStats,
   clearErrorLog,
+  listTraces,
+  getTraceDetail,
+  clearTraces,
   redisStats,
   type ErrorEntry,
   type ErrorLogQueryParams,
   type ErrorStats,
+  type TraceQueryParams,
+  type TraceRecord,
+  type TraceSpanRecord,
   type RedisStats,
   type SlowQueryParams,
   type SlowRequestRecord,
@@ -328,6 +544,8 @@ const slowListGuard = createLatestGuard()
 const slowStatsGuard = createLatestGuard()
 const errorListGuard = createLatestGuard()
 const errorStatsGuard = createLatestGuard()
+const traceListGuard = createLatestGuard()
+const traceDetailGuard = createLatestGuard()
 const redisGuard = createLatestGuard()
 
 function getSlowList(): Promise<boolean> {
@@ -509,6 +727,140 @@ function bucketPercent(count: number): number {
   return Math.max(Math.round((count / max) * 100), 2)
 }
 
+// ====== 链路追踪 ======
+const TRACE_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
+const TRACE_MIN_DURATIONS = [100, 300, 1000, 3000] as const
+const traceList = ref<TraceRecord[]>([])
+const traceTotal = ref(0)
+const traceLoading = ref(false)
+const traceClearing = ref(false)
+const traceListError = ref(false)
+const traceQuery = reactive<TraceQueryParams>({
+  pageNum: 1,
+  pageSize: 10,
+  method: undefined,
+  path: undefined,
+  requestId: undefined,
+  minDurationMs: undefined
+})
+const traceDetailVisible = ref(false)
+const traceDetailLoading = ref(false)
+const traceDetailError = ref(false)
+const traceDetail = ref<TraceRecord | null>(null)
+let activeTraceId = ''
+
+function getTraceList(): Promise<boolean> {
+  const ticket = traceListGuard.begin()
+  traceLoading.value = true
+  // 空字符串不传给后端（避免被当成非空过滤条件）
+  const params: TraceQueryParams = {
+    pageNum: traceQuery.pageNum,
+    pageSize: traceQuery.pageSize,
+    method: traceQuery.method?.trim().toUpperCase() || undefined,
+    path: traceQuery.path?.trim() || undefined,
+    requestId: traceQuery.requestId?.trim() || undefined,
+    minDurationMs: traceQuery.minDurationMs
+  }
+  return listTraces(params)
+    .then((response) => {
+      if (!traceListGuard.isCurrent(ticket)) return false
+      traceList.value = response.rows
+      traceTotal.value = response.total
+      traceListError.value = false
+      return true
+    })
+    .catch(() => {
+      if (!traceListGuard.isCurrent(ticket)) return false
+      traceListError.value = true
+      return false
+    })
+    .finally(() => {
+      if (traceListGuard.isCurrent(ticket)) traceLoading.value = false
+    })
+}
+
+function handleTraceQuery(): void {
+  traceQuery.pageNum = 1
+  getTraceList()
+}
+
+function handleTraceReset(): void {
+  traceQuery.method = undefined
+  traceQuery.path = undefined
+  traceQuery.requestId = undefined
+  traceQuery.minDurationMs = undefined
+  traceQuery.pageNum = 1
+  getTraceList()
+}
+
+function loadTraceDetail(traceId: string): Promise<boolean> {
+  const ticket = traceDetailGuard.begin()
+  traceDetailLoading.value = true
+  return getTraceDetail(traceId)
+    .then((response) => {
+      if (!traceDetailGuard.isCurrent(ticket)) return false
+      if (response.data) traceDetail.value = response.data
+      traceDetailError.value = false
+      return true
+    })
+    .catch(() => {
+      if (!traceDetailGuard.isCurrent(ticket)) return false
+      traceDetailError.value = true
+      return false
+    })
+    .finally(() => {
+      if (traceDetailGuard.isCurrent(ticket)) traceDetailLoading.value = false
+    })
+}
+
+function handleViewTrace(row: TraceRecord): void {
+  activeTraceId = row.traceId
+  traceDetail.value = row
+  traceDetailError.value = false
+  traceDetailVisible.value = true
+  loadTraceDetail(row.traceId)
+}
+
+function retryTraceDetail(): void {
+  if (activeTraceId) loadTraceDetail(activeTraceId)
+}
+
+async function handleClearTrace(): Promise<void> {
+  if (traceClearing.value) return
+  traceClearing.value = true
+  try {
+    await modal.confirm(t('observability.trace.confirmClear'))
+  } catch {
+    traceClearing.value = false
+    return
+  }
+  try {
+    await clearTraces()
+    const ok = await getTraceList()
+    if (ok) modal.msgSuccess(t('observability.clearSuccess'))
+  } catch {
+    // 错误提示由请求拦截器统一负责
+  } finally {
+    traceClearing.value = false
+  }
+}
+
+/** span 在总时长中的起始百分比（防负值/超界） */
+function spanLeft(span: TraceSpanRecord): number {
+  const total = traceDetail.value?.durationMs ?? 0
+  if (total <= 0) return 0
+  return Math.min(100, Math.max(0, (span.startOffsetMs / total) * 100))
+}
+
+/** span 宽度百分比（至少 1%，且不超出右边界） */
+function spanWidth(span: TraceSpanRecord): number {
+  const total = traceDetail.value?.durationMs ?? 0
+  if (total <= 0) return 100
+  const left = spanLeft(span)
+  if (left >= 100) return 0
+  return Math.min(100 - left, Math.max(1, (span.durationMs / total) * 100))
+}
+
 // ====== Redis 指标 ======
 const redis = ref<RedisStats | null>(null)
 const redisLoading = ref(false)
@@ -624,10 +976,11 @@ const errorStatsErrorBar = computed(
 )
 const slowListErrorBar = computed(() => slowListError.value && slowList.value.length > 0)
 const errorListErrorBar = computed(() => errorListError.value && errorList.value.length > 0)
+const traceListErrorBar = computed(() => traceListError.value && traceList.value.length > 0)
 
 // ====== 刷新 ======
 function loadAll(): Promise<boolean[]> {
-  return Promise.all([getSlowList(), getSlowStats(), getErrorList(), getErrorStats(), getRedisStats()])
+  return Promise.all([getSlowList(), getSlowStats(), getErrorList(), getErrorStats(), getTraceList(), getRedisStats()])
 }
 
 function loadStats(): Promise<boolean[]> {
@@ -703,6 +1056,45 @@ onMounted(() => {
 
 .summary-card {
   margin-bottom: 8px;
+}
+
+.trace-id-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.trace-meta {
+  line-height: 1.9;
+  margin-bottom: 12px;
+  word-break: break-all;
+
+  span {
+    color: var(--el-text-color-secondary);
+  }
+}
+
+.trace-span-name {
+  font-weight: 500;
+}
+
+.ml8 {
+  margin-left: 8px;
+}
+
+.trace-span-track {
+  position: relative;
+  height: 14px;
+  background: var(--el-fill-color-light);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.trace-span-bar {
+  position: relative;
+  height: 100%;
+  min-width: 2px;
+  background: var(--el-color-primary);
+  border-radius: 7px;
 }
 
 :deep(.el-progress-bar__outer) {

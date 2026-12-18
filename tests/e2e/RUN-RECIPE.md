@@ -1151,6 +1151,16 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - UI 实测：在任意注册 `useCrudTable` 上下文的列表页（如 `/system/user`、`/system/role`）设置筛选条件→顶栏筛选方案菜单→保存弹窗输入名称并勾选“分享给团队成员”保存，管理弹窗该方案显示“已共享”徽标与“取消分享”按钮；另一同租户账号打开同页面菜单，下拉“团队共享”区显示方案名与分享人，点击后应用筛选条件并重查，菜单角标统计个人+共享数量；管理弹窗点击“取消分享”，对方再次展开菜单该方案消失；切页/切账号不会残留旧共享列表，加载失败保留原状态可再次展开重试。
 - 注意：共享列表仅在同租户登录用户间可见且排除本人、最多返回 50 条（按 updatedAt 倒序）；ownerName 为保存时 `operator.username()` 快照（不展示昵称/邮箱）；共享仅包含过滤后的标量筛选条件，不含分页与个人数据；不新增权限键/表/迁移。无 Redis 环境集成测试不运行（`cargo test --no-run` 编译 + `_logs/b630_probe.py` 18 项覆盖）；探针脚本运行后删除探针库并恢复 8080 服务 `/health` UP。
 
+#### (4.4) 请求链路追踪（b631）
+
+- 前置：独立 SQLite 探针库首次启动迁移种子后会开启验证码；停服后将 `sys_config.config_value`（`config_key='sys.account.captchaEnabled'`）改为 `false` 再重启 18080（必要时同步 `sys_shared_kv` 的 `config:def:sys.account.captchaEnabled`），探针后删除探针库文件。
+- 接口实测（`Authorization: Bearer <token>`）：未登录 `GET /monitor/trace/list?pageNum=1&pageSize=10` 与 `DELETE /monitor/trace/clear` 返回 401；`POST /login` 得 admin token；`DELETE /monitor/trace/clear` 返回 `{code:200,data:{cleared:N}}`。
+- 入站透传与响应头：带 `traceparent: 00-b631b631b631b631b631b631b631b631-00f067aa0ba902b7-01` 与 `X-Request-Id: b631-probe-req-001` 请求 `GET /getInfo`，响应头 `X-Trace-Id` 等于入站 trace-id、`traceparent` 以 `00-<同 trace-id>-` 开头且以 `-01` 结尾、`X-Request-Id` 原样回写。
+- 列表/详情/过滤：`GET /monitor/trace/list?pageNum=1&pageSize=50` 中按 traceId 找到记录（requestId、method=GET、path=/getInfo、status=200），`spans` 至少含 `http.request`（kind=server、offset 0、无 parentSpanId）、`timeout`/`auth`/`rate_limit`/`pwd_gate`/`idempotency`/`permission`/`handler`（kind=handler、有 parentSpanId 与 durationMs）/`op_recording`/`response_cache`/`oper_log`；`GET /monitor/trace/{traceId}` 与 `GET /monitor/trace/{requestId}` 均返回同一条；列表带 `method=get&path=GETINFO&requestId=B631-PROBE&status=200` 命中，`minDurationMs=600000` 排除。
+- 非法/未采样/不存在/清空：`traceparent: 00-not-a-valid-traceparent` 请求 `/health` 时响应 `X-Trace-Id` 为 32 位 hex 且 `traceparent` 以 `00-<新 trace-id>-` 开头；`traceparent: 00-b631b631b631b631b631b631b631b632-00f067aa0ba902b7-00` 请求 `/health` 响应保留同 trace-id 且 flags 为 `00`，`GET /monitor/trace/<该id>` 返回 404；不存在 traceId 返回 404 且 msg 为“链路记录不存在或已被清空”（英文环境为英文）；再次 `DELETE /monitor/trace/clear` 后原 trace 详情 404；嵌入 `/` 返回 200 且引用当前入口 `static/js/index-*.js`（如 `index-Ces_l6hW.js`），入口 JS 返回 200。
+- UI 实测：管理员进入运行监控页（`/monitor/observability`）→“链路追踪”tab：按 method/path/requestId/minDurationMs 筛选查询与重置，列表显示 traceId/requestId/method/path/status/durationMs/startedAt；点击“查看链路”弹窗展示元信息与 spans 表格/瀑布轨道（name+kind tag、起始偏移、耗时）；点击“清空链路”需确认且按钮受 `monitor:slowSql:remove` 控制，成功后列表刷新并提示；无数据时显示空态，请求失败显示错误条并可重试；快速切换筛选/详情不串旧响应，瀑布轨道对异常耗时不会出现 NaN/越界。
+- 注意：链路为进程内内存态（最近 200 条、单链路最多 64 子 span），重启即清空，不落库、不采集请求体/查询串/敏感头；不新增权限键/表/迁移；无 Redis 环境集成测试不运行（`cargo test --no-run` 编译 + `_logs/b631_probe.py` 20 项覆盖）；探针脚本运行后删除探针库并恢复 8080 服务 `/health` UP。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`

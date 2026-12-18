@@ -21,6 +21,9 @@ const hoisted = vi.hoisted(() => ({
   listErrorLog: vi.fn(),
   errorLogStats: vi.fn(),
   clearErrorLog: vi.fn(),
+  listTraces: vi.fn(),
+  getTraceDetail: vi.fn(),
+  clearTraces: vi.fn(),
   redisStats: vi.fn(),
   confirm: vi.fn(),
   msgSuccess: vi.fn()
@@ -33,6 +36,9 @@ vi.mock('@/api/monitor/observability', () => ({
   listErrorLog: (...a: unknown[]) => hoisted.listErrorLog(...a),
   errorLogStats: (...a: unknown[]) => hoisted.errorLogStats(...a),
   clearErrorLog: (...a: unknown[]) => hoisted.clearErrorLog(...a),
+  listTraces: (...a: unknown[]) => hoisted.listTraces(...a),
+  getTraceDetail: (...a: unknown[]) => hoisted.getTraceDetail(...a),
+  clearTraces: (...a: unknown[]) => hoisted.clearTraces(...a),
   redisStats: (...a: unknown[]) => hoisted.redisStats(...a)
 }))
 
@@ -70,6 +76,7 @@ const stubs = {
   'el-option': { template: '<div />' },
   'el-tag': { template: '<span><slot /></span>' },
   'el-progress': { template: '<div />' },
+  'el-dialog': { props: ['modelValue', 'title'], template: '<div class="dialog-stub"><slot /></div>' },
   pagination: { props: ['total'], template: '<div class="pagination-stub" />' },
   'list-empty': {
     props: ['loadError'],
@@ -112,19 +119,81 @@ interface ObsVm {
   redisError: boolean
   slowClearing: boolean
   errorClearing: boolean
+  traceClearing: boolean
   slowListErrorBar: boolean
   slowStatsErrorBar: boolean
   errorListErrorBar: boolean
   errorStatsErrorBar: boolean
+  traceListErrorBar: boolean
   statsErrorBar: boolean
+  traceList: TraceRow[]
+  traceTotal: number
+  traceListError: boolean
+  traceDetail: TraceRow | null
+  traceDetailVisible: boolean
+  traceDetailError: boolean
+  traceQuery: Record<string, unknown>
   getSlowList: () => Promise<boolean>
   getSlowStats: () => Promise<boolean>
   getErrorList: () => Promise<boolean>
   getErrorStats: () => Promise<boolean>
+  getTraceList: () => Promise<boolean>
   getRedisStats: () => Promise<boolean>
   handleRefresh: () => Promise<void>
   handleClearSlow: () => Promise<void>
   handleClearError: () => Promise<void>
+  handleClearTrace: () => Promise<void>
+  handleTraceQuery: () => void
+  handleTraceReset: () => void
+  handleViewTrace: (row: TraceRow) => void
+  retryTraceDetail: () => void
+  spanLeft: (span: TraceRow['spans'][number]) => number
+  spanWidth: (span: TraceRow['spans'][number]) => number
+}
+
+interface TraceRow {
+  traceId: string
+  requestId: string
+  method: string
+  path: string
+  status: number
+  durationMs: number
+  startedAt: string
+  spans: Array<{
+    spanId: string
+    parentSpanId?: string
+    name: string
+    kind: string
+    startOffsetMs: number
+    durationMs: number
+  }>
+}
+
+const traceRow: TraceRow = {
+  traceId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1',
+  requestId: 'req-trace-1',
+  method: 'GET',
+  path: '/system/user/list',
+  status: 200,
+  durationMs: 120,
+  startedAt: '2026-12-19T00:00:00Z',
+  spans: [
+    {
+      spanId: '1111111111111111',
+      name: 'http.request',
+      kind: 'server',
+      startOffsetMs: 0,
+      durationMs: 120
+    },
+    {
+      spanId: '2222222222222222',
+      parentSpanId: '1111111111111111',
+      name: 'auth',
+      kind: 'middleware',
+      startOffsetMs: 10,
+      durationMs: 100
+    }
+  ]
 }
 
 const slowRow = { method: 'GET', path: '/a', status: 200, durationMs: 1200, at: 't' }
@@ -156,6 +225,9 @@ function resolveAll(): void {
   hoisted.slowSqlStats.mockResolvedValue({ data: slowStatsData })
   hoisted.listErrorLog.mockResolvedValue({ rows: [errorRow], total: 1 })
   hoisted.errorLogStats.mockResolvedValue({ data: errorStatsData })
+  hoisted.listTraces.mockResolvedValue({ rows: [traceRow], total: 1 })
+  hoisted.getTraceDetail.mockResolvedValue({ data: traceRow })
+  hoisted.clearTraces.mockResolvedValue({ data: { cleared: 1 } })
   hoisted.redisStats.mockResolvedValue({ data: redisData })
   hoisted.clearSlowSql.mockResolvedValue({ data: { cleared: 1 } })
   hoisted.clearErrorLog.mockResolvedValue({ data: { cleared: 1 } })
@@ -166,6 +238,7 @@ function rejectAll(): void {
   hoisted.slowSqlStats.mockRejectedValue(new Error('net down'))
   hoisted.listErrorLog.mockRejectedValue(new Error('net down'))
   hoisted.errorLogStats.mockRejectedValue(new Error('net down'))
+  hoisted.listTraces.mockRejectedValue(new Error('net down'))
   hoisted.redisStats.mockRejectedValue(new Error('net down'))
 }
 
@@ -188,6 +261,7 @@ describe('运行监控页：失败态不骗人', () => {
 
     expect(vm.slowList).toEqual([])
     expect(vm.errorList).toEqual([])
+    expect(vm.traceList).toEqual([])
     expect(vm.slowStats).toBeNull()
     expect(vm.errorStats).toBeNull()
     expect(vm.redis).toBeNull()
@@ -195,12 +269,13 @@ describe('运行监控页：失败态不骗人', () => {
     expect(vm.slowStatsError).toBe(true)
     expect(vm.errorListError).toBe(true)
     expect(vm.errorStatsError).toBe(true)
+    expect(vm.traceListError).toBe(true)
     expect(vm.redisError).toBe(true)
     expect(vm.statsErrorBar).toBe(true)
 
-    // 空列表不显示"暂无数据"：慢列表 / Top 慢接口 / 错误列表 / 两个聚合卡各一处 ListEmpty
+    // 空列表不显示"暂无数据"：慢列表 / Top 慢接口 / 错误列表 / 两个聚合卡 / 链路列表各一处 ListEmpty
     const empties = w.findAll('.list-empty-stub')
-    expect(empties).toHaveLength(5)
+    expect(empties).toHaveLength(6)
     for (const e of empties) expect(e.attributes('data-error')).toBe('true')
 
     // 非空错误条此时不存在（列表为空时由 ListEmpty 承担）；统计条一条
@@ -219,23 +294,32 @@ describe('运行监控页：失败态不骗人', () => {
     expect(w.findAll('.observability-error-bar')).toHaveLength(0)
 
     rejectAll()
-    await Promise.all([vm.getSlowList(), vm.getSlowStats(), vm.getErrorList(), vm.getErrorStats(), vm.getRedisStats()])
+    await Promise.all([
+      vm.getSlowList(),
+      vm.getSlowStats(),
+      vm.getErrorList(),
+      vm.getErrorStats(),
+      vm.getTraceList(),
+      vm.getRedisStats()
+    ])
     await flushPromises()
 
-    // 关键：五路旧数据都不得被清空（清空后就退化成"暂无数据"）
+    // 关键：六路旧数据都不得被清空（清空后就退化成"暂无数据"）
     expect(vm.slowList).toHaveLength(1)
     expect(vm.slowStats?.topPaths).toHaveLength(1)
     expect(vm.errorList).toHaveLength(1)
     expect(vm.errorStats?.byModule).toHaveLength(1)
+    expect(vm.traceList).toHaveLength(1)
     expect(vm.redis).not.toBeNull()
     expect(vm.slowListErrorBar).toBe(true)
     expect(vm.slowStatsErrorBar).toBe(true)
     expect(vm.errorListErrorBar).toBe(true)
     expect(vm.errorStatsErrorBar).toBe(true)
+    expect(vm.traceListErrorBar).toBe(true)
     expect(vm.statsErrorBar).toBe(true)
 
     const bars = w.findAll('.observability-error-bar')
-    expect(bars).toHaveLength(5)
+    expect(bars).toHaveLength(6)
     for (const bar of bars) expect(bar.text()).toContain('common.loadFailed')
 
     // 顶部统计条的重试只重取三路统计（列表的两处错误仍保留）
@@ -248,7 +332,8 @@ describe('运行监控页：失败态不骗人', () => {
     expect(vm.statsErrorBar).toBe(false)
     expect(vm.slowListError).toBe(true)
     expect(vm.errorListError).toBe(true)
-    expect(w.findAll('.observability-error-bar')).toHaveLength(2)
+    expect(vm.traceListError).toBe(true)
+    expect(w.findAll('.observability-error-bar')).toHaveLength(3)
 
     // 列表重试走 ListEmpty / 错误条按钮，成功后错误条全部消失
     await w.findAll('.observability-error-bar')[0].find('button').trigger('click')
@@ -257,6 +342,9 @@ describe('运行监控页：失败态不骗人', () => {
     await w.findAll('.observability-error-bar')[0].find('button').trigger('click')
     await flushPromises()
     expect(vm.errorListError).toBe(false)
+    await w.findAll('.observability-error-bar')[0].find('button').trigger('click')
+    await flushPromises()
+    expect(vm.traceListError).toBe(false)
     expect(w.findAll('.observability-error-bar')).toHaveLength(0)
   })
 
@@ -375,7 +463,7 @@ describe('运行监控页：失败态不骗人', () => {
     const { fileURLToPath } = await import('node:url')
     const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'index.vue'), 'utf8')
     const perms = [...src.matchAll(/v-hasPermi="\['([^']+)'\]"/g)].map((m) => m[1])
-    expect(perms.filter((p) => p === 'monitor:slowSql:remove')).toHaveLength(2)
+    expect(perms.filter((p) => p === 'monitor:slowSql:remove')).toHaveLength(3)
     expect(perms.filter((p) => p === 'monitor:slowSql:list')).toHaveLength(0)
   })
 
@@ -458,5 +546,111 @@ describe('运行监控页：失败态不骗人', () => {
         .map((n) => n.text())
         .slice(6)
     ).toEqual(['1s', '0 B', '2', '0%'])
+  })
+})
+
+describe('链路追踪面板（b631）', () => {
+  it('筛选参数裁剪空白并重置分页；重置清空过滤条件', async () => {
+    resolveAll()
+    const w = await mountPage()
+    const vm = w.vm as unknown as ObsVm
+    vm.traceQuery.method = ' post '
+    vm.traceQuery.path = ' /system/user '
+    vm.traceQuery.requestId = ' req-1 '
+    vm.traceQuery.minDurationMs = 300
+    vm.traceQuery.pageNum = 3
+    vm.handleTraceQuery()
+    await flushPromises()
+    expect(hoisted.listTraces).toHaveBeenLastCalledWith({
+      pageNum: 1,
+      pageSize: 10,
+      method: 'POST',
+      path: '/system/user',
+      requestId: 'req-1',
+      minDurationMs: 300
+    })
+
+    vm.handleTraceReset()
+    await flushPromises()
+    expect(hoisted.listTraces).toHaveBeenLastCalledWith({
+      pageNum: 1,
+      pageSize: 10,
+      method: undefined,
+      path: undefined,
+      requestId: undefined,
+      minDurationMs: undefined
+    })
+  })
+
+  it('查看链路详情：失败保留行摘要并提示，重试成功后恢复', async () => {
+    resolveAll()
+    const w = await mountPage()
+    const vm = w.vm as unknown as ObsVm
+    hoisted.getTraceDetail.mockRejectedValueOnce(new Error('net down'))
+    vm.handleViewTrace(traceRow)
+    await flushPromises()
+    expect(vm.traceDetailVisible).toBe(true)
+    expect(vm.traceDetail?.traceId).toBe(traceRow.traceId)
+    expect(vm.traceDetailError).toBe(true)
+    expect(hoisted.getTraceDetail).toHaveBeenLastCalledWith(traceRow.traceId)
+
+    hoisted.getTraceDetail.mockResolvedValueOnce({ data: traceRow })
+    vm.retryTraceDetail()
+    await flushPromises()
+    expect(vm.traceDetailError).toBe(false)
+    expect(vm.traceDetail?.spans).toHaveLength(2)
+  })
+
+  it('清空链路：取消确认不发请求；成功后刷新列表并提示', async () => {
+    resolveAll()
+    const w = await mountPage()
+    const vm = w.vm as unknown as ObsVm
+    const callsBefore = hoisted.listTraces.mock.calls.length
+
+    hoisted.confirm.mockRejectedValueOnce(new Error('cancel'))
+    await vm.handleClearTrace()
+    await flushPromises()
+    expect(hoisted.clearTraces).not.toHaveBeenCalled()
+    expect(vm.traceClearing).toBe(false)
+
+    hoisted.msgSuccess.mockClear()
+    await vm.handleClearTrace()
+    await flushPromises()
+    expect(hoisted.clearTraces).toHaveBeenCalledTimes(1)
+    expect(hoisted.listTraces.mock.calls.length).toBe(callsBefore + 1)
+    expect(hoisted.msgSuccess).toHaveBeenCalledWith('observability.clearSuccess')
+    expect(vm.traceClearing).toBe(false)
+  })
+
+  it('清空链路成功但刷新失败不得弹成功提示', async () => {
+    resolveAll()
+    const w = await mountPage()
+    const vm = w.vm as unknown as ObsVm
+    hoisted.msgSuccess.mockClear()
+    hoisted.listTraces.mockRejectedValueOnce(new Error('net down'))
+    await vm.handleClearTrace()
+    await flushPromises()
+    expect(vm.traceListErrorBar).toBe(true)
+    expect(hoisted.msgSuccess).not.toHaveBeenCalled()
+  })
+
+  it('瀑布条百分比计算：边界钳制且总耗时为 0 不产生 NaN', async () => {
+    resolveAll()
+    const w = await mountPage()
+    const vm = w.vm as unknown as ObsVm
+    vm.handleViewTrace(traceRow)
+    await flushPromises()
+    const span = traceRow.spans[1]
+    expect(vm.spanLeft(span)).toBeCloseTo((10 / 120) * 100, 3)
+    expect(vm.spanWidth(span)).toBeCloseTo((100 / 120) * 100, 3)
+
+    vm.traceDetail = { ...traceRow, durationMs: 0 }
+    expect(vm.spanLeft(span)).toBe(0)
+    expect(vm.spanWidth(span)).toBe(100)
+
+    vm.traceDetail = { ...traceRow, durationMs: 10 }
+    const overflow = { ...span, startOffsetMs: 100, durationMs: 50 }
+    expect(vm.spanLeft(overflow)).toBe(100)
+    expect(vm.spanWidth(overflow)).toBe(0)
   })
 })

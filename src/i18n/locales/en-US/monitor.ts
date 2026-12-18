@@ -13,7 +13,35 @@ export default {
     empty: 'No data',
     tab: {
       slow: 'Slow Requests',
-      error: 'Error Aggregation'
+      error: 'Error Aggregation',
+      trace: 'Trace Timeline'
+    },
+    trace: {
+      method: 'Method',
+      phMethod: 'Select method',
+      phPath: 'Enter path',
+      phRequestId: 'Enter request ID',
+      minDuration: 'Min Duration',
+      phMinDuration: 'Select min duration',
+      clear: 'Clear Traces',
+      confirmClear: 'Clear all trace records?',
+      detail: 'View Trace',
+      detailTitle: 'Trace Details',
+      column: {
+        traceId: 'Trace ID',
+        requestId: 'Request ID',
+        method: 'Method',
+        path: 'Path',
+        status: 'Status',
+        duration: 'Duration',
+        startedAt: 'Time',
+        action: 'Action'
+      },
+      span: {
+        name: 'Stage',
+        waterfall: 'Waterfall',
+        timing: 'Offset / Duration'
+      }
     },
     stat: {
       slowCount: 'Slow Requests',

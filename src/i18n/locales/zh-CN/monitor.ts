@@ -13,7 +13,35 @@ export default {
     empty: '暂无数据',
     tab: {
       slow: '慢请求',
-      error: '错误聚合'
+      error: '错误聚合',
+      trace: '链路追踪'
+    },
+    trace: {
+      method: '请求方法',
+      phMethod: '请选择方法',
+      phPath: '请输入路径',
+      phRequestId: '请输入请求 ID',
+      minDuration: '最小耗时',
+      phMinDuration: '请选择最小耗时',
+      clear: '清空链路',
+      confirmClear: '确认清空所有链路记录？',
+      detail: '查看链路',
+      detailTitle: '链路详情',
+      column: {
+        traceId: '链路 ID',
+        requestId: '请求 ID',
+        method: '方法',
+        path: '路径',
+        status: '状态',
+        duration: '耗时',
+        startedAt: '时间',
+        action: '操作'
+      },
+      span: {
+        name: '阶段',
+        waterfall: '瀑布',
+        timing: '偏移 / 耗时'
+      }
     },
     stat: {
       slowCount: '慢请求数',
