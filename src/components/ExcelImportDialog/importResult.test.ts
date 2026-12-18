@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { nextTick } from 'vue'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -24,8 +24,10 @@ vi.mock('@/plugins/modal', () => ({ default: { msgError: vi.fn() } }))
 
 import ExcelImportDialog from './index.vue'
 import { uploadViaRequest } from '@/utils/uploadRequest'
+import { download } from '@/utils/request'
 
 const uploadMock = vi.mocked(uploadViaRequest)
+const downloadMock = vi.mocked(download)
 
 const i18n = createI18n({
   legacy: false,
@@ -73,9 +75,9 @@ const stubs = {
   'el-button': { template: '<button><slot /></button>' }
 }
 
-function factory() {
+function factory(propsOverride: Record<string, unknown> = {}) {
   return mount(ExcelImportDialog, {
-    props: { action: '/system/user/importData' },
+    props: { action: '/system/user/importData', ...propsOverride },
     global: { plugins: [i18n], stubs }
   })
 }
@@ -206,5 +208,23 @@ describe('ExcelImportDialog 导入结局接线（b201）', () => {
     expect(captured?.aborted, '关闭导入对话框必须中断在途请求').toBe(true)
     await expect(settled).resolves.toMatchObject({ name: 'AbortError' })
     w.unmount()
+  })
+
+  it('b608：模板下载同拍双击只发起一次请求并保持 loading，结束后释放', async () => {
+    let finishDownload!: (ok: boolean) => void
+    downloadMock.mockReturnValue(new Promise<boolean>((resolve) => (finishDownload = resolve)))
+    const w = factory({ templateAction: '/system/user/importTemplate' })
+    const vm = w.vm as unknown as { handleDownloadTemplate: () => void; templateDownloading: boolean }
+
+    vm.handleDownloadTemplate()
+    vm.handleDownloadTemplate()
+    await nextTick()
+
+    expect(downloadMock).toHaveBeenCalledTimes(1)
+    expect(vm.templateDownloading, '模板下载在途时按钮必须处于 loading').toBe(true)
+
+    finishDownload(true)
+    await flushPromises()
+    expect(vm.templateDownloading, '结束后必须释放同步闸').toBe(false)
   })
 })

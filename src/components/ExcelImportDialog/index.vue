@@ -39,6 +39,7 @@
             v-if="templateUrl"
             type="primary"
             class="text-xs align-baseline"
+            :loading="templateDownloading"
             @click="handleDownloadTemplate"
           >
             {{ t('excelImport.downloadTemplate') }}
@@ -152,6 +153,7 @@ const visible = ref<boolean>(false)
 const uploads = useUploadAbort()
 const selectedFile = ref<UploadFile | null>(null)
 const isUploading = ref<boolean>(false)
+const templateDownloading = ref<boolean>(false)
 const updateSupport = ref<boolean>(false)
 const errorList = ref<{ rowNum: number; error: string }[]>([])
 const successCount = ref<number>(0)
@@ -196,9 +198,18 @@ function handleClose(): void {
   uploadRef.value?.clearFiles()
 }
 
-// 下载模板
+// 下载模板：同步占闸，避免同拍双击并发两次模板请求/落盘
 function handleDownloadTemplate(): void {
-  download(props.templateAction, {}, `${props.templateFileName}_${new Date().getTime()}.xlsx`)
+  if (templateDownloading.value) return
+  templateDownloading.value = true
+  try {
+    void download(props.templateAction, {}, `${props.templateFileName}_${new Date().getTime()}.xlsx`).finally(() => {
+      templateDownloading.value = false
+    })
+  } catch (err) {
+    templateDownloading.value = false
+    if (import.meta.env.DEV) console.error('[ExcelImportDialog] template download failed:', err)
+  }
 }
 
 /** 文件选择处理 */

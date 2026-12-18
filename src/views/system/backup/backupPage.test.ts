@@ -281,3 +281,43 @@ describe('自助导出链：没有把文件交出去就不得说导出成功', (
     expect(vm.selfExporting, '失败后必须允许再点一次').toBe(false)
   })
 })
+
+describe('备份行下载同步重入闸（b608）', () => {
+  it('同一 backupId 同拍双击只发起一次下载并保持 loading，结束后释放', async () => {
+    let finishDownload!: (v: boolean) => void
+    hoisted.downloadBackup.mockReturnValue(new Promise<boolean>((resolve) => (finishDownload = resolve)))
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {
+      handleDownload: (row: typeof ROW) => void
+      downloadingIds: number[]
+    }
+
+    vm.handleDownload(ROW)
+    vm.handleDownload(ROW)
+    await flushPromises()
+
+    expect(hoisted.downloadBackup).toHaveBeenCalledTimes(1)
+    expect(hoisted.downloadBackup).toHaveBeenCalledWith(7, 'stepby-2026.db')
+    expect(vm.downloadingIds).toContain(7)
+
+    finishDownload(true)
+    await flushPromises()
+    expect(vm.downloadingIds).not.toContain(7)
+  })
+
+  it('下载失败时释放行级占键，不逸出未处理拒绝', async () => {
+    hoisted.downloadBackup.mockRejectedValueOnce(new Error('download failed'))
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {
+      handleDownload: (row: typeof ROW) => void
+      downloadingIds: number[]
+    }
+
+    expect(() => vm.handleDownload(ROW)).not.toThrow()
+    await flushPromises()
+    expect(hoisted.downloadBackup).toHaveBeenCalledTimes(1)
+    expect(vm.downloadingIds).not.toContain(7)
+  })
+})

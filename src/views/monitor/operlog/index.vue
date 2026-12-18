@@ -465,6 +465,7 @@
               type="primary"
               size="small"
               link
+              :loading="archiveDownloadingIds.includes(row.anchorId)"
               @click="downloadArchive(row as LogArchiveAnchor)"
             >
               {{ t('operlog.archive.download') }}
@@ -524,6 +525,7 @@ import { readUrlQueryScalar } from '@/utils/queryUrl'
 import { formatModuleTitle as resolveModuleTitle } from '@/utils/operModuleTitle'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { resetQueryDefaults, useCrudTable } from '@/composables/useCrudTable'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useColumnPreferences } from '@/composables/useColumnPreferences'
 import { useTableColumns } from '@/composables/useTableColumns'
@@ -915,6 +917,12 @@ const archiveTotal = ref(0)
 const archivePage = ref(1)
 /** 归档锚点列表守卫：弹窗内快速翻页时只让最后一次请求的结局生效（b119 同款手写页写法） */
 const archiveGuard = createLatestGuard()
+// 归档下载行级在途闸：同一 anchorId 双击只下载一次，按钮同时显示 loading
+const { runningIds: archiveDownloadingIds, guarded: guardArchiveDownload } = useRowActionGuard<number>(
+  (anchorId, e) => {
+    if (import.meta.env.DEV) console.error('[operlog] 归档下载失败:', anchorId, e)
+  }
+)
 
 function loadArchiveList() {
   const ticket = archiveGuard.begin()
@@ -952,13 +960,14 @@ function handleArchiveList() {
  * `saveHttpBlob` 后错误体不落盘，理由/追踪号由 errorHub 只报一次。
  */
 async function downloadArchive(row: LogArchiveAnchor) {
-  try {
-    const blob = await downloadArchiveFile(row.anchorId)
-    await saveHttpBlob(blob, `anchor_${row.firstOperId}_${row.lastOperId}.jsonl`)
-  } catch (e) {
-    // HTTP/网络错误由全局响应拦截器提示；这里只防止未捕获拒绝污染错误遥测。
-    if (import.meta.env.DEV) console.error('[operlog] 归档下载失败:', e)
-  }
+  await guardArchiveDownload(
+    row.anchorId,
+    async () => true,
+    async () => {
+      const blob = await downloadArchiveFile(row.anchorId)
+      await saveHttpBlob(blob, `anchor_${row.firstOperId}_${row.lastOperId}.jsonl`)
+    }
+  )
 }
 
 getList()

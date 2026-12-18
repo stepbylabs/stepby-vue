@@ -31,6 +31,14 @@ describe('文件管理页下载走 /common/download 存储代理', () => {
     // 旧的 externalLinkBlocked 提示不应再被引用
     expect(SRC).not.toMatch(/externalLinkBlocked/)
   })
+
+  it('b608：行下载接入 useRowActionGuard 同步闸与按钮 loading', () => {
+    expect(SRC).toMatch(/:loading="downloadingNames\.includes\(row\.fileName\)"/)
+    expect(SRC).toMatch(/runningIds:\s*downloadingNames,\s*guarded:\s*guardDownload/)
+    expect(SRC).toMatch(
+      /void guardDownload\(\s*row\.fileName,\s*async \(\) => true,\s*async \(\) => \{\s*await download\.name\(row\.fileName, false\)/
+    )
+  })
 })
 
 describe('文件管理页上传生命周期接线（b494 分片 / b495 单请求）', () => {

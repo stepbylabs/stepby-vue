@@ -189,6 +189,7 @@
               type="primary"
               icon="Download"
               :aria-label="t('file.ariaLabel.download')"
+              :loading="downloadingNames.includes(row.fileName)"
               @click="handleDownload(row as FileInfo)"
             />
           </el-tooltip>
@@ -638,11 +639,22 @@ function getFullUrl(url: string): string {
   return new URL(url, window.location.origin).href
 }
 
+/** 行级下载在途闸：按文件名分键，双击同一文件只走一次下载代理请求 */
+const { runningIds: downloadingNames, guarded: guardDownload } = useRowActionGuard<string>((key, e) => {
+  if (import.meta.env.DEV) console.error('[FileMgr] download failed:', key, e)
+})
+
 function handleDownload(row: FileInfo): void {
   // 统一走 /common/download 存储后端代理（local 读盘 / s3 下载对象），
   // 服务端按 fileName 做路径穿越校验并从受控目录读取，两种后端行为一致；
   // 不再直接跳转子资源 URL（既规避 s3 跨域直链被拦截导致下载失效，也杜绝信任外部 url）。
-  download.name(row.fileName, false)
+  void guardDownload(
+    row.fileName,
+    async () => true,
+    async () => {
+      await download.name(row.fileName, false)
+    }
+  )
 }
 
 async function handleCopyUrl(row: FileInfo): Promise<void> {

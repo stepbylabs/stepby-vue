@@ -211,4 +211,44 @@ describe('operlog 归档列表竞态（后发先回）', () => {
     expect(downloadArchiveFile).toHaveBeenCalledWith(7)
     expect(saveHttpBlob).toHaveBeenCalledWith(blob, 'anchor_1_9.jsonl')
   })
+
+  it('b608：同一归档锚点同拍双击只下载一次并保持行级 loading，结束后释放', async () => {
+    const blob = new Blob(['jsonl'])
+    let finishDownload!: (v: Blob) => void
+    vi.mocked(downloadArchiveFile).mockReturnValue(new Promise<Blob>((resolve) => (finishDownload = resolve)))
+    vi.mocked(saveHttpBlob).mockResolvedValue(true)
+
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {
+      downloadArchive: (row: { anchorId: number; firstOperId: number; lastOperId: number }) => Promise<void>
+      archiveDownloadingIds: number[]
+    }
+    const row = { anchorId: 7, firstOperId: 1, lastOperId: 9 }
+    const first = vm.downloadArchive(row)
+    const second = vm.downloadArchive(row)
+    await flushPromises()
+
+    expect(downloadArchiveFile).toHaveBeenCalledTimes(1)
+    expect(vm.archiveDownloadingIds).toContain(7)
+
+    finishDownload(blob)
+    await Promise.all([first, second])
+    await flushPromises()
+    expect(saveHttpBlob).toHaveBeenCalledTimes(1)
+    expect(vm.archiveDownloadingIds).not.toContain(7)
+  })
+
+  it('b608：归档下载失败时释放占键，不向外抛错', async () => {
+    vi.mocked(downloadArchiveFile).mockRejectedValueOnce(new Error('archive failed'))
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {
+      downloadArchive: (row: { anchorId: number; firstOperId: number; lastOperId: number }) => Promise<void>
+      archiveDownloadingIds: number[]
+    }
+    const row = { anchorId: 8, firstOperId: 2, lastOperId: 3 }
+    await expect(vm.downloadArchive(row)).resolves.toBeUndefined()
+    expect(vm.archiveDownloadingIds).not.toContain(8)
+  })
 })

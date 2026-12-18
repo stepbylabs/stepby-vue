@@ -48,6 +48,7 @@
           plain
           icon="Download"
           :disabled="multiple"
+          :loading="genLoading"
           @click="handleGenTable()"
           v-hasPermi="['tool:gen:code']"
         >
@@ -201,6 +202,7 @@
               type="primary"
               icon="Download"
               :aria-label="t('gen.btn.generateCode')"
+              :loading="genLoading"
               @click="handleGenTable(scope.row)"
               v-hasPermi="['tool:gen:code']"
             ></el-button>
@@ -368,6 +370,9 @@ function handleSortChange(column: { prop: string | null; order: string | null })
   getList()
 }
 
+/** 代码生成/打包下载单飞闸：生成 ZIP 可能是最多 20 表的模板渲染 + 传输，双击会重复发起并弹出两次提示 */
+const genLoading = ref(false)
+
 /** 生成代码操作 */
 function handleGenTable(row?: GenTable) {
   const names = row?.tableName ? [row.tableName] : tableNames.value
@@ -375,25 +380,37 @@ function handleGenTable(row?: GenTable) {
     modal.msgError(t('gen.msg.selectToGen'))
     return
   }
-  if (row?.genType === '1') {
-    // b139：自定义路径不再是"后端写磁盘"，而是**压缩包内目录前缀**——
-    // 走与批量同一条下载通道，并按真实结局提示（`true` 只代表已交给浏览器）
-    void downloadPlugin
-      .zip(genCodeUrl(row.tableName!, row.genPath), `${row.tableName}.zip`)
-      .then((ok) => {
-        if (ok) modal.msgSuccess(t('gen.msg.genCustomSuccess', { path: (row.genPath || '').trim() || '/' }))
-      })
-      // 下载原语内部已上报失败并 resolve(false)；这一支兜的是"成功提示自身抛错"，
-      // 不能让拒绝逸出成 unhandledrejection（否则真实故障会被埋进 console 噪声）
-      .catch((err) => console.error('[tool/gen] 生成代码结局处理异常', err))
-  } else {
-    const tbNames = names.join(',')
-    void downloadPlugin
-      .zip(batchGenCode(names), `${tbNames}.zip`)
-      .then((ok) => {
-        if (ok) modal.msgSuccess(t('gen.msg.genZipSuccess'))
-      })
-      .catch((err) => console.error('[tool/gen] 批量生成结局处理异常', err))
+  if (genLoading.value) return
+  genLoading.value = true
+  const finish = () => {
+    genLoading.value = false
+  }
+  try {
+    if (row?.genType === '1') {
+      // b139：自定义路径不再是"后端写磁盘"，而是**压缩包内目录前缀**——
+      // 走与批量同一条下载通道，并按真实结局提示（`true` 只代表已交给浏览器）
+      void downloadPlugin
+        .zip(genCodeUrl(row.tableName!, row.genPath), `${row.tableName}.zip`)
+        .then((ok) => {
+          if (ok) modal.msgSuccess(t('gen.msg.genCustomSuccess', { path: (row.genPath || '').trim() || '/' }))
+        })
+        // 下载原语内部已上报失败并 resolve(false)；这一支兜的是"成功提示自身抛错"，
+        // 不能让拒绝逸出成 unhandledrejection（否则真实故障会被埋进 console 噪声）
+        .catch((err) => console.error('[tool/gen] 生成代码结局处理异常', err))
+        .finally(finish)
+    } else {
+      const tbNames = names.join(',')
+      void downloadPlugin
+        .zip(batchGenCode(names), `${tbNames}.zip`)
+        .then((ok) => {
+          if (ok) modal.msgSuccess(t('gen.msg.genZipSuccess'))
+        })
+        .catch((err) => console.error('[tool/gen] 批量生成结局处理异常', err))
+        .finally(finish)
+    }
+  } catch (err) {
+    finish()
+    console.error('[tool/gen] 生成代码启动异常', err)
   }
 }
 

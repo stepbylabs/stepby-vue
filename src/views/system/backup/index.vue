@@ -265,7 +265,7 @@ const queryRef = useTemplateRef<FormInstance>('queryRef')
 const userStore = useUserStore()
 
 const selfExporting = ref(false)
-const downloadingIds = ref<number[]>([])
+// `downloadingIds` 由下方 `useRowActionGuard` 的在途键派生（同步 Set 防同键双击重复下载）
 // `creating` / `restoringId` / `restoring` 三者一律由 `useRowActionGuard` 的在途键派生
 // （见下方「备份三条不可逆动作的同步互斥」）——页面不再另持一份"这件事在飞"的真相。
 const dateRange = ref<string[]>([])
@@ -349,6 +349,7 @@ const logActionFailure = (key: string | number, e: unknown) => {
 }
 const { runningIds: backupRunning, guarded: guardBackupAction } = useRowActionGuard<string>(logActionFailure)
 const { runningIds: restoreRunning, guarded: guardRestore } = useRowActionGuard<number>(logActionFailure)
+const { runningIds: downloadingIds, guarded: guardDownload } = useRowActionGuard<number>(logActionFailure)
 /** 「创建备份」按钮的在途态（同一实例也管删除，故按键取而不是看长度） */
 const creating = computed(() => backupRunning.value.includes('create'))
 // 恢复是分钟级同步操作（后端硬超时 300s）：用单值而不是布尔，既能给被恢复那一行
@@ -459,17 +460,15 @@ function backupTypeMeta(backupType: string): { label: string; tag: 'info' | 'suc
 }
 
 function handleDownload(row: SysBackupLog) {
-  downloadingIds.value = [...downloadingIds.value, row.backupId]
-  downloadBackup(row.backupId, row.fileName)
-    .catch((err: unknown) => {
-      // 请求层失败（403/404/500/网络）已由响应拦截器按统一文案上报并带追踪号；
-      // 页面再弹一条只会让同一次失败出现两种措辞（b125 §(d) 的单一出口纪律）。
-      // 这里只保留 DEV 留痕——生产环境用户已经看到那条唯一提示。
-      if (import.meta.env.DEV) console.error('Download failed:', err)
-    })
-    .finally(() => {
-      downloadingIds.value = downloadingIds.value.filter((id: number) => id !== row.backupId)
-    })
+  // 行级下载在途闸：同一个 backupId 的第一次点击同步占键，同拍双击直接挡掉，
+  // 不再重复发起 GB 级备份文件流读取与落盘（失败理由仍由请求层单通道提示）。
+  void guardDownload(
+    row.backupId,
+    async () => true,
+    async () => {
+      await downloadBackup(row.backupId, row.fileName)
+    }
+  )
 }
 
 /** 删除按钮操作 - 覆盖以使用 count 提示和 join(',') 调用 */
