@@ -349,10 +349,13 @@ async function onSubmit(): Promise<void> {
       sort: editing.value?.sort ?? 0,
       optionsJson
     }
+    const epochAtStart = store.sessionEpoch
     const res = editing.value
       ? await updateRecordingCommand(editing.value.commandId, payload)
       : await addRecordingCommand(payload)
-    if (res?.data) store.upsertLocal(res.data)
+    // b615：登出/换号后迟到的保存响应不得写进新会话的共享 store，也不再弹成功提示
+    if (epochAtStart !== store.sessionEpoch) return
+    if (res?.data) store.upsertLocal(res.data, epochAtStart)
     ElMessage.success(t('recordingCommand.saved'))
     markSaved()
     formOpen.value = false
@@ -373,8 +376,10 @@ async function onDelete(row: RecordingCommand): Promise<void> {
         type: 'warning'
       }),
     async () => {
+      const epochAtStart = store.sessionEpoch
       await delRecordingCommand(row.commandId)
-      store.removeLocal(row.commandId)
+      if (epochAtStart !== store.sessionEpoch) return
+      store.removeLocal(row.commandId, epochAtStart)
       ElMessage.success(t('recordingCommand.deleted'))
     }
   )

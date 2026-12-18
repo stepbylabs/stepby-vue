@@ -100,6 +100,67 @@ describe('store/modules/recordingCommand', () => {
     expect(store.loaded).toBe(true)
   })
 
+  it('b615：在途 load 响应早于本地保存时丢弃旧快照并自动补拉写后列表', async () => {
+    let resolveOld!: (v: unknown) => void
+    mocked.list
+      .mockReturnValueOnce(
+        new Promise((r) => {
+          resolveOld = r
+        }) as never
+      )
+      .mockResolvedValueOnce({
+        data: [cmd({ commandId: 1 }), cmd({ commandId: 2, name: '保存后的新命令' })]
+      } as never)
+    const store = useRecordingCommandStore()
+    const loading = store.load()
+    expect(store.loading).toBe(true)
+    expect(store.upsertLocal(cmd({ commandId: 2, name: '保存后的新命令' }))).toBe(true)
+    expect(store.commands.map((c) => c.commandId)).toEqual([2])
+
+    resolveOld({ data: [cmd({ commandId: 1 })] })
+    await loading
+    expect(mocked.list).toHaveBeenCalledTimes(2)
+    expect(store.commands.map((c) => c.commandId)).toEqual([1, 2])
+    expect(store.loading).toBe(false)
+    expect(store.inFlight).toBeNull()
+    expect(store.reloadQueued).toBe(false)
+  })
+
+  it('b615：在途 load 响应不得复活已删除命令并自动补拉写后列表', async () => {
+    let resolveOld!: (v: unknown) => void
+    mocked.list
+      .mockResolvedValueOnce({ data: [cmd({ commandId: 1 }), cmd({ commandId: 2 })] } as never)
+      .mockReturnValueOnce(
+        new Promise((r) => {
+          resolveOld = r
+        }) as never
+      )
+      .mockResolvedValueOnce({ data: [cmd({ commandId: 2 })] } as never)
+    const store = useRecordingCommandStore()
+    await store.load()
+    const refreshing = store.load(true)
+    expect(store.removeLocal(1)).toBe(true)
+    expect(store.commands.map((c) => c.commandId)).toEqual([2])
+
+    resolveOld({ data: [cmd({ commandId: 1 }), cmd({ commandId: 2 })] })
+    await refreshing
+    expect(mocked.list).toHaveBeenCalledTimes(3)
+    expect(store.commands.map((c) => c.commandId)).toEqual([2])
+    expect(store.loading).toBe(false)
+    expect(store.inFlight).toBeNull()
+  })
+
+  it('b615：旧会话迟到的 upsertLocal/removeLocal 不得写进新会话 store', () => {
+    const store = useRecordingCommandStore()
+    const oldEpoch = store.sessionEpoch
+    store.upsertLocal(cmd({ commandId: 8 }))
+    store.clearLocal()
+    expect(store.upsertLocal(cmd({ commandId: 1 }), oldEpoch)).toBe(false)
+    expect(store.removeLocal(8, oldEpoch)).toBe(false)
+    expect(store.commands).toEqual([])
+    expect(store.localVersion).toBe(0)
+  })
+
   it('commandsForRoute 只返回启用且 placement 含 context 且 scope 命中的命令', async () => {
     mocked.list.mockResolvedValue({
       data: [

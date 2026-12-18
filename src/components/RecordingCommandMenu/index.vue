@@ -302,8 +302,9 @@ watch(
 )
 
 onMounted(() => {
-  // 全局常驻组件：挂载即预加载命令，让首次右键走同步分支（竞态窗口最小化）
-  void store.load()
+  // 全局常驻组件：挂载即预加载命令，让首次右键走同步分支（竞态窗口最小化）。
+  // b615：失败提示由拦截器统一给出，这里必须 catch 收口，否则预加载失败会成为未处理拒绝。
+  void store.load().catch(() => {})
   document.addEventListener('contextmenu', onContextMenu)
   document.addEventListener('touchstart', onTouchStart, { passive: true })
   document.addEventListener('touchmove', onTouchMove, { passive: true })
