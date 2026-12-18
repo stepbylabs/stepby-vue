@@ -12,6 +12,7 @@ import { ref } from 'vue'
 
 const hoisted = vi.hoisted(() => ({
   listArchiveAnchors: vi.fn(),
+  getComplianceReport: vi.fn(),
   list: vi.fn()
 }))
 
@@ -60,7 +61,7 @@ vi.mock('@/api/monitor/operlog', () => ({
   delOperlog: vi.fn(),
   cleanOperlog: vi.fn(),
   verifyChain: vi.fn(),
-  getComplianceReport: vi.fn(),
+  getComplianceReport: (...a: unknown[]) => hoisted.getComplianceReport(...a),
   listArchiveAnchors: (...a: unknown[]) => hoisted.listArchiveAnchors(...a),
   downloadArchiveFile: vi.fn()
 }))
@@ -100,6 +101,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   hoisted.list.mockReset().mockResolvedValue({ rows: [], total: 0 })
   hoisted.listArchiveAnchors.mockReset()
+  hoisted.getComplianceReport.mockReset()
 })
 
 describe('operlog 归档列表竞态（后发先回）', () => {
@@ -250,5 +252,117 @@ describe('operlog 归档列表竞态（后发先回）', () => {
     const row = { anchorId: 8, firstOperId: 2, lastOperId: 3 }
     await expect(vm.downloadArchive(row)).resolves.toBeUndefined()
     expect(vm.archiveDownloadingIds).not.toContain(8)
+  })
+})
+
+function report(tag: string) {
+  return {
+    data: {
+      summary: { total: 1, success: 1, fail: 0 },
+      anomalies: [],
+      generatedAt: tag,
+      periodFrom: '2026-11-18T00:00:00Z',
+      periodTo: '2026-12-18T00:00:00Z'
+    }
+  }
+}
+
+describe('b612 operlog 合规报告弹窗刷新/打开语义', () => {
+  type Vm = {
+    complianceVisible: boolean
+    complianceLoading: boolean
+    complianceReport: { generatedAt: string } | null
+    handleComplianceReport: () => void
+    refreshComplianceReport: () => void
+  }
+
+  it('工具栏连点只发一轮，成功后打开弹窗并复位 loading', async () => {
+    let resolve!: (v: unknown) => void
+    hoisted.getComplianceReport.mockReturnValue(new Promise((r) => (resolve = r)))
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as Vm
+
+    vm.handleComplianceReport()
+    vm.handleComplianceReport()
+    await flushPromises()
+    expect(hoisted.getComplianceReport).toHaveBeenCalledTimes(1)
+    expect(vm.complianceLoading).toBe(true)
+    expect(vm.complianceVisible).toBe(false)
+
+    resolve(report('b612-first'))
+    await flushPromises()
+    expect(vm.complianceLoading).toBe(false)
+    expect(vm.complianceVisible).toBe(true)
+    expect(vm.complianceReport?.generatedAt).toBe('b612-first')
+    wrapper.unmount()
+  })
+
+  it('弹窗内刷新期间关闭弹窗：迟到响应更新报告但不得重开弹窗', async () => {
+    let resolveRefresh!: (v: unknown) => void
+    hoisted.getComplianceReport
+      .mockResolvedValueOnce(report('b612-open'))
+      .mockReturnValueOnce(new Promise((r) => (resolveRefresh = r)))
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as Vm
+
+    vm.handleComplianceReport()
+    await flushPromises()
+    expect(vm.complianceVisible).toBe(true)
+
+    vm.refreshComplianceReport()
+    vm.refreshComplianceReport()
+    await flushPromises()
+    expect(hoisted.getComplianceReport).toHaveBeenCalledTimes(2)
+    expect(vm.complianceLoading).toBe(true)
+
+    // 用户关闭弹窗后刷新响应才到达
+    vm.complianceVisible = false
+    resolveRefresh(report('b612-refreshed'))
+    await flushPromises()
+    expect(vm.complianceLoading).toBe(false)
+    expect(vm.complianceVisible).toBe(false)
+    expect(vm.complianceReport?.generatedAt).toBe('b612-refreshed')
+    wrapper.unmount()
+  })
+
+  it('后台刷新在途时点工具栏：只复用当前轮，成功后补开弹窗', async () => {
+    let resolveRefresh!: (v: unknown) => void
+    hoisted.getComplianceReport.mockReturnValue(new Promise((r) => (resolveRefresh = r)))
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as Vm
+
+    vm.refreshComplianceReport()
+    vm.handleComplianceReport()
+    await flushPromises()
+    expect(hoisted.getComplianceReport).toHaveBeenCalledTimes(1)
+
+    resolveRefresh(report('b612-pending-open'))
+    await flushPromises()
+    expect(vm.complianceVisible).toBe(true)
+    expect(vm.complianceReport?.generatedAt).toBe('b612-pending-open')
+    wrapper.unmount()
+  })
+
+  it('打开请求失败：不打开弹窗、loading 复位、再次点击可重新请求', async () => {
+    hoisted.getComplianceReport.mockRejectedValueOnce(new Error('boom'))
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as Vm
+
+    vm.handleComplianceReport()
+    await flushPromises()
+    expect(vm.complianceVisible).toBe(false)
+    expect(vm.complianceLoading).toBe(false)
+
+    hoisted.getComplianceReport.mockResolvedValueOnce(report('b612-retry'))
+    vm.handleComplianceReport()
+    await flushPromises()
+    expect(hoisted.getComplianceReport).toHaveBeenCalledTimes(2)
+    expect(vm.complianceVisible).toBe(true)
+    expect(vm.complianceReport?.generatedAt).toBe('b612-retry')
+    wrapper.unmount()
   })
 })

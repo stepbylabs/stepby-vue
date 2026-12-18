@@ -94,6 +94,7 @@
         <el-select
           v-model="form.recordingId"
           filterable
+          :loading="recordingsLoading"
           :placeholder="t('recordingCommand.binding')"
           style="width: 100%"
         >
@@ -171,6 +172,7 @@ import { COMMAND_ICON_CHOICES } from '@/components/RecordingCommand/commandIcons
 import useRecordingCommandStore from '@/store/modules/recordingCommand'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { SERVER_MAX_PAGE_SIZE } from '@/utils/paging'
 import type { FormInstance, FormRules } from 'element-plus'
 import {
@@ -191,6 +193,11 @@ const { t } = useI18n()
 const store = useRecordingCommandStore()
 
 const recordings = ref<OpRecording[]>([])
+// b612：对话框重复打开/快速关闭重开会并发两次命令与录制列表请求，旧响应可覆盖新列表；
+// 同时把 store.load 的拒绝收进本地（此前 await store.load 不在 try 内，失败会逸出 @open
+// 成为未处理拒绝并跳过录制下拉加载）。两个独立请求并行、allSettled 收口。
+const recordingsGuard = createLatestGuard()
+const recordingsLoading = ref(false)
 const formOpen = ref(false)
 const submitting = ref(false)
 const editing = ref<RecordingCommand | null>(null)
@@ -248,12 +255,21 @@ function placementLabel(p: CommandPlacement): string {
 }
 
 async function onOpen(): Promise<void> {
-  await store.load(true)
+  if (recordingsLoading.value) return
+  const ticket = recordingsGuard.begin()
+  recordingsLoading.value = true
   try {
-    const res = await listRecording({ pageNum: 1, pageSize: SERVER_MAX_PAGE_SIZE, status: 'ready' })
-    recordings.value = res?.rows ?? []
-  } catch {
-    recordings.value = []
+    const [commandsResult, recordingsResult] = await Promise.allSettled([
+      store.load(true),
+      listRecording({ pageNum: 1, pageSize: SERVER_MAX_PAGE_SIZE, status: 'ready' })
+    ])
+    if (!recordingsGuard.isCurrent(ticket)) return
+    recordings.value = recordingsResult.status === 'fulfilled' ? (recordingsResult.value?.rows ?? []) : []
+    if (commandsResult.status === 'rejected' && import.meta.env.DEV) {
+      console.error('[recordingCommand] 命令列表加载失败:', commandsResult.reason)
+    }
+  } finally {
+    if (recordingsGuard.isCurrent(ticket)) recordingsLoading.value = false
   }
 }
 

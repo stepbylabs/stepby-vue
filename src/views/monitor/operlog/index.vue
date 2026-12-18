@@ -428,7 +428,7 @@
         </el-table>
       </template>
       <template #footer>
-        <el-button @click="loadComplianceReport" :loading="complianceLoading">
+        <el-button @click="refreshComplianceReport" :loading="complianceLoading">
           {{ t('operlog.compliance.refresh') }}
         </el-button>
         <el-button type="primary" @click="complianceVisible = false">{{ t('common.confirm') }}</el-button>
@@ -891,21 +891,42 @@ interface ComplianceReport {
 const complianceLoading = ref(false)
 const complianceVisible = ref(false)
 const complianceReport = ref<ComplianceReport | null>(null)
+// b612：工具栏「打开弹窗」与弹窗内「刷新」共用同一支路加载器。
+// ① 同步单飞 + 票据判活，连点不并发多轮，旧轮结局不覆盖新轮；
+// ② 分开两种语义：刷新响应只更新报告，不得把用户已关闭的弹窗重新打开；
+//    工具栏在途时仅登记打开意图，由当前轮成功统一打开，避免点击被吞。
+const complianceOpenPending = ref(false)
+const complianceGuard = createLatestGuard()
 
-function loadComplianceReport() {
+function loadComplianceReport(): void {
+  if (complianceLoading.value) return
+  const ticket = complianceGuard.begin()
   complianceLoading.value = true
   getComplianceReport(30)
     .then((res) => {
+      if (!complianceGuard.isCurrent(ticket)) return
       complianceReport.value = (res.data ?? null) as ComplianceReport | null
-      complianceVisible.value = true
+      if (complianceOpenPending.value) {
+        complianceOpenPending.value = false
+        complianceVisible.value = true
+      }
     })
-    .catch(() => {})
+    .catch(() => {
+      if (!complianceGuard.isCurrent(ticket)) return
+      complianceOpenPending.value = false
+    })
     .finally(() => {
-      complianceLoading.value = false
+      if (complianceGuard.isCurrent(ticket)) complianceLoading.value = false
     })
 }
 
 function handleComplianceReport() {
+  complianceOpenPending.value = true
+  loadComplianceReport()
+}
+
+function refreshComplianceReport() {
+  complianceOpenPending.value = false
   loadComplianceReport()
 }
 

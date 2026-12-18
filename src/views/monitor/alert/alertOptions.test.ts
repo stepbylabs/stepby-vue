@@ -286,3 +286,40 @@ describe('告警表单参考数据下拉（b133-D）', () => {
     expect(w.find('[data-test="display-channels-failed"]').exists()).toBe(false)
   })
 })
+
+describe('告警展示用渠道映射单飞（b612）', () => {
+  it('失败后重试连点只补发一轮，成功后失败态清除且 loading 复位', async () => {
+    hoisted.dataList.value = [{ id: 1, notifyChannelId: 5 }]
+    hoisted.listChannel.mockRejectedValueOnce(new Error('boom'))
+    const w = mountPage()
+    await flushPromises()
+    expect(w.find('[data-test="display-channels-failed"]').exists()).toBe(true)
+    // 同文件先前用例的挂载实例共用 mock 的 dataList，改动它会同时触发那些旧 watch；
+    // 以下只统计本页重试这一轮，先清空历史调用记录。
+    hoisted.listChannel.mockClear()
+
+    let release: (v: unknown) => void = () => {}
+    hoisted.listChannel.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+    const vm = w.vm as unknown as {
+      loadDisplayChannels: () => Promise<void>
+      displayChannelsLoading: boolean
+      displayChannelsFailed: boolean
+      displayChannels: Array<{ channelId: number; channelName: string }>
+    }
+    const first = vm.loadDisplayChannels()
+    const second = vm.loadDisplayChannels()
+    await flushPromises()
+    expect(hoisted.listChannel).toHaveBeenCalledTimes(1)
+    expect(vm.displayChannelsLoading).toBe(true)
+    expect(vm.displayChannelsFailed).toBe(false)
+
+    release({ rows: [{ channelId: 5, channelName: '钉钉群' }] })
+    await Promise.all([first, second])
+    await flushPromises()
+    expect(vm.displayChannelsLoading).toBe(false)
+    expect(vm.displayChannelsFailed).toBe(false)
+    expect(vm.displayChannels).toEqual([{ channelId: 5, channelName: '钉钉群' }])
+    expect(w.find('[data-test="display-channels-failed"]').exists()).toBe(false)
+    w.unmount()
+  })
+})

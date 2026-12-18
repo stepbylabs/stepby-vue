@@ -45,7 +45,13 @@
           </el-button>
         </el-tooltip>
         <el-tooltip :content="t('treePanel.refresh')" placement="right">
-          <el-button size="small" class="tree-action-icon" :aria-label="t('treePanel.refresh')" @click="handleRefresh">
+          <el-button
+            size="small"
+            class="tree-action-icon"
+            :aria-label="t('treePanel.refresh')"
+            :loading="loading"
+            @click="handleRefresh"
+          >
             <el-icon><Refresh /></el-icon>
           </el-button>
         </el-tooltip>
@@ -88,7 +94,7 @@
     </Transition>
 
     <Transition name="fade">
-      <div class="tree-wrap" v-if="!collapsed">
+      <div class="tree-wrap" v-if="!collapsed" v-loading="loading">
         <!-- 树数据加载失败的显式标注（UX：区分「加载失败」与「真的没有节点」）：
              此前失败被页面 catch 静默吞成空树，侧栏与"无部门"观感同形。
              默认 loadError=false 渲染原树，存量接入页零行为变化 -->
@@ -254,6 +260,11 @@ const props = defineProps({
   },
   // 树数据加载失败标记（true = 树区域显示「加载失败 + 重试」而非空树；默认 false = 现状零变化）
   loadError: {
+    type: Boolean,
+    default: false
+  },
+  // 树数据加载中标记（b612）：用于刷新按钮 loading 与树区域遮罩；默认 false = 其它接入零变化
+  loading: {
     type: Boolean,
     default: false
   }

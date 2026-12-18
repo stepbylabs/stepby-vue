@@ -4,6 +4,7 @@
       :title="t('user.search.dept')"
       :tree-data="deptOptions"
       :load-error="treeError"
+      :loading="deptTreeLoading"
       :search-placeholder="t('user.search.phDept')"
       storage-key="dept-sidebar-width"
       :defaultExpandAll="true"
@@ -515,6 +516,7 @@ const title = ref<string>('')
 // 列表/部门树各自一条，供空态区分「加载失败 + 重试」与「暂无数据/无节点」
 const loadError = ref(false)
 const treeError = ref(false)
+const deptTreeLoading = ref(false)
 const dateRange = ref<string[]>([])
 const deptOptions = ref<TreeSelect[] | undefined>(undefined)
 const enabledDeptOptions = ref<TreeSelect[] | undefined>(undefined)
@@ -817,10 +819,15 @@ function getList() {
     })
 }
 
-/** 查询部门下拉树结构 */
+/** 查询部门下拉树结构（b612：刷新/重试共用的支路加载器——同步单飞 + 票据判活） */
+const deptTreeGuard = createLatestGuard()
 function getDeptTree() {
+  if (deptTreeLoading.value) return
+  const ticket = deptTreeGuard.begin()
+  deptTreeLoading.value = true
   deptTreeSelect()
     .then((response) => {
+      if (!deptTreeGuard.isCurrent(ticket)) return
       treeError.value = false
       const tree = response.data ?? []
       deptOptions.value = tree
@@ -830,12 +837,17 @@ function getDeptTree() {
     })
     // 树加载失败置 treeError：侧栏显示「加载失败 + 重试」，不再与"没有部门"同形（静默空树）
     .catch(() => {
+      if (!deptTreeGuard.isCurrent(ticket)) return
       treeError.value = true
+    })
+    .finally(() => {
+      if (deptTreeGuard.isCurrent(ticket)) deptTreeLoading.value = false
     })
 }
 
 /** 树面板「刷新」是显式刷新：必须先失效 30s 缓存，否则点下去没有请求、数据也不变（b81 M89 实测） */
 function refreshDeptTree() {
+  if (deptTreeLoading.value) return
   refreshDeptTreeSelect()
   getDeptTree()
 }

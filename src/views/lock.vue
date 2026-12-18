@@ -50,12 +50,12 @@
           :aria-label="t('lock.passwordPlaceholder')"
           @keyup.enter="handleUnlock"
           autocomplete="current-password"
-          :disabled="loading"
+          :disabled="loading || loggingOut"
         />
         <button
           class="unlock-btn w-[42px] h-[42px] rounded-full border-none text-white text-lg cursor-pointer flex items-center justify-center shrink-0"
           @click="handleUnlock"
-          :disabled="loading"
+          :disabled="loading || loggingOut"
           :aria-label="loading ? t('lock.unlocking') : t('lock.unlock')"
         >
           <Transition mode="out-in" name="fade">
@@ -70,7 +70,9 @@
       </Transition>
 
       <div class="mt-6 lock-footer">
-        <el-button text type="primary" @click="goLogin">{{ t('lock.logout') }}</el-button>
+        <el-button text type="primary" :loading="loggingOut" :disabled="loading" @click="goLogin">
+          {{ t('lock.logout') }}
+        </el-button>
       </div>
     </div>
   </div>
@@ -91,6 +93,10 @@ const lockStore = useLockStore()
 
 const password = ref<string>('')
 const loading = ref<boolean>(false)
+// b612：退出登录与解锁是两条互斥的异步出口。此前锁屏页连点「退出登录」会并发
+// 两次 logOut（两次远程登出 + 两次会话广播）；解锁请求在飞时点退出还会让解锁响应
+// 迟到把页面 replace 回锁屏路径。用同步在途闸隔开两条通道。
+const loggingOut = ref<boolean>(false)
 const errorMsg = ref<string>('')
 const isShaking = ref<boolean>(false)
 const currentTime = ref<string>('')
@@ -171,7 +177,7 @@ const handleUnlock = async () => {
   // b339：Enter 是第二条提交入口。加载中再按回车会并发发出第二次解锁请求
   // （弱网下常见）：可能触发 429/失败计数，或首个成功后第二个响应把错误渲染在
   // 正在跳转的页面上。登录/注册页都有同步早退，本页此前漏了。
-  if (loading.value) return
+  if (loading.value || loggingOut.value) return
   if (!password.value) {
     showError(t('lock.passwordRequired'))
     return
@@ -210,16 +216,17 @@ const showError = (msg: string) => {
   }, 600)
 }
 
-const goLogin = () => {
+const goLogin = async () => {
+  if (loggingOut.value || loading.value) return
+  loggingOut.value = true
   lockStore.unlockScreen()
-  userStore
-    .logOut()
-    .then(() => {
-      router.push('/login')
-    })
-    .catch(() => {
-      router.push('/login')
-    })
+  try {
+    await userStore.logOut()
+  } catch {
+    // 远程登出失败不得阻断本地返回登录页（与旧 then/catch 双分支语义一致）
+  }
+  await router.push('/login').catch(() => {})
+  loggingOut.value = false
 }
 
 const initParticles = () => {
