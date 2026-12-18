@@ -57,4 +57,16 @@ describe('新手引导只提示一次（b436）', () => {
     expect(body).not.toContain('persistTourSeen')
     expect(body).not.toContain('markTourSeenLocal')
   })
+
+  it('b619 偏好请求返回前组件已卸载 ⇒ 不再排期弹引导（async onMounted 判活）', () => {
+    expect(layout).toMatch(/import\s*\{[^}]*useAliveGuard[^}]*\}\s*from\s*['"]@\/composables\/useAliveGuard['"]/)
+    expect(layout).toMatch(/const\s+isAlive\s*=\s*useAliveGuard\(\)/)
+    const at = layout.indexOf('async function decideAutoTour')
+    const body = layout.slice(at, layout.indexOf('\n}', at))
+    const awaitIdx = body.indexOf('await resolveTourSeen()')
+    const guardIdx = body.indexOf('if (!isAlive()) return')
+    expect(awaitIdx, 'decideAutoTour 必须等待偏好请求').toBeGreaterThan(-1)
+    expect(guardIdx, 'decideAutoTour 必须有卸载判活').toBeGreaterThan(-1)
+    expect(guardIdx > awaitIdx, '判活必须排在 await 之后、排期 setTimeout 之前').toBe(true)
+  })
 })

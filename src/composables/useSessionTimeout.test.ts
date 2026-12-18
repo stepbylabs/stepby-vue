@@ -10,9 +10,18 @@ const mocks = vi.hoisted(() => {
   const settingsStore = {
     userPrefs: { sessionTimeout: 2 as number | null | undefined }
   }
+  const peerState: { listener: ((at: number) => void) | null } = { listener: null }
   return {
     userStore,
     settingsStore,
+    peerState,
+    announceSessionActivity: vi.fn(),
+    setPeerSessionActivityListener: vi.fn((fn: (at: number) => void) => {
+      peerState.listener = fn
+      return () => {
+        if (peerState.listener === fn) peerState.listener = null
+      }
+    }),
     useRouter: vi.fn(() => ({ currentRoute: { value: { fullPath: '/dashboard' } } })),
     goLogin: vi.fn(),
     confirm: vi.fn(),
@@ -29,6 +38,10 @@ vi.mock('@/store/modules/settings', () => ({ default: () => mocks.settingsStore 
 vi.mock('@/utils/navigation', () => ({ goLogin: mocks.goLogin }))
 vi.mock('element-plus', () => ({ ElMessageBox: { confirm: mocks.confirm, close: mocks.close } }))
 vi.mock('@/i18n', () => ({ default: { global: { t: mocks.t } } }))
+vi.mock('@/utils/crossTab', () => ({ announceSessionActivity: mocks.announceSessionActivity }))
+vi.mock('@/utils/sessionActivity', () => ({
+  setPeerSessionActivityListener: mocks.setPeerSessionActivityListener
+}))
 
 import { useSessionTimeout } from './useSessionTimeout'
 
@@ -57,6 +70,9 @@ describe('composables/useSessionTimeout', () => {
     mocks.goLogin.mockClear()
     mocks.confirm.mockReset().mockReturnValue(new Promise(() => {})) // dialog stays open
     mocks.close.mockReset() // b179
+    mocks.announceSessionActivity.mockClear()
+    mocks.peerState.listener = null
+    mocks.setPeerSessionActivityListener.mockClear()
     mocks.t.mockClear()
   })
 
@@ -342,5 +358,82 @@ describe('composables/useSessionTimeout', () => {
     wrapper = null
     await vi.advanceTimersByTimeAsync(5000)
     expect(mocks.goLogin).not.toHaveBeenCalled()
+  })
+
+  // ---- b619：跨标签页活动共享 ----
+
+  it('b619 用户活动向其它标签页广播（10s 节流，不写爆 localStorage）', async () => {
+    mountComposable()
+    window.dispatchEvent(new Event('mousemove'))
+    expect(mocks.announceSessionActivity).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('mousemove'))
+    window.dispatchEvent(new Event('keydown'))
+    expect(mocks.announceSessionActivity).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(10 * 1000)
+    window.dispatchEvent(new Event('keydown'))
+    expect(mocks.announceSessionActivity).toHaveBeenCalledTimes(2)
+  })
+
+  it('b619 其它标签页的活动会延后本页超时（后台标签不会按本地沉默误登出活跃会话）', async () => {
+    mountComposable()
+    await vi.advanceTimersByTimeAsync(WARNING_MS - 5 * 1000) // t = 55s
+    expect(mocks.peerState.listener, '挂载后必须登记跨标签页活动监听').toBeTypeOf('function')
+    mocks.peerState.listener?.(Date.now())
+    await vi.advanceTimersByTimeAsync(40 * 1000) // t = 95s，距 peer 活动 40s < 警告窗口 60s
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(30 * 1000) // t = 125s，距 peer 活动 70s -> 进入警告
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+    expect(mocks.userStore.logOut).not.toHaveBeenCalled()
+  })
+
+  it('b619 未来时间戳被钳到当前时刻，不能把超时无限推后', async () => {
+    mountComposable()
+    await vi.advanceTimersByTimeAsync(WARNING_MS - 5 * 1000) // t = 55s
+    mocks.peerState.listener?.(Date.now() + 24 * 60 * 60 * 1000)
+    await vi.advanceTimersByTimeAsync(10 * 1000) // t = 65s，elapsed=10s（只续到 55s，不是明天）
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(55 * 1000) // t = 120s，距 55s 为 65s -> 警告
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+  })
+
+  it('b619 其它标签页活动到达时静默关闭本页旧警告框，不得触发登出', async () => {
+    let rejectWarning: ((reason?: unknown) => void) | null = null
+    mocks.confirm.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectWarning = reject
+        })
+    )
+    mocks.close.mockImplementation(() => {
+      rejectWarning?.('close')
+    })
+    mountComposable()
+    await vi.advanceTimersByTimeAsync(WARNING_MS) // t = 60s, warning opened
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+    mocks.peerState.listener?.(Date.now())
+    await flushPromises()
+    expect(mocks.close).toHaveBeenCalledTimes(1)
+    expect(mocks.userStore.logOut).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(mocks.userStore.logOut).not.toHaveBeenCalled()
+    // 续期后重新计时：距离新的 lastActivity=60s 再过 60s（t=120s）才再次进入警告
+    await vi.advanceTimersByTimeAsync(60 * 1000)
+    expect(mocks.confirm).toHaveBeenCalledTimes(2)
+  })
+
+  it('b619 点击“继续操作”立即跨标签页广播续期', async () => {
+    mocks.confirm.mockResolvedValue('confirm')
+    mountComposable()
+    await vi.advanceTimersByTimeAsync(WARNING_MS)
+    expect(mocks.announceSessionActivity).toHaveBeenCalledTimes(1)
+    expect(mocks.announceSessionActivity).toHaveBeenCalledWith(60_000)
+  })
+
+  it('b619 卸载时解绑跨标签页活动监听', () => {
+    mountComposable()
+    expect(mocks.peerState.listener).toBeTypeOf('function')
+    wrapper!.unmount()
+    wrapper = null
+    expect(mocks.peerState.listener).toBeNull()
   })
 })

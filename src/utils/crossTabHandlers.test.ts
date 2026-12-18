@@ -13,7 +13,8 @@ const h = vi.hoisted(() => ({
   user: { clearLocalSession: vi.fn(), id: '' as string | number, token: '' as string | undefined },
   goLogin: vi.fn(),
   warning: vi.fn(),
-  applyExternalLanguage: vi.fn(async () => true)
+  applyExternalLanguage: vi.fn(async () => true),
+  notifyPeerSessionActivity: vi.fn()
 }))
 
 vi.mock('@/utils/auth', () => ({ getToken: h.getToken }))
@@ -25,6 +26,7 @@ vi.mock('@/i18n', () => ({
   applyExternalLanguage: h.applyExternalLanguage
 }))
 vi.mock('element-plus', () => ({ ElMessage: { warning: h.warning } }))
+vi.mock('@/utils/sessionActivity', () => ({ notifyPeerSessionActivity: h.notifyPeerSessionActivity }))
 
 import { handleCrossTabEvent } from './crossTabHandlers'
 
@@ -38,6 +40,7 @@ describe('utils/crossTabHandlers', () => {
     h.goLogin.mockClear()
     h.warning.mockClear()
     h.applyExternalLanguage.mockClear().mockResolvedValue(true)
+    h.notifyPeerSessionActivity.mockClear()
   })
 
   afterEach(() => {
@@ -95,5 +98,13 @@ describe('utils/crossTabHandlers', () => {
     h.user.id = ''
     handleCrossTabEvent({ type: 'identity-changed', at: 3, userId: 'u-3' })
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('activity：把其它标签页的活动时刻交给当前会话计时器，不做会话清理/跳转', () => {
+    handleCrossTabEvent({ type: 'activity', at: 98765 })
+    expect(h.notifyPeerSessionActivity).toHaveBeenCalledWith(98765)
+    expect(h.user.clearLocalSession).not.toHaveBeenCalled()
+    expect(h.goLogin).not.toHaveBeenCalled()
+    expect(h.warning).not.toHaveBeenCalled()
   })
 })

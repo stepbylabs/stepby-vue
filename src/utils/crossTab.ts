@@ -36,8 +36,11 @@ export type CrossTabEvent =
   | { type: 'session-ended'; at: number; reason: 'logout' | 'expired' }
   | { type: 'identity-changed'; at: number; userId: string }
   | { type: 'language-changed'; at: number; locale: AppLocaleValue }
+  // b619：其它标签页的用户活动信号。空闲超时按"整个浏览器会话"计时，
+  // 单页本地计时会把在另一标签页持续操作的用户误判为空闲并登出全局会话。
+  | { type: 'activity'; at: number }
 
-const EVENT_TYPES = new Set(['session-ended', 'identity-changed', 'language-changed'])
+const EVENT_TYPES = new Set(['session-ended', 'identity-changed', 'language-changed', 'activity'])
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -74,6 +77,9 @@ export function parseCrossTabEvent(raw: unknown): CrossTabEvent | null {
     const userId = parsed.userId
     if (typeof userId !== 'string' || userId.trim() === '') return null
     return { type, at, userId: userId.trim() }
+  }
+  if (type === 'activity') {
+    return { type, at }
   }
   const locale = parsed.locale
   if (locale !== 'zh-CN' && locale !== 'en-US') return null
@@ -117,6 +123,17 @@ export function announceIdentityIfChanged(userId: string): boolean {
 /** 本标签页用户切换了界面语言，通知其他标签页跟随（见 applyExternalLanguage） */
 export function announceLanguageChanged(locale: AppLocaleValue): boolean {
   return announceCrossTabEvent({ type: 'language-changed', at: Date.now(), locale })
+}
+
+/**
+ * 本标签页发生了用户活动（b619）：通知其他同源标签页延后空闲超时。
+ *
+ * 由调用方节流后再写入，避免 mousemove 高频事件把 localStorage 写爆；
+ * 时间戳必须显式给出（取自发起页的同一时钟），非法值不写盘。
+ */
+export function announceSessionActivity(at: number = Date.now()): boolean {
+  if (typeof at !== 'number' || !Number.isFinite(at) || at <= 0) return false
+  return announceCrossTabEvent({ type: 'activity', at })
 }
 
 /**

@@ -12,6 +12,8 @@ const {
   clearDashboardLayout,
   resetCaptureForLogout,
   elConfirm,
+  elAlert,
+  elClose,
   resetSessionRequestState,
   routerPush,
   i18nT,
@@ -40,6 +42,8 @@ const {
     clearDashboardLayout: vi.fn(),
     resetCaptureForLogout: vi.fn(),
     elConfirm: vi.fn(() => Promise.resolve()),
+    elAlert: vi.fn(() => Promise.resolve()),
+    elClose: vi.fn(),
     // b618：会话边界统一收口请求层 401 对话框/队列/钳制提示状态
     resetSessionRequestState: vi.fn(),
     routerPush: vi.fn(),
@@ -64,7 +68,7 @@ vi.mock('@/composables/useSearchPersistence', () => ({ clearAllSearchPersistence
 vi.mock('@/utils/opRecordingCapture', () => ({ resetCaptureForLogout }))
 vi.mock('@/views/dashboard/useDashboardLayout', () => ({ clearDashboardLayout }))
 vi.mock('@/plugins/cache', () => ({ default: { session: { set: cacheSessionSet } } }))
-vi.mock('element-plus', () => ({ ElMessageBox: { confirm: elConfirm } }))
+vi.mock('element-plus', () => ({ ElMessageBox: { confirm: elConfirm, alert: elAlert, close: elClose } }))
 vi.mock('@/router', () => ({ default: { push: routerPush } }))
 vi.mock('@/i18n', () => ({ default: { global: { t: i18nT } } }))
 vi.mock('@/assets/images/profile.webp', () => ({ default: '/default-avatar.png' }))
@@ -118,6 +122,8 @@ describe('store/modules/user', () => {
     setPwdChrType.mockClear()
     clearAllApiCache.mockClear()
     elConfirm.mockClear().mockImplementation(() => Promise.resolve())
+    elAlert.mockClear().mockImplementation(() => Promise.resolve())
+    elClose.mockClear()
     resetSessionRequestState.mockClear()
     routerPush.mockClear()
     collaborators.lockStore.unlockScreen.mockClear()
@@ -332,6 +338,18 @@ describe('store/modules/user', () => {
     expect(setPwdChrType).toHaveBeenCalledWith('0')
   })
 
+  it('b619 无角色分支必须清空已有权限（不得保留上一次 getInfo 的 permissions）', async () => {
+    api.getInfo.mockResolvedValue({ user: { userId: 7 }, roles: ['admin'], permissions: ['system:user:list'] })
+    const store = useUserStore()
+    await store.getInfo()
+    expect(store.permissions).toEqual(['system:user:list'])
+
+    api.getInfo.mockResolvedValue({ user: { userId: 7 }, roles: [], permissions: ['system:user:list'] })
+    await store.getInfo()
+    expect(store.roles).toEqual(['ROLE_DEFAULT'])
+    expect(store.permissions, '无角色时旧权限必须归零，否则前端按钮判定放行陈旧权限').toEqual([])
+  })
+
   it('getInfo keeps an absolute http avatar untouched', async () => {
     api.getInfo.mockResolvedValue({
       user: { avatar: 'https://cdn/x.png' },
@@ -379,6 +397,41 @@ describe('store/modules/user', () => {
     const store = useUserStore()
     await store.getInfo()
     expect(elConfirm).not.toHaveBeenCalled()
+    expect(elAlert).not.toHaveBeenCalled()
+  })
+
+  it('b619 getInfo 强制改密走 alert 并在确认后跳改密页', async () => {
+    api.getInfo.mockResolvedValue({ user: {}, roles: ['r'], mustChangePassword: true })
+    const store = useUserStore()
+    await store.getInfo()
+    expect(elAlert).toHaveBeenCalledTimes(1)
+    expect(elConfirm).not.toHaveBeenCalled()
+    await flush()
+    expect(routerPush).toHaveBeenCalledWith({ name: 'Profile', params: { activeTab: 'resetPwd' } })
+    expect(store.mustChangePassword).toBe(true)
+  })
+
+  it('b619 会话结束会关闭仍打开的改密提示、复位 mustChangePassword 且迟到确认不再导航', async () => {
+    let resolveAlert!: () => void
+    elAlert.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        resolveAlert = resolve
+      })
+    )
+    api.getInfo.mockResolvedValue({ user: {}, roles: ['r'], mustChangePassword: true })
+    const store = useUserStore()
+    await store.getInfo()
+    expect(store.mustChangePassword).toBe(true)
+    expect(elAlert).toHaveBeenCalledTimes(1)
+
+    store.clearLocalSession()
+    expect(store.mustChangePassword, '登出必须清掉上一账号的强制改密标志').toBe(false)
+    expect(elClose, '仍打开的密码类提示框必须随会话结束关闭').toHaveBeenCalledTimes(1)
+
+    // 即使旧对话框迟到 resolve（真实环境 close 会 reject，这里模拟最坏情况），也不得驱动新会话导航
+    resolveAlert()
+    await flush()
+    expect(routerPush).not.toHaveBeenCalled()
   })
 
   it('getInfo rejects upward when the api call fails', async () => {
@@ -397,7 +450,8 @@ describe('store/modules/user', () => {
       id: 3,
       name: 'n',
       nickName: 'nn',
-      avatar: 'a'
+      avatar: 'a',
+      mustChangePassword: true
     })
     await store.logOut()
     expect(api.logout).toHaveBeenCalled()
@@ -428,6 +482,7 @@ describe('store/modules/user', () => {
     expect(store.name).toBe('')
     expect(store.nickName).toBe('')
     expect(store.avatar).toBe('')
+    expect(store.mustChangePassword, 'b619 强制改密标志属于上一账号授权态，登出必须清除').toBe(false)
   })
 
   it('logOut still cleans up when the logout api rejects', async () => {

@@ -31,9 +31,14 @@ import i18n from '@/i18n'
 import useUserStore from '@/store/modules/user'
 import { goLogin } from '@/utils/navigation'
 import useSettingsStore from '@/store/modules/settings'
+import { announceSessionActivity } from '@/utils/crossTab'
+import { setPeerSessionActivityListener } from '@/utils/sessionActivity'
 
 const DEFAULT_TIMEOUT_MINUTES = 30
 const WARNING_BEFORE_SECONDS = 60 // 提前 60 秒警告
+// b619：跨标签页活动广播节流窗口。10s 远小于警告提前量（60s），
+// 既保证后台标签不会比活跃标签更早进入警告，也避免 mousemove 高频写 localStorage。
+const ACTIVITY_BROADCAST_INTERVAL_MS = 10 * 1000
 
 const ACTIVITY_EVENTS: (keyof WindowEventMap)[] = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click']
 
@@ -53,6 +58,19 @@ export function useSessionTimeout(): void {
   // pending confirm 的 catch 又进一次 handleLogout（实测两次远程登出）。
   let disposed = false
   let loggingOut = false
+  let lastActivityBroadcastAt = -Infinity
+  // b619：另一标签页活动足以续期，还开着警告框的本地标签页必须静默关框（不触发登出）
+  let peerResetWarning = false
+  let stopPeerListener: (() => void) | null = null
+
+  /** 向其它标签页广播本页活动（默认节流；显式点击"继续操作"强制广播一次） */
+  function broadcastActivity(force = false): void {
+    if (!userStore.token) return
+    const now = Date.now()
+    if (!force && now - lastActivityBroadcastAt < ACTIVITY_BROADCAST_INTERVAL_MS) return
+    lastActivityBroadcastAt = now
+    announceSessionActivity(now)
+  }
 
   /** 获取当前超时阈值（毫秒），0 表示禁用；非法值回退默认，不能静默关闭超时 */
   function getTimeoutMs(): number {
@@ -84,7 +102,9 @@ export function useSessionTimeout(): void {
     // 若此时仍刷新 lastActivity，框会停在旧文案上且到点不再登出（可悬挂到下一次完整超时）。
     // 续期的唯一入口是 handleWarning 的 confirm 分支。
     if (warningShown.value) return
+    if (!userStore.token) return
     lastActivity = Date.now()
+    broadcastActivity()
     // b179：不再在这里清 warningShown。它此前同时表达"弹过警告"与"弹框正在显示"两种语义，
     // 而点在警告框按钮上的 click 也会冒泡到这里 ⇒ 框还在、标志却被清 ⇒ 下一拍再弹一个（叠框）。
     // 警告框的生死只由 handleWarning 的 resolve/reject 与 handleLogout 管，单一事实源。
@@ -145,11 +165,31 @@ export function useSessionTimeout(): void {
       // 用户选择继续，重置活动时间
       lastActivity = Date.now()
       warningShown.value = false
+      peerResetWarning = false
+      broadcastActivity(true)
     } catch {
       // b498：宿主已卸载（跨页签登出等）时，关框触发的 reject 不是“用户选择登出”
       if (disposed) return
+      // b619：另一标签页有新活动时本页旧警告框被静默关闭，不应当成“用户选择立即登出”
+      if (peerResetWarning) {
+        peerResetWarning = false
+        warningShown.value = false
+        return
+      }
       // 用户选择登出或关闭对话框
       handleLogout()
+    }
+  }
+
+  /** 其它标签页的用户活动（b619）：以对方时间戳续期，并撤销本页已过期的警告框 */
+  function handlePeerActivity(at: number): void {
+    if (disposed || loggingOut || !userStore.token) return
+    const safeAt = Math.min(at, Date.now())
+    if (safeAt <= lastActivity) return
+    lastActivity = safeAt
+    if (warningShown.value) {
+      peerResetWarning = true
+      ElMessageBox.close()
     }
   }
 
@@ -167,6 +207,7 @@ export function useSessionTimeout(): void {
     // 显式关闭（无框时是 no-op），并把标志复位，避免残留框与状态脱节。
     ElMessageBox.close()
     warningShown.value = false
+    peerResetWarning = false
     try {
       await userStore.logOut()
     } catch {
@@ -187,6 +228,8 @@ export function useSessionTimeout(): void {
     ACTIVITY_EVENTS.forEach((evt) => {
       window.addEventListener(evt, handleUserActivity, { passive: true })
     })
+    // b619：接入其它标签页的活动广播，避免后台标签页按本地沉默把活跃会话误登出
+    stopPeerListener = setPeerSessionActivityListener(handlePeerActivity)
     // 启动定时检查（每 10 秒检查一次）
     intervalTimer = setInterval(checkTimeout, 10 * 1000)
   })
@@ -194,6 +237,9 @@ export function useSessionTimeout(): void {
   onBeforeUnmount(() => {
     // b498：先落 disposed，再关框——close 触发的 confirm reject 会被上面的闸拦下。
     disposed = true
+    stopPeerListener?.()
+    stopPeerListener = null
+    peerResetWarning = false
     // 清理事件监听
     ACTIVITY_EVENTS.forEach((evt) => {
       window.removeEventListener(evt, handleUserActivity)

@@ -27,12 +27,10 @@
 //   ?token=xxx&username=xxx  → 登录成功，落地 token 后进入首页
 //   ?handoff=xxx              → 第三方身份未绑定系统账号，存档后引导用户先密码登录再绑定
 //   ?error=xxx                → 授权失败，展示错误并给出返回登录入口
-import { setToken, getToken } from '@/utils/auth'
+import { getToken } from '@/utils/auth'
 import { bindOauth } from '@/api/oauth'
 import { ElMessage } from 'element-plus'
 import useUserStore from '@/store/modules/user'
-import useNotificationStore from '@/store/modules/notification'
-import useLockStore from '@/store/modules/lock'
 import defaultSettings from '@/settings'
 import { stashPendingHandoff } from '@/utils/oauth'
 import { isSafeRedirect } from '@/utils/redirect'
@@ -117,10 +115,15 @@ async function resolveLanding() {
     return
   }
   const username = readUrlQueryScalar(route.query.username)
-  setToken(token)
-  userStore.token = token
-  useLockStore().unlockScreen()
-  useNotificationStore().init()
+  // b619：第三方登录此前绕过 applyLoginToken 直接写 token，漏掉 SW 会话缓存清理、
+  // 密码复杂度档位复位与通知连接初始化；若本页在已登录态（白名单允许直达）换到另一
+  // 账号 token，更会保留上一身份的 store/动态路由/菜单与偏好。先按会话边界清场，
+  // 再走与密码/Passkey 完全同一套登录落地通道。
+  const previousToken = getToken()
+  if (previousToken && previousToken !== token) {
+    userStore.clearLocalSession()
+  }
+  userStore.applyLoginToken(token)
   const redirect = redirectTarget()
   await router.replace({ path: redirect, query: { oauthWelcome: username || undefined } })
 }

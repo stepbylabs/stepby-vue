@@ -24,6 +24,67 @@ import defAva from '@/assets/images/profile.webp'
 import i18n from '@/i18n'
 import { resetPwdChrTypeForLogout, setPwdChrType } from '@/utils/passwordRule'
 
+// b619：getInfo 内的强制改密 / 初始密码 / 密码过期提示属于"当前会话的一次提醒"。
+// 放在模块级是因为这些提示框挂在 body 上，路由切换不会移除；登出/跨页签会话结束时
+// 必须能按同一出口关闭并让迟到落定的确认失效（不得把新账号带去改密页）。
+type PasswordPromptKind = 'force' | 'defaultPwd' | 'expired'
+let sessionPromptEpoch = 0
+let activePromptSeq = 0
+let passwordPromptOpen = false
+
+function closeSessionPasswordPrompt(): void {
+  sessionPromptEpoch += 1
+  if (!passwordPromptOpen) return
+  passwordPromptOpen = false
+  activePromptSeq += 1
+  try {
+    ElMessageBox.close()
+  } catch {
+    // 提示框已自行关闭 / 测试环境未提供 close：推进 epoch 已足以作废迟到确认
+  }
+}
+
+function openSessionPasswordPrompt(kind: PasswordPromptKind, tokenAtStart: string | undefined): void {
+  // 同一会话里 getInfo 可能再次执行（例如头像上传成功后刷新用户信息）：旧提示框还在时
+  // 先关掉，避免同一提醒按调用次数叠框。
+  if (passwordPromptOpen) {
+    try {
+      ElMessageBox.close()
+    } catch {
+      // ignore
+    }
+  }
+  const epoch = sessionPromptEpoch
+  const seq = ++activePromptSeq
+  passwordPromptOpen = true
+  const handle =
+    kind === 'force'
+      ? ElMessageBox.alert(i18n.global.t('user.forcePasswordChangeWarning'), i18n.global.t('user.securityTip'), {
+          confirmButtonText: i18n.global.t('common.confirm'),
+          type: 'warning',
+          showClose: false
+        })
+      : ElMessageBox.confirm(
+          i18n.global.t(kind === 'defaultPwd' ? 'user.initialPasswordWarning' : 'user.passwordExpiredWarning'),
+          i18n.global.t('user.securityTip'),
+          {
+            confirmButtonText: i18n.global.t('common.confirm'),
+            cancelButtonText: i18n.global.t('common.cancel'),
+            type: 'warning'
+          }
+        )
+  handle
+    .then(() => {
+      // 会话已结束/已切账号，或 prompt 打开期间令牌已变：旧框的确认不得驱动新会话导航
+      if (epoch !== sessionPromptEpoch || getToken() !== tokenAtStart) return
+      router.push({ name: 'Profile', params: { activeTab: 'resetPwd' } })
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (seq === activePromptSeq) passwordPromptOpen = false
+    })
+}
+
 interface UserState {
   token: string | undefined
   id: string | number
@@ -194,6 +255,9 @@ const useUserStore = defineStore('user', {
         this.permissions = permissions
       } else {
         this.roles = ['ROLE_DEFAULT']
+        // b619：无角色分支必须同步清空权限，不能保留 getInfo 再次调用前的旧 permissions
+        // （否则"无角色"与"仍有权限"同时成立，前端按钮/路由权限判定会放行陈旧权限）
+        this.permissions = []
       }
       this.id = user.userId || ''
       // b122：身份确定后通知其他标签页。换账号时令牌 Cookie 是共享的，另一个标签页
@@ -234,39 +298,14 @@ const useUserStore = defineStore('user', {
       setPwdChrType(res.pwdChrtype || '0')
       /* B4 强制改密：开关开启时不可跳过（区别于下方软提示 confirm），只引导到改密页 */
       if (this.mustChangePassword) {
-        ElMessageBox.alert(i18n.global.t('user.forcePasswordChangeWarning'), i18n.global.t('user.securityTip'), {
-          confirmButtonText: i18n.global.t('common.confirm'),
-          type: 'warning',
-          showClose: false
-        })
-          .then(() => {
-            router.push({ name: 'Profile', params: { activeTab: 'resetPwd' } })
-          })
-          .catch(() => {})
+        openSessionPasswordPrompt('force', tokenAtStart)
       } else {
         /* 初始密码提示（开关未开启时的软提示，保持历史行为） */
         if (res.isDefaultModifyPwd) {
-          ElMessageBox.confirm(i18n.global.t('user.initialPasswordWarning'), i18n.global.t('user.securityTip'), {
-            confirmButtonText: i18n.global.t('common.confirm'),
-            cancelButtonText: i18n.global.t('common.cancel'),
-            type: 'warning'
-          })
-            .then(() => {
-              router.push({ name: 'Profile', params: { activeTab: 'resetPwd' } })
-            })
-            .catch(() => {})
-        }
-        /* 过期密码提示 */
-        if (!res.isDefaultModifyPwd && res.isPasswordExpired) {
-          ElMessageBox.confirm(i18n.global.t('user.passwordExpiredWarning'), i18n.global.t('user.securityTip'), {
-            confirmButtonText: i18n.global.t('common.confirm'),
-            cancelButtonText: i18n.global.t('common.cancel'),
-            type: 'warning'
-          })
-            .then(() => {
-              router.push({ name: 'Profile', params: { activeTab: 'resetPwd' } })
-            })
-            .catch(() => {})
+          openSessionPasswordPrompt('defaultPwd', tokenAtStart)
+        } else if (res.isPasswordExpired) {
+          /* 过期密码提示 */
+          openSessionPasswordPrompt('expired', tokenAtStart)
         }
       }
       return res
@@ -314,6 +353,8 @@ const useUserStore = defineStore('user', {
       // 它的唯一清理出口）走到这里时 token 已清，锁屏页的解锁接口必然 401，
       // 用户卡死在锁屏页。本页登出同走此出口，登出后停在锁屏页同样不合理。
       useLockStore().unlockScreen()
+      // b619：密码类提示框属于上一会话，必须随会话结束关闭并作废迟到确认
+      closeSessionPasswordPrompt()
       // b618：旧 401 对话框/排队请求按会话结束收口，每会话一次的分页钳制提示复位；
       // 放在本地态清理链内，跨页签 session-ended 与远程登出共用同一份清理清单。
       resetSessionRequestState()
@@ -336,6 +377,8 @@ const useUserStore = defineStore('user', {
       this.showPat = false
       this.showSsoGrants = false
       this.showFieldPerm = false
+      // b619：强制改密标志是上一账号的授权态，残留会让下个账号在路由守卫里被带去改密页
+      this.mustChangePassword = false
       // 清理字典缓存
       useDictStore().cleanDict()
       // 清理全局共享数据 API 缓存（部门树 / 菜单树 / 配置参数等）

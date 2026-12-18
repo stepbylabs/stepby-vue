@@ -9,6 +9,7 @@ import {
   CROSS_TAB_KEY,
   announceIdentityIfChanged,
   announceLanguageChanged,
+  announceSessionActivity,
   announceSessionEnded,
   installCrossTabSync,
   parseCrossTabEvent,
@@ -30,7 +31,7 @@ describe('utils/crossTab', () => {
   })
 
   describe('parseCrossTabEvent', () => {
-    it('三类合法事件各自解析出必要字段', () => {
+    it('四类合法事件各自解析出必要字段', () => {
       expect(parseCrossTabEvent(event({ type: 'session-ended', at: 1, reason: 'logout' }))).toEqual({
         type: 'session-ended',
         at: 1,
@@ -46,6 +47,7 @@ describe('utils/crossTab', () => {
         at: 3,
         locale: 'en-US'
       })
+      expect(parseCrossTabEvent(event({ type: 'activity', at: 4 }))).toEqual({ type: 'activity', at: 4 })
     })
 
     it('非字符串 / 空串 / 坏 JSON / 非对象一律 null', () => {
@@ -65,6 +67,8 @@ describe('utils/crossTab', () => {
       expect(parseCrossTabEvent(event({ type: 'identity-changed', at: 1, userId: '   ' }))).toBeNull()
       expect(parseCrossTabEvent(event({ type: 'identity-changed', at: 1 }))).toBeNull()
       expect(parseCrossTabEvent(event({ type: 'language-changed', at: 1, locale: 'fr' }))).toBeNull()
+      expect(parseCrossTabEvent(event({ type: 'activity', at: 0 }))).toBeNull()
+      expect(parseCrossTabEvent(event({ type: 'activity', at: Number.NaN }))).toBeNull()
     })
   })
 
@@ -94,6 +98,15 @@ describe('utils/crossTab', () => {
 
     it('空 userId 不写盘', () => {
       expect(announceIdentityIfChanged('   ')).toBe(false)
+      expect(localStorage.getItem(CROSS_TAB_KEY)).toBeNull()
+    })
+
+    it('活动广播写入 activity 事件；非法时间戳不写盘', () => {
+      expect(announceSessionActivity(123456)).toBe(true)
+      expect(parseCrossTabEvent(localStorage.getItem(CROSS_TAB_KEY))).toEqual({ type: 'activity', at: 123456 })
+      localStorage.clear()
+      expect(announceSessionActivity(0)).toBe(false)
+      expect(announceSessionActivity(Number.NaN)).toBe(false)
       expect(localStorage.getItem(CROSS_TAB_KEY)).toBeNull()
     })
   })

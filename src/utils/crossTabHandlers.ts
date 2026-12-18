@@ -21,6 +21,7 @@ import { getToken } from '@/utils/auth'
 import { goLogin } from '@/utils/navigation'
 import useUserStore from '@/store/modules/user'
 import { installCrossTabSync, type CrossTabEvent } from '@/utils/crossTab'
+import { notifyPeerSessionActivity } from '@/utils/sessionActivity'
 
 /**
  * 免登录页：会话结束时用户已经站在这些页面上，再跳一次毫无意义，
@@ -36,6 +37,11 @@ function isAnonymousPath(path: string): boolean {
 export function handleCrossTabEvent(event: CrossTabEvent): void {
   if (event.type === 'language-changed') {
     void applyExternalLanguage(event.locale)
+    return
+  }
+  // b619：其它标签页仍在操作 ⇒ 本页的空闲计时器据此续期（无计时器挂载时桥为空操作）
+  if (event.type === 'activity') {
+    notifyPeerSessionActivity(event.at)
     return
   }
   if (event.type === 'session-ended') {

@@ -74,6 +74,7 @@ import { useRecentViews } from '@/composables/useRecentViews'
 import { translateTitle } from '@/composables/useMenuTitle'
 import { useFaviconBadge } from '@/composables/useFaviconBadge'
 import { useSessionTimeout } from '@/composables/useSessionTimeout'
+import { useAliveGuard } from '@/composables/useAliveGuard'
 import { MOBILE_BREAKPOINT } from '@/composables/useMobileFilter'
 import { safeT } from '@/utils/safeI18n'
 import { hasUrlQueryValue } from '@/utils/queryUrl'
@@ -91,6 +92,9 @@ const needTagsView = computed(() => settingsStore.tagsView)
 const fixedHeader = computed(() => settingsStore.fixedHeader)
 const route = useRoute()
 const router = useRouter()
+// b619：onMounted 的引导判定要等 getMessagePref 返回，await 期间可能已登出/切到锁屏页；
+// 卸载判活后不得再在已销毁组件上排 setTimeout（onBeforeUnmount 早于排期执行，清不到它）。
+const isAlive = useAliveGuard()
 
 // 固定头部高度是**动态**的：EnvBanner / 公告横幅 / TagsView 都可能增删。
 // b81 实测：公告横幅出现时 header=121px，而 AppMain 的 margin-top 硬编码 84px ⇒
@@ -137,10 +141,13 @@ async function resolveTourSeen(): Promise<string | null> {
 /** 决定"要不要自动弹"。只在没看过 / 版本变了时弹，且只弹一次。 */
 async function decideAutoTour(): Promise<void> {
   const seen = await resolveTourSeen()
+  if (!isAlive()) return
   if (seen === TOUR_VERSION) return
   // 等待期间用户可能已经手动打开（`?tour`），或组件已卸载
   if (tourVisible.value || hasUrlQueryValue(route.query.tour)) return
+  if (tourTimer.value) clearTimeout(tourTimer.value)
   tourTimer.value = setTimeout(() => {
+    tourTimer.value = null
     tourVisible.value = true
   }, 1000)
 }
