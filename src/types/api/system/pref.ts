@@ -40,6 +40,9 @@ export interface MessagePrefForm {
 /** 筛选方案可保存的标量条件值（与 URL query 同步口径一致） */
 export type FilterSchemeQueryValue = string | number | boolean
 
+/** b633：筛选方案共享范围（tenant=全租户成员，department=仅本部门成员） */
+export type FilterSchemeShareScope = 'tenant' | 'department'
+
 /** 已保存的列表筛选方案（后端 SavedFilterScheme，camelCase） */
 export interface SavedFilterScheme {
   id: string
@@ -51,6 +54,8 @@ export interface SavedFilterScheme {
   updatedAt: number
   /** 是否分享给同租户团队成员（旧数据缺省按 false 展示） */
   shared?: boolean
+  /** 共享范围（旧数据缺省按 tenant 展示，仅 shared=true 时有意义） */
+  shareScope?: FilterSchemeShareScope
   /** 共享方案的分享人展示名（仅共享方案返回，用户名为快照） */
   ownerName?: string
 }
@@ -64,4 +69,6 @@ export interface FilterSchemeSaveForm {
   query: Record<string, FilterSchemeQueryValue>
   /** 是否分享给同租户团队成员；省略时新建默认 false、更新保留原状态 */
   shared?: boolean
+  /** 共享范围；省略时新建/原未共享默认 tenant，更新已共享方案沿用原范围 */
+  shareScope?: FilterSchemeShareScope
 }

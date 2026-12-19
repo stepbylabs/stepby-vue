@@ -53,6 +53,7 @@
             :command="`applyShared:${item.id}`"
           >
             <span class="filter-scheme-item-name" :title="item.name">{{ item.name }}</span>
+            <span class="filter-scheme-scope">{{ t(sharedScopeLabelKey(item)) }}</span>
             <span class="filter-scheme-owner" :title="sharedOwnerTitle(item)">{{ item.ownerName }}</span>
           </el-dropdown-item>
         </el-dropdown-menu>
@@ -88,7 +89,19 @@
           {{ t('filterScheme.shareLabel') }}
         </el-checkbox>
       </el-form-item>
-      <p class="filter-scheme-tip filter-scheme-share-hint">{{ t('filterScheme.shareHint') }}</p>
+      <el-form-item v-if="saveForm.shared" :label="t('filterScheme.shareScopeLabel')">
+        <el-select v-model="saveForm.shareScope" :aria-label="t('filterScheme.shareScopeLabel')" style="width: 100%">
+          <el-option :label="t('filterScheme.shareScopeTenant')" value="tenant" />
+          <el-option :label="t('filterScheme.shareScopeDepartment')" value="department" />
+        </el-select>
+      </el-form-item>
+      <p class="filter-scheme-tip filter-scheme-share-hint">
+        {{
+          saveForm.shared && saveForm.shareScope === 'department'
+            ? t('filterScheme.shareDeptHint')
+            : t('filterScheme.shareHint')
+        }}
+      </p>
       <p class="filter-scheme-tip">{{ t('filterScheme.saveTip') }}</p>
     </el-form>
     <template #footer>
@@ -110,14 +123,16 @@
       <li v-for="item in pageSchemes" :key="item.id">
         <span class="filter-scheme-manage-main">
           <span class="filter-scheme-manage-name" :title="item.name">{{ item.name }}</span>
-          <span v-if="item.shared" class="filter-scheme-shared-badge">{{ t('filterScheme.sharedBadge') }}</span>
+          <span v-if="item.shared" class="filter-scheme-shared-badge">
+            {{ t(item.shareScope === 'department' ? 'filterScheme.sharedDeptBadge' : 'filterScheme.sharedBadge') }}
+          </span>
         </span>
         <span class="filter-scheme-manage-actions">
           <el-button
             link
             type="primary"
             :loading="togglingId === item.id"
-            :disabled="deletingId === item.id || (!!togglingId && togglingId !== item.id)"
+            :disabled="anyActionBusy"
             :aria-label="
               item.shared
                 ? t('filterScheme.unshareAria', { name: item.name })
@@ -128,10 +143,25 @@
             {{ item.shared ? t('filterScheme.unshare') : t('filterScheme.share') }}
           </el-button>
           <el-button
+            v-if="item.shared"
+            link
+            type="primary"
+            :loading="scopeChangingId === item.id"
+            :disabled="anyActionBusy"
+            :aria-label="
+              item.shareScope === 'department'
+                ? t('filterScheme.toTenantScopeAria', { name: item.name })
+                : t('filterScheme.toDeptScopeAria', { name: item.name })
+            "
+            @click="toggleShareScope(item)"
+          >
+            {{ item.shareScope === 'department' ? t('filterScheme.toTenantScope') : t('filterScheme.toDeptScope') }}
+          </el-button>
+          <el-button
             link
             type="danger"
             :loading="deletingId === item.id"
-            :disabled="!!togglingId && togglingId === item.id"
+            :disabled="anyActionBusy"
             :aria-label="t('filterScheme.deleteAria', { name: item.name })"
             @click="confirmDelete(item)"
           >
@@ -149,7 +179,7 @@ import { useI18n } from 'vue-i18n'
 import modal from '@/plugins/modal'
 import { activateDecorativeByKeyboard } from '@/utils/keyboard'
 import { useFilterSchemes } from '@/composables/useFilterSchemes'
-import type { SavedFilterScheme } from '@/types'
+import type { FilterSchemeShareScope, SavedFilterScheme } from '@/types'
 
 const { t } = useI18n()
 const {
@@ -175,10 +205,20 @@ const manageVisible = ref(false)
 const saving = ref(false)
 const deletingId = ref('')
 const togglingId = ref('')
-const saveForm = reactive({ name: '', shared: false })
+const scopeChangingId = ref('')
+const anyActionBusy = computed(() => !!(togglingId.value || scopeChangingId.value || deletingId.value))
+const saveForm = reactive<{ name: string; shared: boolean; shareScope: FilterSchemeShareScope }>({
+  name: '',
+  shared: false,
+  shareScope: 'tenant'
+})
 
 function sharedOwnerTitle(item: SavedFilterScheme): string {
   return t('filterScheme.sharedOwner', { owner: item.ownerName ?? '' })
+}
+
+function sharedScopeLabelKey(item: SavedFilterScheme): string {
+  return item.shareScope === 'department' ? 'filterScheme.deptTag' : 'filterScheme.tenantTag'
 }
 
 function refreshShared(pageKey: string | undefined): Promise<void> {
@@ -217,6 +257,7 @@ function openSaveDialog(): void {
   if (!context.value?.hasActiveFilters()) return
   saveForm.name = nextDefaultName()
   saveForm.shared = false
+  saveForm.shareScope = 'tenant'
   saveVisible.value = true
 }
 
@@ -266,7 +307,13 @@ async function confirmSave(): Promise<void> {
   }
   saving.value = true
   try {
-    await saveScheme({ pageKey: ctx.pageKey, name, query: ctx.snapshot(), shared: saveForm.shared })
+    await saveScheme({
+      pageKey: ctx.pageKey,
+      name,
+      query: ctx.snapshot(),
+      shared: saveForm.shared,
+      ...(saveForm.shared ? { shareScope: saveForm.shareScope } : {})
+    })
     modal.msgSuccess(t('filterScheme.saved', { name }))
     saveVisible.value = false
   } catch {
@@ -277,7 +324,7 @@ async function confirmSave(): Promise<void> {
 }
 
 async function toggleShare(item: SavedFilterScheme): Promise<void> {
-  if (togglingId.value || deletingId.value) return
+  if (anyActionBusy.value) return
   const nextShared = !item.shared
   togglingId.value = item.id
   try {
@@ -286,7 +333,8 @@ async function toggleShare(item: SavedFilterScheme): Promise<void> {
       pageKey: item.pageKey,
       name: item.name,
       query: item.query,
-      shared: nextShared
+      shared: nextShared,
+      ...(nextShared ? { shareScope: item.shareScope ?? 'tenant' } : {})
     })
     modal.msgSuccess(t(nextShared ? 'filterScheme.sharedDone' : 'filterScheme.unsharedDone', { name: item.name }))
   } catch {
@@ -296,11 +344,37 @@ async function toggleShare(item: SavedFilterScheme): Promise<void> {
   }
 }
 
+async function toggleShareScope(item: SavedFilterScheme): Promise<void> {
+  if (anyActionBusy.value || !item.shared) return
+  const nextScope: FilterSchemeShareScope = item.shareScope === 'department' ? 'tenant' : 'department'
+  scopeChangingId.value = item.id
+  try {
+    await saveScheme({
+      id: item.id,
+      pageKey: item.pageKey,
+      name: item.name,
+      query: item.query,
+      shared: true,
+      shareScope: nextScope
+    })
+    modal.msgSuccess(
+      t(nextScope === 'department' ? 'filterScheme.scopeToDeptDone' : 'filterScheme.scopeToTenantDone', {
+        name: item.name
+      })
+    )
+  } catch {
+    // 失败原因由 request 拦截器统一提示；保留原共享范围便于重试
+  } finally {
+    scopeChangingId.value = ''
+  }
+}
+
 function confirmDelete(item: SavedFilterScheme): void {
-  if (deletingId.value) return
+  if (anyActionBusy.value) return
   modal
     .confirm(t('filterScheme.deleteConfirm', { name: item.name }))
     .then(async () => {
+      if (anyActionBusy.value) return
       deletingId.value = item.id
       try {
         await removeScheme(item.id)
@@ -355,6 +429,16 @@ function confirmDelete(item: SavedFilterScheme): void {
   margin-top: 4px;
   padding-top: 8px;
   border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.filter-scheme-scope {
+  margin-left: 8px;
+  padding: 0 5px;
+  border-radius: 7px;
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .filter-scheme-owner {

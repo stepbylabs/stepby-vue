@@ -1172,6 +1172,19 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - UI 实测：管理员进入操作日志（`/monitor/operlog`）点击“异步导出”→勾选字段确认后 toast 提示已提交，进入任务中心（`/system/task`）按类型 `async_export` 筛选可见任务，进度/状态刷新至成功（或分页/刷新/实时）后点击“下载”得到对应 xlsx；登录日志（`/monitor/logininfor`）与变更留痕（`/system/auditChange`）点击“异步导出”按当前筛选提交，任务中心成功后下载 xlsx/csv；非任务创建者的普通用户即使可见任务列表，下载被后端 403 并由下载失败提示兜底；按钮在途 loading，重复点击不产生第二个下载/提交。
 - 注意：异步导出任务行是唯一事实源，产物生命周期跟随任务行（删除任务或保留期清理时清产物），不新增表/迁移/权限键；模块导出权限在 service 内按 `effective_perm_allows` 校验（PAT scope 不绕过），下载仅创建者或非 PAT `*:*:*` 平台超管可下；下载端点路径不含 export 子串刻意避开同步 `export_gate` 形状锁，后台 worker 仍通过 `enter_waiting(HeavyEntry::ExcelExport)` 排队共享 8 路导出闸；同步导出既有行为不变；无 Redis 环境集成测试不运行（`cargo test --no-run` 编译 + `_logs/b632_probe.py` 30 项覆盖）。
 
+#### (4.6) 团队共享筛选细粒度范围（b633）
+
+- 前置：独立 SQLite 探针库首次启动迁移种子后停服，运行 `python _logs\b633_probe_setup.py` 关闭验证码（`sys_config.config_key='sys.account.captchaEnabled'` 及 `sys_shared_kv` 对应缓存键置 `false`），从 `sys_user` user_id=2 复制密码哈希，删除同 id 旧记录并插入用户 9101 `b633_a`（dept 501）、9102 `b633_b`（dept 501）、9103 `b633_c`（dept 502）、9104 `b633_n`（dept NULL），均为 tenant 0、status/del_flag='0'、must_change_pwd='0'、密码 `admin123`；再以 18080 启动新二进制，运行 `python _logs\b633_probe.py`。探针后删除 `stepby-axum/data/b633_probe.db*` 并恢复 8080 服务 `/health` UP（`ignored _logs` 不提交）。
+- 接口实测（`Authorization: Bearer <token>`，`pageKey=/system/user`）：未登录 `GET /system/profile/filter-schemes/shared?pageKey=%2Fsystem%2Fuser` 返回 401；四个探针用户登录成功（`POST /login` 返回 token）。
+- 无部门校验：`b633_n` 提交 `POST /system/profile/filter-schemes` `{pageKey:"/system/user",name:"无部门共享",query:{status:"0"},shared:true,shareScope:"department"}` 返回 HTTP 400 且业务 `code=400`（msg 含“当前账号未关联部门，无法按部门共享筛选方案”）；数据库 `sys_user_pref` 不新增该方案。
+- 部门范围可见性：`b633_a` 保存 `{name:"本部门启用",shared:true,shareScope:"department"}` 返回 `shared=true`、`shareScope="department"`、`ownerName="b633_a"`；同部门 `b633_b` 查询共享列表恰好 1 条（同 id、`shareScope=department`、`ownerName=b633_a`）；跨部门 `b633_c`、无部门 `b633_n` 与分享人自己 `b633_a` 查询共享列表均为空（排除自己）。
+- 全租户与混合范围：`b633_a` 再保存 `{name:"全租户预警",shared:true,shareScope:"tenant"}` 返回 `shareScope="tenant"`；`b633_c` 共享列表只看到全租户方案 1 条；`b633_b` 看到两条（部门 + 全租户），各自 `shareScope` 与保存值一致。
+- 按 id 切换范围：`b633_a` 对“本部门启用”以 `{id:<deptId>,pageKey,name,query,shared:null,shareScope:"tenant"}` 提交（省略 shared 沿用已共享），返回 `shared=true`、`shareScope="tenant"`，随后 `b633_c` 看到两条；再以 `shareScope:"department"` 提交收窄，返回 `shareScope="department"`，`b633_c` 又只看到全租户 1 条。
+- 取消与重新分享归一：对“全租户预警”提交 `{id:<tenantId>,...,shared:false,shareScope:"department"}` 返回 `shared=false`、`shareScope="tenant"`（不因无意义 department 报错），`b633_c` 共享列表为空；随后提交 `{id:<tenantId>,...,shared:true}`（省略 shareScope）返回 `shared=true`、`shareScope="tenant"`（不继承取消时传入的 department），`b633_c` 重新看到该全租户方案 1 条。
+- 失效分享人清理：在探针库执行 `update sys_user set del_flag='2' where user_name='b633_a'` 后，`b633_b`（同部门）与 `b633_c`（跨部门）查询共享列表均为空（部门共享与全租户共享均因分享人已软删而隐藏）；未知 shareScope 旧数据在单测覆盖回退 tenant。
+- UI 实测：管理员或普通用户进入带筛选方案菜单的列表页（如用户管理）→ 保存筛选方案：勾选分享后出现“共享范围”下拉（默认全租户成员），切到仅本部门成员可见提示语变为仅同部门成员可见，保存后共享区该方案带“本部门”范围标签；管理弹窗该方案徽标显示“本部门共享”，同部门账号可见、跨部门账号不可见；点击“改为全租户”后徽标/标签变为全租户共享且跨部门可见，再点“改为仅本部门”收窄；切换/分享/删除任一动作进行中三按钮互斥禁用/加载，连点不重复提交；取消分享后徽标消失、共享区移除，重新分享默认全租户；无部门账号选择仅本部门保存时后端 400 并由全局错误提示兜底；旧数据无 `shareScope` 方案按全租户共享展示与可见；中英文文案切换一致。
+- 注意：复用 `sys_user_pref.extra.filterSchemes`，无新表/迁移/权限键/菜单/路由/API 导出/外部服务；服务端按 `sys_user` 存活映射与同正部门（`dept_id` 同且 >0）过滤，不向前端返回部门 ID；无 Redis 环境集成测试不运行（`cargo test --no-run` 编译 + 定向单测 16/16 + 组件 9/9 + `_logs/b633_probe.py` 全 PASS）。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`
