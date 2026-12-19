@@ -1,5 +1,13 @@
 import request from '@/utils/request'
-import type { AjaxResult, FilterSchemeSaveForm, MessagePref, MessagePrefForm, SavedFilterScheme } from '@/types'
+import type {
+  AjaxResult,
+  FilterSchemeSaveForm,
+  FilterSchemeShareOptions,
+  FilterSchemeTransferForm,
+  MessagePref,
+  MessagePrefForm,
+  SavedFilterScheme
+} from '@/types'
 
 // ==================== 个人消息偏好 / 免打扰（仅登录，操作对象为当前用户） ====================
 
@@ -53,5 +61,22 @@ export function deleteFilterScheme(schemeId: string): Promise<AjaxResult<SavedFi
   return request({
     url: `/system/profile/filter-schemes/${encodeURIComponent(schemeId)}`,
     method: 'delete'
+  })
+}
+
+/** b635：查询自定义共享候选用户/角色（同租户启用存活，用户排除自己） */
+export function listFilterSchemeShareOptions(): Promise<AjaxResult<FilterSchemeShareOptions>> {
+  return request({
+    url: '/system/profile/filter-schemes/share-options',
+    method: 'get'
+  })
+}
+
+/** b635：把筛选方案所有权转移给同租户另一启用用户（返回源用户剩余方案列表） */
+export function transferFilterScheme(data: FilterSchemeTransferForm): Promise<AjaxResult<SavedFilterScheme[]>> {
+  return request({
+    url: '/system/profile/filter-schemes/transfer',
+    method: 'post',
+    data
   })
 }

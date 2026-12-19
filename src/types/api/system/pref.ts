@@ -40,8 +40,28 @@ export interface MessagePrefForm {
 /** 筛选方案可保存的标量条件值（与 URL query 同步口径一致） */
 export type FilterSchemeQueryValue = string | number | boolean
 
-/** b633：筛选方案共享范围（tenant=全租户成员，department=仅本部门成员） */
-export type FilterSchemeShareScope = 'tenant' | 'department'
+/** b635：筛选方案共享范围（tenant=全租户，department=本部门可含子部门，custom=指定用户/角色） */
+export type FilterSchemeShareScope = 'tenant' | 'department' | 'custom'
+
+/** b635：自定义共享候选用户（仅 ID 与展示名，不含联系方式） */
+export interface FilterSchemeShareUserOption {
+  userId: number
+  userName: string
+  nickName: string
+}
+
+/** b635：自定义共享候选角色 */
+export interface FilterSchemeShareRoleOption {
+  roleId: number
+  roleName: string
+  roleKey: string
+}
+
+/** b635：自定义共享候选集合（同租户启用用户/角色，用户已排除当前登录人） */
+export interface FilterSchemeShareOptions {
+  users: FilterSchemeShareUserOption[]
+  roles: FilterSchemeShareRoleOption[]
+}
 
 /** 已保存的列表筛选方案（后端 SavedFilterScheme，camelCase） */
 export interface SavedFilterScheme {
@@ -56,6 +76,12 @@ export interface SavedFilterScheme {
   shared?: boolean
   /** 共享范围（旧数据缺省按 tenant 展示，仅 shared=true 时有意义） */
   shareScope?: FilterSchemeShareScope
+  /** b635：department 范围是否同时覆盖子部门成员 */
+  includeSubDepts?: boolean
+  /** b635：custom 范围显式授权用户 ID 列表 */
+  sharedUserIds?: number[]
+  /** b635：custom 范围显式授权角色 ID 列表 */
+  sharedRoleIds?: number[]
   /** 共享方案的分享人展示名（仅共享方案返回，用户名为快照） */
   ownerName?: string
 }
@@ -71,4 +97,16 @@ export interface FilterSchemeSaveForm {
   shared?: boolean
   /** 共享范围；省略时新建/原未共享默认 tenant，更新已共享方案沿用原范围 */
   shareScope?: FilterSchemeShareScope
+  /** b635：department 范围是否包含子部门；省略时沿用原值 */
+  includeSubDepts?: boolean
+  /** b635：custom 范围授权用户 ID；省略时沿用原有列表 */
+  sharedUserIds?: number[]
+  /** b635：custom 范围授权角色 ID；省略时沿用原有列表 */
+  sharedRoleIds?: number[]
+}
+
+/** b635：筛选方案所有权转移入参 */
+export interface FilterSchemeTransferForm {
+  schemeId: string
+  targetUserId: number
 }

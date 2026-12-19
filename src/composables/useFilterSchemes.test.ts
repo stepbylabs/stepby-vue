@@ -4,7 +4,9 @@ const api = vi.hoisted(() => ({
   listFilterSchemes: vi.fn(),
   listSharedFilterSchemes: vi.fn(),
   saveFilterScheme: vi.fn(),
-  deleteFilterScheme: vi.fn()
+  deleteFilterScheme: vi.fn(),
+  listFilterSchemeShareOptions: vi.fn(),
+  transferFilterScheme: vi.fn()
 }))
 
 vi.mock('@/api/system/pref', () => api)
@@ -176,5 +178,71 @@ describe('composables/useFilterSchemes', () => {
     await p3
     expect(sharedSchemes.value).toEqual([])
     expect(useFilterSchemes().sharedPageKey.value).toBe('')
+  })
+
+  it('ensureShareOptions 并发去重、失败不置已加载、force 刷新并用登出 epoch 丢弃旧响应', async () => {
+    const { ensureShareOptions, shareOptions, shareOptionsLoaded } = useFilterSchemes()
+    type ShareOptionsResponse = {
+      code: number
+      msg: string
+      data: { users: unknown[]; roles: unknown[] }
+    }
+    const first = deferred<ShareOptionsResponse>()
+    api.listFilterSchemeShareOptions.mockReturnValueOnce(first.promise)
+    const p1 = ensureShareOptions()
+    const p2 = ensureShareOptions()
+    expect(api.listFilterSchemeShareOptions).toHaveBeenCalledTimes(1)
+    first.resolve({
+      code: 200,
+      msg: 'ok',
+      data: {
+        users: [{ userId: 201, userName: 'bob', nickName: 'Bob' }],
+        roles: [{ roleId: 301, roleName: 'Ops', roleKey: 'ops' }]
+      }
+    })
+    await Promise.all([p1, p2])
+    expect(shareOptionsLoaded.value).toBe(true)
+    expect(shareOptions.value.users.map((u) => u.userId)).toEqual([201])
+
+    await ensureShareOptions()
+    expect(api.listFilterSchemeShareOptions).toHaveBeenCalledTimes(1)
+
+    api.listFilterSchemeShareOptions.mockRejectedValueOnce(new Error('network'))
+    await expect(ensureShareOptions(true)).rejects.toThrow('network')
+    expect(shareOptionsLoaded.value).toBe(true)
+
+    const stale = deferred<ShareOptionsResponse>()
+    api.listFilterSchemeShareOptions.mockReturnValueOnce(stale.promise)
+    const p3 = ensureShareOptions(true)
+    clearFilterSchemeCache()
+    stale.resolve({
+      code: 200,
+      msg: 'ok',
+      data: { users: [{ userId: 999, userName: 'leak', nickName: '' }], roles: [] }
+    })
+    await p3
+    expect(shareOptions.value).toEqual({ users: [], roles: [] })
+    expect(shareOptionsLoaded.value).toBe(false)
+  })
+
+  it('transferScheme 用返回列表替换缓存并作废共享缓存', async () => {
+    const { transferScheme, ensureLoaded, loadShared, sharedLoaded, sharedSchemes, listForPage } = useFilterSchemes()
+    const source = scheme('fs_source')
+    const moved = scheme('fs_moved', '/system/role', '角色方案')
+    api.listFilterSchemes.mockResolvedValueOnce(ok([source, moved]))
+    await ensureLoaded()
+    api.listSharedFilterSchemes.mockResolvedValueOnce(ok([{ ...source, shared: true, ownerName: 'alice' }]))
+    await loadShared('/system/user')
+    expect(sharedLoaded.value).toBe(true)
+    expect(sharedSchemes.value.length).toBe(1)
+
+    const remaining = { ...source, name: '保留方案' }
+    api.transferFilterScheme.mockResolvedValueOnce(ok([remaining]))
+    await expect(transferScheme('fs_moved', 201)).resolves.toEqual([remaining])
+    expect(api.transferFilterScheme).toHaveBeenCalledWith({ schemeId: 'fs_moved', targetUserId: 201 })
+    expect(listForPage('/system/role')).toEqual([])
+    expect(listForPage('/system/user')).toEqual([remaining])
+    expect(sharedLoaded.value).toBe(false)
+    expect(sharedSchemes.value).toEqual([])
   })
 })

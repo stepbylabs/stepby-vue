@@ -63,14 +63,17 @@
 
   <el-dialog
     v-model="saveVisible"
-    :title="t('filterScheme.saveTitle')"
-    width="min(92%, 460px)"
+    :title="saveDialogTitle"
+    width="min(92%, 500px)"
     append-to-body
     destroy-on-close
     class="filter-scheme-dialog"
   >
-    <el-form :model="saveForm" label-width="96px" @submit.prevent="confirmSave">
-      <el-form-item :label="t('filterScheme.nameLabel')">
+    <el-form :model="saveForm" label-width="110px" @submit.prevent="confirmSave">
+      <el-form-item v-if="editingScheme" :label="t('filterScheme.nameLabel')">
+        <span class="filter-scheme-editing-name" :title="editingScheme.name">{{ editingScheme.name }}</span>
+      </el-form-item>
+      <el-form-item v-else :label="t('filterScheme.nameLabel')">
         <el-input
           v-model="saveForm.name"
           :maxlength="30"
@@ -93,16 +96,76 @@
         <el-select v-model="saveForm.shareScope" :aria-label="t('filterScheme.shareScopeLabel')" style="width: 100%">
           <el-option :label="t('filterScheme.shareScopeTenant')" value="tenant" />
           <el-option :label="t('filterScheme.shareScopeDepartment')" value="department" />
+          <el-option :label="t('filterScheme.shareScopeCustom')" value="custom" />
         </el-select>
       </el-form-item>
+      <el-form-item v-if="saveForm.shared && saveForm.shareScope === 'department'">
+        <el-checkbox
+          :model-value="saveForm.includeSubDepts"
+          :aria-label="t('filterScheme.shareDeptSubLabel')"
+          @update:model-value="onIncludeSubDeptsChange"
+        >
+          {{ t('filterScheme.shareDeptSubLabel') }}
+        </el-checkbox>
+      </el-form-item>
+      <template v-if="saveForm.shared && saveForm.shareScope === 'custom'">
+        <el-form-item :label="t('filterScheme.shareUsersLabel')">
+          <el-select
+            v-model="saveForm.sharedUserIds"
+            multiple
+            filterable
+            collapse-tags
+            collapse-tags-tooltip
+            :loading="shareOptionsLoading"
+            :placeholder="t('filterScheme.shareUsersPlaceholder')"
+            :aria-label="t('filterScheme.shareUsersLabel')"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="user in shareUserOptions"
+              :key="user.userId"
+              :label="formatShareUser(user)"
+              :value="user.userId"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('filterScheme.shareRolesLabel')">
+          <el-select
+            v-model="saveForm.sharedRoleIds"
+            multiple
+            filterable
+            collapse-tags
+            collapse-tags-tooltip
+            :loading="shareOptionsLoading"
+            :placeholder="t('filterScheme.shareRolesPlaceholder')"
+            :aria-label="t('filterScheme.shareRolesLabel')"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="role in shareRoleOptions"
+              :key="role.roleId"
+              :label="formatShareRole(role)"
+              :value="role.roleId"
+            />
+          </el-select>
+        </el-form-item>
+        <p class="filter-scheme-tip filter-scheme-options-state" role="status">
+          <template v-if="shareOptionsLoading">{{ t('filterScheme.shareOptionsLoading') }}</template>
+          <template v-else-if="shareOptionsError">
+            {{ t('filterScheme.shareOptionsFailed') }}
+            <el-button link type="primary" @click="retryShareOptions">
+              {{ t('filterScheme.shareOptionsRetry') }}
+            </el-button>
+          </template>
+          <template v-else-if="shareOptionsLoaded && shareUserOptions.length === 0 && shareRoleOptions.length === 0">
+            {{ t('filterScheme.shareOptionsEmpty') }}
+          </template>
+        </p>
+      </template>
       <p class="filter-scheme-tip filter-scheme-share-hint">
-        {{
-          saveForm.shared && saveForm.shareScope === 'department'
-            ? t('filterScheme.shareDeptHint')
-            : t('filterScheme.shareHint')
-        }}
+        {{ shareHintText }}
       </p>
-      <p class="filter-scheme-tip">{{ t('filterScheme.saveTip') }}</p>
+      <p v-if="!editingScheme" class="filter-scheme-tip">{{ t('filterScheme.saveTip') }}</p>
     </el-form>
     <template #footer>
       <el-button @click="saveVisible = false">{{ t('filterScheme.cancel') }}</el-button>
@@ -113,7 +176,7 @@
   <el-dialog
     v-model="manageVisible"
     :title="t('filterScheme.manageTitle')"
-    width="min(92%, 520px)"
+    width="min(94%, 600px)"
     append-to-body
     destroy-on-close
     class="filter-scheme-dialog"
@@ -123,8 +186,8 @@
       <li v-for="item in pageSchemes" :key="item.id">
         <span class="filter-scheme-manage-main">
           <span class="filter-scheme-manage-name" :title="item.name">{{ item.name }}</span>
-          <span v-if="item.shared" class="filter-scheme-shared-badge">
-            {{ t(item.shareScope === 'department' ? 'filterScheme.sharedDeptBadge' : 'filterScheme.sharedBadge') }}
+          <span v-if="item.shared" class="filter-scheme-shared-badge" :class="sharedBadgeClass(item)">
+            {{ t(sharedBadgeKey(item)) }}
           </span>
         </span>
         <span class="filter-scheme-manage-actions">
@@ -143,7 +206,7 @@
             {{ item.shared ? t('filterScheme.unshare') : t('filterScheme.share') }}
           </el-button>
           <el-button
-            v-if="item.shared"
+            v-if="item.shared && item.shareScope !== 'custom'"
             link
             type="primary"
             :loading="scopeChangingId === item.id"
@@ -159,6 +222,24 @@
           </el-button>
           <el-button
             link
+            type="primary"
+            :disabled="anyActionBusy"
+            :aria-label="t('filterScheme.shareSettingsAria', { name: item.name })"
+            @click="openShareSettings(item)"
+          >
+            {{ t('filterScheme.shareSettings') }}
+          </el-button>
+          <el-button
+            link
+            type="primary"
+            :disabled="anyActionBusy"
+            :aria-label="t('filterScheme.transferAria', { name: item.name })"
+            @click="openTransfer(item)"
+          >
+            {{ t('filterScheme.transfer') }}
+          </el-button>
+          <el-button
+            link
             type="danger"
             :loading="deletingId === item.id"
             :disabled="anyActionBusy"
@@ -171,6 +252,59 @@
       </li>
     </ul>
   </el-dialog>
+
+  <el-dialog
+    v-model="transferVisible"
+    :title="t('filterScheme.transferTitle')"
+    width="min(92%, 460px)"
+    append-to-body
+    destroy-on-close
+    class="filter-scheme-dialog"
+  >
+    <el-form :model="transferForm" label-width="96px" @submit.prevent="confirmTransfer">
+      <el-form-item :label="t('filterScheme.nameLabel')">
+        <span class="filter-scheme-editing-name" :title="transferTargetScheme?.name">
+          {{ transferTargetScheme?.name }}
+        </span>
+      </el-form-item>
+      <el-form-item :label="t('filterScheme.transferTargetLabel')">
+        <el-select
+          v-model="transferForm.targetUserId"
+          filterable
+          :loading="shareOptionsLoading"
+          :placeholder="t('filterScheme.transferTargetPlaceholder')"
+          :aria-label="t('filterScheme.transferTargetLabel')"
+          style="width: 100%"
+        >
+          <el-option
+            v-for="user in shareUserOptions"
+            :key="user.userId"
+            :label="formatShareUser(user)"
+            :value="user.userId"
+          />
+        </el-select>
+      </el-form-item>
+      <p class="filter-scheme-tip filter-scheme-options-state" role="status">
+        <template v-if="shareOptionsLoading">{{ t('filterScheme.shareOptionsLoading') }}</template>
+        <template v-else-if="shareOptionsError">
+          {{ t('filterScheme.shareOptionsFailed') }}
+          <el-button link type="primary" @click="retryShareOptions">
+            {{ t('filterScheme.shareOptionsRetry') }}
+          </el-button>
+        </template>
+        <template v-else-if="shareOptionsLoaded && shareUserOptions.length === 0">
+          {{ t('filterScheme.transferEmpty') }}
+        </template>
+      </p>
+      <p class="filter-scheme-tip">{{ t('filterScheme.transferHint') }}</p>
+    </el-form>
+    <template #footer>
+      <el-button @click="transferVisible = false">{{ t('filterScheme.cancel') }}</el-button>
+      <el-button type="primary" :loading="transferring" @click="confirmTransfer">
+        {{ t('filterScheme.transferConfirm') }}
+      </el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
@@ -179,7 +313,13 @@ import { useI18n } from 'vue-i18n'
 import modal from '@/plugins/modal'
 import { activateDecorativeByKeyboard } from '@/utils/keyboard'
 import { useFilterSchemes } from '@/composables/useFilterSchemes'
-import type { FilterSchemeShareScope, SavedFilterScheme } from '@/types'
+import type {
+  FilterSchemeSaveForm,
+  FilterSchemeShareRoleOption,
+  FilterSchemeShareScope,
+  FilterSchemeShareUserOption,
+  SavedFilterScheme
+} from '@/types'
 
 const { t } = useI18n()
 const {
@@ -192,7 +332,12 @@ const {
   sharedSchemes,
   sharedPageKey,
   sharedLoading,
-  loadShared
+  loadShared,
+  shareOptions,
+  shareOptionsLoaded,
+  shareOptionsLoading,
+  ensureShareOptions,
+  transferScheme
 } = useFilterSchemes()
 
 const context = computed(() => activeContext.value)
@@ -202,23 +347,115 @@ const totalCount = computed(() => pageSchemes.value.length + visibleSharedScheme
 
 const saveVisible = ref(false)
 const manageVisible = ref(false)
+const transferVisible = ref(false)
 const saving = ref(false)
+const transferring = ref(false)
 const deletingId = ref('')
 const togglingId = ref('')
 const scopeChangingId = ref('')
-const anyActionBusy = computed(() => !!(togglingId.value || scopeChangingId.value || deletingId.value))
-const saveForm = reactive<{ name: string; shared: boolean; shareScope: FilterSchemeShareScope }>({
+const anyActionBusy = computed(
+  () => !!(togglingId.value || scopeChangingId.value || deletingId.value || transferring.value)
+)
+
+const editingScheme = ref<SavedFilterScheme | null>(null)
+const transferTargetScheme = ref<SavedFilterScheme | null>(null)
+const shareOptionsError = ref(false)
+
+const saveForm = reactive<{
+  name: string
+  shared: boolean
+  shareScope: FilterSchemeShareScope
+  includeSubDepts: boolean
+  sharedUserIds: number[]
+  sharedRoleIds: number[]
+}>({
   name: '',
   shared: false,
-  shareScope: 'tenant'
+  shareScope: 'tenant',
+  includeSubDepts: false,
+  sharedUserIds: [],
+  sharedRoleIds: []
 })
+
+const transferForm = reactive<{ targetUserId: number | '' }>({ targetUserId: '' })
+
+const shareUserOptions = computed<FilterSchemeShareUserOption[]>(() => shareOptions.value.users)
+const shareRoleOptions = computed<FilterSchemeShareRoleOption[]>(() => shareOptions.value.roles)
+
+const saveDialogTitle = computed(() =>
+  editingScheme.value ? t('filterScheme.shareSettingsTitle') : t('filterScheme.saveTitle')
+)
+
+const shareHintText = computed(() => {
+  if (!saveForm.shared) {
+    return editingScheme.value ? t('filterScheme.privateHint') : t('filterScheme.shareHint')
+  }
+  if (saveForm.shareScope === 'department') {
+    return saveForm.includeSubDepts ? t('filterScheme.shareDeptSubHint') : t('filterScheme.shareDeptHint')
+  }
+  if (saveForm.shareScope === 'custom') {
+    return t('filterScheme.shareCustomHint')
+  }
+  return t('filterScheme.shareHint')
+})
+
+watch(
+  () => `${saveForm.shared ? '1' : '0'}:${saveForm.shareScope}`,
+  (state) => {
+    if (state === '1:custom') {
+      void loadShareOptions(false)
+    }
+  }
+)
+
+function formatShareUser(user: FilterSchemeShareUserOption): string {
+  const nick = (user.nickName ?? '').trim()
+  return nick ? `${nick} (${user.userName})` : user.userName
+}
+
+function formatShareRole(role: FilterSchemeShareRoleOption): string {
+  const key = (role.roleKey ?? '').trim()
+  return key ? `${role.roleName} (${key})` : role.roleName
+}
+
+async function loadShareOptions(force: boolean): Promise<void> {
+  shareOptionsError.value = false
+  try {
+    await ensureShareOptions(force)
+  } catch {
+    // 失败提示由 request 拦截器统一给出；弹窗内保留重试入口
+    shareOptionsError.value = true
+  }
+}
+
+function retryShareOptions(): void {
+  void loadShareOptions(true)
+}
 
 function sharedOwnerTitle(item: SavedFilterScheme): string {
   return t('filterScheme.sharedOwner', { owner: item.ownerName ?? '' })
 }
 
 function sharedScopeLabelKey(item: SavedFilterScheme): string {
-  return item.shareScope === 'department' ? 'filterScheme.deptTag' : 'filterScheme.tenantTag'
+  if (item.shareScope === 'custom') return 'filterScheme.customTag'
+  if (item.shareScope === 'department') {
+    return item.includeSubDepts ? 'filterScheme.deptSubTag' : 'filterScheme.deptTag'
+  }
+  return 'filterScheme.tenantTag'
+}
+
+function sharedBadgeKey(item: SavedFilterScheme): string {
+  if (item.shareScope === 'custom') return 'filterScheme.sharedCustomBadge'
+  if (item.shareScope === 'department') {
+    return item.includeSubDepts ? 'filterScheme.sharedDeptSubBadge' : 'filterScheme.sharedDeptBadge'
+  }
+  return 'filterScheme.sharedBadge'
+}
+
+function sharedBadgeClass(item: SavedFilterScheme): string {
+  if (item.shareScope === 'custom') return 'filter-scheme-shared-badge--custom'
+  if (item.shareScope === 'department') return 'filter-scheme-shared-badge--dept'
+  return ''
 }
 
 function refreshShared(pageKey: string | undefined): Promise<void> {
@@ -253,16 +490,51 @@ function nextDefaultName(): string {
   return t('filterScheme.defaultName')
 }
 
-function openSaveDialog(): void {
-  if (!context.value?.hasActiveFilters()) return
-  saveForm.name = nextDefaultName()
+function resetSaveForm(): void {
   saveForm.shared = false
   saveForm.shareScope = 'tenant'
+  saveForm.includeSubDepts = false
+  saveForm.sharedUserIds = []
+  saveForm.sharedRoleIds = []
+}
+
+function openSaveDialog(): void {
+  if (!context.value?.hasActiveFilters()) return
+  editingScheme.value = null
+  saveForm.name = nextDefaultName()
+  resetSaveForm()
   saveVisible.value = true
+}
+
+function openShareSettings(item: SavedFilterScheme): void {
+  if (anyActionBusy.value) return
+  editingScheme.value = item
+  saveForm.name = item.name
+  saveForm.shared = !!item.shared
+  saveForm.shareScope = item.shareScope ?? 'tenant'
+  saveForm.includeSubDepts = !!item.includeSubDepts
+  saveForm.sharedUserIds = [...(item.sharedUserIds ?? [])]
+  saveForm.sharedRoleIds = [...(item.sharedRoleIds ?? [])]
+  saveVisible.value = true
+  if (saveForm.shared && saveForm.shareScope === 'custom') {
+    void loadShareOptions(true)
+  }
+}
+
+function openTransfer(item: SavedFilterScheme): void {
+  if (anyActionBusy.value) return
+  transferTargetScheme.value = item
+  transferForm.targetUserId = ''
+  transferVisible.value = true
+  void loadShareOptions(true)
 }
 
 function onSharedChange(value: string | number | boolean): void {
   saveForm.shared = value === true
+}
+
+function onIncludeSubDeptsChange(value: string | number | boolean): void {
+  saveForm.includeSubDepts = value === true
 }
 
 function handleCommand(command: string | number | object): void {
@@ -296,28 +568,64 @@ function handleCommand(command: string | number | object): void {
   }
 }
 
+function buildSharePayload(): Partial<FilterSchemeSaveForm> | null {
+  if (!saveForm.shared) return { shared: false }
+  const scope = saveForm.shareScope
+  if (scope === 'department') {
+    return {
+      shared: true,
+      shareScope: 'department',
+      // 新建且未勾选时省略（后端默认 false）；已开启或原值开启时必须显式提交以支持取消
+      ...(saveForm.includeSubDepts || editingScheme.value?.includeSubDepts
+        ? { includeSubDepts: saveForm.includeSubDepts }
+        : {})
+    }
+  }
+  if (scope === 'custom') {
+    const users = saveForm.sharedUserIds.filter((id) => Number.isInteger(id) && id > 0)
+    const roles = saveForm.sharedRoleIds.filter((id) => Number.isInteger(id) && id > 0)
+    if (users.length === 0 && roles.length === 0) {
+      modal.msgWarning(t('filterScheme.shareTargetRequired'))
+      return null
+    }
+    return {
+      shared: true,
+      shareScope: 'custom',
+      sharedUserIds: users,
+      sharedRoleIds: roles
+    }
+  }
+  return { shared: true, shareScope: 'tenant' }
+}
+
 async function confirmSave(): Promise<void> {
   if (saving.value) return
+  const editing = editingScheme.value
   const ctx = context.value
-  if (!ctx) return
-  const name = saveForm.name.trim()
-  if (!name) {
+  if (!editing && !ctx) return
+  const name = (editing ? editing.name : saveForm.name).trim()
+  if (!editing && !name) {
     modal.msgWarning(t('filterScheme.nameRequired'))
     return
   }
+  const sharePayload = buildSharePayload()
+  if (!sharePayload) return
   saving.value = true
   try {
     await saveScheme({
-      pageKey: ctx.pageKey,
+      ...(editing ? { id: editing.id } : {}),
+      pageKey: editing ? editing.pageKey : ctx!.pageKey,
       name,
-      query: ctx.snapshot(),
-      shared: saveForm.shared,
-      ...(saveForm.shared ? { shareScope: saveForm.shareScope } : {})
+      query: editing ? editing.query : ctx!.snapshot(),
+      ...sharePayload
     })
-    modal.msgSuccess(t('filterScheme.saved', { name }))
+    modal.msgSuccess(t(editing ? 'filterScheme.shareSettingsSaved' : 'filterScheme.saved', { name }))
     saveVisible.value = false
+    if (editing && editing.pageKey === context.value?.pageKey) {
+      await refreshShared(editing.pageKey)
+    }
   } catch {
-    // 失败原因由 request 拦截器统一提示；保留弹窗与已填名称便于重试
+    // 失败原因由 request 拦截器统一提示；保留弹窗与已填内容便于重试
   } finally {
     saving.value = false
   }
@@ -328,15 +636,21 @@ async function toggleShare(item: SavedFilterScheme): Promise<void> {
   const nextShared = !item.shared
   togglingId.value = item.id
   try {
-    await saveScheme({
+    const payload: FilterSchemeSaveForm = {
       id: item.id,
       pageKey: item.pageKey,
       name: item.name,
       query: item.query,
       shared: nextShared,
       ...(nextShared ? { shareScope: item.shareScope ?? 'tenant' } : {})
-    })
+    }
+    if (nextShared && (item.shareScope ?? 'tenant') === 'custom') {
+      payload.sharedUserIds = [...(item.sharedUserIds ?? [])]
+      payload.sharedRoleIds = [...(item.sharedRoleIds ?? [])]
+    }
+    await saveScheme(payload)
     modal.msgSuccess(t(nextShared ? 'filterScheme.sharedDone' : 'filterScheme.unsharedDone', { name: item.name }))
+    if (context.value?.pageKey === item.pageKey) await refreshShared(item.pageKey)
   } catch {
     // 失败原因由 request 拦截器统一提示；保留原分享状态便于重试
   } finally {
@@ -345,28 +659,60 @@ async function toggleShare(item: SavedFilterScheme): Promise<void> {
 }
 
 async function toggleShareScope(item: SavedFilterScheme): Promise<void> {
-  if (anyActionBusy.value || !item.shared) return
+  if (anyActionBusy.value || !item.shared || item.shareScope === 'custom') return
   const nextScope: FilterSchemeShareScope = item.shareScope === 'department' ? 'tenant' : 'department'
   scopeChangingId.value = item.id
   try {
-    await saveScheme({
+    const payload: FilterSchemeSaveForm = {
       id: item.id,
       pageKey: item.pageKey,
       name: item.name,
       query: item.query,
       shared: true,
       shareScope: nextScope
-    })
+    }
+    if (nextScope === 'department' && item.includeSubDepts) {
+      payload.includeSubDepts = true
+    }
+    await saveScheme(payload)
     modal.msgSuccess(
       t(nextScope === 'department' ? 'filterScheme.scopeToDeptDone' : 'filterScheme.scopeToTenantDone', {
         name: item.name
       })
     )
+    if (context.value?.pageKey === item.pageKey) await refreshShared(item.pageKey)
   } catch {
     // 失败原因由 request 拦截器统一提示；保留原共享范围便于重试
   } finally {
     scopeChangingId.value = ''
   }
+}
+
+async function confirmTransfer(): Promise<void> {
+  if (transferring.value) return
+  const scheme = transferTargetScheme.value
+  if (!scheme) return
+  const target = transferForm.targetUserId
+  if (target === '' || !Number.isInteger(Number(target)) || Number(target) <= 0) {
+    modal.msgWarning(t('filterScheme.transferTargetRequired'))
+    return
+  }
+  transferring.value = true
+  try {
+    await transferScheme(scheme.id, Number(target))
+    modal.msgSuccess(t('filterScheme.transferred', { name: scheme.name, target: formatShareUserById(Number(target)) }))
+    transferVisible.value = false
+    if (context.value?.pageKey) await refreshShared(context.value.pageKey)
+  } catch {
+    // 失败原因由 request 拦截器统一提示；保留弹窗便于重选目标或重试
+  } finally {
+    transferring.value = false
+  }
+}
+
+function formatShareUserById(userId: number): string {
+  const user = shareUserOptions.value.find((item) => item.userId === userId)
+  return user ? formatShareUser(user) : String(userId)
 }
 
 function confirmDelete(item: SavedFilterScheme): void {
@@ -379,6 +725,7 @@ function confirmDelete(item: SavedFilterScheme): void {
       try {
         await removeScheme(item.id)
         modal.msgSuccess(t('filterScheme.deleted', { name: item.name }))
+        if (context.value?.pageKey === item.pageKey) await refreshShared(item.pageKey)
       } catch {
         // 失败原因由 request 拦截器统一提示
       } finally {
@@ -425,6 +772,10 @@ function confirmDelete(item: SavedFilterScheme): void {
   white-space: nowrap;
 }
 
+.filter-scheme-manage-name {
+  max-width: 160px;
+}
+
 .filter-scheme-shared-head {
   margin-top: 4px;
   padding-top: 8px;
@@ -453,10 +804,25 @@ function confirmDelete(item: SavedFilterScheme): void {
 
 .filter-scheme-tip {
   margin: 0;
-  padding-left: 96px;
+  padding-left: 110px;
   color: var(--el-text-color-secondary);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.filter-scheme-options-state {
+  min-height: 18px;
+  padding-bottom: 6px;
+}
+
+.filter-scheme-editing-name {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--el-text-color-primary);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .filter-scheme-manage-main {
@@ -470,6 +836,8 @@ function confirmDelete(item: SavedFilterScheme): void {
   display: flex;
   align-items: center;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
 }
 
@@ -483,8 +851,18 @@ function confirmDelete(item: SavedFilterScheme): void {
   line-height: 18px;
 }
 
+.filter-scheme-shared-badge--dept {
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning);
+}
+
+.filter-scheme-shared-badge--custom {
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+
 .filter-scheme-manage-list {
-  max-height: 320px;
+  max-height: 360px;
   margin: 0;
   padding: 0;
   overflow-y: auto;

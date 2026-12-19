@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick } from 'vue'
+import { defineComponent, h, nextTick, type PropType } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 
 const api = vi.hoisted(() => ({
   listFilterSchemes: vi.fn(),
   listSharedFilterSchemes: vi.fn(),
   saveFilterScheme: vi.fn(),
-  deleteFilterScheme: vi.fn()
+  deleteFilterScheme: vi.fn(),
+  listFilterSchemeShareOptions: vi.fn(),
+  transferFilterScheme: vi.fn()
 }))
 const modal = vi.hoisted(() => ({
   msgSuccess: vi.fn(),
@@ -89,7 +91,10 @@ const ElCheckboxStub = defineComponent({
 
 const ElSelectStub = defineComponent({
   name: 'ElSelect',
-  props: { modelValue: { type: String, default: '' } },
+  props: {
+    modelValue: { type: [String, Number, Array] as PropType<string | number | number[]>, default: '' },
+    multiple: Boolean
+  },
   emits: ['update:modelValue'],
   setup(props, { slots, emit }) {
     return () =>
@@ -97,8 +102,19 @@ const ElSelectStub = defineComponent({
         'select',
         {
           class: 'el-select',
+          multiple: props.multiple,
           value: props.modelValue,
-          onChange: (e: Event) => emit('update:modelValue', (e.target as HTMLSelectElement).value)
+          onChange: (e: Event) => {
+            const target = e.target as HTMLSelectElement
+            if (!props.multiple) {
+              emit('update:modelValue', target.value)
+              return
+            }
+            const values = Array.from(target.selectedOptions).map((opt) =>
+              /^\d+$/.test(opt.value) ? Number(opt.value) : opt.value
+            )
+            emit('update:modelValue', values)
+          }
         },
         slots.default?.()
       )
@@ -107,9 +123,9 @@ const ElSelectStub = defineComponent({
 
 const ElOptionStub = defineComponent({
   name: 'ElOption',
-  props: { label: String, value: String },
+  props: { label: String, value: [String, Number] },
   setup(props) {
-    return () => h('option', { value: props.value }, props.label)
+    return () => h('option', { value: String(props.value) }, props.label)
   }
 })
 
@@ -161,6 +177,18 @@ describe('components/FilterSchemeMenu', () => {
     clearFilterSchemeCache()
     api.listFilterSchemes.mockResolvedValue(ok([]))
     api.listSharedFilterSchemes.mockResolvedValue(ok([]))
+    api.listFilterSchemeShareOptions.mockResolvedValue({
+      code: 200,
+      msg: 'ok',
+      data: {
+        users: [
+          { userId: 201, userName: 'bob', nickName: 'Bob' },
+          { userId: 202, userName: 'carol', nickName: '' }
+        ],
+        roles: [{ roleId: 301, roleName: 'Ops', roleKey: 'ops' }]
+      }
+    })
+    api.transferFilterScheme.mockResolvedValue(ok([]))
   })
 
   it('无活动列表上下文时不渲染入口', () => {
@@ -442,6 +470,306 @@ describe('components/FilterSchemeMenu', () => {
     })
     expect(modal.msgSuccess).toHaveBeenCalledWith('filterScheme.scopeToTenantDone:启用账号')
     expect(wrapper.find('.filter-scheme-shared-badge').text()).toBe('filterScheme.sharedBadge')
+    wrapper.unmount()
+  })
+
+  it('保存弹窗选择指定用户/角色共享：提交自定义 ACL 列表', async () => {
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({ status: '0' }),
+      hasActiveFilters: () => true,
+      apply: vi.fn(),
+      reset: vi.fn()
+    })
+    api.saveFilterScheme.mockResolvedValueOnce(
+      ok([
+        {
+          ...scheme,
+          shared: true,
+          shareScope: 'custom',
+          sharedUserIds: [201],
+          sharedRoleIds: [301],
+          ownerName: 'admin'
+        }
+      ])
+    )
+    const wrapper = mountMenu()
+    await flushPromises()
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', '__save__')
+    await nextTick()
+    await wrapper.find('input.el-input').setValue('定制方案')
+    await wrapper.find('input[type="checkbox"]').setValue(true)
+    await wrapper.find('select.el-select').setValue('custom')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('filterScheme.shareCustomHint')
+    expect(api.listFilterSchemeShareOptions).toHaveBeenCalled()
+    const selects = wrapper.findAllComponents(ElSelectStub)
+    expect(selects.length).toBe(3)
+    selects[1].vm.$emit('update:modelValue', [201])
+    selects[2].vm.$emit('update:modelValue', [301])
+    await nextTick()
+    const saveBtn = wrapper.findAll('button').find((b) => b.text().includes('filterScheme.save'))
+    await saveBtn!.trigger('click')
+    await flushPromises()
+    expect(api.saveFilterScheme).toHaveBeenCalledWith({
+      pageKey: '/system/user',
+      name: '定制方案',
+      query: { status: '0' },
+      shared: true,
+      shareScope: 'custom',
+      sharedUserIds: [201],
+      sharedRoleIds: [301]
+    })
+    wrapper.unmount()
+  })
+
+  it('指定用户/角色共享未选目标时阻止提交并提示', async () => {
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({ status: '0' }),
+      hasActiveFilters: () => true,
+      apply: vi.fn(),
+      reset: vi.fn()
+    })
+    const wrapper = mountMenu()
+    await flushPromises()
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', '__save__')
+    await nextTick()
+    await wrapper.find('input.el-input').setValue('空目标方案')
+    await wrapper.find('input[type="checkbox"]').setValue(true)
+    await wrapper.find('select.el-select').setValue('custom')
+    await flushPromises()
+    const saveBtn = wrapper.findAll('button').find((b) => b.text().includes('filterScheme.save'))
+    await saveBtn!.trigger('click')
+    await flushPromises()
+    expect(modal.msgWarning).toHaveBeenCalledWith('filterScheme.shareTargetRequired')
+    expect(api.saveFilterScheme).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('保存弹窗本部门共享勾选包含子部门后提交 includeSubDepts:true', async () => {
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({ status: '0' }),
+      hasActiveFilters: () => true,
+      apply: vi.fn(),
+      reset: vi.fn()
+    })
+    api.saveFilterScheme.mockResolvedValueOnce(
+      ok([{ ...scheme, shared: true, shareScope: 'department', includeSubDepts: true, ownerName: 'admin' }])
+    )
+    const wrapper = mountMenu()
+    await flushPromises()
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', '__save__')
+    await nextTick()
+    await wrapper.find('input.el-input').setValue('部门及子部门方案')
+    await wrapper.find('input[type="checkbox"]').setValue(true)
+    await wrapper.find('select.el-select').setValue('department')
+    await nextTick()
+    const checkboxes = wrapper.findAll('input[type="checkbox"]')
+    expect(checkboxes.length).toBe(2)
+    await checkboxes[1].setValue(true)
+    expect(wrapper.text()).toContain('filterScheme.shareDeptSubHint')
+    const saveBtn = wrapper.findAll('button').find((b) => b.text().includes('filterScheme.save'))
+    await saveBtn!.trigger('click')
+    await flushPromises()
+    expect(api.saveFilterScheme).toHaveBeenCalledWith({
+      pageKey: '/system/user',
+      name: '部门及子部门方案',
+      query: { status: '0' },
+      shared: true,
+      shareScope: 'department',
+      includeSubDepts: true
+    })
+    wrapper.unmount()
+  })
+
+  it('团队共享区按自定义/含子部门范围展示对应标签', async () => {
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({}),
+      hasActiveFilters: () => false,
+      apply: vi.fn(),
+      reset: vi.fn()
+    })
+    api.listSharedFilterSchemes.mockResolvedValue(
+      ok([
+        {
+          ...scheme,
+          id: 'fs_custom',
+          name: '指定方案',
+          shared: true,
+          shareScope: 'custom',
+          sharedUserIds: [201],
+          ownerName: 'bob'
+        },
+        {
+          ...scheme,
+          id: 'fs_dept_sub',
+          name: '子部门方案',
+          shared: true,
+          shareScope: 'department',
+          includeSubDepts: true,
+          ownerName: 'carol'
+        }
+      ])
+    )
+    const wrapper = mountMenu()
+    await flushPromises()
+    const tags = wrapper.findAll('.filter-scheme-scope').map((item) => item.text())
+    expect(tags).toEqual(['filterScheme.customTag', 'filterScheme.deptSubTag'])
+    wrapper.unmount()
+  })
+
+  it('管理弹窗展示扩展共享徽标，自定义方案不展示不明确的范围切换按钮', async () => {
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({}),
+      hasActiveFilters: () => false,
+      apply: vi.fn(),
+      reset: vi.fn()
+    })
+    api.listFilterSchemes.mockResolvedValue(
+      ok([
+        {
+          ...scheme,
+          id: 'fs_dept_sub',
+          name: '子部门方案',
+          shared: true,
+          shareScope: 'department',
+          includeSubDepts: true,
+          ownerName: 'admin'
+        },
+        {
+          ...scheme,
+          id: 'fs_custom',
+          name: '指定方案',
+          shared: true,
+          shareScope: 'custom',
+          sharedUserIds: [201],
+          sharedRoleIds: [301],
+          ownerName: 'admin'
+        }
+      ])
+    )
+    const wrapper = mountMenu()
+    await flushPromises()
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', '__manage__')
+    await nextTick()
+    const badges = wrapper.findAll('.filter-scheme-shared-badge').map((item) => item.text())
+    expect(badges).toEqual(['filterScheme.sharedDeptSubBadge', 'filterScheme.sharedCustomBadge'])
+    const buttonTexts = wrapper.findAll('button').map((item) => item.text())
+    expect(buttonTexts.filter((text) => text === 'filterScheme.toTenantScope').length).toBe(1)
+    expect(buttonTexts.filter((text) => text === 'filterScheme.toDeptScope').length).toBe(0)
+    expect(buttonTexts.filter((text) => text === 'filterScheme.shareSettings').length).toBe(2)
+    wrapper.unmount()
+  })
+
+  it('管理弹窗转移方案：选择同租户用户后调用转移接口并刷新共享列表', async () => {
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({}),
+      hasActiveFilters: () => false,
+      apply: vi.fn(),
+      reset: vi.fn()
+    })
+    api.listFilterSchemes.mockResolvedValue(ok([{ ...scheme, shared: true, ownerName: 'admin' }]))
+    api.transferFilterScheme.mockResolvedValueOnce(ok([]))
+    const wrapper = mountMenu()
+    await flushPromises()
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', '__manage__')
+    await nextTick()
+    const transferBtn = wrapper.findAll('button').find((b) => b.text() === 'filterScheme.transfer')
+    expect(transferBtn).toBeTruthy()
+    await transferBtn!.trigger('click')
+    await flushPromises()
+    expect(api.listFilterSchemeShareOptions).toHaveBeenCalled()
+    const transferSelect = wrapper.findComponent(ElSelectStub)
+    expect(transferSelect.exists()).toBe(true)
+    transferSelect.vm.$emit('update:modelValue', 201)
+    await nextTick()
+    const confirmBtn = wrapper.findAll('button').find((b) => b.text() === 'filterScheme.transferConfirm')
+    expect(confirmBtn).toBeTruthy()
+    await confirmBtn!.trigger('click')
+    await flushPromises()
+    expect(api.transferFilterScheme).toHaveBeenCalledWith({ schemeId: 'fs_1', targetUserId: 201 })
+    expect(modal.msgSuccess).toHaveBeenCalledWith('filterScheme.transferred:启用账号')
+    expect(api.listSharedFilterSchemes).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('管理弹窗共享设置：编辑已有自定义方案保留 id/query 并更新目标，切换全租户时不携带自定义列表', async () => {
+    registerFilterContext({
+      pageKey: '/system/user',
+      snapshot: () => ({ userName: 'current-open-page-filter' }),
+      hasActiveFilters: () => false,
+      apply: vi.fn(),
+      reset: vi.fn()
+    })
+    const customShared: SavedFilterScheme = {
+      ...scheme,
+      shared: true,
+      shareScope: 'custom',
+      sharedUserIds: [201],
+      sharedRoleIds: [],
+      ownerName: 'admin'
+    }
+    api.listFilterSchemes.mockResolvedValue(ok([customShared]))
+    api.saveFilterScheme.mockResolvedValueOnce(
+      ok([{ ...customShared, sharedUserIds: [201, 202], sharedRoleIds: [301] }])
+    )
+    api.saveFilterScheme.mockResolvedValueOnce(
+      ok([{ ...scheme, shared: true, shareScope: 'tenant', ownerName: 'admin' }])
+    )
+    const wrapper = mountMenu()
+    await flushPromises()
+    wrapper.findComponent(ElDropdownStub).vm.$emit('command', '__manage__')
+    await nextTick()
+    const openShareSettings = async () => {
+      const btn = wrapper.findAll('button').find((b) => b.text() === 'filterScheme.shareSettings')
+      await btn!.trigger('click')
+      await flushPromises()
+    }
+    await openShareSettings()
+    expect(wrapper.findAll('input.el-input').length).toBe(0)
+    expect(wrapper.text()).toContain('启用账号')
+    let selects = wrapper.findAllComponents(ElSelectStub)
+    expect(selects.length).toBe(3)
+    expect(selects[1].props('modelValue')).toEqual([201])
+    selects[1].vm.$emit('update:modelValue', [201, 202])
+    selects[2].vm.$emit('update:modelValue', [301])
+    await nextTick()
+    let saveBtn = wrapper.findAll('button').find((b) => b.text().includes('filterScheme.save'))
+    await saveBtn!.trigger('click')
+    await flushPromises()
+    expect(api.saveFilterScheme).toHaveBeenNthCalledWith(1, {
+      id: 'fs_1',
+      pageKey: '/system/user',
+      name: '启用账号',
+      query: { status: '0', userName: 'admin' },
+      shared: true,
+      shareScope: 'custom',
+      sharedUserIds: [201, 202],
+      sharedRoleIds: [301]
+    })
+    expect(modal.msgSuccess).toHaveBeenCalledWith('filterScheme.shareSettingsSaved:启用账号')
+
+    await openShareSettings()
+    selects = wrapper.findAllComponents(ElSelectStub)
+    await selects[0].vm.$emit('update:modelValue', 'tenant')
+    await nextTick()
+    saveBtn = wrapper.findAll('button').find((b) => b.text().includes('filterScheme.save'))
+    await saveBtn!.trigger('click')
+    await flushPromises()
+    expect(api.saveFilterScheme).toHaveBeenNthCalledWith(2, {
+      id: 'fs_1',
+      pageKey: '/system/user',
+      name: '启用账号',
+      query: { status: '0', userName: 'admin' },
+      shared: true,
+      shareScope: 'tenant'
+    })
     wrapper.unmount()
   })
 })

@@ -9,8 +9,17 @@
  * - 只保存标量条件（与 URL query 同步口径一致），分页参数与页面私有 ref 不入方案。
  */
 import { ref, shallowRef } from 'vue'
-import { deleteFilterScheme, listFilterSchemes, listSharedFilterSchemes, saveFilterScheme } from '@/api/system/pref'
-import type { FilterSchemeQueryValue, FilterSchemeSaveForm, SavedFilterScheme } from '@/types'
+import {
+  deleteFilterScheme,
+  listFilterSchemes,
+  listFilterSchemeShareOptions,
+  listSharedFilterSchemes,
+  saveFilterScheme,
+  transferFilterScheme
+} from '@/api/system/pref'
+import type { FilterSchemeQueryValue, FilterSchemeSaveForm, FilterSchemeShareOptions, SavedFilterScheme } from '@/types'
+
+const EMPTY_SHARE_OPTIONS: FilterSchemeShareOptions = { users: [], roles: [] }
 
 /** 当前列表页注册给全局菜单的最小上下文 */
 export interface FilterSchemeContext {
@@ -41,6 +50,13 @@ const sharedLoading = ref(false)
 let sharedInflight: Promise<void> | null = null
 let sharedEpoch = 0
 
+// b635：自定义共享目标候选（同会话缓存，强制刷新以服务端为准；登出清空）
+const shareOptions = ref<FilterSchemeShareOptions>({ ...EMPTY_SHARE_OPTIONS })
+const shareOptionsLoaded = ref(false)
+const shareOptionsLoading = ref(false)
+let shareOptionsInflight: Promise<void> | null = null
+let shareOptionsEpoch = 0
+
 /** 注册当前列表页上下文；返回清理函数（仅当自己仍是活动上下文时清空）。 */
 export function registerFilterContext(ctx: Omit<FilterSchemeContext, 'token'>): () => void {
   const token = Symbol('filter-scheme-context')
@@ -70,6 +86,11 @@ export function clearFilterSchemeCache(): void {
   sharedLoaded.value = false
   sharedLoading.value = false
   sharedInflight = null
+  shareOptionsEpoch += 1
+  shareOptions.value = { ...EMPTY_SHARE_OPTIONS }
+  shareOptionsLoaded.value = false
+  shareOptionsLoading.value = false
+  shareOptionsInflight = null
 }
 
 /** 当前活动的列表页筛选上下文（只读 ref）。 */
@@ -177,6 +198,47 @@ export function useFilterSchemes() {
     if (pageKey !== undefined) sharedPageKey.value = pageKey
   }
 
+  /**
+   * b635：加载自定义共享候选用户/角色；并发调用共享同一请求，失败时保持 loaded=false 可重试。
+   */
+  function ensureShareOptions(force = false): Promise<void> {
+    if (shareOptionsLoaded.value && !force) return Promise.resolve()
+    if (shareOptionsInflight) return shareOptionsInflight
+    const epoch = shareOptionsEpoch
+    shareOptionsLoading.value = true
+    const task = listFilterSchemeShareOptions()
+      .then((res) => {
+        if (epoch !== shareOptionsEpoch) return
+        const data = res.data
+        shareOptions.value = {
+          users: Array.isArray(data?.users) ? data.users : [],
+          roles: Array.isArray(data?.roles) ? data.roles : []
+        }
+        shareOptionsLoaded.value = true
+      })
+      .finally(() => {
+        if (epoch === shareOptionsEpoch) {
+          shareOptionsLoading.value = false
+          shareOptionsInflight = null
+        }
+      })
+    shareOptionsInflight = task
+    return task
+  }
+
+  /**
+   * b635：把方案所有权转移给另一用户；成功后替换源用户列表并作废团队共享缓存
+   * （转移后的方案可能以新分享人身份重新出现在共享列表）。
+   */
+  async function transferScheme(schemeId: string, targetUserId: number): Promise<SavedFilterScheme[]> {
+    const epoch = cacheEpoch
+    const res = await transferFilterScheme({ schemeId, targetUserId })
+    if (epoch !== cacheEpoch) return []
+    applyServerList(res)
+    invalidateShared()
+    return schemes.value
+  }
+
   return {
     activeContext,
     schemes,
@@ -191,6 +253,11 @@ export function useFilterSchemes() {
     sharedLoaded,
     sharedLoading,
     loadShared,
-    invalidateShared
+    invalidateShared,
+    shareOptions,
+    shareOptionsLoaded,
+    shareOptionsLoading,
+    ensureShareOptions,
+    transferScheme
   }
 }
