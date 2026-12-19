@@ -11,7 +11,7 @@ const { requestMock } = vi.hoisted(() => ({
 
 vi.mock('@/utils/request', () => ({ default: requestMock }))
 
-import { cancelTask, retryTask } from '@/api/system/task'
+import { cancelTask, createDownloadShare, listDownloadShares, retryTask, revokeDownloadShare } from '@/api/system/task'
 
 describe('task control api (b640)', () => {
   beforeEach(() => {
@@ -42,5 +42,48 @@ describe('task control api (b640)', () => {
     const config = requestMock.mock.calls[0]?.[0] as { url: string; method: string }
     expect(config.url).toBe('/system/task/61/retry')
     expect(config.method).toBe('post')
+  })
+
+  it('listDownloadShares 按 taskId 过滤查询本人分享链接（GET，不携带令牌）', async () => {
+    requestMock.mockResolvedValue({ code: 200, msg: 'ok', data: [] })
+    await listDownloadShares(51)
+    const config = requestMock.mock.calls[0]?.[0] as {
+      url: string
+      method: string
+      params: Record<string, unknown>
+    }
+    expect(config.url).toBe('/system/profile/download-shares')
+    expect(config.method).toBe('get')
+    expect(config.params).toEqual({ taskId: 51 })
+    await listDownloadShares()
+    expect((requestMock.mock.calls[1]?.[0] as { params: Record<string, unknown> }).params).toEqual({})
+  })
+
+  it('createDownloadShare 提交 POST 与有效期/次数，并透传一次性令牌', async () => {
+    const data = { taskId: 51, expireMinutes: 60, maxDownloads: 1 }
+    requestMock.mockResolvedValue({
+      code: 200,
+      msg: 'ok',
+      data: {
+        share: { id: 'dl_0123456789abcdef' },
+        token: 'sbdl.1.dl_0123456789abcdef.x',
+        sharePath: '/public/async-download/x'
+      }
+    })
+    const res = await createDownloadShare(data)
+    expect(res.data?.token).toBe('sbdl.1.dl_0123456789abcdef.x')
+    const config = requestMock.mock.calls[0]?.[0] as { url: string; method: string; data: unknown }
+    expect(config.url).toBe('/system/profile/download-shares')
+    expect(config.method).toBe('post')
+    expect(config.data).toEqual(data)
+  })
+
+  it('revokeDownloadShare 发送 DELETE 并返回更新后的列表', async () => {
+    requestMock.mockResolvedValue({ code: 200, msg: 'ok', data: [{ id: 'dl_0123456789abcdef', status: 'revoked' }] })
+    const res = await revokeDownloadShare('dl_0123456789abcdef')
+    expect(res.data?.[0]?.status).toBe('revoked')
+    const config = requestMock.mock.calls[0]?.[0] as { url: string; method: string }
+    expect(config.url).toBe('/system/profile/download-shares/dl_0123456789abcdef')
+    expect(config.method).toBe('delete')
   })
 })

@@ -53,3 +53,42 @@ export interface AsyncTaskActionVo {
   taskId: number
   status: string
 }
+
+/**
+ * 异步任务公开下载分享链接（b645）。
+ *
+ * 链接是 bearer 级随机票据：明文 `token` 只在创建响应返回一次，列表/撤销接口永不回显；
+ * 状态由后端按撤销/过期/次数用尽/任务失效实时计算。
+ */
+export type DownloadShareStatus = 'active' | 'expired' | 'exhausted' | 'revoked' | 'taskUnavailable'
+
+export interface DownloadShareVo {
+  id: string
+  taskId: number
+  taskType: string
+  taskName: string
+  /** Unix 毫秒时间戳 */
+  createdAt: number
+  expiresAt: number
+  /** 0 = 不限次数 */
+  maxDownloads: number
+  downloadCount: number
+  lastDownloadAt: number | null
+  revokedAt: number | null
+  status: DownloadShareStatus
+}
+
+export interface CreateDownloadShareParams {
+  taskId: number
+  /** 5 ~ 10080 分钟；缺省 1440（24 小时） */
+  expireMinutes?: number
+  /** 0 或 1 ~ 1000；缺省 0（不限次数） */
+  maxDownloads?: number
+}
+
+export interface CreateDownloadShareVo {
+  share: DownloadShareVo
+  token: string
+  /** 相对 API 根路径的公开下载路径（前端拼接站点 Origin + API base） */
+  sharePath: string
+}

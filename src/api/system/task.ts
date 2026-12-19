@@ -1,9 +1,26 @@
 import request from '@/utils/request'
 import type { AjaxResult, TableDataInfo } from '@/types'
-import type { SysTask, TaskQueryParams, TaskReplayRef, AsyncTaskActionVo } from '@/types'
+import type {
+  SysTask,
+  TaskQueryParams,
+  TaskReplayRef,
+  AsyncTaskActionVo,
+  CreateDownloadShareParams,
+  CreateDownloadShareVo,
+  DownloadShareVo
+} from '@/types'
 
 // 类型重新导出，保持现有 import 路径 '@/api/system/task' 可用
-export type { SysTask, TaskQueryParams, TaskReplayRef, AsyncTaskActionVo }
+export type {
+  SysTask,
+  TaskQueryParams,
+  TaskReplayRef,
+  AsyncTaskActionVo,
+  CreateDownloadShareParams,
+  CreateDownloadShareVo,
+  DownloadShareStatus,
+  DownloadShareVo
+} from '@/types'
 
 // 查询任务列表
 export function listTask(query: TaskQueryParams): Promise<TableDataInfo<SysTask>> {
@@ -55,5 +72,39 @@ export function retryTask(taskId: number): Promise<AjaxResult<AsyncTaskActionVo>
   return request({
     url: `/system/task/${taskId}/retry`,
     method: 'post'
+  })
+}
+
+/**
+ * 列出当前登录用户签发的公开下载分享链接（b645）。
+ *
+ * 只返回元数据（含使用次数/状态），不含令牌明文——明文只在创建响应出现一次。
+ */
+export function listDownloadShares(taskId?: number): Promise<AjaxResult<DownloadShareVo[]>> {
+  return request({
+    url: '/system/profile/download-shares',
+    method: 'get',
+    params: taskId !== undefined ? { taskId } : {}
+  })
+}
+
+/**
+ * 为已完成异步导出/导入任务创建公开下载分享链接（b645）。
+ *
+ * 响应里的 `token` / `sharePath` 仅本次返回；归属/任务状态/有效期由后端复核。
+ */
+export function createDownloadShare(data: CreateDownloadShareParams): Promise<AjaxResult<CreateDownloadShareVo>> {
+  return request({
+    url: '/system/profile/download-shares',
+    method: 'post',
+    data
+  })
+}
+
+/** 撤销本人签发的公开下载分享链接（b645，幂等）；返回撤销后的本人链接列表 */
+export function revokeDownloadShare(shareId: string): Promise<AjaxResult<DownloadShareVo[]>> {
+  return request({
+    url: `/system/profile/download-shares/${shareId}`,
+    method: 'delete'
   })
 }

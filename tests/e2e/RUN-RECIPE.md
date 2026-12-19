@@ -1297,6 +1297,17 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - 共享订阅只读与审计：alice 新建 custom 共享订阅（给 9452）带 owner 快照；bob 共享列表可见且 owner 元数据正确，carol 不可见，alice 自己列表排除；bob 直接 run/DELETE/覆盖保存均 404；alice 启停重存省略共享字段后 `enabled=true` 且 custom ACL 保留；alice 删除成功；审计动作 `INSERT,UPDATE,DELETE` 且首快照含 kind/cron/notifyChannels/shareScope/sharedUserIds。
 - 收尾：探针清理探针库并停 18081、恢复 8080 `/health` 200；本轮结果 **47/47 PASS**。
 
+#### (4.18) 异步任务产物公开下载分享链接（b645）
+
+- 前置：由 `data/stepby.db` 备份独立库 `stepby-axum/data/b645_probe.db`（`_logs/b645_probe_prep.py`），关闭验证码并同步 `sys.user.initPassword=123456`；清理旧 `b645*` 用户/角色/部门/偏好；创建部门 9481 `b645_root`、9482 `b645_other`；角色 981 `b645_export`（授 `monitor:operlog:export`/`system:user:export`/`system:task:list`/`system:task:query`）、982 `b645_noperm`、983 `b645_other`（授 operlog export + task list/query）；用户 9471 alice/9473 noperm（dept 9481）、9472 bob/9474 carol（dept 9482），密码同 user 1，`sys_user_pref.extra={"tourSeenVersion":"1"}`；脚本 `_logs/b645_probe.py`（端口 18081），生命周期 `_logs/b645_rebuild_probe.ps1`（停 8080、fmt/build、prep、起 18081、跑探针、`b645_post_probe.py` 校验令牌不落日志并按探针任务清理 `uploads/*/async_exports/task-*`、停 18081、删探针库、恢复 8080）。
+- OpenAPI/空态/鉴权：OpenAPI 暴露 `GET+POST /system/profile/download-shares`、`DELETE /system/profile/download-shares/{shareId}`、`GET /public/async-download/{token}`；alice 初始分享列表空；未登录列表 401；`taskId=0` 400。
+- 归属与边界：等 alice/bob 真实异步导出（`POST /system/async-task/submit {"module":"operlog","filters":{},"fields":["title"]}`）成功；noperm/bob 对 alice 任务签发 403，alice 对 bob 任务 403，不存在任务 404；`expireMinutes=4/10081`、`maxDownloads=-1/1001` 均 400。
+- 令牌/哈希/列表：创建 share A（`expireMinutes=60,maxDownloads=1`）200 返回 `sbdl.9471.dl_*`、sharePath、active/count=0、无 tokenHash；DB `sys_user_pref.extra` 保留 `tourSeenVersion=1`、只存 64 位 tokenHash 且无明文；列表按 taskId 过滤且无 token/hash/`sbdl.`；bob 列表看不到他人链接。
+- 公开下载与统一 404：公开下载 A 200，xlsx 正文 `PK`、`Content-Type` spreadsheetml、`Content-Disposition` attachment、`download-filename`、`Cache-Control` 含 no-store、`Referrer-Policy` no-referrer、`X-Robots-Tag` 含 noindex；第二次/随机令牌/篡改末位令牌均 404 且 msg 相同；列表 count=1、exhausted、lastDownloadAt>0；失败公开请求不增加 `public-share` 出站审计。
+- 次数/撤销/过期/失效：share B（`maxDownloads=0`）下载两次均 200；bob 撤销 404；alice 撤销 200 且 revoked+revokedAt、公开立即 404；重复撤销 200 幂等；撤销不存在 404；share C 将 DB `expiresAt` 改过去→公开 404、列表 expired；share D 任务改 failed→公开 404、列表 taskUnavailable，恢复 success 后 200；share E 分享人停用→404，恢复后 200；share G 可下载，删除任务行后 404、列表 taskUnavailable。
+- 超管/审计/限流：admin 为 alice 任务创建 share F 200，仅 admin 列表可见，公开下载 200，admin 撤销后 404；`sys_audit_change`（table=`sys_user_pref`，row_pk=A/B id）含 A INSERT、B INSERT+UPDATE 且不含 tokenHash/明文；`sys_oper_log` 有 `oper_name='public-share'`、title=`module.task`、`oper_url=/public/async-download/{token}#share=<id>&task=<id>`、`oper_param` 含 shareId/ownerUserId/via、无令牌明文；`sys_rate_limit` 含三条新档位。
+- 收尾：令牌明文仅写 `_logs/b645_probe_tokens.txt`，`b645_post_probe.py` 校验探针运行日志/服务 out/err 日志不含令牌明文（`TOKEN_LOG_CHECK=CLEAN`）；清理探针任务产物、删探针库、停 18081、恢复 8080 `/health` 200；本轮结果 **41/41 PASS**（41 项）。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`

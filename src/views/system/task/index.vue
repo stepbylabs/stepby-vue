@@ -266,6 +266,17 @@
             >
               {{ t('task.btn.downloadImportReport') }}
             </el-button>
+            <!-- b645：已完成异步任务可签发公开下载分享链接（随机票据、有效期、次数、可撤销；归属/超管由后端复核） -->
+            <el-button
+              v-if="isAsyncTask(scope.row as SysTask) && scope.row.status === 'success'"
+              link
+              type="primary"
+              icon="Share"
+              @click="handleOpenShare(scope.row as SysTask)"
+              v-hasPermi="['system:task:list']"
+            >
+              {{ t('task.btn.share') }}
+            </el-button>
             <!-- b640：排队中的异步任务可取消（仅 pending；running 后端返回 409） -->
             <el-button
               v-if="isAsyncTask(scope.row as SysTask) && scope.row.status === 'pending'"
@@ -330,6 +341,8 @@
 
     <!-- b642：导出模板与定时导出订阅管理（保存筛选/字段组合、按 cron 自动提交异步导出） -->
     <ExportPresetDialog v-model="presetDialogVisible" @submitted="handlePresetSubmitted" />
+    <!-- b645：异步任务产物公开下载分享链接（一次性明文令牌 + 有效期/次数 + 撤销） -->
+    <TaskShareDialog v-model="shareDialogVisible" :task="shareTask" />
   </div>
 </template>
 
@@ -344,6 +357,7 @@ import download from '@/plugins/download'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import EmptyState from '@/components/EmptyState/index.vue'
 import ExportPresetDialog from '@/components/ExportPresetDialog/index.vue'
+import TaskShareDialog from '@/components/TaskShareDialog/index.vue'
 import useSettingsStore from '@/store/modules/settings'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useVisiblePolling } from '@/composables/useVisiblePolling'
@@ -360,6 +374,9 @@ const router = useRouter()
 const queryRef = useTemplateRef<FormInstance>('queryRef')
 const taskTableRef = useTemplateRef('taskTableRef')
 const presetDialogVisible = ref(false)
+// b645：公开下载分享链接弹窗（只针对当前行任务；弹窗内部自管加载/创建/撤销）
+const shareDialogVisible = ref(false)
+const shareTask = ref<SysTask | null>(null)
 
 // UX-7：列显隐偏好持久化 —— 接入 useTableColumns（用户偏好持久化单一数据源）：
 // 偏好恢复 → columns ref；RightToolbar 直改 visible → 回写偏好（刷新/换设备保持一致）
@@ -638,6 +655,11 @@ async function handleDownloadImportReport(row: SysTask): Promise<void> {
   }
 }
 
+function handleOpenShare(row: SysTask): void {
+  shareTask.value = row
+  shareDialogVisible.value = true
+}
+
 // ==================== b640：异步任务取消 / 重试 ====================
 function isAsyncTask(row: SysTask): boolean {
   return row.taskType === 'async_import' || row.taskType === 'async_export'
@@ -696,6 +718,7 @@ onDeactivated(() => {
   importReportDownloadingId.value = null
   taskActionId.value = null
   taskActionKind.value = null
+  shareDialogVisible.value = false
 })
 
 /**

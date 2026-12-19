@@ -1323,8 +1323,52 @@ export default {
       viewRecording: 'View Recording',
       downloadExport: 'Download',
       downloadImportReport: 'Download Failure Report',
+      share: 'Share Link',
       cancel: 'Cancel',
       retry: 'Retry'
+    },
+    share: {
+      title: 'Public Download Share Links',
+      tip: 'A generated link allows downloading this task’s export file or failure report without logging in. Share it only within a trusted scope and keep the expiry short; you can revoke it at any time.',
+      taskLabel: 'Task: {name} (ID: {id})',
+      expireLabel: 'Expires in',
+      expire1h: '1 hour',
+      expire24h: '24 hours',
+      expire7d: '7 days',
+      maxLabel: 'Download limit',
+      maxUnlimited: 'Unlimited',
+      max1: '1 download',
+      max5: '5 downloads',
+      max20: '20 downloads',
+      create: 'Create Share Link',
+      createSuccess: 'Share link created',
+      linkReady: 'Share link (shown only this once; copy it now)',
+      copyLink: 'Copy Link',
+      copySuccess: 'Link copied',
+      copyFail: 'Copy failed; select and copy the link manually',
+      linkOnceHint:
+        'For security, the server stores only the token hash. After closing this dialog the plaintext link cannot be viewed again; revoke it and create a new one instead.',
+      col: {
+        createdAt: 'Created',
+        expiresAt: 'Expires',
+        status: 'Status',
+        usage: 'Downloads / Limit',
+        lastDownloadAt: 'Last Download',
+        actions: 'Actions'
+      },
+      statusActive: 'Active',
+      statusExpired: 'Expired',
+      statusExhausted: 'Exhausted',
+      statusRevoked: 'Revoked',
+      statusTaskUnavailable: 'Task Unavailable',
+      usageUnlimited: '{count} (unlimited)',
+      usageLimited: '{count} / {max}',
+      revoke: 'Revoke',
+      revokedTag: 'Revoked',
+      revokeSuccess: 'Share link revoked; subsequent access is immediately blocked',
+      confirmRevoke:
+        'Revoke this share link for task "{name}"? Any distributed link will stop working immediately and cannot be restored.',
+      empty: 'This task has no share links'
     }
   },
   backup: {
