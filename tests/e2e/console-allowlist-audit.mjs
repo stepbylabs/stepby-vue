@@ -93,6 +93,23 @@ function cleanupTmpDir(dir) {
 }
 
 /**
+ * 数据集快照与当前登记表是否同一批（id 集合逐条相等）。
+ *
+ * b652：b625 将 `/unlockscreen` 错口令契约从 401 改为 400 并同步改了登记表，但未重跑全量
+ * deep-e2e 刷新数据集；自检旧逻辑把 2026-11-19 的旧命中账直接对当前表判「表被截断」，
+ * 于是自检恒红。正确边界：**旧批次证据不得当作当前批次证据**——只有 entries 快照与当前表
+ * 同批时，「命中过的 id 必须在表里」才可推出截断；不同批由 `--gate` 的 fatal 差集负责
+ * （要求改表与重跑权威轮同批）。
+ */
+export function sameBatchEntries(datasetEntries, entries) {
+  if (!Array.isArray(datasetEntries)) return false
+  const a = new Set(datasetEntries.map((e) => e && e.id))
+  const b = new Set(entries.map((e) => e && e.id))
+  if (a.size !== b.size) return false
+  return [...a].every((id) => b.has(id))
+}
+
+/**
  * 判据主体（纯函数：真实树与合成夹具共用同一份，两向皆可通过才算证过）。
  * @returns {{fatal:string[], red:string[], stale:{id:string,why:string}[], info:string[], stats:object}}
  */
@@ -564,11 +581,18 @@ function runSelftest() {
     if (fs.existsSync(DATASET_PATH)) {
       const ds = JSON.parse(fs.readFileSync(DATASET_PATH, 'utf8'))
       const hitIds = Object.keys(ds.hits || {})
-      const missing = hitIds.filter((id) => !real.entries.some((e) => e.id === id))
-      if (hitIds.length === 0)
-        failures.push('数据集存在却没有任何命中记录 ⇒ "命中过的必须在册"这条下限证不了任何事，先查采集侧')
-      else if (missing.length) failures.push(`上一轮真实命中过的豁免不在表里（表被截断？）：${missing.join(', ')}`)
-      else console.log(`  命中过必须在册：数据集 ${hitIds.length} 个命中 id 全部在表（表 ${real.entries.length} 条）`)
+      if (!sameBatchEntries(ds.entries, real.entries)) {
+        console.log(
+          '  ℹ 数据集 entries 快照与当前登记表不是同一批（b625 契约变更后的历史批次）⇒ ' +
+            '不自检「命中过的必须在册」；批一致性由 --gate 的 fatal 差集判定，待下轮全量 deep-e2e 刷新'
+        )
+      } else {
+        const missing = hitIds.filter((id) => !real.entries.some((e) => e.id === id))
+        if (hitIds.length === 0)
+          failures.push('数据集存在却没有任何命中记录 ⇒ "命中过的必须在册"这条下限证不了任何事，先查采集侧')
+        else if (missing.length) failures.push(`上一轮真实命中过的豁免不在表里（表被截断？）：${missing.join(', ')}`)
+        else console.log(`  命中过必须在册：数据集 ${hitIds.length} 个命中 id 全部在表（表 ${real.entries.length} 条）`)
+      }
     } else {
       console.log('  ℹ 无数据集文件 ⇒ 条数下限由"四个状态档齐 + 逐条自足"承担，本支不参与判定')
     }
@@ -578,6 +602,20 @@ function runSelftest() {
     for (const st of [400, 401, 403, 404]) {
       if (!real.byStatus.has(st)) failures.push(`真实树登记表缺 ${st} 这一档——运行侧四个分支都会问到它`)
     }
+  }
+
+  // ---- 批一致性判据的双向自检（b652）----
+  checks += 1
+  {
+    const tbl = [{ id: 'a' }, { id: 'b' }]
+    if (sameBatchEntries([{ id: 'a' }, { id: 'b' }], tbl) !== true)
+      failures.push('sameBatchEntries：同集合不同顺序必须判同批')
+    if (sameBatchEntries([{ id: 'a' }], tbl) !== false)
+      failures.push('sameBatchEntries：快照少一条（表被截断/表新增）必须判不同批')
+    if (sameBatchEntries([{ id: 'a' }, { id: 'b' }, { id: 'c' }], tbl) !== false)
+      failures.push('sameBatchEntries：快照多一条必须判不同批')
+    if (sameBatchEntries(null, tbl) !== false)
+      failures.push('sameBatchEntries：缺 entries 旧格式必须判不同批（不得冒充同批）')
   }
 
   // ---- 反漂移：指代/短理由判据只能有一份实现（producer-kit），装载判据只能有一份（本模块）----

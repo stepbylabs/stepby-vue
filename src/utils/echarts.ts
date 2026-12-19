@@ -22,9 +22,11 @@
  * - TooltipComponent（提示框）
  * - LegendComponent（图例）
  * - GridComponent（直角坐标系）
- * - DataZoomComponent（数据区域缩放）
- * - MarkLineComponent（标线）
- * - MarkPointComponent（标点）
+ *
+ * b652：DataZoomComponent / MarkLineComponent / MarkPointComponent 在全仓生产源码与
+ * 报表设计器 chartOption 中均无配置（仅本文件曾登记），按需导入时已移除；既减包体
+ * （jsTotalGzipKb 预算门禁），也避免“注释宣称实际使用、实际零引用”的漂移。
+ * 若后续图表启用 dataZoom/markLine/markPoint，请在此重新导入并注册对应组件。
  *
  * 渲染器：CanvasRenderer
  */
@@ -34,15 +36,7 @@ import * as echarts from 'echarts/core'
 import { LineChart, BarChart, PieChart, GaugeChart } from 'echarts/charts'
 
 // 按需注册组件
-import {
-  TitleComponent,
-  TooltipComponent,
-  LegendComponent,
-  GridComponent,
-  DataZoomComponent,
-  MarkLineComponent,
-  MarkPointComponent
-} from 'echarts/components'
+import { TitleComponent, TooltipComponent, LegendComponent, GridComponent } from 'echarts/components'
 
 // 按需注册特性
 // LegacyGridContainLabel: ECharts 6 中 grid.containLabel 已弃用，
@@ -64,9 +58,6 @@ echarts.use([
   TooltipComponent,
   LegendComponent,
   GridComponent,
-  DataZoomComponent,
-  MarkLineComponent,
-  MarkPointComponent,
   // 特性
   LegacyGridContainLabel,
   // 渲染器
