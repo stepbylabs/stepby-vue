@@ -12,6 +12,7 @@
           >
             <el-option :label="t('task.form.taskTypeOperLog')" value="operlog_export" />
             <el-option :label="t('task.form.taskTypeAsyncExport')" value="async_export" />
+            <el-option :label="t('task.form.taskTypeAsyncImport')" value="async_import" />
             <el-option :label="t('task.form.taskTypeReplay')" value="replay" />
             <el-option :label="t('task.form.taskTypeOther')" value="other" />
           </el-select>
@@ -240,6 +241,18 @@
             >
               {{ t('task.btn.downloadExport') }}
             </el-button>
+            <!-- b636：异步导入任务成功后下载失败行报告（全成功时仅含表头）；归属/超管由后端校验 -->
+            <el-button
+              v-if="scope.row.taskType === 'async_import' && scope.row.status === 'success'"
+              link
+              type="primary"
+              icon="Download"
+              :loading="importReportDownloadingId === scope.row.taskId"
+              @click="handleDownloadImportReport(scope.row as SysTask)"
+              v-hasPermi="['system:user:import']"
+            >
+              {{ t('task.btn.downloadImportReport') }}
+            </el-button>
             <el-button
               link
               type="danger"
@@ -451,6 +464,8 @@ function taskTypeLabel(s: string): string {
       return t('task.form.taskTypeOperLog')
     case 'async_export':
       return t('task.form.taskTypeAsyncExport')
+    case 'async_import':
+      return t('task.form.taskTypeAsyncImport')
     case 'replay':
       return t('task.form.taskTypeReplay')
     case 'other':
@@ -559,10 +574,25 @@ async function handleDownloadExport(row: SysTask): Promise<void> {
   }
 }
 
+// ==================== b636：异步导入失败行报告下载 ====================
+/** 正在下载失败行报告的任务行（按钮转圈 + 单飞闸） */
+const importReportDownloadingId = ref<number | null>(null)
+
+async function handleDownloadImportReport(row: SysTask): Promise<void> {
+  if (importReportDownloadingId.value !== null) return
+  importReportDownloadingId.value = row.taskId
+  try {
+    await download.asyncImportReport(row.taskId, `${row.taskName || 'import'}_${row.taskId}_report.xlsx`)
+  } finally {
+    if (importReportDownloadingId.value === row.taskId) importReportDownloadingId.value = null
+  }
+}
+
 onDeactivated(() => {
   refNavGuard.invalidate()
   refLoadingId.value = null
   exportDownloadingId.value = null
+  importReportDownloadingId.value = null
 })
 
 /**

@@ -536,4 +536,24 @@ describe('plugins/download', () => {
     expect(savedName).toBe('操作日志导出_7.xlsx')
     expect(h.closeFns[0]).toHaveBeenCalledTimes(1)
   })
+
+  // b636：异步导入失败行报告下载走 GET /system/async-import/report/{taskId}，文件名优先取
+  // 后端 download-filename 头（任务名 + taskId + _report.xlsx），成功/失败与导出同骨架。
+  it('asyncImportReport() 请求契约：GET 失败行报告端点并采用 download-filename 头文件名', async () => {
+    h.axiosRequest.mockResolvedValue({
+      data: blobOf('xlsx-bytes', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+      headers: { 'download-filename': encodeURIComponent('用户数据导入_91_report.xlsx') }
+    })
+
+    await expect(download.asyncImportReport(91, 'fallback_91_report.xlsx')).resolves.toBe(true)
+    expect(h.axiosRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'get',
+        url: '/mock-base/system/async-import/report/91',
+        responseType: 'blob'
+      })
+    )
+    expect(h.saveAs.mock.calls[0]?.[1]).toBe('用户数据导入_91_report.xlsx')
+    expect(h.closeFns[0]).toHaveBeenCalledTimes(1)
+  })
 })

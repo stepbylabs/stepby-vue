@@ -1259,6 +1259,7 @@ export default {
     form: {
       taskTypeOperLog: '操作日志导出',
       taskTypeAsyncExport: '异步导出',
+      taskTypeAsyncImport: '异步导入',
       taskTypeReplay: '录制回放',
       taskTypeBackup: '数据备份',
       taskTypeOther: '其他',
@@ -1276,7 +1277,8 @@ export default {
     btn: {
       viewBackups: '查看备份',
       viewRecording: '查看录制',
-      downloadExport: '下载'
+      downloadExport: '下载',
+      downloadImportReport: '下载失败行报告'
     }
   },
   backup: {

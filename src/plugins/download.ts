@@ -144,6 +144,15 @@ export default {
   asyncExport(taskId: number, fallbackName: string): Promise<boolean> {
     return runDownload({ url: `/system/async-task/${taskId}/download` }, fallbackName)
   },
+  /**
+   * b636：下载通用异步导入任务的失败行报告（GET，后端校验任务归属/超管与成功态后回传 xlsx）。
+   *
+   * 报告总是生成（全成功时仅含表头），文件名由后端 `{任务名}_{taskId}_report.xlsx` 决定；
+   * fallbackName 仅在响应头缺失时兜底。失败体解析、401 会话失效与 loading 配对同走 runDownload。
+   */
+  asyncImportReport(taskId: number, fallbackName: string): Promise<boolean> {
+    return runDownload({ url: `/system/async-import/report/${taskId}` }, fallbackName)
+  },
   saveAs,
   printErrMsg
 }

@@ -126,6 +126,18 @@
               {{ t('common.import') }}
             </el-button>
           </el-col>
+          <el-col :span="1.5">
+            <!-- b636：通用异步导入入口——后台执行，任务中心下载失败行报告 -->
+            <el-button
+              type="primary"
+              plain
+              icon="UploadFilled"
+              @click="handleAsyncImport"
+              v-hasPermi="['system:user:import']"
+            >
+              {{ t('common.asyncImport') }}
+            </el-button>
+          </el-col>
           <right-toolbar
             v-model:showSearch="showSearch"
             @queryTable="getList"
@@ -448,6 +460,8 @@
       :update-support-label="t('user.import.updateSupport')"
       @success="handleImportSuccess"
     />
+    <!-- b636：异步导入对话框（模板下载 + 结构预检 + 提交后台任务） -->
+    <async-import-dialog ref="asyncImportDialogRef" module="user" template-file-name="user_import_template" />
   </div>
 </template>
 
@@ -465,6 +479,7 @@ import TenantColumn from '@/components/TenantColumn/index.vue'
 import TenantFilter from '@/components/TenantFilter/index.vue'
 import BatchActions from '@/components/BatchActions/index.vue'
 import ExcelImportDialog from '@/components/ExcelImportDialog/index.vue'
+import AsyncImportDialog from '@/components/AsyncImportDialog/index.vue'
 import UserViewDrawer from './view.vue'
 import UserFormDialog from './UserFormDialog.vue'
 import { usePasswordRule } from '@/utils/passwordRule'
@@ -508,6 +523,7 @@ const queryRefRef = useTemplateRef<FormInstance>('queryRef')
 const deptTreeRefRef = useTemplateRef('deptTreeRef')
 const userViewRefRef = useTemplateRef('userViewRef')
 const importDialogRef = useTemplateRef('importDialogRef')
+const asyncImportDialogRef = useTemplateRef('asyncImportDialogRef')
 const userTableRef = useTemplateRef('userTableRef')
 const { pwdPromptValidator } = usePasswordRule()
 // 搜索区状态筛选使用；对话框内的状态/性别字典已迁入 UserFormDialog
@@ -996,6 +1012,11 @@ function handleAsyncExport() {
 /** 打开批量导入对话框 */
 function handleImport() {
   importDialogRef.value?.open()
+}
+
+/** 打开异步导入对话框（b636：预检/提交后台任务，任务中心下载失败行报告） */
+function handleAsyncImport() {
+  asyncImportDialogRef.value?.open()
 }
 
 /** 导入成功后刷新列表 */

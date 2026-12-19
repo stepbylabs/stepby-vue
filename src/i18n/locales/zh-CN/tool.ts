@@ -317,6 +317,26 @@ export default {
       error: '错误原因'
     }
   },
+  asyncImport: {
+    title: '异步导入',
+    tip: '仅支持 xlsx 模板文件（5 MiB 以内、最多 10000 行）。提交后在后台执行，可先预检格式与行级错误。',
+    updateSupportLabel: '是否更新已经存在的数据',
+    precheck: '结构预检',
+    submit: '提交后台导入',
+    downloadTemplate: '下载模板',
+    close: '关闭',
+    fileTypeError: '请选择后缀为 ".xlsx" 的文件',
+    precheckResult: '结构预检结果',
+    precheckSummary: '共 {total} 行，校验通过 {valid} 行，校验失败 {invalid} 行',
+    precheckAllValid: '所有数据行均通过结构校验；数据库冲突（邮箱/部门占用、越权等）将在导入时进入失败行报告。',
+    precheckHasInvalid: '存在结构校验失败行；仍可提交，失败行会写入失败行报告（可修正后重试）。',
+    precheckNoRows: '文件中没有数据行，无法提交。',
+    submitted: '已提交后台导入任务（任务ID：{taskId}），可在任务中心查看进度并下载失败行报告',
+    column: {
+      rowNum: '行号',
+      error: '错误原因'
+    }
+  },
   exportDialog: {
     title: '选择导出字段',
     range: '导出范围',

@@ -141,6 +141,8 @@ export default {
     // b632: generic async large export entry and submission toast
     asyncExport: 'Async Export',
     asyncExportSubmitted: 'Background export task submitted; view progress and download it in Task Center',
+    // b636: generic async import entry
+    asyncImport: 'Async Import',
     // b432: deep-paging clamp notice (see zh-CN comment for the reason)
     pageNumClamped:
       'Too many records; only the first {max} pages can be browsed (showing page {max}). Narrow your filters or use Export for older data',

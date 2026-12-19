@@ -1,0 +1,66 @@
+/**
+ * 通用异步导入前置契约（b636）：
+ * - 预检 / 提交都向 `/system/async-import/{module}/precheck|submit` 发送 multipart POST，
+ *   `file` 为 xlsx 文件、`updateSupport` 为 '1'/'0'；
+ * - 路径不含 `/export`，不会被同步导出闸误拦；返回体透传任务 ID / 预检统计。
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { requestMock } = vi.hoisted(() => ({
+  requestMock: vi.fn()
+}))
+
+vi.mock('@/utils/request', () => ({ default: requestMock }))
+
+import { precheckAsyncImport, submitAsyncImport } from '@/api/system/asyncImport'
+
+describe('async import api', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('precheckAsyncImport 发送 multipart 到 precheck 端点并透传预检结果', async () => {
+    requestMock.mockResolvedValue({
+      code: 200,
+      msg: 'ok',
+      data: { module: 'user', totalRows: 3, validRows: 1, invalidRows: 2, errorList: [] }
+    })
+    const file = new File(['xlsx'], 'users.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    await expect(precheckAsyncImport('user', file, true)).resolves.toMatchObject({
+      code: 200,
+      data: { totalRows: 3, validRows: 1, invalidRows: 2 }
+    })
+    expect(requestMock).toHaveBeenCalledTimes(1)
+    const config = requestMock.mock.calls[0]?.[0] as {
+      url: string
+      method: string
+      data: FormData
+    }
+    expect(config.url).toBe('/system/async-import/user/precheck')
+    expect(config.method).toBe('post')
+    expect(config.data).toBeInstanceOf(FormData)
+    expect(config.data.get('file')).toBe(file)
+    expect(config.data.get('updateSupport')).toBe('1')
+  })
+
+  it('submitAsyncImport 发送 multipart 到 submit 端点并透传 taskId', async () => {
+    requestMock.mockResolvedValue({ code: 200, msg: 'ok', data: { taskId: 91 } })
+    const file = new File(['xlsx'], 'users.xlsx')
+    await expect(submitAsyncImport('user', file, false)).resolves.toEqual({
+      code: 200,
+      msg: 'ok',
+      data: { taskId: 91 }
+    })
+    const config = requestMock.mock.calls[0]?.[0] as {
+      url: string
+      method: string
+      data: FormData
+    }
+    expect(config.url).toBe('/system/async-import/user/submit')
+    expect(config.method).toBe('post')
+    expect(config.data.get('updateSupport')).toBe('0')
+    expect(config.url.endsWith('/export')).toBe(false)
+  })
+})

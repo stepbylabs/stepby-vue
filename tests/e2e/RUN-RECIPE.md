@@ -1208,6 +1208,21 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - UI 实测：顶栏筛选方案菜单保存弹窗选择“指定用户 / 角色”后加载并多选候选用户/角色（不选时提示必选并阻止提交）、department 勾选“包含子部门成员”后提示切换；共享下拉按范围显示“全租户/本部门/本部门及子部门/指定成员”；管理弹窗徽标区分四类范围，custom 不显示二元范围切换；点击“共享设置”可只改共享态并保留原方案名称/查询，点击“转移”选择启用的同租户用户确认后方案从当前列表消失、目标账号列表可见并提示；共享失败/候选加载失败出现错误提示与重试且弹窗内容保留，写动作单飞防连点。
 - 注意：无 schema/迁移/权限键/菜单/新路由文件变动；新增两接口仅登录态并在 OpenAPI 注册；审计写 `sys_audit_change`（表名 `sys_user_pref`、row_pk 为方案 id），私有方案动作不写共享审计；department 祖先链脏值整链 fail-closed，部门共享转移要求目标 dept_id>0；旧方案 JSON 缺省 `shareScope=tenant`/`includeSubDepts=false`/空目标列表兼容；探针后清理探针库并恢复 8080 `/health` UP，ignored `_logs` 不入库。
 
+#### (4.9) 通用异步导入：模板、预检、失败行报告、下载权限与出站审计（b636）
+
+- 前置：独立 SQLite 探针库 `stepby-axum/data/b636_probe.db` 经 `_logs\b636_probe_prep.py` 准备（sqlite3 backup 自 `data/stepby.db`，关闭 `sys.account.captchaEnabled` 及 `sys_shared_kv` 对应缓存，`sys.user.initPassword=123456`）；清理旧探针用户 9311-9319/角色 97,98 后新建角色 97 `b636_probe_importer`（菜单 100/1005/119/1203/1204 = `system:user:list`、`system:user:import`、`system:task:list`、`system:task:query`、`system:task:remove`）与 98 `b636_probe_viewer`（100/119/1203）；探针用户 9311 `b636_importer`、9312 `b636_viewer`、9313 `b636_importer2`（密码克隆 admin，可用 `admin123` 登录）。新二进制（`cargo build --bin stepby-axum` 后用 `_logs\b633_launch_service.py`）以 `DATABASE_URL=sqlite://./data/b636_probe.db?mode=rwc`（cwd 为 `stepby-axum`）与 `SERVER_PORT=18080` 启动，运行 `python _logs\b636_probe.py`（实测 37/37 PASS）；探针后停止 18080、删除探针库 `data\b636_probe.db*` 与探针任务文件并恢复 8080 `/health` UP；探针库依赖 `.env` 的 `REDIS_PASSWORD`，WSL Redis 需带 `--requirepass stepby123` 且保持前台驻留避免发行版自动休眠退出。
+- 模板端点：未登录 POST `/system/async-import/user/template` 401/403；`b636_viewer`（无 `system:user:import`）403；`b636_importer` 对 `role` 模块 400；`b636_importer` 对 `user` 模块 200，返回 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`、响应头含 `download-filename`、xlsx 首行 7 列中文表头与同步模板一致。
+- 结构预检：`b636_viewer` 403；缺文件字段、`.xls` 扩展名、损坏 xlsx 均 400；混合文件（表头 + 4 数据行：正常 `b636_ok_u`、非法性别 `b636_bad_sex`、不存在部门 `b636_bad_dept`、与第 2 行登录名批内重复）返回 200 `{module:"user",totalRows:4,validRows:2,invalidRows:2,errorList:[{rowNum:3,error},{rowNum:5,error}]}`；仅表头文件返回 `totalRows=0` 且 errorList 空；预检不创建 `sys_task` 行、不写 `sys_user`。
+- 空文件提交与权限：`b636_viewer` POST `/system/async-import/user/submit` 403；`b636_importer` 提交仅表头 xlsx 400（空数据行拒绝，不建任务）；混合文件 `updateSupport=0` 提交 200 返回 `taskId`。
+- 异步执行与落库：轮询 `GET /system/task/{taskId}` 到 `status=success`、`taskType=async_import`、`progress=100`、`current=100`、`total=100`、`resultMsg` 含“成功导入 1 条，失败 3 行”；`sys_user` 仅新增 `b636_ok_u`，`b636_bad_sex`/`b636_bad_dept` 不落库；worker 结束后 `uploads/async_imports/report-{taskId}.xlsx` 存在、`input-{taskId}.xlsx` 已清理。
+- 失败行报告：报告 xlsx 表头 7 列（行号/登录名称/用户姓名/部门名称/手机号码/邮箱/错误原因），3 条失败行依次为第 3 行 `b636_bad_sex`（错误原因含性别非法）、第 4 行 `b636_bad_dept`（原部门名“不存在的b636部门”保留，错误原因含部门不存在）、第 5 行 `b636_ok_u`（错误原因含批内登录名重复）；第 2 行已成功不在报告。
+- 下载权限与归属：未登录 401；`b636_viewer`（无导入权限）403；`b636_importer2`（有 `system:user:import` 但非创建者）403；创建者 `b636_importer` 200 xlsx 且 `download-filename` 含 `_report.xlsx`；`admin` 超管 200；不存在任务 99999999 → 404；非 success 任务（直插 `running` 行）400；success 但文件缺失 404；success 但 `task_type` 非 `async_import` 404。
+- 出站审计：`sys_oper_log` 中 `oper_url=/system/async-import/report/{taskId}` 至少 2 条成功记录（创建者与 admin）、`status=0`、`oper_param` 含 `taskId`；失败下载 `/system/async-import/report/99999999` 在 `sys_oper_log` 无记录。
+- 更新分支与全成功报告：同一 `b636_ok_u` 新昵称文件 `updateSupport=0` 提交 → 任务 success 但“成功导入 0 / 失败 1”，原昵称不变；`updateSupport=1` 提交 → success“成功导入 1 / 失败 0”，昵称更新为新值，下载报告 200 且仅表头 1 行。
+- 任务中心与删除清理：`GET /system/task/list?taskType=async_import` 仅返回 `async_import` 行且含探针任务；`DELETE /system/task/{taskId}` 200 后任务行删除、`report-{taskId}.xlsx`/`input-{taskId}.xlsx` 均不存在、再次下载报告 404。
+- 嵌入前端：`GET /` 200 返回嵌入首页；`stepby-axum/frontend-dist/static/js/*.js` 中存在包含 `/system/async-import/` 或 `asyncImportReport` 的构建产物。
+- 注意：同步 `/system/user/importTemplate`、`/system/user/importData` 主链路与既有权限 `system:user:import` 保留；4 条新路由均登记 `PERM_ROUTE_TABLE`（同权限键）、`SENSITIVE_LIMIT_TIERS` 4 档（总 74）、OpenAPI 4 path/4 schema、出站审计族 `AsyncImportReport`；探针后清理探针库/文件/18080 进程并恢复 8080 `/health` UP，ignored `_logs` 不入库。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`

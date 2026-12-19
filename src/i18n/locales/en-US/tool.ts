@@ -319,6 +319,29 @@ export default {
       error: 'Error'
     }
   },
+  asyncImport: {
+    title: 'Async Import',
+    tip: 'Only xlsx template files are supported (up to 5 MiB and 10000 rows). The import runs in the background; run a structural precheck first if needed.',
+    updateSupportLabel: 'Whether to update existing data',
+    precheck: 'Precheck',
+    submit: 'Submit Background Import',
+    downloadTemplate: 'Download Template',
+    close: 'Close',
+    fileTypeError: 'Please select a file with ".xlsx" extension',
+    precheckResult: 'Precheck Result',
+    precheckSummary: '{total} rows in total, {valid} valid, {invalid} failed validation',
+    precheckAllValid:
+      'All data rows passed structural validation; database conflicts (duplicate email/department, out of scope, etc.) will be written to the failure report during import.',
+    precheckHasInvalid:
+      'Some rows failed structural validation; you can still submit, and failed rows will be written to the failure report for retry after fixing.',
+    precheckNoRows: 'The file contains no data rows and cannot be submitted.',
+    submitted:
+      'Background import task submitted (task ID: {taskId}); view progress and download the failure report in Task Center',
+    column: {
+      rowNum: 'Row',
+      error: 'Error'
+    }
+  },
   exportDialog: {
     title: 'Select Export Fields',
     range: 'Export Range',
