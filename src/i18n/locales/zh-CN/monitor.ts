@@ -916,7 +916,11 @@ export default {
       online_users: '在线用户数',
       cpu_usage: 'CPU 使用率',
       mem_usage: '内存使用率',
-      disk_usage: '磁盘使用率'
+      disk_usage: '磁盘使用率',
+      backup_failed_24h: '24小时内备份失败次数',
+      https_rejected_5m: '5分钟内 HTTPS 强约束拒绝次数',
+      otlp_export_errors_5m: '5分钟内 OTLP 导出错误次数',
+      otlp_export_dropped_5m: '5分钟内 OTLP 队列丢弃次数'
     },
     comparator: {
       gt: '大于',

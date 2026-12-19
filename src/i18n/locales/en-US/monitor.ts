@@ -921,7 +921,11 @@ export default {
       online_users: 'Online users',
       cpu_usage: 'CPU usage',
       mem_usage: 'Memory usage',
-      disk_usage: 'Disk usage'
+      disk_usage: 'Disk usage',
+      backup_failed_24h: 'Backup failures in 24 h',
+      https_rejected_5m: 'HTTPS rejections in 5 min',
+      otlp_export_errors_5m: 'OTLP export errors in 5 min',
+      otlp_export_dropped_5m: 'OTLP queue drops in 5 min'
     },
     comparator: {
       gt: 'Greater than',

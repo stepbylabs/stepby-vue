@@ -7,7 +7,8 @@ export type SysAlertRule = { id: number,
 name: string, 
 /**
  * 指标标识（login_failed_5m / http_5xx_5m / job_failed_24h / online_users /
- * cpu_usage / mem_usage / disk_usage）
+ * cpu_usage / mem_usage / disk_usage / backup_failed_24h / https_rejected_5m /
+ * otlp_export_errors_5m / otlp_export_dropped_5m）
  */
 metric: string, 
 /**

@@ -427,7 +427,11 @@ const metricOptions = computed(() => [
   { value: 'online_users', label: t('alert.metric.online_users') },
   { value: 'cpu_usage', label: t('alert.metric.cpu_usage') },
   { value: 'mem_usage', label: t('alert.metric.mem_usage') },
-  { value: 'disk_usage', label: t('alert.metric.disk_usage') }
+  { value: 'disk_usage', label: t('alert.metric.disk_usage') },
+  { value: 'backup_failed_24h', label: t('alert.metric.backup_failed_24h') },
+  { value: 'https_rejected_5m', label: t('alert.metric.https_rejected_5m') },
+  { value: 'otlp_export_errors_5m', label: t('alert.metric.otlp_export_errors_5m') },
+  { value: 'otlp_export_dropped_5m', label: t('alert.metric.otlp_export_dropped_5m') }
 ])
 
 // 比较器下拉（与后端 AlertComparator::ALL 集合相等，同一把契约锁覆盖）
