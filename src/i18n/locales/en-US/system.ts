@@ -1304,7 +1304,8 @@ export default {
       statusWaiting: 'Waiting',
       statusRunning: 'Running',
       statusCompleted: 'Completed',
-      statusFailed: 'Failed'
+      statusFailed: 'Failed',
+      statusCancelled: 'Cancelled'
     },
     tip: {
       confirmDelete: 'Are you sure to delete {count} selected task records?',
@@ -1312,13 +1313,18 @@ export default {
       // a hint look like a frozen progress bar. Warn once after 3 consecutive failures
       // (anti-spam); a successful refresh resets the counter.
       autoRefreshFailed:
-        'Automatic task progress refresh failed. Check your network and retry; the list may be out of date'
+        'Automatic task progress refresh failed. Check your network and retry; the list may be out of date',
+      confirmCancel: 'Cancel queued task "{name}"? It will not run after cancellation and can be retried later.',
+      cancelSuccess: 'Task cancelled',
+      retrySuccess: 'Retry task created (task ID: {taskId})'
     },
     btn: {
       viewBackups: 'View Backups',
       viewRecording: 'View Recording',
       downloadExport: 'Download',
-      downloadImportReport: 'Download Failure Report'
+      downloadImportReport: 'Download Failure Report',
+      cancel: 'Cancel',
+      retry: 'Retry'
     }
   },
   backup: {

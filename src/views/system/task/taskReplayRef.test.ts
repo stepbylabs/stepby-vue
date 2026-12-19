@@ -13,15 +13,27 @@ const hoisted = vi.hoisted(() => ({
   listTask: vi.fn(),
   delTask: vi.fn(),
   getTaskReplayRef: vi.fn(),
+  cancelTask: vi.fn(),
+  retryTask: vi.fn(),
   asyncExport: vi.fn(),
   asyncImportReport: vi.fn(),
-  push: vi.fn()
+  push: vi.fn(),
+  confirm: vi.fn(),
+  msgSuccess: vi.fn()
 }))
 
 vi.mock('@/api/system/task', () => ({
   listTask: (...a: unknown[]) => hoisted.listTask(...a),
   delTask: (...a: unknown[]) => hoisted.delTask(...a),
-  getTaskReplayRef: (...a: unknown[]) => hoisted.getTaskReplayRef(...a)
+  getTaskReplayRef: (...a: unknown[]) => hoisted.getTaskReplayRef(...a),
+  cancelTask: (...a: unknown[]) => hoisted.cancelTask(...a),
+  retryTask: (...a: unknown[]) => hoisted.retryTask(...a)
+}))
+vi.mock('@/plugins/modal', () => ({
+  default: {
+    confirm: (...a: unknown[]) => hoisted.confirm(...a),
+    msgSuccess: (...a: unknown[]) => hoisted.msgSuccess(...a)
+  }
 }))
 vi.mock('@/plugins/download', () => ({
   default: {
@@ -102,6 +114,10 @@ type Vm = {
   exportDownloadingId: number | null
   handleDownloadImportReport: (row: { taskId: number; taskName?: string }) => Promise<void>
   importReportDownloadingId: number | null
+  handleCancelTask: (row: { taskId: number; taskType: string; status: string; taskName?: string }) => Promise<void>
+  handleRetryTask: (row: { taskId: number; taskType: string; status: string; taskName?: string }) => Promise<void>
+  taskActionId: number | null
+  taskActionKind: string | null
 }
 
 beforeEach(() => {
@@ -194,5 +210,57 @@ describe('task 查看录制引用解析（b609）', () => {
     await expect(first).rejects.toThrow('403')
     await flushPromises()
     expect(vm.importReportDownloadingId).toBeNull()
+  })
+
+  // b640：异步任务取消——确认框取消不发请求；确认后在途双击只发一次，完成后刷新列表并复位闸。
+  it('取消排队任务：确认前取消不发请求；确认后单飞调用 cancelTask 并刷新', async () => {
+    hoisted.confirm.mockRejectedValueOnce('cancel')
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as Vm
+    await vm.handleCancelTask({ taskId: 51, taskType: 'async_export', status: 'pending' })
+    expect(hoisted.cancelTask).not.toHaveBeenCalled()
+
+    const pending = deferred<{ data: { taskId: number; status: string } }>()
+    hoisted.confirm.mockResolvedValueOnce(undefined)
+    hoisted.cancelTask.mockReturnValueOnce(pending.promise)
+    const first = vm.handleCancelTask({ taskId: 51, taskType: 'async_export', status: 'pending' })
+    await flushPromises()
+    void vm.handleCancelTask({ taskId: 51, taskType: 'async_export', status: 'pending' })
+    expect(hoisted.cancelTask).toHaveBeenCalledTimes(1)
+    expect(hoisted.cancelTask).toHaveBeenCalledWith(51)
+    expect(vm.taskActionId).toBe(51)
+    expect(vm.taskActionKind).toBe('cancel')
+
+    pending.resolve({ data: { taskId: 51, status: 'cancelled' } })
+    await first
+    await flushPromises()
+    expect(hoisted.msgSuccess).toHaveBeenCalled()
+    expect(vm.taskActionId).toBeNull()
+    expect(vm.taskActionKind).toBeNull()
+    expect(hoisted.listTask).toHaveBeenCalledTimes(2) // 页面初始加载 + 操作后刷新
+  })
+
+  // b640：重试失败/已取消任务——返回新任务 ID 并提示；在途双击只发一次，失败也复位闸。
+  it('重试任务：单飞调用 retryTask，成功提示新任务 ID 并复位', async () => {
+    const pending = deferred<{ data: { taskId: number; status: string } }>()
+    hoisted.retryTask.mockReturnValueOnce(pending.promise)
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as Vm
+    const row = { taskId: 61, taskType: 'async_import', status: 'failed', taskName: '用户导入' }
+    const first = vm.handleRetryTask(row)
+    void vm.handleRetryTask(row)
+    expect(hoisted.retryTask).toHaveBeenCalledTimes(1)
+    expect(hoisted.retryTask).toHaveBeenCalledWith(61)
+    expect(vm.taskActionId).toBe(61)
+    expect(vm.taskActionKind).toBe('retry')
+
+    pending.resolve({ data: { taskId: 77, status: 'pending' } })
+    await first
+    await flushPromises()
+    expect(hoisted.msgSuccess).toHaveBeenCalled()
+    expect(vm.taskActionId).toBeNull()
+    expect(vm.taskActionKind).toBeNull()
   })
 })

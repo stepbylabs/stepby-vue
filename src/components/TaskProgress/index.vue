@@ -34,7 +34,7 @@
               {{ statusText(task.status) }}
             </el-tag>
             <el-button
-              v-if="task.status === 'success' || task.status === 'failed'"
+              v-if="task.status === 'success' || task.status === 'failed' || task.status === 'cancelled'"
               link
               size="small"
               :aria-label="t('taskProgress.dismissTask')"
@@ -72,7 +72,7 @@ interface TaskInfo {
   taskId: number
   taskType: string
   taskName: string
-  status: string // pending / running / success / failed
+  status: string // pending / running / success / failed / cancelled
   progress: number
   total: number
   current: number
@@ -119,6 +119,8 @@ function statusText(s: string): string {
       return t('taskProgress.statusCompleted')
     case 'failed':
       return t('taskProgress.statusFailed')
+    case 'cancelled':
+      return t('taskProgress.statusCancelled')
     default:
       return s
   }
@@ -134,6 +136,8 @@ function statusTagType(s: string): 'info' | 'warning' | 'success' | 'danger' {
       return 'success'
     case 'failed':
       return 'danger'
+    case 'cancelled':
+      return 'info'
     default:
       return 'info'
   }
@@ -147,6 +151,8 @@ function progressStatus(s: string): '' | 'success' | 'exception' | 'warning' {
       return 'exception'
     case 'pending':
       return 'warning'
+    case 'cancelled':
+      return ''
     default:
       return ''
   }

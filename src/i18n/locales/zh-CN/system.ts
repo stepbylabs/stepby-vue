@@ -1266,19 +1266,25 @@ export default {
       statusWaiting: '等待中',
       statusRunning: '进行中',
       statusCompleted: '已完成',
-      statusFailed: '失败'
+      statusFailed: '失败',
+      statusCancelled: '已取消'
     },
     tip: {
       confirmDelete: '确认删除选中的 {count} 条任务记录？',
       // b474：进度轮询是静默的（不闪 loading），连续失败若不提示，用户看到的是
       // "进度条永远不动"。连续 3 次失败才弹一次（防骚扰），恢复成功自动复位。
-      autoRefreshFailed: '任务进度自动刷新失败，请检查网络后重试；列表数据可能已过期'
+      autoRefreshFailed: '任务进度自动刷新失败，请检查网络后重试；列表数据可能已过期',
+      confirmCancel: '确认取消排队中的任务「{name}」？取消后不会再执行，可稍后重试。',
+      cancelSuccess: '任务已取消',
+      retrySuccess: '已创建重试任务（任务ID：{taskId}）'
     },
     btn: {
       viewBackups: '查看备份',
       viewRecording: '查看录制',
       downloadExport: '下载',
-      downloadImportReport: '下载失败行报告'
+      downloadImportReport: '下载失败行报告',
+      cancel: '取消',
+      retry: '重试'
     }
   },
   backup: {

@@ -1,9 +1,9 @@
 import request from '@/utils/request'
 import type { AjaxResult, TableDataInfo } from '@/types'
-import type { SysTask, TaskQueryParams, TaskReplayRef } from '@/types'
+import type { SysTask, TaskQueryParams, TaskReplayRef, AsyncTaskActionVo } from '@/types'
 
 // 类型重新导出，保持现有 import 路径 '@/api/system/task' 可用
-export type { SysTask, TaskQueryParams, TaskReplayRef }
+export type { SysTask, TaskQueryParams, TaskReplayRef, AsyncTaskActionVo }
 
 // 查询任务列表
 export function listTask(query: TaskQueryParams): Promise<TableDataInfo<SysTask>> {
@@ -31,5 +31,29 @@ export function getTaskReplayRef(taskId: number): Promise<AjaxResult<TaskReplayR
   return request({
     url: `/system/task/${taskId}/replay-ref`,
     method: 'get'
+  })
+}
+
+/**
+ * 取消仍在排队中的异步导入/导出任务（b640）。
+ *
+ * 仅 pending 可取消；running 返回 409，已取消幂等返回 cancelled。归属/模块由后端校验。
+ */
+export function cancelTask(taskId: number): Promise<AjaxResult<AsyncTaskActionVo>> {
+  return request({
+    url: `/system/task/${taskId}/cancel`,
+    method: 'post'
+  })
+}
+
+/**
+ * 重试失败/已取消的异步导入/导出任务（b640）。
+ *
+ * 新建一条任务并返回其 taskId；重复请求幂等返回同一子任务。
+ */
+export function retryTask(taskId: number): Promise<AjaxResult<AsyncTaskActionVo>> {
+  return request({
+    url: `/system/task/${taskId}/retry`,
+    method: 'post'
   })
 }

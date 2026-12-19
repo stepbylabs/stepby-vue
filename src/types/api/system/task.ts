@@ -22,7 +22,7 @@ export interface SysTask {
   taskId: number
   taskType: string
   taskName: string
-  status: string // pending / running / success / failed
+  status: string // pending / running / success / failed / cancelled
   progress: number
   total: number
   current: number
@@ -42,4 +42,14 @@ export interface TaskReplayRef {
   recordingName: string
   runId: number
   runStatus: string
+}
+
+/**
+ * 异步任务人工操作结果（b640：取消排队任务 / 重试失败或取消任务）。
+ *
+ * 重试会新建一条任务，`taskId` 可能是幂等命中的同一个子任务；`status` 为操作后任务状态。
+ */
+export interface AsyncTaskActionVo {
+  taskId: number
+  status: string
 }

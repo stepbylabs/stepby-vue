@@ -856,7 +856,8 @@ export default {
     statusWaiting: '等待中',
     statusRunning: '进行中',
     statusCompleted: '已完成',
-    statusFailed: '失败'
+    statusFailed: '失败',
+    statusCancelled: '已取消'
   },
   reportBoard: {
     title: '报表看板',

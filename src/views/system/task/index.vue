@@ -29,6 +29,7 @@
             <el-option :label="t('task.form.statusRunning')" value="running" />
             <el-option :label="t('task.form.statusCompleted')" value="success" />
             <el-option :label="t('task.form.statusFailed')" value="failed" />
+            <el-option :label="t('task.form.statusCancelled')" value="cancelled" />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('task.search.operator')" prop="operator">
@@ -202,7 +203,7 @@
         <el-table-column
           :label="t('common.column.operation')"
           align="center"
-          width="220"
+          width="280"
           class-name="small-padding fixed-width"
         >
           <template #default="scope">
@@ -260,6 +261,32 @@
             >
               {{ t('task.btn.downloadImportReport') }}
             </el-button>
+            <!-- b640：排队中的异步任务可取消（仅 pending；running 后端返回 409） -->
+            <el-button
+              v-if="isAsyncTask(scope.row as SysTask) && scope.row.status === 'pending'"
+              link
+              type="warning"
+              icon="CircleClose"
+              :loading="taskActionKind === 'cancel' && taskActionId === scope.row.taskId"
+              @click="handleCancelTask(scope.row as SysTask)"
+              v-hasPermi="['system:task:remove']"
+            >
+              {{ t('task.btn.cancel') }}
+            </el-button>
+            <!-- b640：失败/已取消的异步任务可重试（新建一条任务，权限/归属由后端校验） -->
+            <el-button
+              v-if="
+                isAsyncTask(scope.row as SysTask) && (scope.row.status === 'failed' || scope.row.status === 'cancelled')
+              "
+              link
+              type="primary"
+              icon="RefreshRight"
+              :loading="taskActionKind === 'retry' && taskActionId === scope.row.taskId"
+              @click="handleRetryTask(scope.row as SysTask)"
+              v-hasPermi="['system:task:remove']"
+            >
+              {{ t('task.btn.retry') }}
+            </el-button>
             <el-button
               link
               type="danger"
@@ -301,7 +328,7 @@
 <script setup lang="ts" name="Task">
 import { applySortChange } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
-import { listTask, delTask, getTaskReplayRef } from '@/api/system/task'
+import { listTask, delTask, getTaskReplayRef, cancelTask, retryTask } from '@/api/system/task'
 import type { SysTask, TaskQueryParams } from '@/api/system/task'
 import { addDateRange } from '@/utils/stepby'
 import modal from '@/plugins/modal'
@@ -495,6 +522,8 @@ function statusText(s: string): string {
       return t('task.form.statusCompleted')
     case 'failed':
       return t('task.form.statusFailed')
+    case 'cancelled':
+      return t('task.form.statusCancelled')
     default:
       return s
   }
@@ -510,6 +539,8 @@ function statusTagType(s: string): 'info' | 'warning' | 'success' | 'danger' {
       return 'success'
     case 'failed':
       return 'danger'
+    case 'cancelled':
+      return 'info'
     default:
       return 'info'
   }
@@ -523,6 +554,8 @@ function progressStatus(s: string): '' | 'success' | 'exception' | 'warning' {
       return 'exception'
     case 'pending':
       return 'warning'
+    case 'cancelled':
+      return ''
     default:
       return ''
   }
@@ -595,11 +628,64 @@ async function handleDownloadImportReport(row: SysTask): Promise<void> {
   }
 }
 
+// ==================== b640：异步任务取消 / 重试 ====================
+function isAsyncTask(row: SysTask): boolean {
+  return row.taskType === 'async_import' || row.taskType === 'async_export'
+}
+
+/** 正在提交取消/重试的任务行与动作（按钮转圈 + 单飞闸，防同拍双击重复建任务） */
+const taskActionId = ref<number | null>(null)
+const taskActionKind = ref<'cancel' | 'retry' | null>(null)
+
+async function handleCancelTask(row: SysTask): Promise<void> {
+  if (taskActionId.value !== null) return
+  try {
+    await modal.confirm(t('task.tip.confirmCancel', { name: row.taskName || String(row.taskId) }))
+  } catch {
+    return
+  }
+  if (taskActionId.value !== null) return
+  taskActionId.value = row.taskId
+  taskActionKind.value = 'cancel'
+  try {
+    await cancelTask(row.taskId)
+    modal.msgSuccess(t('task.tip.cancelSuccess'))
+    await getList()
+  } catch {
+    // 错误提示由请求拦截器统一处理（403/409 等）；仅复位闸
+  } finally {
+    if (taskActionId.value === row.taskId) {
+      taskActionId.value = null
+      taskActionKind.value = null
+    }
+  }
+}
+
+async function handleRetryTask(row: SysTask): Promise<void> {
+  if (taskActionId.value !== null) return
+  taskActionId.value = row.taskId
+  taskActionKind.value = 'retry'
+  try {
+    const res = await retryTask(row.taskId)
+    modal.msgSuccess(t('task.tip.retrySuccess', { taskId: res?.data?.taskId ?? '' }))
+    await getList()
+  } catch {
+    // 错误提示由请求拦截器统一处理（403/409/503 等）；仅复位闸
+  } finally {
+    if (taskActionId.value === row.taskId) {
+      taskActionId.value = null
+      taskActionKind.value = null
+    }
+  }
+}
+
 onDeactivated(() => {
   refNavGuard.invalidate()
   refLoadingId.value = null
   exportDownloadingId.value = null
   importReportDownloadingId.value = null
+  taskActionId.value = null
+  taskActionKind.value = null
 })
 
 /**

@@ -1089,6 +1089,7 @@ export default {
     statusWaiting: 'Waiting',
     statusRunning: 'Running',
     statusCompleted: 'Completed',
-    statusFailed: 'Failed'
+    statusFailed: 'Failed',
+    statusCancelled: 'Cancelled'
   }
 }

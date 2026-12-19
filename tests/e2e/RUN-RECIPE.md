@@ -1254,6 +1254,14 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - 嵌入前端：`GET /` 200；`frontend-dist/static/js/*.js` 含 `/system/async-import/` 与 `config_import_template`（跨 chunk 统计；注意任务名「参数配置导入」由后端任务接口返回，不是前端 bundle 字面量）。
 - 注意：探针后停 18081、删除 `data/b639_probe.db` 并重启 8080；不新增权限键/菜单/路由/schema，探针只测变化面；密封键断言用「导入前后 config_value 相等且行保留」而非假设种子不存在。
 
+#### (4.13) 异步任务可控性：排队取消 + 失败/取消重试（b640）
+
+- 前置：由 `data/stepby.db` 备份出独立库 `stepby-axum/data/b640_probe.db`（`_logs/b640_probe_prep.py`），关闭验证码并同步 `sys.user.initPassword=123456`，清理旧 `b640*` 任务/用户/角色/幂等键；角色 998 `b640_probe_operator`（任务页 119/1203/1204 + `monitor:operlog:export` + `system:user:import`）、999 `b640_probe_viewer`（仅 119/1203，无 `system:task:remove`）；用户 9421 `b640_operator`/9422 `b640_viewer`/9423 `b640_operator2`（tenant0，密码同 user1）；脚本 `_logs/b640_probe.py`（端口 18081；`_logs/b640_rebuild_probe.ps1` 依次停 8080、build、prep、起 18081、跑探针、停 18081、删探针库、恢复 8080）。
+- 取消状态机：插入 pending `async_export`（operator 9421）；operator cancel 200 返回 `{taskId, status:"cancelled"}`、重复 cancel 200 幂等、DB `result_msg` 含「用户手动取消」；`GET /system/task/list?status=cancelled` 含该行且全 cancelled；viewer（缺写权限）403；operator2 cancel 他人 pending 403 且行仍 pending；admin 取消他人 pending 200；running cancel 409 且行仍 running；`other` 类型 cancel 400。
+- 导出失败重试：插入 failed `async_export` 源并写 `uploads/0/async_exports/meta-{id}.json`（`{"version":1,"module":"operlog","filters":{},"fields":null,"locale":"zh-CN"}`）；viewer 403、operator2 403、源 meta 保留；operator retry 200 返回新 taskId（pending），等待 worker success（operator_id=9421/tenant_id=0/task_name 沿用），产物 `task-{child}.xlsx` 可下载 PK、子 meta 已删除；同源再次 retry 返回同一 child 且任务行数不增（幂等槽）；DELETE 子任务清理产物；缺 meta 重试 409；meta module=`user`（operator 无 `system:user:export`）retry 403 且不建子任务、meta 保留。
+- 导入取消重试：插入 cancelled `async_import` 源并写 `uploads/0/async_imports/input-{id}.xlsx`（用户模板 7 列表头 `登录名称/用户姓名/部门名称/手机号码/邮箱/性别/状态` + 1 行 `b640_retry_u{id}`）与 `meta-{id}.json`（`{"version":1,"module":"user","updateSupport":false,"locale":"zh-CN"}`）；operator retry 新建子任务并真实导入成功（`sys_user` 可查到新用户），子任务 input/meta 清理仅保留 report 可下载；DELETE cancelled 源清理保留 input+meta、DELETE 子任务清理 report；DELETE 带 meta 的失败导出源清理 meta。
+- 嵌入前端与收尾：`frontend-dist/static/js/*.js` 含「已创建重试任务」「任务已取消」以及 `/system/task/`+`/cancel`+`/retry` 端点；探针后停 18081、删 `data/b640_probe.db` 并恢复 8080；不新增 schema/迁移/权限键/菜单/前端路由，探针只测变化面。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`

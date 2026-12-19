@@ -60,6 +60,7 @@ const i18n = createI18n({
         statusRunning: 'Running',
         statusCompleted: 'Completed',
         statusFailed: 'Failed',
+        statusCancelled: 'Cancelled',
         clearCompleted: 'Clear',
         collapse: 'Collapse'
       }
@@ -176,18 +177,22 @@ describe('components/TaskProgress', () => {
     h({ type: 'taskProgress', data: mkTask({ taskId: 1, status: 'success' }) })
     h({ type: 'taskProgress', data: mkTask({ taskId: 2, status: 'failed' }) })
     h({ type: 'taskProgress', data: mkTask({ taskId: 3, status: 'pending' }) })
+    h({ type: 'taskProgress', data: mkTask({ taskId: 4, status: 'cancelled' }) })
     await nextTick()
     const text = w.text()
     expect(text).toContain('Completed')
     expect(text).toContain('Failed')
     expect(text).toContain('Waiting')
+    expect(text).toContain('Cancelled')
     const tags = w.findAll('.tag').map((t) => t.attributes('data-type'))
     expect(tags).toContain('success')
     expect(tags).toContain('danger')
+    expect(tags).toContain('info')
     const progs = w.findAll('.prog').map((p) => p.attributes('data-s'))
     expect(progs).toContain('success')
     expect(progs).toContain('exception')
     expect(progs).toContain('warning')
+    expect(progs).toContain('')
   })
 
   it('关闭单条 → 从可见列表移除（仅终态任务有关闭按钮）', async () => {
@@ -196,6 +201,23 @@ describe('components/TaskProgress', () => {
     getHandler()({ type: 'taskProgress', data: mkTask({ taskId: 1, taskName: 'Only', status: 'success' }) })
     await nextTick()
     expect(w.text()).toContain('Only')
+    const closeBtn = w.findAll('.task-progress-item button.btn')[0]
+    expect(closeBtn).toBeTruthy()
+    await closeBtn.trigger('click')
+    await nextTick()
+    expect(w.findAll('.task-progress-item')).toHaveLength(0)
+  })
+
+  it('b640 已取消任务：显示 cancelled 状态、可关闭、自动清理按终态处理', async () => {
+    const w = factory()
+    await flushPromises()
+    getHandler()({
+      type: 'taskProgress',
+      data: mkTask({ taskId: 8, taskName: 'CancelledTask', status: 'cancelled' })
+    })
+    await nextTick()
+    expect(w.text()).toContain('CancelledTask')
+    expect(w.text()).toContain('Cancelled')
     const closeBtn = w.findAll('.task-progress-item button.btn')[0]
     expect(closeBtn).toBeTruthy()
     await closeBtn.trigger('click')
