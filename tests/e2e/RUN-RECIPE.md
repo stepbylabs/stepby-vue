@@ -1271,6 +1271,14 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - 失败报告脱敏：admin 提交无效 config xlsx（表头 `参数名称/参数键名/参数键值/备注`，行 `"" / b641.probe.key / super-secret-b641-value / probe`）得到 `taskId`，等待任务成功 `成功导入 0 条，失败 1 行`；`GET /system/async-import/report/{taskId}` 200 xlsx 解析表头 `行号/参数名称/参数键名/参数键值/备注/错误原因`，行内参数键值 `***`、含键名/备注/错误原因，明文值不在整表任何单元格；user xlsx（表头 `登录名称/用户姓名/手机号码/邮箱/性别/状态`，行 `""/探针失败用户/13800138000/alice@example.com/男/正常`）报告手机号 `138****8000`、邮箱 `a****@example.com`、原值不在整表；`DELETE /system/task/{taskId}` 200 清理任务。
 - 嵌入前端与收尾：`frontend-dist/static/js/*.js` 可检索 `/template-fields`、`/system/profile/import-template-prefs` 与「恢复默认/Reset to default」文案；探针后停 18081、删 `data/b641_probe.db` 并恢复 8080 `/health` 200；无 schema/迁移/权限键/菜单/前端路由，探针只测变化面。
 
+#### (4.15) 导出模板与定时订阅（b642）
+
+- 前置：由 `data/stepby.db` 备份独立库 `stepby-axum/data/b642_probe.db`（`_logs/b642_probe_prep.py`），关闭验证码并同步 `sys.user.initPassword=123456`，清理旧 `b642*` 用户/角色/偏好；角色 993 `b642_probe_export`（`monitor:operlog:export`、`system:user:export`、`system:task:list`）、992 `b642_probe_noperm`（无模块权限）；用户 9441 `b642_exporter`/9442 `b642_noperm`（tenant0，密码同 user1），9441 预置 `extra={"tourSeenVersion":"1","futureFeature":{"x":1}}`；脚本 `_logs/b642_probe.py`（端口 18081；`_logs/b642_rebuild_probe.ps1` 依次停 8080、build、prep、起 18081、跑探针、停 18081、删探针库与任务产物、恢复 8080）。
+- 模板接口：未登录 GET templates 401；operator 初始 `[]`、noperm GET 200 `[]`（隔离）、noperm POST operlog 403；保存 operlog 模板名称 trim、字段 `[" title ","operId",""]` 归一 `["title","operId"]`、筛选 `params.beginTime/endTime` 归一顶层并移除 `params`；同模块同名覆盖只保留 1 条且 id/createdAt 不变；未知字段 400、user 模块传字段 400（`该模块不支持字段选择导出`）、空名 400、未知模块 4xx、DELETE 不存在 404；补满 20 条后第 21 条 400，删除一条后 19 条。
+- 订阅接口：合法订阅默认 `enabled=true` 且运行态全 null；非法/空 cron 400、空名 400、user 模块传字段 400、noperm POST 403；按 id 更新保留单条并更新筛选；补满 10 条后第 11 条 400，删 filler 后 3 条；DELETE/run 不存在 404；手动 `POST .../{subId}/run` 200 返回 taskId 与 subscription（lastTaskId 匹配、lastStatus=submitted、lastRunAt 非空、lastError=null），DB `sys_task.task_type=async_export`；仅切 enabled=false 保留运行态，改 cron `0 0 10 * * *` 清空 lastTaskId/lastStatus/lastRunAt。
+- extra 保留与无权限复核：DB 断言 9441 `sys_user_pref.extra` 保留 `tourSeenVersion`/`futureFeature` 且 `exportTemplates` 19 条/`exportSubscriptions` 3 条；向 9442 extra 注入 operlog 订阅后 run 403，列表记录 `lastStatus=failed/lastError` 非空无盘符路径、`lastTaskId=null` 且与 9441 列表隔离。
+- 调度触发与收尾：DB 将 sched订阅/禁用订阅 `updatedAt` 拨到 3 天前（cron `0 0 9 * * *`）；轮询等待调度 tick 最多 100s（不固定 sleep），启用订阅回写 `lastTaskId` 且 DB 存在 `async_export` 任务，禁用订阅运行态保持 null；启动日志含 `内置定时任务注册成功: export_sub_due`；调度后 extra 仍保留非导出键；探针结束清理 `uploads/*/async_exports/*{taskId}*` 产物、停 18081、删探针库并恢复 8080 `/health` 200；本轮结果 **43/43 PASS**。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`

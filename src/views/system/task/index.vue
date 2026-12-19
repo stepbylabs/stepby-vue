@@ -63,6 +63,11 @@
 
     <el-row :gutter="10" class="mb8">
       <el-col :span="1.5">
+        <el-button type="primary" plain icon="Download" @click="presetDialogVisible = true">
+          {{ t('exportPreset.manage') }}
+        </el-button>
+      </el-col>
+      <el-col :span="1.5">
         <el-button
           type="danger"
           plain
@@ -322,6 +327,9 @@
       v-model:limit="queryParams.pageSize"
       @pagination="getList"
     />
+
+    <!-- b642：导出模板与定时导出订阅管理（保存筛选/字段组合、按 cron 自动提交异步导出） -->
+    <ExportPresetDialog v-model="presetDialogVisible" @submitted="handlePresetSubmitted" />
   </div>
 </template>
 
@@ -335,6 +343,7 @@ import modal from '@/plugins/modal'
 import download from '@/plugins/download'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import EmptyState from '@/components/EmptyState/index.vue'
+import ExportPresetDialog from '@/components/ExportPresetDialog/index.vue'
 import useSettingsStore from '@/store/modules/settings'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useVisiblePolling } from '@/composables/useVisiblePolling'
@@ -350,6 +359,7 @@ const { t } = useI18n()
 const router = useRouter()
 const queryRef = useTemplateRef<FormInstance>('queryRef')
 const taskTableRef = useTemplateRef('taskTableRef')
+const presetDialogVisible = ref(false)
 
 // UX-7：列显隐偏好持久化 —— 接入 useTableColumns（用户偏好持久化单一数据源）：
 // 偏好恢复 → columns ref；RightToolbar 直改 visible → 回写偏好（刷新/换设备保持一致）
@@ -777,6 +787,11 @@ function silentRefresh(): Promise<void> {
 function syncRunningPoll(): void {
   if (hasRunningTask.value) runningPoller.start()
   else runningPoller.stop()
+}
+
+/** b642：模板/订阅提交了新导出任务后刷新任务列表（忽略事件携带的 taskId 参数） */
+function handlePresetSubmitted() {
+  void getList()
 }
 
 onBeforeUnmount(() => {
