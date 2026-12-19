@@ -336,6 +336,22 @@ export default {
     column: {
       rowNum: '行号',
       error: '错误原因'
+    },
+    templateFields: {
+      title: '自定义模板字段',
+      summary: '已选 {selected} / {total} 列',
+      loading: '正在加载模板字段…',
+      loadFailed: '模板字段加载失败，将使用默认全部字段；仍可直接上传文件导入。',
+      required: '必填',
+      sensitive: '报告脱敏',
+      orderHint: '下载模板时按以下顺序生成列；点击箭头调整顺序：',
+      moveUp: '上移字段',
+      moveDown: '下移字段',
+      remove: '移除字段',
+      save: '保存模板字段',
+      reset: '恢复默认',
+      saved: '模板字段偏好已保存',
+      resetDone: '已恢复默认模板字段'
     }
   },
   exportDialog: {

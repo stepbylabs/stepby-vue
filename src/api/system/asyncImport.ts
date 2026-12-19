@@ -24,6 +24,56 @@ export interface AsyncImportSubmitResult {
   taskId: number
 }
 
+/** 导入模板字段元数据（b641，与后端 ImportTemplateFieldVo 一致） */
+export interface AsyncImportTemplateField {
+  key: string
+  labelZh: string
+  labelEn: string
+  required: boolean
+  sensitive: boolean
+}
+
+/** 模块模板字段元数据响应（b641） */
+export interface AsyncImportTemplateFieldsResult {
+  module: AsyncImportModule
+  fields: AsyncImportTemplateField[]
+}
+
+/** 当前用户导入模板字段偏好响应（b641：仅含显式保存过的模块） */
+export interface AsyncImportTemplatePrefsResult {
+  prefs: Partial<Record<AsyncImportModule, string[]>>
+}
+
+/** 查询模块模板字段元数据（b641） */
+export function getImportTemplateFields(
+  module: AsyncImportModule
+): Promise<AjaxResult<AsyncImportTemplateFieldsResult>> {
+  return request({
+    url: `/system/async-import/${module}/template-fields`,
+    method: 'get'
+  })
+}
+
+/** 查询当前用户已保存的导入模板字段偏好（b641） */
+export function getImportTemplatePrefs(): Promise<AjaxResult<AsyncImportTemplatePrefsResult>> {
+  return request({
+    url: '/system/profile/import-template-prefs',
+    method: 'get'
+  })
+}
+
+/** 保存/清除当前用户某模块模板字段偏好（b641；空数组 = 恢复默认） */
+export function saveImportTemplatePref(
+  module: AsyncImportModule,
+  fields: string[]
+): Promise<AjaxResult<AsyncImportTemplatePrefsResult>> {
+  return request({
+    url: `/system/profile/import-template-prefs/${module}`,
+    method: 'put',
+    data: { fields }
+  })
+}
+
 function buildFormData(file: File, updateSupport: boolean): FormData {
   const fd = new FormData()
   fd.append('file', file)

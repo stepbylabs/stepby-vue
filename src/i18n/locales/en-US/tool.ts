@@ -342,6 +342,22 @@ export default {
     column: {
       rowNum: 'Row',
       error: 'Error'
+    },
+    templateFields: {
+      title: 'Customize Template Fields',
+      summary: '{selected} / {total} columns selected',
+      loading: 'Loading template fields…',
+      loadFailed: 'Failed to load template fields; the default full template will be used and uploads still work.',
+      required: 'Required',
+      sensitive: 'Masked in report',
+      orderHint: 'Template columns follow this order when downloaded; use the arrows to reorder:',
+      moveUp: 'Move field up',
+      moveDown: 'Move field down',
+      remove: 'Remove field',
+      save: 'Save Template Fields',
+      reset: 'Reset to Default',
+      saved: 'Template field preferences saved',
+      resetDone: 'Default template fields restored'
     }
   },
   exportDialog: {

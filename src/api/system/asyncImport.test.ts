@@ -12,7 +12,13 @@ const { requestMock } = vi.hoisted(() => ({
 
 vi.mock('@/utils/request', () => ({ default: requestMock }))
 
-import { precheckAsyncImport, submitAsyncImport } from '@/api/system/asyncImport'
+import {
+  getImportTemplateFields,
+  getImportTemplatePrefs,
+  precheckAsyncImport,
+  saveImportTemplatePref,
+  submitAsyncImport
+} from '@/api/system/asyncImport'
 
 describe('async import api', () => {
   beforeEach(() => {
@@ -75,4 +81,42 @@ describe('async import api', () => {
       expect(urls).toEqual([`/system/async-import/${module}/precheck`, `/system/async-import/${module}/submit`])
     }
   )
+
+  it('getImportTemplateFields 查询指定模块的模板字段元数据', async () => {
+    requestMock.mockResolvedValue({
+      code: 200,
+      msg: 'ok',
+      data: { module: 'config', fields: [] }
+    })
+    await getImportTemplateFields('config')
+    expect(requestMock).toHaveBeenCalledWith({
+      url: '/system/async-import/config/template-fields',
+      method: 'get'
+    })
+  })
+
+  it('getImportTemplatePrefs 查询当前用户模板字段偏好', async () => {
+    requestMock.mockResolvedValue({ code: 200, msg: 'ok', data: { prefs: {} } })
+    await getImportTemplatePrefs()
+    expect(requestMock).toHaveBeenCalledWith({
+      url: '/system/profile/import-template-prefs',
+      method: 'get'
+    })
+  })
+
+  it('saveImportTemplatePref PUT 指定模块字段数组（空数组表示恢复默认）', async () => {
+    requestMock.mockResolvedValue({ code: 200, msg: 'ok', data: { prefs: {} } })
+    await saveImportTemplatePref('user', ['loginName', 'email'])
+    expect(requestMock).toHaveBeenCalledWith({
+      url: '/system/profile/import-template-prefs/user',
+      method: 'put',
+      data: { fields: ['loginName', 'email'] }
+    })
+    await saveImportTemplatePref('user', [])
+    expect(requestMock).toHaveBeenLastCalledWith({
+      url: '/system/profile/import-template-prefs/user',
+      method: 'put',
+      data: { fields: [] }
+    })
+  })
 })
