@@ -30,9 +30,16 @@
       <template #tip>
         <div class="el-upload__tip text-center">
           <div class="el-upload__tip">
-            <el-checkbox :model-value="updateSupport" :disabled="busy" @update:model-value="handleUpdateSupportChange">
+            <el-checkbox
+              :model-value="effectiveUpdateSupport"
+              :disabled="busy || !allowUpdate"
+              @update:model-value="handleUpdateSupportChange"
+            >
               {{ t('asyncImport.updateSupportLabel') }}
             </el-checkbox>
+            <div v-if="!allowUpdate" class="text-xs text-[var(--el-text-color-secondary)]">
+              {{ t('asyncImport.updateSupportDenied') }}
+            </div>
           </div>
           <span>{{ t('asyncImport.tip') }}</span>
           <el-button
@@ -105,8 +112,10 @@ const props = withDefaults(
     module: AsyncImportModule
     /** 模板文件名前缀（下载文件名 `<prefix>_<timestamp>.xlsx`） */
     templateFileName?: string
+    /** 是否允许覆盖更新（缺少模块编辑权限时由页面传 false，复选框禁用且提交强制 false） */
+    allowUpdate?: boolean
   }>(),
-  { templateFileName: 'import_template' }
+  { templateFileName: 'import_template', allowUpdate: true }
 )
 
 const emit = defineEmits<{ (e: 'submitted', taskId: number): void }>()
@@ -122,6 +131,7 @@ const templateDownloading = ref(false)
 const precheckResult = ref<AsyncImportPrecheckResult | null>(null)
 
 const busy = computed(() => precheckLoading.value || submitLoading.value)
+const effectiveUpdateSupport = computed(() => props.allowUpdate && updateSupport.value)
 const precheckSummary = computed(() => {
   const r = precheckResult.value
   if (!r) return ''
@@ -205,6 +215,10 @@ function handleExceed(): void {
 }
 
 function handleUpdateSupportChange(value: unknown): void {
+  if (!props.allowUpdate) {
+    updateSupport.value = false
+    return
+  }
   updateSupport.value = value === true
   resetPrecheck()
 }
@@ -226,7 +240,7 @@ async function handlePrecheck(): Promise<void> {
   if (!file || busy.value) return
   precheckLoading.value = true
   try {
-    const res = await precheckAsyncImport(props.module, file, updateSupport.value)
+    const res = await precheckAsyncImport(props.module, file, effectiveUpdateSupport.value)
     precheckResult.value = res.data ?? null
   } catch {
     // 请求层已统一提示错误；保留用户选择与上一次预检结果
@@ -240,7 +254,7 @@ async function handleSubmit(): Promise<void> {
   if (!file || busy.value) return
   submitLoading.value = true
   try {
-    const res = await submitAsyncImport(props.module, file, updateSupport.value)
+    const res = await submitAsyncImport(props.module, file, effectiveUpdateSupport.value)
     const taskId = Number(res.data?.taskId ?? 0)
     if (!taskId) return
     visible.value = false

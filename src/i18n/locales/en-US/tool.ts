@@ -323,6 +323,8 @@ export default {
     title: 'Async Import',
     tip: 'Only xlsx template files are supported (up to 5 MiB and 10000 rows). The import runs in the background; run a structural precheck first if needed.',
     updateSupportLabel: 'Whether to update existing data',
+    updateSupportDenied:
+      'Your account lacks edit permission for this module; only new records can be imported, so overwrite is disabled.',
     precheck: 'Precheck',
     submit: 'Submit Background Import',
     downloadTemplate: 'Download Template',
@@ -331,7 +333,7 @@ export default {
     precheckResult: 'Precheck Result',
     precheckSummary: '{total} rows in total, {valid} valid, {invalid} failed validation',
     precheckAllValid:
-      'All data rows passed structural validation; database conflicts (duplicate email/department, out of scope, etc.) will be written to the failure report during import.',
+      'All data rows passed structural validation; database conflicts (duplicate unique keys, missing references, out of scope, etc.) will be written to the failure report during import.',
     precheckHasInvalid:
       'Some rows failed structural validation; you can still submit, and failed rows will be written to the failure report for retry after fixing.',
     precheckNoRows: 'The file contains no data rows and cannot be submitted.',

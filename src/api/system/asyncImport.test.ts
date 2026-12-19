@@ -63,4 +63,16 @@ describe('async import api', () => {
     expect(config.data.get('updateSupport')).toBe('0')
     expect(config.url.endsWith('/export')).toBe(false)
   })
+
+  it.each(['user', 'post', 'dict_type', 'dict_data'] as const)(
+    'precheck/submit 路径按模块编码拼接（%s）',
+    async (module) => {
+      requestMock.mockResolvedValue({ code: 200, msg: 'ok', data: { taskId: 7, totalRows: 0 } })
+      const file = new File(['xlsx'], `${module}.xlsx`)
+      await precheckAsyncImport(module, file, false)
+      await submitAsyncImport(module, file, true)
+      const urls = requestMock.mock.calls.map((c) => (c[0] as { url: string }).url)
+      expect(urls).toEqual([`/system/async-import/${module}/precheck`, `/system/async-import/${module}/submit`])
+    }
+  )
 })

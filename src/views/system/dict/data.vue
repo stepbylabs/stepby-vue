@@ -88,6 +88,12 @@
         </el-button>
       </el-col>
       <el-col :span="1.5">
+        <!-- b637：字典数据异步导入入口（模板 + 结构预检 + 后台导入 + 失败行报告） -->
+        <el-button type="primary" plain icon="UploadFilled" @click="handleAsyncImport" v-hasPermi="['system:dict:add']">
+          {{ t('common.asyncImport') }}
+        </el-button>
+      </el-col>
+      <el-col :span="1.5">
         <el-button type="warning" plain icon="Close" @click="handleClose">{{ t('common.close') }}</el-button>
       </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
@@ -299,11 +305,20 @@
         </div>
       </template>
     </el-dialog>
+
+    <!-- b637：字典数据异步导入对话框（无编辑权限时禁止覆盖更新） -->
+    <async-import-dialog
+      ref="asyncImportDialogRef"
+      module="dict_data"
+      template-file-name="dict_data_import_template"
+      :allow-update="canEditDict"
+    />
   </div>
 </template>
 
 <script setup lang="ts" name="Data">
 import type { FormInstance } from 'element-plus'
+import AsyncImportDialog from '@/components/AsyncImportDialog/index.vue'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import { pageAfterEmptyResult } from '@/composables/useCrudTable'
@@ -316,6 +331,7 @@ import { listData, getData, delData, addData, updateData } from '@/api/system/di
 import type { SysDictData, SysDictType, DictDataQueryParams } from '@/types/api/system/dict'
 import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
+import { checkPermi } from '@/utils/permission'
 import { toPositiveInt } from '@/utils/validate'
 import { useExport } from '@/composables/useExport'
 import { writeRefWithin } from '@/utils/epModel'
@@ -654,6 +670,13 @@ const { handleExport: rawHandleExport } = useExport('/system/dict/data/export', 
 })
 function handleExport() {
   rawHandleExport({ ...queryParams.value })
+}
+
+// b637：字典数据异步导入（覆盖更新需 system:dict:edit，无权限时弹窗禁用该选项）
+const canEditDict = computed(() => checkPermi(['system:dict:edit']))
+const asyncImportDialogRef = useTemplateRef('asyncImportDialogRef')
+function handleAsyncImport() {
+  asyncImportDialogRef.value?.open()
 }
 
 initPage()

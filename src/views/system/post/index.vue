@@ -87,6 +87,12 @@
           {{ t('common.export') }}
         </el-button>
       </el-col>
+      <el-col :span="1.5">
+        <!-- b637：岗位异步导入入口（模板 + 结构预检 + 后台导入 + 任务中心失败行报告） -->
+        <el-button type="primary" plain icon="UploadFilled" @click="handleAsyncImport" v-hasPermi="['system:post:add']">
+          {{ t('common.asyncImport') }}
+        </el-button>
+      </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
@@ -248,6 +254,14 @@
         </div>
       </template>
     </el-dialog>
+
+    <!-- b637：岗位异步导入对话框（无编辑权限时禁止覆盖更新，只能新增） -->
+    <async-import-dialog
+      ref="asyncImportDialogRef"
+      module="post"
+      template-file-name="post_import_template"
+      :allow-update="canEditPost"
+    />
   </div>
 </template>
 
@@ -259,6 +273,8 @@ import { useCrudTable } from '@/composables/useCrudTable'
 import { useSortArrow } from '@/composables/useSortArrow'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
+import AsyncImportDialog from '@/components/AsyncImportDialog/index.vue'
+import { checkPermi } from '@/utils/permission'
 import { addDateRange } from '@/utils/stepby'
 import { writeRefWithin } from '@/utils/epModel'
 
@@ -349,6 +365,13 @@ const sortArrow = useSortArrow(queryParams)
 // G-15a：移动端筛选收纳（<768 默认收起，断点跨越联动；桌面行为不变）
 const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
+
+// b637：岗位异步导入（覆盖更新需 system:post:edit，无权限时弹窗禁用该选项）
+const canEditPost = computed(() => checkPermi(['system:post:edit']))
+const asyncImportDialogRef = useTemplateRef('asyncImportDialogRef')
+function handleAsyncImport() {
+  asyncImportDialogRef.value?.open()
+}
 
 getList()
 </script>

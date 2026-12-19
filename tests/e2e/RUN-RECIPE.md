@@ -1223,6 +1223,18 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - 嵌入前端：`GET /` 200 返回嵌入首页；`stepby-axum/frontend-dist/static/js/*.js` 中存在包含 `/system/async-import/` 或 `asyncImportReport` 的构建产物。
 - 注意：同步 `/system/user/importTemplate`、`/system/user/importData` 主链路与既有权限 `system:user:import` 保留；4 条新路由均登记 `PERM_ROUTE_TABLE`（同权限键）、`SENSITIVE_LIMIT_TIERS` 4 档（总 74）、OpenAPI 4 path/4 schema、出站审计族 `AsyncImportReport`；探针后清理探针库/文件/18080 进程并恢复 8080 `/health` UP，ignored `_logs` 不入库。
 
+#### (4.10) 第二批异步导入：岗位 / 字典类型 / 字典数据 + 通用失败行报告（b637）
+
+- 前置：由 `data/stepby.db` 备份出独立库 `stepby-axum/data/b637_probe.db`，准备角色 95 `b637_post_dict_adder`（`system:post:add/list`、`system:dict:add/list`、`system:task:list/query/remove`，无 edit）、96 `b637_post_dict_editor`（上述 + `system:post:edit`、`system:dict:edit`）、97 `b637_post_dict_viewer`（仅 list/query）；用户 9321 `b637_adder`、9322 `b637_editor`、9323 `b637_viewer`；关闭验证码并在探针库清缓存键；脚本 `_logs\b637_probe_prep.py` 与 `_logs\b637_probe.py`（端口 18081，提交遇 429 按 Retry-After 退避）。
+- 模板与权限：未登录模板 401；`b637_viewer` 三类模板/预检/提交 403；`b637_adder` 对 `user` 模块模板 403（无 `system:user:import`），对 `post`/`dict_type`/`dict_data` 模板 200 且表头列数分别 5/4/10；未知模块 400。
+- 覆盖更新权限：`b637_adder`（无 edit）`updateSupport=true` 预检 403、`false` 200；`b637_editor`（有 edit）`true` 200。
+- 岗位导入：预检混合文件（重复编码+空岗位名两行结构错误）有效 2/无效 2 错误行 `[3,4]`；提交混合文件成功 2/失败 2，任务 `async_import` success，失败行报告表头 7 列（行号+岗位编码/岗位名称/显示顺序/状态/备注+错误原因）且第 4 行原值保留；不覆盖重复提交失败且原记录不变；editor 覆盖更新成功、报告仅表头、`sys_audit_change` 记 `sys_post` UPDATE 且列表 API 返回更新值。
+- 字典类型：预检 2 有效 2 失败；导入 2 成功 2 失败（含租户撞平台同名行）；editor 覆盖更新成功、审计 `sys_dict_type` UPDATE、列表 API 返回更新后名称/状态。
+- 字典数据：预检缺类型结构合法故 3 有效 2 无效错误行 `[4,5]`；导入 2 成功 3 失败（目标类型缺失/非同层行在导入阶段进失败报告），默认标记 `Y`/`N` 落库；editor 覆盖更新原地修改（同键不新增行，标签/是否默认/排序更新）、报告仅表头、审计 `sys_dict_data` UPDATE、列表 API 可见。
+- 报告 ACL 与任务中心：报告下载未登录 401、viewer 403、非创建者 editor 403、创建者 200、admin 200、不存在任务 404；`GET /system/task/list?taskType=async_import` 含岗位/字典类型/字典数据三类任务名；`DELETE /system/task/{taskId}` 删除任务并清理报告/原件文件，再下载 404。
+- 嵌入前端：`GET /` 200；`frontend-dist/static/js/*.js` 存在 `/system/async-import/` 与 `post_import_template`/`dict_type_import_template`/`dict_data_import_template` 标记（分散 chunk 用跨文件统计）。
+- 注意：探针后停 18081、删除 `data/b637_probe.db` 并重启 8080；不新增权限键/菜单/路由/schema，探针只测变化面。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`

@@ -87,6 +87,12 @@
         </el-button>
       </el-col>
       <el-col :span="1.5">
+        <!-- b637：字典类型异步导入入口（模板 + 结构预检 + 后台导入 + 失败行报告） -->
+        <el-button type="primary" plain icon="UploadFilled" @click="handleAsyncImport" v-hasPermi="['system:dict:add']">
+          {{ t('common.asyncImport') }}
+        </el-button>
+      </el-col>
+      <el-col :span="1.5">
         <el-button
           type="danger"
           plain
@@ -287,6 +293,13 @@
     </el-dialog>
 
     <dict-data-drawer v-model:visible="drawerVisible" :row="drawerRow" />
+    <!-- b637：字典类型异步导入对话框（无编辑权限时禁止覆盖更新） -->
+    <async-import-dialog
+      ref="asyncImportDialogRef"
+      module="dict_type"
+      template-file-name="dict_type_import_template"
+      :allow-update="canEditDict"
+    />
   </div>
 </template>
 
@@ -302,7 +315,9 @@ import { useMobileFilter } from '@/composables/useMobileFilter'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import modal from '@/plugins/modal'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
+import AsyncImportDialog from '@/components/AsyncImportDialog/index.vue'
 import tab from '@/plugins/tab'
+import { checkPermi } from '@/utils/permission'
 import { addDateRange } from '@/utils/stepby'
 import { writeRefWithin } from '@/utils/epModel'
 
@@ -427,6 +442,13 @@ const { isMobile: isMobileFilter } = useMobileFilter(showSearch)
 void isMobileFilter
 
 /** 重置按钮由 useCrudTable 统一处理（清空 dateRange 与排序字段） */
+
+// b637：字典类型异步导入（覆盖更新需 system:dict:edit，无权限时弹窗禁用该选项）
+const canEditDict = computed(() => checkPermi(['system:dict:edit']))
+const asyncImportDialogRef = useTemplateRef('asyncImportDialogRef')
+function handleAsyncImport() {
+  asyncImportDialogRef.value?.open()
+}
 
 /** 字典数据抽屉 */
 function handleViewData(row: SysDictType) {

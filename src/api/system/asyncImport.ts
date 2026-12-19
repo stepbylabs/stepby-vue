@@ -1,8 +1,8 @@
 import request from '@/utils/request'
 import type { AjaxResult } from '@/types'
 
-/** 异步导入支持的模块编码（与后端 AsyncImportModule serde rename 逐字一致；b636 首个模块 user） */
-export type AsyncImportModule = 'user'
+/** 异步导入支持的模块编码（与后端 AsyncImportModule serde rename 逐字一致；b637 扩员岗位/字典） */
+export type AsyncImportModule = 'user' | 'post' | 'dict_type' | 'dict_data'
 
 /** 预检失败行（与后端 ImportErrorItem 一致） */
 export interface AsyncImportErrorItem {
@@ -32,8 +32,8 @@ function buildFormData(file: File, updateSupport: boolean): FormData {
 }
 
 /**
- * 上传文件做结构预检（b636）：解析 + 行级校验 + 批内登录名/邮箱重复检查。
- * 只读不落库；数据库冲突（部门/邮箱占用等）在真正导入后进入失败行报告。
+ * 上传文件做结构预检（b636/b637）：解析 + 行级校验 + 批内重复键检查。
+ * 只读不落库；数据库冲突（唯一键占用、引用缺失、越权等）在真正导入后进入失败行报告。
  */
 export function precheckAsyncImport(
   module: AsyncImportModule,
