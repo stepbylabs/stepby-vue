@@ -80,7 +80,12 @@ const subscription = {
   lastRunAt: null,
   lastTaskId: null,
   lastStatus: null,
-  lastError: null
+  lastError: null,
+  notifyChannels: ['site'],
+  lastNotifyTaskId: null,
+  lastNotifyStatus: null,
+  lastNotifyError: null,
+  lastNotifyAt: null
 }
 
 const stubs = {
@@ -123,9 +128,11 @@ type DialogVm = {
   subscriptionName: string
   subscriptionFiltersText: string
   subscriptionCron: string
+  subscriptionNotifyChannels: string[]
   editingTemplateId: string | null
   startCreateTemplate: () => void
   startCreateSubscription: () => void
+  startEditSubscription: (row: typeof subscription) => void
   handleSaveTemplate: () => Promise<void>
   handleSaveSubscription: () => Promise<void>
   handleRunTemplate: (row: typeof template) => Promise<void>
@@ -223,6 +230,7 @@ describe('ExportPresetDialog 导出模板与定时订阅（b642）', () => {
     expect(saveSubMock).not.toHaveBeenCalled()
     vm.subscriptionCron = '0 0 9 * * *'
     vm.subscriptionFiltersText = '{}'
+    vm.subscriptionNotifyChannels = ['site', 'email']
     await vm.handleSaveSubscription()
     expect(saveSubMock).toHaveBeenCalledWith({
       name: '订阅A',
@@ -230,9 +238,11 @@ describe('ExportPresetDialog 导出模板与定时订阅（b642）', () => {
       filters: {},
       fields: null,
       cron: '0 0 9 * * *',
-      enabled: true
+      enabled: true,
+      notifyChannels: ['site', 'email']
     })
 
+    // b643：启停重存必须保留既有通知渠道，避免切开关把通知配置清空。
     await vm.handleToggleSubscription(subscription, false)
     expect(saveSubMock).toHaveBeenLastCalledWith({
       id: 'es_1',
@@ -241,8 +251,13 @@ describe('ExportPresetDialog 导出模板与定时订阅（b642）', () => {
       filters: { userName: 'alice' },
       fields: ['userName'],
       cron: '0 0 9 * * *',
-      enabled: false
+      enabled: false,
+      notifyChannels: ['site']
     })
+
+    // 编辑回填通知渠道（异常值过滤）。
+    vm.startEditSubscription({ ...subscription, notifyChannels: ['email', 'sms' as never] })
+    expect(vm.subscriptionNotifyChannels).toEqual(['email'])
 
     await vm.handleRunSubscription(subscription)
     expect(runSubMock).toHaveBeenCalledWith('es_1')

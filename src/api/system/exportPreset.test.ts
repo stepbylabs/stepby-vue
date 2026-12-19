@@ -66,7 +66,8 @@ describe('exportPreset api', () => {
       filters: { userName: 'alice' },
       fields: null,
       cron: '0 0 9 * * *',
-      enabled: true
+      enabled: true,
+      notifyChannels: ['site', 'email'] as ('site' | 'email')[]
     }
     await saveExportSubscription(payload)
     expect(requestMock).toHaveBeenLastCalledWith({

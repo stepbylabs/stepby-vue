@@ -400,6 +400,20 @@ export default {
     neverRun: '尚未运行',
     statusSubmitted: '已提交',
     statusFailed: '失败',
+    notifyColumn: '结果通知',
+    notifyChannels: '结果通知',
+    notifySite: '站内信',
+    notifyEmail: '邮件',
+    notifyNone: '未配置',
+    notifyHint:
+      '任务完成或失败后通知本人；邮件发送至账号绑定邮箱。未勾选时不推送个人消息，租户 WebHook 仍可订阅导出订阅事件。',
+    notifyStatus: {
+      sent: '已通知',
+      partial: '部分成功',
+      queued: '待重试',
+      failed: '通知失败',
+      skipped: '仅事件'
+    },
     createTemplate: '新建模板',
     createSubscription: '新建订阅',
     edit: '编辑',

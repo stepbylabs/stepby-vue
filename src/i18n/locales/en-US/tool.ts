@@ -406,6 +406,20 @@ export default {
     neverRun: 'Never run',
     statusSubmitted: 'Submitted',
     statusFailed: 'Failed',
+    notifyColumn: 'Result Notification',
+    notifyChannels: 'Result Notification',
+    notifySite: 'Site Message',
+    notifyEmail: 'Email',
+    notifyNone: 'Not configured',
+    notifyHint:
+      'Notify me when the task succeeds or fails; email is sent to the account email. When unchecked, no personal message is sent, but tenant WebHooks can still subscribe to export subscription events.',
+    notifyStatus: {
+      sent: 'Notified',
+      partial: 'Partially notified',
+      queued: 'Queued for retry',
+      failed: 'Notification failed',
+      skipped: 'Event only'
+    },
     createTemplate: 'New Template',
     createSubscription: 'New Subscription',
     edit: 'Edit',

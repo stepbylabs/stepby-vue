@@ -1279,6 +1279,14 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - extra 保留与无权限复核：DB 断言 9441 `sys_user_pref.extra` 保留 `tourSeenVersion`/`futureFeature` 且 `exportTemplates` 19 条/`exportSubscriptions` 3 条；向 9442 extra 注入 operlog 订阅后 run 403，列表记录 `lastStatus=failed/lastError` 非空无盘符路径、`lastTaskId=null` 且与 9441 列表隔离。
 - 调度触发与收尾：DB 将 sched订阅/禁用订阅 `updatedAt` 拨到 3 天前（cron `0 0 9 * * *`）；轮询等待调度 tick 最多 100s（不固定 sleep），启用订阅回写 `lastTaskId` 且 DB 存在 `async_export` 任务，禁用订阅运行态保持 null；启动日志含 `内置定时任务注册成功: export_sub_due`；调度后 extra 仍保留非导出键；探针结束清理 `uploads/*/async_exports/*{taskId}*` 产物、停 18081、删探针库并恢复 8080 `/health` 200；本轮结果 **43/43 PASS**。
 
+#### (4.16) 导出订阅结果通知（b643）
+
+- 前置：由 `data/stepby.db` 备份独立库 `stepby-axum/data/b643_probe.db`（`_logs/b643_probe_prep.py`），关闭验证码并同步 `sys.user.initPassword=123456`，清理旧 `b643*` 用户/角色/偏好与 `sys_task` 9943；角色 993 `b643_probe_export`（`system:task:list`、`system:user:export`、`monitor:operlog:export`）、992 `b643_probe_noperm`（无模块权限）；用户 9441 `b643_exporter`（email `b643_exporter@example.com`）/9442 `b643_noperm`（无 email，tenant0，密码同 user1）；9441 extra 预置 `tourSeenVersion`/`futureFeature` 与历史 b642 形态订阅 `es_b643_legacy`（无 notify 字段）；插入租户级 WebHook 9951 `b643_probe_hook`（事件含 completed/failed，target_url `http://127.0.0.1:18082/b643hook`，status 0）；脚本 `_logs/b643_probe.py`（端口 18081 + 探针内 18082 HTTP 接收服务；`_logs/b643_rebuild_probe.ps1` 依次停 8080、fmt/build、prep、起 18081、跑探针、停 18081、删探针库与产物、恢复 8080）。
+- 启动与种子：`/health` 200；启动日志含 `内置定时任务注册成功: export_sub_due`；启动后平台模板 `export_sub_notify`（site/tenant 0）与默认 email 渠道启用在位；历史订阅读取默认空渠道/null 通知态并删除；未知渠道 400（含混合 `site/email/SMTP`）；无邮箱账号 9442 选 email 400 中文提示含「邮箱」；渠道归一 `[" EMAIL ","site","email"]` → `["site","email"]`、省略默认 `[]`、更新省略 `notifyChannels` 保留原渠道、显式 `[]` 清空再恢复。
+- 任务终态通知：手动 run 生成任务并回写 submitted → 任务到 success → worker 终态钩子写 `lastNotifyTaskId/lastNotifyStatus/lastNotifyAt`；站内信日志（site `to_addr` 为 9441 用户 id，status 0，subject/content 已渲染无 `{{`）；邮件日志（email `to_addr=b643_exporter@example.com`，已渲染）；WebHook 收到 `export.subscription.completed` payload 且 `sys_web_hook_log` status 0/status_code 200；等待 2.5s 断言同任务仅一条站内信日志（幂等）。
+- 失败补偿与脱敏：注入失败任务 9943（`task_name=补偿失败任务`、`result_msg="导出失败 D:\secret\path\x.xlsx 连接超时"`）并写订阅 `lastTaskId`，轮询等待调度补偿扫描最多 95s → 回写 `lastNotifyTaskId=9943`/`lastNotifyStatus=sent`；失败站内信日志含「失败」且无 `[A-Za-z]:\` 盘符路径；WebHook 收到 `export.subscription.failed`（taskId/status/subscriptionId/result 无盘符路径）且日志成功；失败任务补偿仅一条日志。
+- 权限与收尾：无权限账号 run 返回 404/403 不泄漏；extra 非导出键保留；探针清理 `uploads/*/async_exports/task-*.xlsx` 产物与探针库，停 18081 并恢复 8080 `/health` 200；本轮结果 **30/30 PASS**。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`

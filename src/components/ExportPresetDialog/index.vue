@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     :title="t('exportPreset.title')"
-    width="min(96%, 940px)"
+    width="min(96%, 1040px)"
     append-to-body
     :close-on-click-modal="false"
     destroy-on-close
@@ -191,6 +191,35 @@
               </div>
             </template>
           </el-table-column>
+          <el-table-column :label="t('exportPreset.notifyColumn')" width="150">
+            <template #default="{ row }">
+              <div v-if="(row as ExportSubscription).notifyChannels?.length" class="flex flex-wrap gap-1">
+                <el-tag v-for="ch in (row as ExportSubscription).notifyChannels" :key="ch" size="small" type="info">
+                  {{ notifyChannelLabel(ch) }}
+                </el-tag>
+              </div>
+              <span v-else class="text-xs text-[var(--el-text-color-secondary)]">
+                {{ t('exportPreset.notifyNone') }}
+              </span>
+              <div v-if="(row as ExportSubscription).lastNotifyStatus" class="mt-0.5">
+                <el-tooltip
+                  v-if="(row as ExportSubscription).lastNotifyError"
+                  :content="(row as ExportSubscription).lastNotifyError ?? ''"
+                  placement="top"
+                >
+                  <el-tag size="small" :type="notifyStatusTag((row as ExportSubscription).lastNotifyStatus ?? '')">
+                    {{ notifyStatusLabel((row as ExportSubscription).lastNotifyStatus ?? '') }}
+                  </el-tag>
+                </el-tooltip>
+                <el-tag v-else size="small" :type="notifyStatusTag((row as ExportSubscription).lastNotifyStatus ?? '')">
+                  {{ notifyStatusLabel((row as ExportSubscription).lastNotifyStatus ?? '') }}
+                  <template v-if="(row as ExportSubscription).lastNotifyTaskId">
+                    #{{ (row as ExportSubscription).lastNotifyTaskId }}
+                  </template>
+                </el-tag>
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column :label="t('exportPreset.actions')" width="230" fixed="right">
             <template #default="{ row }">
               <el-button
@@ -305,6 +334,20 @@
                   @update:model-value="setSubscriptionEnabled"
                 />
               </el-form-item>
+              <el-form-item :label="t('exportPreset.notifyChannels')">
+                <div class="w-full">
+                  <el-checkbox-group
+                    :model-value="subscriptionNotifyChannels"
+                    @update:model-value="setSubscriptionNotifyChannels"
+                  >
+                    <el-checkbox value="site">{{ t('exportPreset.notifySite') }}</el-checkbox>
+                    <el-checkbox value="email">{{ t('exportPreset.notifyEmail') }}</el-checkbox>
+                  </el-checkbox-group>
+                  <div class="text-xs text-[var(--el-text-color-secondary)]">
+                    {{ t('exportPreset.notifyHint') }}
+                  </div>
+                </div>
+              </el-form-item>
               <el-form-item>
                 <el-button type="primary" :loading="saving" @click="handleSaveSubscription">
                   {{ saving ? t('exportPreset.saving') : t('exportPreset.save') }}
@@ -334,6 +377,7 @@ import {
   saveExportTemplate
 } from '@/api/system/exportPreset'
 import type {
+  ExportNotifyChannel,
   ExportSubscription,
   ExportSubscriptionSaveParams,
   ExportTemplate,
@@ -401,6 +445,7 @@ const subscriptionFiltersText = ref('')
 const subscriptionFiltersError = ref('')
 const subscriptionCron = ref(EXPORT_CRON_PRESETS[1]?.cron ?? '0 0 9 * * *')
 const subscriptionEnabled = ref(true)
+const subscriptionNotifyChannels = ref<ExportNotifyChannel[]>([])
 
 const templateAvailableFields = computed(() => exportPresetFields(templateModule.value))
 const subscriptionAvailableFields = computed(() => exportPresetFields(subscriptionModule.value))
@@ -489,6 +534,32 @@ function setSubscriptionFields(value: unknown) {
 
 function setSubscriptionEnabled(value: unknown) {
   subscriptionEnabled.value = value === true
+}
+
+function setSubscriptionNotifyChannels(value: unknown) {
+  if (Array.isArray(value)) {
+    subscriptionNotifyChannels.value = value.filter((x): x is ExportNotifyChannel => x === 'site' || x === 'email')
+  }
+}
+
+function notifyChannelLabel(channel: string): string {
+  if (channel === 'site') return t('exportPreset.notifySite')
+  if (channel === 'email') return t('exportPreset.notifyEmail')
+  return channel
+}
+
+const NOTIFY_STATUS_KEYS = ['sent', 'partial', 'queued', 'failed', 'skipped'] as const
+function notifyStatusLabel(status: string): string {
+  return (NOTIFY_STATUS_KEYS as readonly string[]).includes(status)
+    ? t(`exportPreset.notifyStatus.${status as (typeof NOTIFY_STATUS_KEYS)[number]}`)
+    : status
+}
+
+function notifyStatusTag(status: string): 'success' | 'warning' | 'danger' | 'info' {
+  if (status === 'sent') return 'success'
+  if (status === 'partial' || status === 'queued') return 'warning'
+  if (status === 'failed') return 'danger'
+  return 'info'
 }
 
 function closeTemplateForm() {
@@ -611,6 +682,7 @@ function closeSubscriptionForm() {
   subscriptionFields.value = []
   subscriptionCron.value = EXPORT_CRON_PRESETS[1]?.cron ?? '0 0 9 * * *'
   subscriptionEnabled.value = true
+  subscriptionNotifyChannels.value = []
 }
 
 function startCreateSubscription() {
@@ -623,6 +695,7 @@ function startCreateSubscription() {
   subscriptionFiltersError.value = ''
   subscriptionCron.value = EXPORT_CRON_PRESETS[1]?.cron ?? '0 0 9 * * *'
   subscriptionEnabled.value = true
+  subscriptionNotifyChannels.value = []
   subscriptionFormOpen.value = true
 }
 
@@ -637,6 +710,9 @@ function startEditSubscription(row: ExportSubscription) {
   subscriptionFiltersError.value = ''
   subscriptionCron.value = row.cron
   subscriptionEnabled.value = row.enabled
+  subscriptionNotifyChannels.value = (row.notifyChannels ?? []).filter(
+    (c): c is ExportNotifyChannel => c === 'site' || c === 'email'
+  )
   subscriptionFormOpen.value = true
 }
 
@@ -663,7 +739,8 @@ async function handleSaveSubscription() {
     filters: parsed.value,
     fields: normalizedFields(subscriptionModule.value, subscriptionFields.value),
     cron,
-    enabled: subscriptionEnabled.value
+    enabled: subscriptionEnabled.value,
+    notifyChannels: [...subscriptionNotifyChannels.value]
   }
   if (editingSubscriptionId.value) payload.id = editingSubscriptionId.value
   saving.value = true
@@ -688,7 +765,9 @@ async function handleToggleSubscription(row: ExportSubscription, enabled: boolea
       filters: row.filters,
       fields: row.fields,
       cron: row.cron,
-      enabled
+      enabled,
+      // b643：启停重存必须带上通知渠道，否则会把已配置通知清空（后端缺省虽会保留，显式传更稳）。
+      notifyChannels: [...(row.notifyChannels ?? [])]
     })
     subscriptions.value = res.data ?? []
     modal.msgSuccess(t('exportPreset.subscriptionSaved'))

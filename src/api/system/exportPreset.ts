@@ -22,6 +22,9 @@ export interface ExportTemplateSaveParams {
   fields?: string[] | null
 }
 
+/** 导出订阅结果通知渠道（b643，与后端 site/email 枚举一致） */
+export type ExportNotifyChannel = 'site' | 'email'
+
 /** 已保存的个人定时导出订阅 */
 export interface ExportSubscription {
   id: string
@@ -37,6 +40,14 @@ export interface ExportSubscription {
   lastTaskId: number | null
   lastStatus: 'submitted' | 'failed' | string | null
   lastError: string | null
+  /** 结果通知渠道（缺省/空 = 不投递个人消息） */
+  notifyChannels: ExportNotifyChannel[]
+  /** 最近一次已通知结果的导出任务 ID */
+  lastNotifyTaskId: number | null
+  /** 最近一次通知结局：sent/partial/queued/failed/skipped */
+  lastNotifyStatus: string | null
+  lastNotifyError: string | null
+  lastNotifyAt: number | null
 }
 
 /** 定时导出订阅保存参数 */
@@ -48,6 +59,8 @@ export interface ExportSubscriptionSaveParams {
   fields?: string[] | null
   cron: string
   enabled?: boolean
+  /** 结果通知渠道：缺省 = 更新时保留原配置，[] = 显式关闭 */
+  notifyChannels?: ExportNotifyChannel[]
 }
 
 /** 手动立即运行结果 */
