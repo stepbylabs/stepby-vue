@@ -13,8 +13,11 @@ vi.mock('@/utils/request', () => ({ default: requestMock }))
 import {
   deleteExportSubscription,
   deleteExportTemplate,
+  listExportPresetShareOptions,
   listExportSubscriptions,
   listExportTemplates,
+  listSharedExportSubscriptions,
+  listSharedExportTemplates,
   runExportSubscription,
   saveExportSubscription,
   saveExportTemplate
@@ -93,6 +96,45 @@ describe('exportPreset api', () => {
     expect(requestMock).toHaveBeenLastCalledWith({
       url: '/system/profile/export-subscriptions/es%2F1/run',
       method: 'post'
+    })
+  })
+
+  it('b644 共享列表与自定义共享候选走 profile 下独立只读接口', async () => {
+    await listSharedExportTemplates()
+    expect(requestMock).toHaveBeenLastCalledWith({
+      url: '/system/profile/export-templates/shared',
+      method: 'get'
+    })
+
+    await listSharedExportSubscriptions()
+    expect(requestMock).toHaveBeenLastCalledWith({
+      url: '/system/profile/export-subscriptions/shared',
+      method: 'get'
+    })
+
+    await listExportPresetShareOptions()
+    expect(requestMock).toHaveBeenLastCalledWith({
+      url: '/system/profile/export-presets/share-options',
+      method: 'get'
+    })
+  })
+
+  it('b644 保存共享设置字段原样透传（省略/保留由后端 Option 语义处理）', async () => {
+    const payload = {
+      id: 'et_1',
+      name: '团队模板',
+      module: 'operlog' as const,
+      filters: {},
+      fields: null,
+      shared: true,
+      shareScope: 'department' as const,
+      includeSubDepts: true
+    }
+    await saveExportTemplate(payload)
+    expect(requestMock).toHaveBeenLastCalledWith({
+      url: '/system/profile/export-templates',
+      method: 'post',
+      data: payload
     })
   })
 })

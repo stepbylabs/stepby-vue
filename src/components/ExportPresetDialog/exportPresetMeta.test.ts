@@ -4,6 +4,7 @@ import {
   EXPORT_PRESET_MODULES,
   exportPresetFields,
   formatPresetTime,
+  nextCopyName,
   parseFiltersText,
   stringifyFilters
 } from './exportPresetMeta'
@@ -58,5 +59,16 @@ describe('exportPresetMeta', () => {
     expect(formatPresetTime(Number.NaN)).toBe('—')
     const ms = new Date(2026, 11, 19, 9, 5, 7).getTime()
     expect(formatPresetTime(ms)).toBe('2026-12-19 09:05:07')
+  })
+
+  it('b644 nextCopyName appends suffix, avoids collisions and respects 30-char limit', () => {
+    expect(nextCopyName('日志模板', [])).toBe('日志模板（副本）')
+    expect(nextCopyName('日志模板', ['日志模板（副本）'])).toBe('日志模板（副本）2')
+    const longName = '一二三四五六七八九十'.repeat(3)
+    const copied = nextCopyName(longName, [], '（副本）', 30)
+    expect([...copied]).toHaveLength(30)
+    expect(copied.endsWith('（副本）')).toBe(true)
+    expect([...nextCopyName(longName, [copied], '（副本）', 30)].length).toBeLessThanOrEqual(30)
+    expect(nextCopyName('   ', [])).toBe('未命名（副本）')
   })
 })

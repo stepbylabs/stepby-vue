@@ -19,8 +19,12 @@ const {
   saveSubMock,
   delSubMock,
   runSubMock,
+  listSharedTplMock,
+  listSharedSubMock,
+  listShareOptionsMock,
   submitExportMock,
   msgSuccessMock,
+  msgWarningMock,
   msgErrorMock,
   confirmMock,
   reportMock
@@ -32,8 +36,12 @@ const {
   saveSubMock: vi.fn(),
   delSubMock: vi.fn(),
   runSubMock: vi.fn(),
+  listSharedTplMock: vi.fn(),
+  listSharedSubMock: vi.fn(),
+  listShareOptionsMock: vi.fn(),
   submitExportMock: vi.fn(),
   msgSuccessMock: vi.fn(),
+  msgWarningMock: vi.fn(),
   msgErrorMock: vi.fn(),
   confirmMock: vi.fn(),
   reportMock: vi.fn()
@@ -46,11 +54,14 @@ vi.mock('@/api/system/exportPreset', () => ({
   listExportSubscriptions: listSubMock,
   saveExportSubscription: saveSubMock,
   deleteExportSubscription: delSubMock,
-  runExportSubscription: runSubMock
+  runExportSubscription: runSubMock,
+  listSharedExportTemplates: listSharedTplMock,
+  listSharedExportSubscriptions: listSharedSubMock,
+  listExportPresetShareOptions: listShareOptionsMock
 }))
 vi.mock('@/api/system/asyncExport', () => ({ submitAsyncExport: submitExportMock }))
 vi.mock('@/plugins/modal', () => ({
-  default: { msgSuccess: msgSuccessMock, msgError: msgErrorMock, confirm: confirmMock }
+  default: { msgSuccess: msgSuccessMock, msgWarning: msgWarningMock, msgError: msgErrorMock, confirm: confirmMock }
 }))
 vi.mock('@/utils/errorHub', () => ({ errorHub: { report: reportMock } }))
 
@@ -120,19 +131,36 @@ const stubs = {
 type DialogVm = {
   templates: (typeof template)[]
   subscriptions: (typeof subscription)[]
+  sharedTemplates: (typeof template)[]
+  sharedSubscriptions: (typeof subscription)[]
   templateFormOpen: boolean
   templateFiltersError: string
   templateName: string
   templateFiltersText: string
+  templateModule: string
+  templateFields: string[]
+  editingTemplateId: string | null
+  templateShare: {
+    shared: boolean
+    shareScope: 'tenant' | 'department' | 'custom'
+    includeSubDepts: boolean
+    sharedUserIds: number[]
+    sharedRoleIds: number[]
+  }
   subscriptionFormOpen: boolean
   subscriptionName: string
   subscriptionFiltersText: string
   subscriptionCron: string
+  subscriptionEnabled: boolean
   subscriptionNotifyChannels: string[]
-  editingTemplateId: string | null
+  subscriptionFields: string[]
+  subscriptionModule: string
+  editingSubscriptionId: string | null
   startCreateTemplate: () => void
   startCreateSubscription: () => void
   startEditSubscription: (row: typeof subscription) => void
+  copySharedTemplate: (row: object) => void
+  copySharedSubscription: (row: object) => void
   handleSaveTemplate: () => Promise<void>
   handleSaveSubscription: () => Promise<void>
   handleRunTemplate: (row: typeof template) => Promise<void>
@@ -158,6 +186,15 @@ describe('ExportPresetDialog 导出模板与定时订阅（b642）', () => {
     vi.clearAllMocks()
     listTplMock.mockResolvedValue({ code: 200, data: [template] })
     listSubMock.mockResolvedValue({ code: 200, data: [subscription] })
+    listSharedTplMock.mockResolvedValue({ code: 200, data: [] })
+    listSharedSubMock.mockResolvedValue({ code: 200, data: [] })
+    listShareOptionsMock.mockResolvedValue({
+      code: 200,
+      data: {
+        users: [{ userId: 2, userName: 'bob', nickName: '鲍勃' }],
+        roles: [{ roleId: 3, roleName: '审计', roleKey: 'auditor' }]
+      }
+    })
     saveTplMock.mockResolvedValue({ code: 200, data: [template] })
     saveSubMock.mockResolvedValue({ code: 200, data: [subscription] })
     submitExportMock.mockResolvedValue({ code: 200, data: { taskId: 88 } })
@@ -263,5 +300,136 @@ describe('ExportPresetDialog 导出模板与定时订阅（b642）', () => {
     expect(runSubMock).toHaveBeenCalledWith('es_1')
     expect(vm.subscriptions[0]!.lastTaskId).toBe(77)
     expect(w.emitted('submitted')?.[0]).toEqual([77])
+  })
+
+  it('b644 打开弹窗加载团队共享列表；共享模板/订阅可复制为我的私有对象', async () => {
+    const sharedTemplate = {
+      ...template,
+      id: 'et_shared',
+      name: '团队模板',
+      shared: true,
+      shareScope: 'department',
+      includeSubDepts: true,
+      ownerName: 'alice',
+      ownerUserId: 7,
+      updatedAt: 3
+    }
+    const sharedSubscription = {
+      ...subscription,
+      id: 'es_shared',
+      name: '团队订阅',
+      module: 'operlog',
+      filters: { status: '0' },
+      fields: ['operId', 'title'],
+      cron: '0 0 8 * * *',
+      enabled: true,
+      notifyChannels: ['email'],
+      shared: true,
+      shareScope: 'custom',
+      sharedUserIds: [2],
+      sharedRoleIds: [3],
+      ownerName: 'alice',
+      ownerUserId: 7,
+      updatedAt: 4
+    }
+    listSharedTplMock.mockResolvedValue({ code: 200, data: [sharedTemplate] })
+    listSharedSubMock.mockResolvedValue({ code: 200, data: [sharedSubscription] })
+    const w = factory()
+    await openDialog(w)
+    expect(listSharedTplMock).toHaveBeenCalledTimes(1)
+    expect(listSharedSubMock).toHaveBeenCalledTimes(1)
+    const vm = w.vm as unknown as DialogVm
+    expect(vm.sharedTemplates).toHaveLength(1)
+    expect(vm.sharedSubscriptions).toHaveLength(1)
+
+    vm.copySharedTemplate(sharedTemplate)
+    expect(vm.templateFormOpen).toBe(true)
+    expect(vm.editingTemplateId).toBeNull()
+    expect(vm.templateName).toBe('团队模板（副本）')
+    expect(vm.templateModule).toBe('operlog')
+    expect(vm.templateFields).toEqual(['operId', 'title'])
+    expect(vm.templateShare.shared).toBe(false)
+    expect(vm.templateFiltersText).toContain('"status": "0"')
+
+    vm.copySharedSubscription(sharedSubscription)
+    expect(vm.subscriptionFormOpen).toBe(true)
+    expect(vm.editingSubscriptionId).toBeNull()
+    expect(vm.subscriptionName).toBe('团队订阅（副本）')
+    expect(vm.subscriptionModule).toBe('operlog')
+    expect(vm.subscriptionCron).toBe('0 0 8 * * *')
+    expect(vm.subscriptionEnabled).toBe(false)
+    expect(vm.subscriptionNotifyChannels).toEqual([])
+    expect(vm.subscriptionFields).toEqual(['operId', 'title'])
+  })
+
+  it('b644 共享设置按范围提交；custom 空目标拒绝，共享订阅启停保留共享字段', async () => {
+    const w = factory()
+    await openDialog(w)
+    const vm = w.vm as unknown as DialogVm
+
+    vm.startCreateTemplate()
+    vm.templateName = '团队模板'
+    vm.templateFiltersText = '{}'
+    vm.templateShare.shared = true
+    vm.templateShare.shareScope = 'department'
+    vm.templateShare.includeSubDepts = true
+    await vm.handleSaveTemplate()
+    expect(saveTplMock).toHaveBeenLastCalledWith({
+      name: '团队模板',
+      module: 'operlog',
+      filters: {},
+      fields: null,
+      shared: true,
+      shareScope: 'department',
+      includeSubDepts: true
+    })
+
+    saveTplMock.mockClear()
+    vm.startCreateTemplate()
+    vm.templateName = '自定义共享'
+    vm.templateFiltersText = '{}'
+    vm.templateShare.shared = true
+    vm.templateShare.shareScope = 'custom'
+    await vm.handleSaveTemplate()
+    expect(saveTplMock).not.toHaveBeenCalled()
+    expect(msgWarningMock).toHaveBeenCalled()
+    vm.templateShare.sharedUserIds = [2, 0, 2]
+    vm.templateShare.sharedRoleIds = [3]
+    await vm.handleSaveTemplate()
+    expect(saveTplMock).toHaveBeenLastCalledWith({
+      name: '自定义共享',
+      module: 'operlog',
+      filters: {},
+      fields: null,
+      shared: true,
+      shareScope: 'custom',
+      sharedUserIds: [2],
+      sharedRoleIds: [3]
+    })
+
+    const sharedSub = {
+      ...subscription,
+      shared: true,
+      shareScope: 'custom' as const,
+      sharedUserIds: [2],
+      sharedRoleIds: [3],
+      includeSubDepts: false
+    }
+    await vm.handleToggleSubscription(sharedSub, false)
+    expect(saveSubMock).toHaveBeenLastCalledWith({
+      id: 'es_1',
+      name: '每日订阅',
+      module: 'user',
+      filters: { userName: 'alice' },
+      fields: ['userName'],
+      cron: '0 0 9 * * *',
+      enabled: false,
+      notifyChannels: ['site'],
+      shared: true,
+      shareScope: 'custom',
+      includeSubDepts: false,
+      sharedUserIds: [2],
+      sharedRoleIds: [3]
+    })
   })
 })

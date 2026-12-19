@@ -19,6 +19,16 @@
         </div>
         <el-table v-loading="loading" :data="templates" size="small" border max-height="240">
           <el-table-column :label="t('exportPreset.name')" prop="name" min-width="140" show-overflow-tooltip />
+          <el-table-column :label="t('exportPreset.shareColumn')" width="120">
+            <template #default="{ row }">
+              <el-tag v-if="(row as ExportTemplate).shared" size="small" type="success">
+                {{ shareScopeLabel(row as ExportTemplate) }}
+              </el-tag>
+              <span v-else class="text-xs text-[var(--el-text-color-secondary)]">
+                {{ t('exportPreset.sharePrivateTag') }}
+              </span>
+            </template>
+          </el-table-column>
           <el-table-column :label="t('exportPreset.module')" width="120">
             <template #default="{ row }">
               {{ moduleLabel((row as ExportTemplate).module) }}
@@ -87,6 +97,96 @@
                   <el-option v-for="m in EXPORT_PRESET_MODULES" :key="m" :label="moduleLabel(m)" :value="m" />
                 </el-select>
               </el-form-item>
+              <el-form-item :label="t('exportPreset.shareLabel')">
+                <el-checkbox
+                  :model-value="templateShare.shared"
+                  :aria-label="t('exportPreset.shareLabel')"
+                  @update:model-value="setTemplateShared"
+                >
+                  {{ t('exportPreset.shareLabel') }}
+                </el-checkbox>
+              </el-form-item>
+              <template v-if="templateShare.shared">
+                <el-form-item :label="t('exportPreset.shareScopeLabel')">
+                  <el-select
+                    v-model="templateShare.shareScope"
+                    :aria-label="t('exportPreset.shareScopeLabel')"
+                    class="w-[220px]"
+                  >
+                    <el-option :label="t('exportPreset.shareScopeTenant')" value="tenant" />
+                    <el-option :label="t('exportPreset.shareScopeDepartment')" value="department" />
+                    <el-option :label="t('exportPreset.shareScopeCustom')" value="custom" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item v-if="templateShare.shareScope === 'department'">
+                  <el-checkbox
+                    :model-value="templateShare.includeSubDepts"
+                    :aria-label="t('exportPreset.shareDeptSubLabel')"
+                    @update:model-value="setTemplateIncludeSubDepts"
+                  >
+                    {{ t('exportPreset.shareDeptSubLabel') }}
+                  </el-checkbox>
+                </el-form-item>
+                <template v-if="templateShare.shareScope === 'custom'">
+                  <el-form-item :label="t('exportPreset.shareUsersLabel')">
+                    <el-select
+                      v-model="templateShare.sharedUserIds"
+                      multiple
+                      filterable
+                      collapse-tags
+                      collapse-tags-tooltip
+                      :loading="shareOptionsLoading"
+                      :placeholder="t('exportPreset.shareUsersPlaceholder')"
+                      :aria-label="t('exportPreset.shareUsersLabel')"
+                      class="w-full"
+                    >
+                      <el-option
+                        v-for="user in shareUserOptions"
+                        :key="user.userId"
+                        :label="formatShareUser(user)"
+                        :value="user.userId"
+                      />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item :label="t('exportPreset.shareRolesLabel')">
+                    <el-select
+                      v-model="templateShare.sharedRoleIds"
+                      multiple
+                      filterable
+                      collapse-tags
+                      collapse-tags-tooltip
+                      :loading="shareOptionsLoading"
+                      :placeholder="t('exportPreset.shareRolesPlaceholder')"
+                      :aria-label="t('exportPreset.shareRolesLabel')"
+                      class="w-full"
+                    >
+                      <el-option
+                        v-for="role in shareRoleOptions"
+                        :key="role.roleId"
+                        :label="formatShareRole(role)"
+                        :value="role.roleId"
+                      />
+                    </el-select>
+                  </el-form-item>
+                  <p class="text-xs text-[var(--el-text-color-secondary)]" role="status">
+                    <template v-if="shareOptionsLoading">{{ t('exportPreset.shareOptionsLoading') }}</template>
+                    <template v-else-if="shareOptionsError">
+                      {{ t('exportPreset.shareOptionsFailed') }}
+                      <el-button link type="primary" @click="retryShareOptions">
+                        {{ t('exportPreset.shareOptionsRetry') }}
+                      </el-button>
+                    </template>
+                    <template
+                      v-else-if="shareOptionsLoaded && shareUserOptions.length === 0 && shareRoleOptions.length === 0"
+                    >
+                      {{ t('exportPreset.shareOptionsEmpty') }}
+                    </template>
+                  </p>
+                </template>
+                <p class="text-xs text-[var(--el-text-color-secondary)]">
+                  {{ t('exportPreset.shareHint') }}
+                </p>
+              </template>
               <el-form-item :label="t('exportPreset.fieldsLabel')">
                 <div v-if="templateAvailableFields.length" class="w-full">
                   <el-checkbox-group :model-value="templateFields" @update:model-value="setTemplateFields">
@@ -134,6 +234,64 @@
             </el-form>
           </div>
         </Transition>
+
+        <div class="mt-4" data-testid="shared-export-templates">
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <span class="text-sm font-medium">{{ t('exportPreset.sharedTemplatesSection') }}</span>
+            <span class="text-xs text-[var(--el-text-color-secondary)]">
+              {{ t('exportPreset.sharedReadonlyHint') }}
+            </span>
+          </div>
+          <el-table v-loading="loading" :data="sharedTemplates" size="small" border max-height="200">
+            <el-table-column :label="t('exportPreset.name')" prop="name" min-width="130" show-overflow-tooltip />
+            <el-table-column :label="t('exportPreset.owner')" width="110" show-overflow-tooltip>
+              <template #default="{ row }">
+                {{ (row as ExportTemplate).ownerName || '—' }}
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('exportPreset.module')" width="110">
+              <template #default="{ row }">
+                {{ moduleLabel((row as ExportTemplate).module) }}
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('exportPreset.shareColumn')" width="120">
+              <template #default="{ row }">
+                <el-tag v-if="(row as ExportTemplate).shared" size="small" type="success">
+                  {{ shareScopeLabel(row as ExportTemplate) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('exportPreset.updatedAt')" width="160">
+              <template #default="{ row }">
+                {{ formatPresetTime((row as ExportTemplate).updatedAt) }}
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('exportPreset.actions')" width="170" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  link
+                  type="primary"
+                  :loading="runningTemplateId === (row as ExportTemplate).id"
+                  @click="handleRunTemplate(row as ExportTemplate)"
+                >
+                  {{
+                    runningTemplateId === (row as ExportTemplate).id
+                      ? t('exportPreset.running')
+                      : t('exportPreset.runTemplate')
+                  }}
+                </el-button>
+                <el-button link type="primary" @click="copySharedTemplate(row as ExportTemplate)">
+                  {{ t('exportPreset.copyToMine') }}
+                </el-button>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <div class="py-4 text-center text-sm text-[var(--el-text-color-secondary)]">
+                {{ t('exportPreset.sharedEmptyTemplates') }}
+              </div>
+            </template>
+          </el-table>
+        </div>
       </el-tab-pane>
 
       <el-tab-pane :label="t('exportPreset.tabs.subscriptions')" name="subscriptions">
@@ -147,6 +305,16 @@
         </div>
         <el-table v-loading="loading" :data="subscriptions" size="small" border max-height="240">
           <el-table-column :label="t('exportPreset.name')" prop="name" min-width="130" show-overflow-tooltip />
+          <el-table-column :label="t('exportPreset.shareColumn')" width="110">
+            <template #default="{ row }">
+              <el-tag v-if="(row as ExportSubscription).shared" size="small" type="success">
+                {{ shareScopeLabel(row as ExportSubscription) }}
+              </el-tag>
+              <span v-else class="text-xs text-[var(--el-text-color-secondary)]">
+                {{ t('exportPreset.sharePrivateTag') }}
+              </span>
+            </template>
+          </el-table-column>
           <el-table-column :label="t('exportPreset.module')" width="110">
             <template #default="{ row }">
               {{ moduleLabel((row as ExportSubscription).module) }}
@@ -269,6 +437,96 @@
                   <el-option v-for="m in EXPORT_PRESET_MODULES" :key="m" :label="moduleLabel(m)" :value="m" />
                 </el-select>
               </el-form-item>
+              <el-form-item :label="t('exportPreset.shareLabel')">
+                <el-checkbox
+                  :model-value="subscriptionShare.shared"
+                  :aria-label="t('exportPreset.shareLabel')"
+                  @update:model-value="setSubscriptionShared"
+                >
+                  {{ t('exportPreset.shareLabel') }}
+                </el-checkbox>
+              </el-form-item>
+              <template v-if="subscriptionShare.shared">
+                <el-form-item :label="t('exportPreset.shareScopeLabel')">
+                  <el-select
+                    v-model="subscriptionShare.shareScope"
+                    :aria-label="t('exportPreset.shareScopeLabel')"
+                    class="w-[220px]"
+                  >
+                    <el-option :label="t('exportPreset.shareScopeTenant')" value="tenant" />
+                    <el-option :label="t('exportPreset.shareScopeDepartment')" value="department" />
+                    <el-option :label="t('exportPreset.shareScopeCustom')" value="custom" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item v-if="subscriptionShare.shareScope === 'department'">
+                  <el-checkbox
+                    :model-value="subscriptionShare.includeSubDepts"
+                    :aria-label="t('exportPreset.shareDeptSubLabel')"
+                    @update:model-value="setSubscriptionIncludeSubDepts"
+                  >
+                    {{ t('exportPreset.shareDeptSubLabel') }}
+                  </el-checkbox>
+                </el-form-item>
+                <template v-if="subscriptionShare.shareScope === 'custom'">
+                  <el-form-item :label="t('exportPreset.shareUsersLabel')">
+                    <el-select
+                      v-model="subscriptionShare.sharedUserIds"
+                      multiple
+                      filterable
+                      collapse-tags
+                      collapse-tags-tooltip
+                      :loading="shareOptionsLoading"
+                      :placeholder="t('exportPreset.shareUsersPlaceholder')"
+                      :aria-label="t('exportPreset.shareUsersLabel')"
+                      class="w-full"
+                    >
+                      <el-option
+                        v-for="user in shareUserOptions"
+                        :key="user.userId"
+                        :label="formatShareUser(user)"
+                        :value="user.userId"
+                      />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item :label="t('exportPreset.shareRolesLabel')">
+                    <el-select
+                      v-model="subscriptionShare.sharedRoleIds"
+                      multiple
+                      filterable
+                      collapse-tags
+                      collapse-tags-tooltip
+                      :loading="shareOptionsLoading"
+                      :placeholder="t('exportPreset.shareRolesPlaceholder')"
+                      :aria-label="t('exportPreset.shareRolesLabel')"
+                      class="w-full"
+                    >
+                      <el-option
+                        v-for="role in shareRoleOptions"
+                        :key="role.roleId"
+                        :label="formatShareRole(role)"
+                        :value="role.roleId"
+                      />
+                    </el-select>
+                  </el-form-item>
+                  <p class="text-xs text-[var(--el-text-color-secondary)]" role="status">
+                    <template v-if="shareOptionsLoading">{{ t('exportPreset.shareOptionsLoading') }}</template>
+                    <template v-else-if="shareOptionsError">
+                      {{ t('exportPreset.shareOptionsFailed') }}
+                      <el-button link type="primary" @click="retryShareOptions">
+                        {{ t('exportPreset.shareOptionsRetry') }}
+                      </el-button>
+                    </template>
+                    <template
+                      v-else-if="shareOptionsLoaded && shareUserOptions.length === 0 && shareRoleOptions.length === 0"
+                    >
+                      {{ t('exportPreset.shareOptionsEmpty') }}
+                    </template>
+                  </p>
+                </template>
+                <p class="text-xs text-[var(--el-text-color-secondary)]">
+                  {{ t('exportPreset.shareHint') }}
+                </p>
+              </template>
               <el-form-item :label="t('exportPreset.fieldsLabel')">
                 <div v-if="subscriptionAvailableFields.length" class="w-full">
                   <el-checkbox-group :model-value="subscriptionFields" @update:model-value="setSubscriptionFields">
@@ -357,12 +615,64 @@
             </el-form>
           </div>
         </Transition>
+
+        <div class="mt-4" data-testid="shared-export-subscriptions">
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <span class="text-sm font-medium">{{ t('exportPreset.sharedSubscriptionsSection') }}</span>
+            <span class="text-xs text-[var(--el-text-color-secondary)]">
+              {{ t('exportPreset.sharedReadonlyHint') }}
+            </span>
+          </div>
+          <el-table v-loading="loading" :data="sharedSubscriptions" size="small" border max-height="200">
+            <el-table-column :label="t('exportPreset.name')" prop="name" min-width="130" show-overflow-tooltip />
+            <el-table-column :label="t('exportPreset.owner')" width="110" show-overflow-tooltip>
+              <template #default="{ row }">
+                {{ (row as ExportSubscription).ownerName || '—' }}
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('exportPreset.module')" width="110">
+              <template #default="{ row }">
+                {{ moduleLabel((row as ExportSubscription).module) }}
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('exportPreset.cronLabel')" width="120">
+              <template #default="{ row }">
+                <code class="text-xs">{{ (row as ExportSubscription).cron }}</code>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('exportPreset.shareColumn')" width="120">
+              <template #default="{ row }">
+                <el-tag v-if="(row as ExportSubscription).shared" size="small" type="success">
+                  {{ shareScopeLabel(row as ExportSubscription) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('exportPreset.updatedAt')" width="160">
+              <template #default="{ row }">
+                {{ formatPresetTime((row as ExportSubscription).updatedAt) }}
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('exportPreset.actions')" width="140" fixed="right">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="copySharedSubscription(row as ExportSubscription)">
+                  {{ t('exportPreset.copyToMine') }}
+                </el-button>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <div class="py-4 text-center text-sm text-[var(--el-text-color-secondary)]">
+                {{ t('exportPreset.sharedEmptySubscriptions') }}
+              </div>
+            </template>
+          </el-table>
+        </div>
       </el-tab-pane>
     </el-tabs>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
+import { reactive } from 'vue'
 import modal from '@/plugins/modal'
 import { errorHub } from '@/utils/errorHub'
 import { submitAsyncExport } from '@/api/system/asyncExport'
@@ -370,24 +680,35 @@ import type { AsyncExportModule } from '@/api/system/asyncExport'
 import {
   deleteExportSubscription,
   deleteExportTemplate,
+  listExportPresetShareOptions,
   listExportSubscriptions,
   listExportTemplates,
+  listSharedExportSubscriptions,
+  listSharedExportTemplates,
   runExportSubscription,
   saveExportSubscription,
   saveExportTemplate
 } from '@/api/system/exportPreset'
 import type {
   ExportNotifyChannel,
+  ExportPresetShareFields,
   ExportSubscription,
   ExportSubscriptionSaveParams,
   ExportTemplate,
   ExportTemplateSaveParams
 } from '@/api/system/exportPreset'
+import type {
+  FilterSchemeShareOptions,
+  FilterSchemeShareRoleOption,
+  FilterSchemeShareScope,
+  FilterSchemeShareUserOption
+} from '@/types'
 import {
   EXPORT_CRON_PRESETS,
   EXPORT_PRESET_MODULES,
   exportPresetFields,
   formatPresetTime,
+  nextCopyName,
   parseFiltersText,
   stringifyFilters
 } from './exportPresetMeta'
@@ -419,14 +740,47 @@ const visible = computed({
   set: (v: boolean) => emit('update:modelValue', v)
 })
 
+interface PresetShareForm {
+  shared: boolean
+  shareScope: FilterSchemeShareScope
+  includeSubDepts: boolean
+  sharedUserIds: number[]
+  sharedRoleIds: number[]
+}
+
+function emptyShareForm(): PresetShareForm {
+  return {
+    shared: false,
+    shareScope: 'tenant',
+    includeSubDepts: false,
+    sharedUserIds: [],
+    sharedRoleIds: []
+  }
+}
+
 const activeTab = ref<string | number>('templates')
 const loading = ref(false)
 const saving = ref(false)
 const templates = ref<ExportTemplate[]>([])
 const subscriptions = ref<ExportSubscription[]>([])
+/** b644：同租户其他成员共享给当前用户的只读模板/订阅 */
+const sharedTemplates = ref<ExportTemplate[]>([])
+const sharedSubscriptions = ref<ExportSubscription[]>([])
 const runningTemplateId = ref<string | null>(null)
 const runningSubscriptionId = ref<string | null>(null)
 const togglingSubscriptionId = ref<string | null>(null)
+
+// b644：共享范围控件状态（与筛选方案共享语义一致，模板与订阅各一份表单状态）
+const templateShare = reactive<PresetShareForm>(emptyShareForm())
+const subscriptionShare = reactive<PresetShareForm>(emptyShareForm())
+const templateOriginalShared = ref(false)
+const subscriptionOriginalShared = ref(false)
+const shareOptions = ref<FilterSchemeShareOptions>({ users: [], roles: [] })
+const shareOptionsLoaded = ref(false)
+const shareOptionsLoading = ref(false)
+const shareOptionsError = ref(false)
+const shareUserOptions = computed<FilterSchemeShareUserOption[]>(() => shareOptions.value.users ?? [])
+const shareRoleOptions = computed<FilterSchemeShareRoleOption[]>(() => shareOptions.value.roles ?? [])
 
 const templateFormOpen = ref(false)
 const editingTemplateId = ref<string | null>(null)
@@ -464,10 +818,21 @@ watch(visible, (v: boolean) => {
   if (v) {
     closeTemplateForm()
     closeSubscriptionForm()
+    resetShareOptions()
     activeTab.value = 'templates'
     void loadAll()
   }
 })
+
+watch(
+  () =>
+    [templateShare.shared, templateShare.shareScope, subscriptionShare.shared, subscriptionShare.shareScope] as const,
+  ([tplShared, tplScope, subShared, subScope]) => {
+    if ((tplShared && tplScope === 'custom') || (subShared && subScope === 'custom')) {
+      void loadShareOptions(false)
+    }
+  }
+)
 
 function moduleLabel(module: AsyncExportModule): string {
   return t(`exportPreset.modules.${module}`)
@@ -477,15 +842,126 @@ function fieldLabel(field: string): string {
   return t(`exportPreset.fields.${field}`)
 }
 
+function resetShareOptions() {
+  shareOptions.value = { users: [], roles: [] }
+  shareOptionsLoaded.value = false
+  shareOptionsError.value = false
+  shareOptionsLoading.value = false
+}
+
+async function loadShareOptions(force: boolean): Promise<void> {
+  shareOptionsError.value = false
+  if (shareOptionsLoading.value) return
+  if (shareOptionsLoaded.value && !force) return
+  shareOptionsLoading.value = true
+  try {
+    const res = await listExportPresetShareOptions()
+    shareOptions.value = {
+      users: res.data?.users ?? [],
+      roles: res.data?.roles ?? []
+    }
+    shareOptionsLoaded.value = true
+  } catch {
+    // 失败提示由 request 拦截器统一给出；表单内保留重试入口
+    shareOptionsError.value = true
+  } finally {
+    shareOptionsLoading.value = false
+  }
+}
+
+function retryShareOptions(): void {
+  void loadShareOptions(true)
+}
+
+function formatShareUser(user: FilterSchemeShareUserOption): string {
+  const nick = (user.nickName ?? '').trim()
+  return nick ? `${nick} (${user.userName})` : user.userName
+}
+
+function formatShareRole(role: FilterSchemeShareRoleOption): string {
+  const key = (role.roleKey ?? '').trim()
+  return key ? `${role.roleName} (${key})` : role.roleName
+}
+
+function setTemplateShared(value: unknown) {
+  templateShare.shared = value === true
+}
+
+function setTemplateIncludeSubDepts(value: unknown) {
+  templateShare.includeSubDepts = value === true
+}
+
+function setSubscriptionShared(value: unknown) {
+  subscriptionShare.shared = value === true
+}
+
+function setSubscriptionIncludeSubDepts(value: unknown) {
+  subscriptionShare.includeSubDepts = value === true
+}
+
+function shareScopeLabel(row: ExportPresetShareFields): string {
+  if (row.shareScope === 'custom') return t('exportPreset.shareScopeTags.custom')
+  if (row.shareScope === 'department') {
+    return row.includeSubDepts ? t('exportPreset.shareScopeTags.deptSub') : t('exportPreset.shareScopeTags.dept')
+  }
+  return t('exportPreset.shareScopeTags.tenant')
+}
+
+/** 保存共享设置：私有新建/私有对象未共享时省略字段，保持旧客户端/旧测试的请求体不变。 */
+function buildSharePayload(form: PresetShareForm, originalShared: boolean): ExportPresetShareFields | null {
+  if (!form.shared) return originalShared ? { shared: false } : {}
+  if (form.shareScope === 'department') {
+    return { shared: true, shareScope: 'department', includeSubDepts: form.includeSubDepts }
+  }
+  if (form.shareScope === 'custom') {
+    const users = [...new Set(form.sharedUserIds.filter((id) => Number.isInteger(id) && id > 0))]
+    const roles = [...new Set(form.sharedRoleIds.filter((id) => Number.isInteger(id) && id > 0))]
+    if (users.length === 0 && roles.length === 0) {
+      modal.msgWarning(t('exportPreset.shareTargetRequired'))
+      return null
+    }
+    return {
+      shared: true,
+      shareScope: 'custom',
+      sharedUserIds: users,
+      sharedRoleIds: roles
+    }
+  }
+  return { shared: true, shareScope: 'tenant' }
+}
+
+/** 启停订阅等「重存已有对象」场景显式带上共享字段，避免缺省语义下误把共享清掉。 */
+function existingSharePayload(row: ExportPresetShareFields): ExportPresetShareFields {
+  if (!row.shared) return {}
+  return {
+    shared: true,
+    shareScope: row.shareScope ?? 'tenant',
+    includeSubDepts: row.includeSubDepts === true,
+    sharedUserIds: [...(row.sharedUserIds ?? [])],
+    sharedRoleIds: [...(row.sharedRoleIds ?? [])]
+  }
+}
+
 async function loadAll() {
   loading.value = true
   try {
-    const [tplRes, subRes] = await Promise.allSettled([listExportTemplates(), listExportSubscriptions()])
+    const [tplRes, subRes, sharedTplRes, sharedSubRes] = await Promise.allSettled([
+      listExportTemplates(),
+      listExportSubscriptions(),
+      listSharedExportTemplates(),
+      listSharedExportSubscriptions()
+    ])
     if (tplRes.status === 'fulfilled') {
       templates.value = tplRes.value.data ?? []
     }
     if (subRes.status === 'fulfilled') {
       subscriptions.value = subRes.value.data ?? []
+    }
+    if (sharedTplRes.status === 'fulfilled') {
+      sharedTemplates.value = sharedTplRes.value.data ?? []
+    }
+    if (sharedSubRes.status === 'fulfilled') {
+      sharedSubscriptions.value = sharedSubRes.value.data ?? []
     }
   } finally {
     loading.value = false
@@ -569,10 +1045,14 @@ function closeTemplateForm() {
   templateFiltersText.value = ''
   templateFiltersError.value = ''
   templateFields.value = []
+  templateOriginalShared.value = false
+  Object.assign(templateShare, emptyShareForm())
 }
 
 function startCreateTemplate() {
   editingTemplateId.value = null
+  templateOriginalShared.value = false
+  Object.assign(templateShare, emptyShareForm())
   templateName.value = ''
   templateModule.value = props.defaultModule
   const avail = exportPresetFields(props.defaultModule)
@@ -585,7 +1065,32 @@ function startCreateTemplate() {
 
 function startEditTemplate(row: ExportTemplate) {
   editingTemplateId.value = row.id
+  templateOriginalShared.value = row.shared === true
+  templateShare.shared = row.shared === true
+  templateShare.shareScope = row.shareScope ?? 'tenant'
+  templateShare.includeSubDepts = row.includeSubDepts === true
+  templateShare.sharedUserIds = [...(row.sharedUserIds ?? [])]
+  templateShare.sharedRoleIds = [...(row.sharedRoleIds ?? [])]
   templateName.value = row.name
+  templateModule.value = row.module
+  const avail = exportPresetFields(row.module)
+  const saved = row.fields?.filter((f) => avail.includes(f))
+  templateFields.value = saved?.length ? [...saved] : [...avail]
+  templateFiltersText.value = stringifyFilters(row.filters)
+  templateFiltersError.value = ''
+  templateFormOpen.value = true
+  if (templateShare.shared && templateShare.shareScope === 'custom') {
+    void loadShareOptions(true)
+  }
+}
+
+/** b644：把共享模板复制为我的私有模板（避免直接覆盖/改动分享人的定义）。 */
+function copySharedTemplate(row: ExportTemplate) {
+  editingTemplateId.value = null
+  templateOriginalShared.value = false
+  Object.assign(templateShare, emptyShareForm())
+  const sameModuleNames = templates.value.filter((t) => t.module === row.module).map((t) => t.name)
+  templateName.value = nextCopyName(row.name, sameModuleNames, t('exportPreset.copySuffix'))
   templateModule.value = row.module
   const avail = exportPresetFields(row.module)
   const saved = row.fields?.filter((f) => avail.includes(f))
@@ -616,11 +1121,14 @@ async function handleSaveTemplate() {
     reportValidation(filtersErrorMessage(parsed.reason), (msg) => (templateFiltersError.value = msg))
     return
   }
+  const sharePayload = buildSharePayload(templateShare, templateOriginalShared.value)
+  if (!sharePayload) return
   const payload: ExportTemplateSaveParams = {
     name,
     module: templateModule.value,
     filters: parsed.value,
-    fields: normalizedFields(templateModule.value, templateFields.value)
+    fields: normalizedFields(templateModule.value, templateFields.value),
+    ...sharePayload
   }
   if (editingTemplateId.value) payload.id = editingTemplateId.value
   saving.value = true
@@ -683,10 +1191,14 @@ function closeSubscriptionForm() {
   subscriptionCron.value = EXPORT_CRON_PRESETS[1]?.cron ?? '0 0 9 * * *'
   subscriptionEnabled.value = true
   subscriptionNotifyChannels.value = []
+  subscriptionOriginalShared.value = false
+  Object.assign(subscriptionShare, emptyShareForm())
 }
 
 function startCreateSubscription() {
   editingSubscriptionId.value = null
+  subscriptionOriginalShared.value = false
+  Object.assign(subscriptionShare, emptyShareForm())
   subscriptionName.value = ''
   subscriptionModule.value = props.defaultModule
   const avail = exportPresetFields(props.defaultModule)
@@ -701,6 +1213,12 @@ function startCreateSubscription() {
 
 function startEditSubscription(row: ExportSubscription) {
   editingSubscriptionId.value = row.id
+  subscriptionOriginalShared.value = row.shared === true
+  subscriptionShare.shared = row.shared === true
+  subscriptionShare.shareScope = row.shareScope ?? 'tenant'
+  subscriptionShare.includeSubDepts = row.includeSubDepts === true
+  subscriptionShare.sharedUserIds = [...(row.sharedUserIds ?? [])]
+  subscriptionShare.sharedRoleIds = [...(row.sharedRoleIds ?? [])]
   subscriptionName.value = row.name
   subscriptionModule.value = row.module
   const avail = exportPresetFields(row.module)
@@ -713,6 +1231,28 @@ function startEditSubscription(row: ExportSubscription) {
   subscriptionNotifyChannels.value = (row.notifyChannels ?? []).filter(
     (c): c is ExportNotifyChannel => c === 'site' || c === 'email'
   )
+  subscriptionFormOpen.value = true
+  if (subscriptionShare.shared && subscriptionShare.shareScope === 'custom') {
+    void loadShareOptions(true)
+  }
+}
+
+/** b644：把共享订阅复制为我的私有订阅（默认不启用、通知渠道为空，避免无意中重复触发/代发）。 */
+function copySharedSubscription(row: ExportSubscription) {
+  editingSubscriptionId.value = null
+  subscriptionOriginalShared.value = false
+  Object.assign(subscriptionShare, emptyShareForm())
+  const sameModuleNames = subscriptions.value.filter((s) => s.module === row.module).map((s) => s.name)
+  subscriptionName.value = nextCopyName(row.name, sameModuleNames, t('exportPreset.copySuffix'))
+  subscriptionModule.value = row.module
+  const avail = exportPresetFields(row.module)
+  const saved = row.fields?.filter((f) => avail.includes(f))
+  subscriptionFields.value = saved?.length ? [...saved] : [...avail]
+  subscriptionFiltersText.value = stringifyFilters(row.filters)
+  subscriptionFiltersError.value = ''
+  subscriptionCron.value = row.cron
+  subscriptionEnabled.value = false
+  subscriptionNotifyChannels.value = []
   subscriptionFormOpen.value = true
 }
 
@@ -733,6 +1273,8 @@ async function handleSaveSubscription() {
     reportValidation(filtersErrorMessage(parsed.reason), (msg) => (subscriptionFiltersError.value = msg))
     return
   }
+  const sharePayload = buildSharePayload(subscriptionShare, subscriptionOriginalShared.value)
+  if (!sharePayload) return
   const payload: ExportSubscriptionSaveParams = {
     name,
     module: subscriptionModule.value,
@@ -740,7 +1282,8 @@ async function handleSaveSubscription() {
     fields: normalizedFields(subscriptionModule.value, subscriptionFields.value),
     cron,
     enabled: subscriptionEnabled.value,
-    notifyChannels: [...subscriptionNotifyChannels.value]
+    notifyChannels: [...subscriptionNotifyChannels.value],
+    ...sharePayload
   }
   if (editingSubscriptionId.value) payload.id = editingSubscriptionId.value
   saving.value = true
@@ -767,7 +1310,9 @@ async function handleToggleSubscription(row: ExportSubscription, enabled: boolea
       cron: row.cron,
       enabled,
       // b643：启停重存必须带上通知渠道，否则会把已配置通知清空（后端缺省虽会保留，显式传更稳）。
-      notifyChannels: [...(row.notifyChannels ?? [])]
+      notifyChannels: [...(row.notifyChannels ?? [])],
+      // b644：启停重存同样显式保留共享设置，避免误取消共享。
+      ...existingSharePayload(row)
     })
     subscriptions.value = res.data ?? []
     modal.msgSuccess(t('exportPreset.subscriptionSaved'))

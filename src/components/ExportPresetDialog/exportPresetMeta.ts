@@ -94,3 +94,27 @@ export function formatPresetTime(ms: number | null | undefined): string {
     d.getMinutes()
   )}:${pad2(d.getSeconds())}`
 }
+
+/**
+ * b644：复制共享模板/订阅为个人副本时生成不冲突名称。
+ * 后端名称上限 30 字符（按 Unicode 字符计），同模块同名会覆盖，因此截断原名称并追加副本后缀。
+ */
+export function nextCopyName(
+  baseName: string,
+  existingNames: Iterable<string>,
+  suffix = '（副本）',
+  maxChars = 30
+): string {
+  const taken = new Set(Array.from(existingNames, (n) => n.trim()))
+  const cleanBase = baseName.trim() || '未命名'
+  const limit = Math.max(1, maxChars)
+  for (let i = 1; i <= 100; i += 1) {
+    const tag = i === 1 ? suffix : `${suffix}${i}`
+    const tagChars = Array.from(tag)
+    const baseChars = Array.from(cleanBase)
+    const keep = Math.max(0, limit - tagChars.length)
+    const candidate = `${baseChars.slice(0, keep).join('')}${tagChars.join('')}`
+    if (!taken.has(candidate)) return candidate
+  }
+  return Array.from(cleanBase).slice(0, limit).join('')
+}

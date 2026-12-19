@@ -1287,6 +1287,16 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - 失败补偿与脱敏：注入失败任务 9943（`task_name=补偿失败任务`、`result_msg="导出失败 D:\secret\path\x.xlsx 连接超时"`）并写订阅 `lastTaskId`，轮询等待调度补偿扫描最多 95s → 回写 `lastNotifyTaskId=9943`/`lastNotifyStatus=sent`；失败站内信日志含「失败」且无 `[A-Za-z]:\` 盘符路径；WebHook 收到 `export.subscription.failed`（taskId/status/subscriptionId/result 无盘符路径）且日志成功；失败任务补偿仅一条日志。
 - 权限与收尾：无权限账号 run 返回 404/403 不泄漏；extra 非导出键保留；探针清理 `uploads/*/async_exports/task-*.xlsx` 产物与探针库，停 18081 并恢复 8080 `/health` 200；本轮结果 **30/30 PASS**。
 
+#### (4.17) 共享导出模板与订阅可见性（b644）
+
+- 前置：由 `data/stepby.db` 备份独立库 `stepby-axum/data/b644_probe.db`（`_logs/b644_probe_prep.py`），关闭验证码并同步 `sys.user.initPassword=123456`；清理旧 `b644*` 用户/角色/部门/偏好；创建部门 9461 root、9462 child（parent 9461，ancestors `0,9461`）、9463 other；角色 994 `b644_export`（授 `monitor:operlog:export`/`system:user:export`/`system:task:list`）、995 `b644_noperm`、996 `b644_shared_role`、997 `b644_task_only`（仅 `system:task:list`）；用户 9451 alice/9452 bob（dept 9461, role 994）、9453 carol（dept 9462, role 994）、9454 dave（dept 9463, roles 996+997）、9455 eve（dept 9463, role 994）、9456 noperm（dept 9461, role 995），各预置 `sys_user_pref.extra={"tourSeenVersion":"1"}`，密码同 user 1；脚本 `_logs/b644_probe.py`（端口 18081；`_logs/b644_rebuild_probe.ps1` 依次停 8080、fmt/build、prep、起 18081、跑探针、停 18081、删探针库、恢复 8080）。
+- OpenAPI/候选/权限：OpenAPI 暴露 `GET /system/profile/export-templates/shared`、`/system/profile/export-presets/share-options`、`/system/profile/export-subscriptions/shared`；初始共享模板列表空；share-options 返回同租户启用存活用户且排除自己、含角色 996；无模块导出权限账号（noperm）保存模板 403；dave（仅 task-only）提交 operlog 导出与复制共享模板保存均 403，共享可见不绕过模块导出权限。
+- 默认值/租户共享：新建模板默认 `shared=false/shareScope=tenant/空 ACL/ownerName=null`；alice 新建 tenant 共享模板 200 返回 `shared=true/ownerName=b644_alice/ownerUserId=None`；bob/carol/noperm 共享列表可见且 `ownerUserId=9451`、私有模板不泄露；alice 共享列表排除自己。
+- 部门/自定义 ACL：切 department + `includeSubDepts=true` → bob 同部门可见、carol 子部门可见、eve/dave 其它部门不可见；切 custom 传 `sharedUserIds=[9452,9451,9452]` + `sharedRoleIds=[996,996]` 规整为 `[9452]`/`[996]` 且 `includeSubDepts=false`；bob 指定用户可见、dave 角色成员可见、carol/eve/noperm 不可见；custom 空目标 400 且既有 ACL 不变。
+- 取消共享/失效分享人/删除审计：显式 `shared=false` 清空范围/ACL/ownerName 并从队友列表消失，再共享 tenant 恢复；eve 共享模板被软删（`del_flag='2'`）后从 bob 列表隐藏；alice 删除共享模板 200 且队友不可见；`sys_audit_change`（table=`sys_user_pref`，row_pk=模板 id）动作 `INSERT,UPDATE,UPDATE,UPDATE,UPDATE,DELETE`、操作人 alice，custom 快照含 ownerName/ownerUserId/shareScope/ACL/tenantId。
+- 共享订阅只读与审计：alice 新建 custom 共享订阅（给 9452）带 owner 快照；bob 共享列表可见且 owner 元数据正确，carol 不可见，alice 自己列表排除；bob 直接 run/DELETE/覆盖保存均 404；alice 启停重存省略共享字段后 `enabled=true` 且 custom ACL 保留；alice 删除成功；审计动作 `INSERT,UPDATE,DELETE` 且首快照含 kind/cron/notifyChannels/shareScope/sharedUserIds。
+- 收尾：探针清理探针库并停 18081、恢复 8080 `/health` 200；本轮结果 **47/47 PASS**。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`
