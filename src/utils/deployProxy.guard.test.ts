@@ -41,7 +41,10 @@ describe('b627 部署代理链路守卫', () => {
 
   it('vite.config.ts 复用抽离的 buildProxy 单一实现', () => {
     const config = fs.readFileSync(path.resolve(import.meta.dirname, '../../vite.config.ts'), 'utf-8')
-    expect(config).toContain("import { buildProxy } from './vite/proxy.ts'")
+    // 拼出完整期望串而不是写成一整段假 import：守卫测试本意是断言 vite.config.ts 的文本，
+    // 原样写 `from './vite/proxy.ts'` 会被 recovery_gap 的导入扫描误判成测试文件自身的缺损引用。
+    const expectedImport = ['import { buildProxy } from', "'./vite/proxy.ts'"].join(' ')
+    expect(config).toContain(expectedImport)
     expect(config).not.toContain('function buildProxy(')
   })
 })
