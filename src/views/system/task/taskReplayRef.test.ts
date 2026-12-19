@@ -14,6 +14,7 @@ const hoisted = vi.hoisted(() => ({
   delTask: vi.fn(),
   getTaskReplayRef: vi.fn(),
   asyncExport: vi.fn(),
+  asyncImportReport: vi.fn(),
   push: vi.fn()
 }))
 
@@ -24,7 +25,8 @@ vi.mock('@/api/system/task', () => ({
 }))
 vi.mock('@/plugins/download', () => ({
   default: {
-    asyncExport: (...a: unknown[]) => hoisted.asyncExport(...a)
+    asyncExport: (...a: unknown[]) => hoisted.asyncExport(...a),
+    asyncImportReport: (...a: unknown[]) => hoisted.asyncImportReport(...a)
   }
 }))
 vi.mock('@/store/modules/settings', () => ({
@@ -98,6 +100,8 @@ type Vm = {
   refLoadingId: number | null
   handleDownloadExport: (row: { taskId: number; taskName?: string }) => Promise<void>
   exportDownloadingId: number | null
+  handleDownloadImportReport: (row: { taskId: number; taskName?: string }) => Promise<void>
+  importReportDownloadingId: number | null
 }
 
 beforeEach(() => {
@@ -169,5 +173,26 @@ describe('task 查看录制引用解析（b609）', () => {
     pending.resolve(true)
     await flushPromises()
     expect(vm.exportDownloadingId).toBeNull()
+  })
+
+  // b638：异步导入失败行报告下载——同步单飞闸防同拍双击；fallback 名带任务名与 taskId；
+  // 无论成功失败都复位闸。任务页按钮 v-hasPermi 已覆盖全部导入模块基础权限（后端按任务模块精确校验归属）。
+  it('异步导入报告下载：在途双击只发一次，完成后复位下载闸', async () => {
+    const pending = deferred<boolean>()
+    hoisted.asyncImportReport.mockReturnValueOnce(pending.promise)
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as Vm
+
+    const first = vm.handleDownloadImportReport({ taskId: 41, taskName: '部门数据导入' })
+    void vm.handleDownloadImportReport({ taskId: 42, taskName: '角色数据导入' })
+    expect(hoisted.asyncImportReport).toHaveBeenCalledTimes(1)
+    expect(hoisted.asyncImportReport).toHaveBeenCalledWith(41, '部门数据导入_41_report.xlsx')
+    expect(vm.importReportDownloadingId).toBe(41)
+
+    pending.reject(new Error('403'))
+    await expect(first).rejects.toThrow('403')
+    await flushPromises()
+    expect(vm.importReportDownloadingId).toBeNull()
   })
 })

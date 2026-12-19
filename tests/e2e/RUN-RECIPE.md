@@ -1235,6 +1235,16 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - 嵌入前端：`GET /` 200；`frontend-dist/static/js/*.js` 存在 `/system/async-import/` 与 `post_import_template`/`dict_type_import_template`/`dict_data_import_template` 标记（分散 chunk 用跨文件统计）。
 - 注意：探针后停 18081、删除 `data/b637_probe.db` 并重启 8080；不新增权限键/菜单/路由/schema，探针只测变化面。
 
+#### (4.11) 第三批异步导入：部门 / 角色（b638）
+
+- 前置：由 `data/stepby.db` 备份出独立库 `stepby-axum/data/b638_probe.db`，准备角色 985 `b638_probe_adder`（`system:dept:add/list`、`system:role:add/list`、`system:task:list/query/remove`，无 edit）、986 `b638_probe_editor`（上述 + `system:dept:edit`、`system:role:edit`）、987 `b638_probe_viewer`（仅 list/query）；用户 9411 `b638_adder`、9412 `b638_editor`、9413 `b638_viewer`；种子角色 988 `B638_OLD`（data_scope=2、strict=1、菜单 101）、989 `B638_SYS`（is_system=1）、990 `B638_CROSS`（tenant7）；种子部门 9711/9712 同父同名 `B638歧义部`、9721 tenant7 `B638跨租部`；关闭验证码；脚本 `_logs638_probe_prep.py` 与 `_logs638_probe.py`（端口 18081，提交遇 429 按 Retry-After 退避）。
+- 模板与权限：未登录模板 401；viewer 对 dept/role 模板、预检、提交、报告 403；adder/editor 模板 200 且表头 7/6 列；未知模块 `config` 400；adder `updateSupport=true` 预检/提交 403、editor 预检/提交 200。
+- 部门预检与导入：预检混合文件（重复路径/坏路径 `Stepby科技//研发部门`/空部门名）总 8 有效 5 无效 3 错误行 `[5,6,7]`；adder 提交成功 3 失败 5，任务 success，文件内父行后置仍解析：`B638测试部` parent=100 ancestors=`0,100`，`B638前端组` parent=103 ancestors=`0,100,101,103`，`B638自动化组` parent=测试部 id ancestors=`0,100,<测试部id>`；input 原件清理仅剩 report；失败报告 9 列（行号+7 原列+错误原因），失败行 `[5,6,7,8,9]` 保留原值，父缺失与同路径多条歧义原因正确；报告 ACL 未登录 401/viewer 403/非创建者 editor 403/创建者 200/admin 200/不存在 404；`sys_dept` INSERT 审计 operator 9411。跨租隔离：tenant0 导入 `B638跨租部` 新建独立行、tenant7 原行 9721 不变。无覆盖重复路径失败且原行不变；editor 覆盖更新成功改顺序/负责人/电话/邮箱/状态（1），保留名称/parent 103/ancestors `0,100,101,103`，写 `sys_dept` UPDATE 审计 operator 9412，全成功报告仅表头。
+- 角色预检与导入：预检 8 行有效 4 无效 4 错误行 `[3,4,5,9]`（批内 role_key 重复/名称过短/data_scope=9/空键）；adder 提交成功 2 失败 6，tenant0 新建 `B638_NEW`（零菜单）与 `B638_CROSS` 独立行、tenant7 原 `B638_CROSS` 保持 `B638跨租角色`，`B638_OLD` 无覆盖拒绝原值不变、`B638_SYS` 系统保护拒绝；失败报告 8 列（行号+6 原列+错误原因）原值/原因完整；`sys_role` INSERT 审计 operator 9411；editor 覆盖更新 `B638_OLD` 为名称 `B638旧角色改`/顺序 5/data_scope 4/status 1/remark 新备注，role_key/menus=[101]/strict=1 保留，写 UPDATE 审计 operator 9412，同文件 `B638_SYS` 仍保护失败进报告。
+- 任务中心与清理：`GET /system/task/list?taskType=async_import` 含「部门数据导入」「角色数据导入」两类任务名；`/system/dept/list` 与 `/system/role/list` 返回导入/更新结果（平台层列表可同时出现 tenant0/tenant7 同键角色，按 `(roleKey, tenantId)` 断言）；`DELETE /system/task/{taskId}` 删除任务并清理 report 文件，再下载 404。
+- 嵌入前端：`GET /` 200；`frontend-dist/static/js/*.js` 含 `/system/async-import/`、`dept_import_template`、`role_import_template` 标记（跨 chunk 统计）。
+- 注意：探针后停 18081、删除 `data/b638_probe.db` 并重启 8080；不新增权限键/菜单/路由/schema，探针只测变化面；平台层角色列表同键双租行属正常可见性，别用 roleKey 裸字典覆盖断言。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`

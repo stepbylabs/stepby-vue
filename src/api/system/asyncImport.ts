@@ -1,8 +1,8 @@
 import request from '@/utils/request'
 import type { AjaxResult } from '@/types'
 
-/** 异步导入支持的模块编码（与后端 AsyncImportModule serde rename 逐字一致；b637 扩员岗位/字典） */
-export type AsyncImportModule = 'user' | 'post' | 'dict_type' | 'dict_data'
+/** 异步导入支持的模块编码（与后端 AsyncImportModule serde rename 逐字一致；b638 扩员部门/角色） */
+export type AsyncImportModule = 'user' | 'post' | 'dict_type' | 'dict_data' | 'dept' | 'role'
 
 /** 预检失败行（与后端 ImportErrorItem 一致） */
 export interface AsyncImportErrorItem {

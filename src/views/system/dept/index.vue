@@ -37,6 +37,12 @@
         </el-button>
       </el-col>
       <el-col :span="1.5">
+        <!-- b638：部门异步导入入口（路径定位、拓扑建树、任务中心失败行报告） -->
+        <el-button type="primary" plain icon="UploadFilled" @click="handleAsyncImport" v-hasPermi="['system:dept:add']">
+          {{ t('common.asyncImport') }}
+        </el-button>
+      </el-col>
+      <el-col :span="1.5">
         <el-button
           type="warning"
           plain
@@ -186,6 +192,14 @@
         </div>
       </template>
     </el-dialog>
+
+    <!-- b638：部门异步导入对话框（无编辑权限时禁止覆盖更新，只能新增） -->
+    <async-import-dialog
+      ref="asyncImportDialogRef"
+      module="dept"
+      template-file-name="dept_import_template"
+      :allow-update="canEditDept"
+    />
   </div>
 </template>
 
@@ -211,6 +225,8 @@ import { useTreeTableSort } from '@/composables/useTreeTableSort'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { writeRefWithin } from '@/utils/epModel'
 import { FIELD_LIMITS } from '@/utils/fieldLimits'
+import AsyncImportDialog from '@/components/AsyncImportDialog/index.vue'
+import { checkPermi } from '@/utils/permission'
 
 const { t } = useI18n()
 const deptRefRef = useTemplateRef<FormInstance>('deptRef')
@@ -424,6 +440,13 @@ function handleDelete(row: SysDept) {
 }
 
 /** recordOriginalOrders / toggleExpandAll / handleSaveSort 由 useTreeTableSort 提供 */
+
+// b638：部门异步导入（覆盖更新需 system:dept:edit，无权限时弹窗禁用该选项）
+const canEditDept = computed(() => checkPermi(['system:dept:edit']))
+const asyncImportDialogRef = useTemplateRef('asyncImportDialogRef')
+function handleAsyncImport() {
+  asyncImportDialogRef.value?.open()
+}
 
 getList()
 </script>

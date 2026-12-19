@@ -57,6 +57,12 @@
         </el-button>
       </el-col>
       <el-col :span="1.5">
+        <!-- b638：角色异步导入入口（不绑定菜单，新角色默认最小权限） -->
+        <el-button type="primary" plain icon="UploadFilled" @click="handleAsyncImport" v-hasPermi="['system:role:add']">
+          {{ t('common.asyncImport') }}
+        </el-button>
+      </el-col>
+      <el-col :span="1.5">
         <el-button
           type="success"
           plain
@@ -410,6 +416,14 @@
         </div>
       </template>
     </el-dialog>
+
+    <!-- b638：角色异步导入对话框（无编辑权限时禁止覆盖更新，只能新增） -->
+    <async-import-dialog
+      ref="asyncImportDialogRef"
+      module="role"
+      template-file-name="role_import_template"
+      :allow-update="canEditRole"
+    />
   </div>
 </template>
 
@@ -417,7 +431,9 @@
 import { applySortChange } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
+import AsyncImportDialog from '@/components/AsyncImportDialog/index.vue'
 import DataScopeDialog from './DataScopeDialog.vue'
+import { checkPermi } from '@/utils/permission'
 import { addRole, changeRoleStatus, delRole, getRole, listRole, updateRole, deptTreeSelect } from '@/api/system/role'
 import { roleMenuTreeselect, treeselect as menuTreeselect } from '@/api/system/menu'
 import { getFieldPerm, saveFieldPerm } from '@/api/system/fieldPerm'
@@ -1098,6 +1114,13 @@ function submitFieldPerm() {
       openFieldPerm.value = false
     }
   )
+}
+
+// b638：角色异步导入（覆盖更新需 system:role:edit，无权限时弹窗禁用该选项）
+const canEditRole = computed(() => checkPermi(['system:role:edit']))
+const asyncImportDialogRef = useTemplateRef('asyncImportDialogRef')
+function handleAsyncImport() {
+  asyncImportDialogRef.value?.open()
 }
 
 getList()

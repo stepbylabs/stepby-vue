@@ -249,7 +249,13 @@
               icon="Download"
               :loading="importReportDownloadingId === scope.row.taskId"
               @click="handleDownloadImportReport(scope.row as SysTask)"
-              v-hasPermi="['system:user:import']"
+              v-hasPermi="[
+                'system:user:import',
+                'system:post:add',
+                'system:dict:add',
+                'system:dept:add',
+                'system:role:add'
+              ]"
             >
               {{ t('task.btn.downloadImportReport') }}
             </el-button>
