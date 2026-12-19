@@ -208,6 +208,11 @@
               {{ t('flow.btnExport') }}
             </el-button>
           </el-col>
+          <el-col :span="1.5">
+            <el-button type="warning" plain icon="Timer" :loading="asyncExporting" @click="handleAsyncExport">
+              {{ t('common.asyncExport') }}
+            </el-button>
+          </el-col>
         </el-row>
         <el-alert
           v-if="allStale"
@@ -401,6 +406,7 @@ import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useActivatedEvents } from '@/composables/useActivatedEvents'
 import { wsService } from '@/utils/websocket'
 import { download } from '@/utils/request'
+import { submitAsyncExport } from '@/api/system/asyncExport'
 import { formatClockTime } from '@/utils'
 import { confirmAction } from '@/utils/confirm'
 import { checkPermi } from '@/utils/permission'
@@ -615,6 +621,21 @@ function handleExport() {
   download('/system/flow/export', { status: allQuery.value.status }, `flow_doc_${Date.now()}.xlsx`).finally(() => {
     exporting.value = false
   })
+}
+
+/** b634：异步导出——当前管理视图筛选提交后台任务，任务中心查看进度并下载 */
+const asyncExporting = ref(false)
+function handleAsyncExport() {
+  if (asyncExporting.value) return
+  asyncExporting.value = true
+  submitAsyncExport({ module: 'flow_doc', filters: { status: allQuery.value.status } })
+    .then(() => {
+      ElMessage.success(t('common.asyncExportSubmitted'))
+    })
+    .catch(() => {})
+    .finally(() => {
+      asyncExporting.value = false
+    })
 }
 
 // ---------- 提交 ----------

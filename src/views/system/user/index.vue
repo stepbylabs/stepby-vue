@@ -110,6 +110,18 @@
             </el-button>
           </el-col>
           <el-col :span="1.5">
+            <el-button
+              type="warning"
+              plain
+              icon="Timer"
+              :loading="asyncExportLoading"
+              @click="handleAsyncExport"
+              v-hasPermi="['system:user:export']"
+            >
+              {{ t('common.asyncExport') }}
+            </el-button>
+          </el-col>
+          <el-col :span="1.5">
             <el-button type="info" plain icon="Upload" @click="handleImport" v-hasPermi="['system:user:import']">
               {{ t('common.import') }}
             </el-button>
@@ -477,6 +489,7 @@ import modal from '@/plugins/modal'
 import { addDateRange } from '@/utils/stepby'
 import { filterDeptTree } from '@/utils/deptTree'
 import { download } from '@/utils/request'
+import { submitAsyncExport } from '@/api/system/asyncExport'
 import { getConfigKey } from '@/api/system/config'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance } from 'element-plus'
@@ -960,6 +973,24 @@ function handleExport() {
   ).finally(() => {
     exportInFlight.value = false
   })
+}
+
+/** b634：异步导出——当前筛选条件提交后台任务，任务中心查看进度并下载 */
+const asyncExportLoading = ref(false)
+function handleAsyncExport() {
+  if (asyncExportLoading.value) return
+  asyncExportLoading.value = true
+  const filters: Record<string, unknown> = { ...addDateRange({ ...queryParams.value }, dateRange.value) }
+  delete filters.pageNum
+  delete filters.pageSize
+  submitAsyncExport({ module: 'user', filters })
+    .then(() => {
+      modal.msgSuccess(t('common.asyncExportSubmitted'))
+    })
+    .catch(() => {})
+    .finally(() => {
+      asyncExportLoading.value = false
+    })
 }
 
 /** 打开批量导入对话框 */

@@ -1,8 +1,9 @@
 import request from '@/utils/request'
 import type { AjaxResult } from '@/types'
 
-/** b632 异步大导出支持的模块编码（与后端 AsyncExportModule serde rename 逐字一致） */
-export type AsyncExportModule = 'operlog' | 'logininfor' | 'audit_change'
+/** 异步大导出支持的模块编码（与后端 AsyncExportModule serde rename 逐字一致；b634 增补 4 模块） */
+export type AsyncExportModule =
+  'operlog' | 'logininfor' | 'audit_change' | 'user' | 'job_log' | 'web_hook_log' | 'flow_doc'
 
 /** 提交异步导出请求体（filters 为对应列表页当前查询参数，日期嵌套由后端归一） */
 export interface AsyncExportSubmitParams {

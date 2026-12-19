@@ -39,4 +39,22 @@ describe('submitAsyncExport', () => {
     const url = String(requestMock.mock.calls[0]?.[0]?.url ?? '')
     expect(url.endsWith('/export')).toBe(false)
   })
+
+  it('透传 b634 新增模块与字段选择（审批单据）', async () => {
+    requestMock.mockResolvedValue({ code: 200, msg: 'ok', data: { taskId: 78 } })
+    const payload = {
+      module: 'flow_doc' as const,
+      filters: { status: 'submitted' },
+      fields: ['docId', 'title']
+    }
+    await expect(submitAsyncExport(payload)).resolves.toMatchObject({
+      code: 200,
+      data: { taskId: 78 }
+    })
+    expect(requestMock).toHaveBeenLastCalledWith({
+      url: '/system/async-task/submit',
+      method: 'post',
+      data: payload
+    })
+  })
 })

@@ -91,6 +91,18 @@
         </el-button>
       </el-col>
       <el-col :span="1.5">
+        <el-button
+          type="warning"
+          plain
+          icon="Timer"
+          :loading="asyncExportLoading"
+          @click="handleAsyncExport"
+          v-hasPermi="['system:webHook:log:query']"
+        >
+          {{ t('common.asyncExport') }}
+        </el-button>
+      </el-col>
+      <el-col :span="1.5">
         <el-button type="warning" plain icon="Close" @click="handleClose">{{ t('common.close') }}</el-button>
       </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
@@ -269,6 +281,7 @@ import { useSortArrow } from '@/composables/useSortArrow'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import { listWebHookLog, delWebHookLog, cleanWebHookLog, retryWebHookLog, exportWebHookLog } from '@/api/system/webHook'
+import { submitAsyncExport } from '@/api/system/asyncExport'
 import type { SysWebHookLog } from '@/types/api/system/webHook'
 import modal from '@/plugins/modal'
 import tab from '@/plugins/tab'
@@ -481,6 +494,26 @@ function handleExport() {
   ).finally(() => {
     exportLoading.value = false
   })
+}
+
+/** b634：异步导出——当前筛选条件提交后台任务，任务中心查看进度并下载 */
+const asyncExportLoading = ref(false)
+function handleAsyncExport() {
+  if (asyncExportLoading.value) return
+  asyncExportLoading.value = true
+  const filters: Record<string, unknown> = {
+    ...addDateRange({ ...queryParams.value } as Record<string, unknown>, dateRange.value)
+  }
+  delete filters.pageNum
+  delete filters.pageSize
+  submitAsyncExport({ module: 'web_hook_log', filters })
+    .then(() => {
+      modal.msgSuccess(t('common.asyncExportSubmitted'))
+    })
+    .catch(() => {})
+    .finally(() => {
+      asyncExportLoading.value = false
+    })
 }
 
 getList()

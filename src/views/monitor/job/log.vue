@@ -86,6 +86,18 @@
         </el-button>
       </el-col>
       <el-col :span="1.5">
+        <el-button
+          type="warning"
+          plain
+          icon="Timer"
+          :loading="asyncExportLoading"
+          @click="handleAsyncExport"
+          v-hasPermi="['monitor:job:export']"
+        >
+          {{ t('common.asyncExport') }}
+        </el-button>
+      </el-col>
+      <el-col :span="1.5">
         <el-button type="warning" plain icon="Close" @click="handleClose">{{ t('common.close') }}</el-button>
       </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
@@ -210,6 +222,7 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import tab from '@/plugins/tab'
 import { download } from '@/utils/request'
+import { submitAsyncExport } from '@/api/system/asyncExport'
 import { addDateRange } from '@/utils/stepby'
 import { applySortChange, type SortEffect } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
@@ -403,6 +416,24 @@ function handleExport() {
   ).finally(() => {
     exportInFlight.value = false
   })
+}
+
+/** b634：异步导出——当前筛选条件提交后台任务，任务中心查看进度并下载 */
+const asyncExportLoading = ref(false)
+function handleAsyncExport() {
+  if (asyncExportLoading.value) return
+  asyncExportLoading.value = true
+  const filters: Record<string, unknown> = { ...addDateRange({ ...queryParams.value }, dateRange.value) }
+  delete filters.pageNum
+  delete filters.pageSize
+  submitAsyncExport({ module: 'job_log', filters })
+    .then(() => {
+      modal.msgSuccess(t('common.asyncExportSubmitted'))
+    })
+    .catch(() => {})
+    .finally(() => {
+      asyncExportLoading.value = false
+    })
 }
 
 /** 页面初始化（重试入口同源）：深链带 jobId 时先取任务信息再查日志 */
