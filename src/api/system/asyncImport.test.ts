@@ -64,7 +64,7 @@ describe('async import api', () => {
     expect(config.url.endsWith('/export')).toBe(false)
   })
 
-  it.each(['user', 'post', 'dict_type', 'dict_data', 'dept', 'role'] as const)(
+  it.each(['user', 'post', 'dict_type', 'dict_data', 'dept', 'role', 'config'] as const)(
     'precheck/submit 路径按模块编码拼接（%s）',
     async (module) => {
       requestMock.mockResolvedValue({ code: 200, msg: 'ok', data: { taskId: 7, totalRows: 0 } })

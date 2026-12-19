@@ -1245,6 +1245,15 @@ curl.exe -sI "http://localhost:18080/oauth2/callback?code=x&state=missing"
 - 嵌入前端：`GET /` 200；`frontend-dist/static/js/*.js` 含 `/system/async-import/`、`dept_import_template`、`role_import_template` 标记（跨 chunk 统计）。
 - 注意：探针后停 18081、删除 `data/b638_probe.db` 并重启 8080；不新增权限键/菜单/路由/schema，探针只测变化面；平台层角色列表同键双租行属正常可见性，别用 roleKey 裸字典覆盖断言。
 
+#### (4.12) 第四批异步导入：参数配置 + 敏感值收口（b639）
+
+- 前置：由 `data/stepby.db` 备份出独立库 `stepby-axum/data/b639_probe.db`（`_logs/b639_probe_prep.py`），关闭验证码，清理旧 `b639.*` 配置/审计/用户/角色，种子 `sys.ai.api_key` value=`enc3:k1:probe-cipher` remark=`b639-probe-sealed`；角色 995 `b639_probe_adder`（`system:config:add/list`、`system:task:list/query/remove` 等，无 edit）、996 `b639_probe_editor`（上述 + `system:config:edit`）、997 `b639_probe_viewer`（仅 list/query）；用户 9411 `b639_adder`/9412 `b639_editor`/9413 `b639_viewer`（tenant0，密码同 user1）；脚本 `_logs/b639_probe.py`（端口 18081，提交遇 429 按 Retry-After 退避；`_logs/b639_rebuild_probe.ps1` 依次停 8080、prep、起 18081、跑探针、停 18081、删探针库、恢复 8080）。
+- 模板与权限：未登录模板 401；viewer 对 config 模板/预检/提交/报告 403；adder/editor 模板 200 且表头 8 列（参数名称/参数键名/参数键值/系统内置/作用域/租户可见/租户可改/备注）；adder `updateSupport=true` 预检/提交 403、editor 预检/提交 200；viewer 报告下载 403、非创建者 adder 403、创建者 editor 200、admin 200、缺失 404。
+- 预检与混合导入：API 种子 `b639.seed.token`=`probe-secret`（敏感键）、`b639.seed.plain`=`old` 并预热 `configKey` 缓存=old；混合 xlsx 11 数据行（新增 `b639.imp.new1`/`b639.imp.new2` 空作用域、敏感更新改名 `***` 保留旧值、普通更新 `v2`、重复键、坏作用域、密封键 `sys.ai.api_key`、退役键 `sys.index.skinName`、非法值域 `sys.index.sideTheme=evil`、坏 Y/N 标志、新增敏感键 `b639.imp.newtoken` 值 `***`）；editor 预检 11 有效 5/无效 6 错误行 `[6..11]`；editor 提交任务成功 4/失败 7（含运行期 `masked_value_forbidden` 行 12），任务通知文本「成功导入 4 条，失败 7 行」，input 原件清理仅保留 report；失败报告 10 列 `行号+8 原列+错误原因`，错误行 `[6..12]` 保留原值与中文原因（文件内重复/作用域非法/信封加密凭据/已退役/参数值不合法/必须为 Y/N/不能使用掩码 ***）。
+- 落库与安全：DB 新行 tenant0/治理列正确、`b639.seed.token` 值仍 `probe-secret`、`b639.seed.plain=v2`；`GET /system/config/configKey/{key}` 返回 `v2` 证明缓存失效；`sys_audit_change` 两新行 INSERT operator=9412、两更新行 UPDATE operator=9412（同事务）；`/system/config/list` 与详情敏感键及 maxmind 密文键全 `***`、普通键新值；导出（POST form-urlencoded）敏感/普通更新值/`sys.ai.api_key`/`maxmind_account_id` 全 `***`；密封键 API add/edit 改值/改名 400、仅改 remark 200 且密文不变且详情 `***`；敏感键 API edit 提交 `***` 保留值改 remark 成功；敏感改名为非敏感带 `***` 400 提示「敏感参数改名」且原 key 不变；无覆盖重复任务成功 0 失败 1；任务列表 `taskType=async_import` 含「参数配置导入」；DELETE 任务清理文件与行后下载 404。
+- 嵌入前端：`GET /` 200；`frontend-dist/static/js/*.js` 含 `/system/async-import/` 与 `config_import_template`（跨 chunk 统计；注意任务名「参数配置导入」由后端任务接口返回，不是前端 bundle 字面量）。
+- 注意：探针后停 18081、删除 `data/b639_probe.db` 并重启 8080；不新增权限键/菜单/路由/schema，探针只测变化面；密封键断言用「导入前后 config_value 相等且行保留」而非假设种子不存在。
+
 #### (5) 用户 `sex` / `status` 枚举校验（非法值 400）
 
 - 判据：`cargo test --lib test_normalize_sex_accepts_registered_enum_only` / `test_normalize_user_status_accepts_registered_enum_only`

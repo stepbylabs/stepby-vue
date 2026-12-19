@@ -88,6 +88,18 @@
           {{ t('common.export') }}
         </el-button>
       </el-col>
+      <!-- b639：参数配置异步导入（覆盖更新需 system:config:edit，弹窗按 canEditValue 禁用该选项） -->
+      <el-col :span="1.5">
+        <el-button
+          type="primary"
+          plain
+          icon="UploadFilled"
+          @click="handleAsyncImport"
+          v-hasPermi="['system:config:add']"
+        >
+          {{ t('common.asyncImport') }}
+        </el-button>
+      </el-col>
       <el-col :span="1.5">
         <el-button
           type="danger"
@@ -369,6 +381,14 @@
         </div>
       </template>
     </el-dialog>
+
+    <!-- b639：参数配置异步导入对话框（无编辑权限时禁止覆盖更新，只能新增） -->
+    <async-import-dialog
+      ref="asyncImportDialogRef"
+      module="config"
+      template-file-name="config_import_template"
+      :allow-update="canEditValue"
+    />
   </div>
 </template>
 
@@ -398,6 +418,7 @@ import useUserStore from '@/store/modules/user'
 import { isPlatformTenant } from '@/constants/identity'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
 import EditableCell from '@/components/EditableCell/index.vue'
+import AsyncImportDialog from '@/components/AsyncImportDialog/index.vue'
 // b429：参数值上限走 FIELD_LIMITS 单一事实源（与后端 garde `max = 255`、列宽 255 同源）
 import { FIELD_LIMITS } from '@/utils/fieldLimits'
 
@@ -653,6 +674,12 @@ async function handleRefreshCache() {
 // ==================== 行内编辑（Tier-S #5）====================
 // 是否可编辑参数值：与「编辑」按钮同权限，无权限时单元格退化为纯文本。
 const canEditValue = computed(() => checkPermi(['system:config:edit']))
+
+// b639：参数配置异步导入（覆盖更新需 system:config:edit，无权限时弹窗禁用该选项）
+const asyncImportDialogRef = useTemplateRef('asyncImportDialogRef')
+function handleAsyncImport() {
+  asyncImportDialogRef.value?.open()
+}
 
 // E-04：治理列受限判定（platform_only / 对租户不可见 → tooltip 提示防误改；
 // 编辑防误改由后端 Locked 守卫兜底，前端仅提示语义）

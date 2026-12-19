@@ -254,7 +254,8 @@
                 'system:post:add',
                 'system:dict:add',
                 'system:dept:add',
-                'system:role:add'
+                'system:role:add',
+                'system:config:add'
               ]"
             >
               {{ t('task.btn.downloadImportReport') }}
