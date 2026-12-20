@@ -458,10 +458,16 @@
       template-action="/system/user/importTemplate"
       template-file-name="user_import_template"
       :update-support-label="t('user.import.updateSupport')"
+      :allow-update="canEditUser"
       @success="handleImportSuccess"
     />
-    <!-- b636：异步导入对话框（模板下载 + 结构预检 + 提交后台任务） -->
-    <async-import-dialog ref="asyncImportDialogRef" module="user" template-file-name="user_import_template" />
+    <!-- b636：异步导入对话框（模板下载 + 结构预检 + 提交后台任务）；b655：无编辑权限禁止覆盖更新 -->
+    <async-import-dialog
+      ref="asyncImportDialogRef"
+      module="user"
+      template-file-name="user_import_template"
+      :allow-update="canEditUser"
+    />
   </div>
 </template>
 
@@ -504,6 +510,7 @@ import modal from '@/plugins/modal'
 import { addDateRange } from '@/utils/stepby'
 import { filterDeptTree } from '@/utils/deptTree'
 import { download } from '@/utils/request'
+import { checkPermi } from '@/utils/permission'
 import { submitAsyncExport } from '@/api/system/asyncExport'
 import { getConfigKey } from '@/api/system/config'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -528,6 +535,10 @@ const userTableRef = useTemplateRef('userTableRef')
 const { pwdPromptValidator } = usePasswordRule()
 // 搜索区状态筛选使用；对话框内的状态/性别字典已迁入 UserFormDialog
 const { sys_normal_disable } = useDict('sys_normal_disable')
+
+// b655：用户同步/异步导入覆盖更新需要 system:user:edit（与后端同一判据），
+// 无编辑权限时两个导入弹窗均禁用覆盖更新，只允许新增。
+const canEditUser = computed(() => checkPermi(['system:user:edit']))
 
 const userList = ref<SysUser[]>([])
 const open = ref<boolean>(false)

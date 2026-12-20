@@ -29,9 +29,16 @@
       <template #tip>
         <div class="el-upload__tip text-center">
           <div class="el-upload__tip">
-            <el-checkbox :model-value="updateSupport" @update:model-value="updateSupport = $event === true">
+            <el-checkbox
+              :model-value="effectiveUpdateSupport"
+              :disabled="!allowUpdate"
+              @update:model-value="handleUpdateSupportChange"
+            >
               {{ displayUpdateSupportLabel }}
             </el-checkbox>
+            <div v-if="!allowUpdate" class="text-xs text-[var(--el-text-color-secondary)]">
+              {{ t('excelImport.updateSupportDenied') }}
+            </div>
           </div>
           <span>{{ t('excelImport.tip') }}</span>
           <el-button
@@ -58,7 +65,7 @@
       <!-- b201：部分成功时成功行已入库，修正失败行后重传同一文件会撞「用户名已存在」；
            提示用户勾选覆盖更新，否则默认关闭态下无法完成「修正重传」闭环。 -->
       <el-alert
-        v-if="successCount > 0 && errorList.length > 0"
+        v-if="allowUpdate && successCount > 0 && errorList.length > 0"
         class="mt-2"
         type="info"
         :title="t('excelImport.retryWithUpdateHint')"
@@ -137,6 +144,12 @@ const props = defineProps({
   updateSupportLabel: {
     type: String,
     default: undefined
+  },
+  // b655：是否允许勾选覆盖更新（同步导入 `updateSupport=1` 需要模块编辑权限）。
+  // false 时禁用勾选并显示原因，且不上送 updateSupport=1，避免无编辑权限账号被 403。
+  allowUpdate: {
+    type: Boolean,
+    default: true
   }
 })
 
@@ -155,6 +168,17 @@ const selectedFile = ref<UploadFile | null>(null)
 const isUploading = ref<boolean>(false)
 const templateDownloading = ref<boolean>(false)
 const updateSupport = ref<boolean>(false)
+// 有效覆盖开关：无编辑权限时恒为 false（模板禁用 + 请求参数 + 脏守卫共用同一判据）
+const effectiveUpdateSupport = computed(() => props.allowUpdate && updateSupport.value)
+watch(
+  () => props.allowUpdate,
+  (allowed) => {
+    if (!allowed) updateSupport.value = false
+  }
+)
+function handleUpdateSupportChange(value: unknown): void {
+  updateSupport.value = props.allowUpdate && value === true
+}
 const errorList = ref<{ rowNum: number; error: string }[]>([])
 const successCount = ref<number>(0)
 const result = computed(() => successCount.value > 0 || errorList.value.length > 0)
@@ -168,7 +192,7 @@ const templateUrl = computed(() => !!props.templateAction)
 // 关闭语义（b135）：选好文件 / 勾过覆盖更新后按 Esc、点遮罩或点 × 原先会静默丢弃选择
 const { beforeClose, cancel } = useDialogDirtyGuard(visible, () => ({
   file: selectedFile.value?.name ?? null,
-  updateSupport: updateSupport.value
+  updateSupport: effectiveUpdateSupport.value
 }))
 
 // 打开对话框（供父组件通过 ref 调用）
@@ -275,7 +299,7 @@ async function handleHttpRequest(options: UploadRequestOptions): Promise<AjaxRes
   try {
     const outcome = await uploadViaRequest(options, {
       url: props.action,
-      params: { updateSupport: updateSupport.value ? 1 : 0 },
+      params: { updateSupport: effectiveUpdateSupport.value ? 1 : 0 },
       signal: controller.signal
     })
     if (outcome.failed) {

@@ -305,6 +305,7 @@ export default {
     cancel: '取 消',
     title: '数据导入',
     updateSupportLabel: '是否更新已经存在的数据',
+    updateSupportDenied: '当前账号缺少该模块的编辑权限，仅可新增数据，不能勾选覆盖更新。',
     importResult: '导入结果',
     fileTypeError: '请选择后缀为 "xls"或"xlsx"的文件。',
     successCount: '成功导入 {success} 个，校验失败 {error} 行',

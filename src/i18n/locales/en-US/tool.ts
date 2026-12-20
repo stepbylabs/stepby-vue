@@ -306,6 +306,8 @@ export default {
     cancel: 'Cancel',
     title: 'Data Import',
     updateSupportLabel: 'Whether to update existing data',
+    updateSupportDenied:
+      'Your account lacks edit permission for this module; only new records can be imported, so overwrite is disabled.',
     importResult: 'Import Result',
     fileTypeError: 'Please select a file with "xls" or "xlsx" extension.',
     successCount: '{success} imported, {error} failed validation',

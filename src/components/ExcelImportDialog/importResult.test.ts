@@ -43,6 +43,7 @@ const i18n = createI18n({
         cancel: 'cancel',
         title: 'import',
         updateSupportLabel: 'update',
+        updateSupportDenied: '当前账号缺少编辑权限，不能覆盖更新',
         importResult: 'result',
         fileTypeError: 'fileType',
         successCount: '成功 {success}，失败 {error}',
@@ -67,7 +68,10 @@ const stubs = {
   },
   'el-icon': { template: '<i><slot /></i>' },
   'upload-filled': { template: '<i />' },
-  'el-checkbox': { template: '<label><slot /></label>' },
+  'el-checkbox': {
+    props: ['disabled', 'modelValue'],
+    template: '<label :data-disabled="String(!!disabled)"><slot /></label>'
+  },
   'el-link': { template: '<a><slot /></a>' },
   'el-alert': { template: '<div :title="title"><slot /></div>', props: ['title', 'type'] },
   'el-table': { template: '<div><slot /></div>' },
@@ -208,6 +212,39 @@ describe('ExcelImportDialog 导入结局接线（b201）', () => {
     expect(captured?.aborted, '关闭导入对话框必须中断在途请求').toBe(true)
     await expect(settled).resolves.toMatchObject({ name: 'AbortError' })
     w.unmount()
+  })
+
+  it('b655：无编辑权限时禁用覆盖更新、提示原因、请求不上送 updateSupport=1 且不显示误导性重试提示', async () => {
+    uploadMock.mockResolvedValue({
+      failed: false,
+      response: { code: 200, msg: 'ok', data: { success: 1, errorList: [] } }
+    } as never)
+    const w = factory({ allowUpdate: false })
+    expect(w.html()).toContain('当前账号缺少编辑权限')
+    expect(w.find('[data-disabled="true"]').exists(), '无编辑权限时覆盖更新复选框必须禁用').toBe(true)
+
+    // 即使内部开关被置 true，有效值仍为 false（请求只带 updateSupport=0）
+    ;(w.vm as unknown as { updateSupport: boolean }).updateSupport = true
+    await nextTick()
+    const httpRequest = w.findComponent({ name: 'ElUpload' }).props('httpRequest') as (
+      options: unknown
+    ) => Promise<unknown>
+    await httpRequest({
+      file: new File(['x'], 'users.xlsx', {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      }),
+      data: {},
+      onSuccess: vi.fn(),
+      onError: vi.fn()
+    })
+    const init = uploadMock.mock.calls[0][1] as unknown as { params: { updateSupport: number } }
+    expect(init.params.updateSupport, '无编辑权限时不得请求覆盖更新（后端 403）').toBe(0)
+
+    // 部分成功时无编辑权限无法“勾选覆盖重传”，不得给出会诱导 403 的提示
+    ;(w.vm as unknown as { handleSuccess: (r: unknown) => void }).handleSuccess(partialResponse())
+    await nextTick()
+    expect(w.html()).toContain('成功 2')
+    expect(w.html()).not.toContain('成功的记录已入库')
   })
 
   it('b608：模板下载同拍双击只发起一次请求并保持 loading，结束后释放', async () => {
