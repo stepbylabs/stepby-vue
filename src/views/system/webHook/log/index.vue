@@ -109,7 +109,7 @@
     </el-row>
 
     <Transition name="fade" mode="out-in">
-      <SkeletonTable v-if="loading" :columns="8" :rows="8" />
+      <SkeletonTable v-if="loading" :columns="11" :rows="8" />
       <el-table
         v-else
         ref="logTableRef"
@@ -187,6 +187,42 @@
           </template>
         </el-table-column>
         <el-table-column
+          :label="t('webHook.log.column.retryCount')"
+          align="center"
+          prop="retryCount"
+          width="100"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
+          <template #default="scope">
+            <span>{{ scope.row.retryCount ?? 0 }}/{{ scope.row.maxRetryCount ?? 0 }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('webHook.log.column.retryState')" align="center" prop="deadLetter" width="120">
+          <template #default="scope">
+            <el-tag
+              v-if="retryStateOf(scope.row as SysWebHookLog)"
+              :type="retryStateTagType(scope.row as SysWebHookLog)"
+              size="small"
+            >
+              {{ t(`webHook.log.retryState.${retryStateOf(scope.row as SysWebHookLog)}`) }}
+            </el-tag>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('webHook.log.column.nextRetryTime')"
+          align="center"
+          prop="nextRetryTime"
+          width="170"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending']"
+        >
+          <template #default="scope">
+            <span>{{ parseTime(scope.row.nextRetryTime) || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column
           :label="t('webHook.log.column.createTime')"
           align="center"
           prop="createTime"
@@ -247,6 +283,21 @@
           {{ currentLog?.statusCode ?? '-' }}
         </el-descriptions-item>
         <el-descriptions-item :label="t('webHook.log.column.costMs')">{{ currentLog?.costMs }}</el-descriptions-item>
+        <el-descriptions-item :label="t('webHook.log.detail.retryCount')">
+          {{ currentLog?.retryCount ?? 0 }}/{{ currentLog?.maxRetryCount ?? 0 }}
+        </el-descriptions-item>
+        <el-descriptions-item :label="t('webHook.log.detail.retryState')">
+          <el-tag v-if="currentLog && retryStateOf(currentLog)" :type="retryStateTagType(currentLog)" size="small">
+            {{ t(`webHook.log.retryState.${retryStateOf(currentLog)}`) }}
+          </el-tag>
+          <span v-else>-</span>
+        </el-descriptions-item>
+        <el-descriptions-item :label="t('webHook.log.detail.nextRetryTime')">
+          {{ parseTime(currentLog?.nextRetryTime) || '-' }}
+        </el-descriptions-item>
+        <el-descriptions-item :label="t('webHook.log.detail.payloadTruncated')">
+          {{ currentLog?.payloadTruncated ? t('common.yes') : t('common.no') }}
+        </el-descriptions-item>
         <el-descriptions-item :label="t('webHook.log.column.createTime')" :span="2">
           {{ parseTime(currentLog?.createTime) || '-' }}
         </el-descriptions-item>
@@ -389,6 +440,42 @@ function statusLabel(status?: string): string {
  */
 function statusTagType(status?: string): ElTagType | undefined {
   return selectDictTagType(sys_common_status.value, status)
+}
+
+type RetryState = 'scheduled' | 'dead' | 'unretryable' | 'stopped'
+
+/**
+ * b658：推送记录自动重试状态派生（与服务端 dead_letter/next_retry_time/payload_truncated 同口径）。
+ * - 成功行不显示重试状态；
+ * - 载荷截断：不可重试（后端 fail-closed，禁止发出损坏原文）；
+ * - deadLetter：自动重试耗尽或不可投递（死信，保留人工重试）；
+ * - nextRetryTime 存在：已排队等待下次自动重试；
+ * - 其余失败（测试发送/历史存量/已由人工接管）：未自动排队。
+ */
+function retryStateOf(
+  row: Pick<SysWebHookLog, 'status' | 'deadLetter' | 'nextRetryTime' | 'payloadTruncated'>
+): RetryState | '' {
+  if (row.status === '0') return ''
+  if (row.payloadTruncated) return 'unretryable'
+  if (row.deadLetter) return 'dead'
+  if (row.nextRetryTime) return 'scheduled'
+  return 'stopped'
+}
+
+function retryStateTagType(
+  row: Pick<SysWebHookLog, 'status' | 'deadLetter' | 'nextRetryTime' | 'payloadTruncated'>
+): ElTagType | undefined {
+  switch (retryStateOf(row)) {
+    case 'scheduled':
+      return 'warning'
+    case 'dead':
+    case 'unretryable':
+      return 'danger'
+    case 'stopped':
+      return 'info'
+    default:
+      return undefined
+  }
 }
 
 function formatPayload(payload: string | null | undefined): string {

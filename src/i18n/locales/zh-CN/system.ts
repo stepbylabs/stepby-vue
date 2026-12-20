@@ -1628,7 +1628,16 @@ export default {
         statusCode: '状态码',
         costMs: '耗时(ms)',
         status: '状态',
+        retryCount: '重试/上限',
+        retryState: '重试状态',
+        nextRetryTime: '下次重试时间',
         createTime: '创建时间'
+      },
+      retryState: {
+        scheduled: '等待重试',
+        dead: '死信',
+        unretryable: '不可重试',
+        stopped: '未自动排队'
       },
       btn: {
         clean: '清空',
@@ -1646,7 +1655,11 @@ export default {
         title: '推送记录详情',
         payload: '事件载荷',
         response: '响应体',
-        errorMsg: '错误信息'
+        errorMsg: '错误信息',
+        retryCount: '重试次数/上限',
+        retryState: '重试状态',
+        nextRetryTime: '下次重试时间',
+        payloadTruncated: '载荷是否截断'
       },
       status: {
         success: '成功',

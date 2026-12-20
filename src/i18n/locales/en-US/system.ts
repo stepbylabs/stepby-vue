@@ -1674,7 +1674,16 @@ export default {
         statusCode: 'Status Code',
         costMs: 'Cost (ms)',
         status: 'Status',
+        retryCount: 'Retry / Max',
+        retryState: 'Retry State',
+        nextRetryTime: 'Next Retry Time',
         createTime: 'Create Time'
+      },
+      retryState: {
+        scheduled: 'Retry Scheduled',
+        dead: 'Dead Letter',
+        unretryable: 'Not Retryable',
+        stopped: 'Not Auto-Queued'
       },
       btn: {
         clean: 'Clean',
@@ -1692,7 +1701,11 @@ export default {
         title: 'Push Record Detail',
         payload: 'Event Payload',
         response: 'Response',
-        errorMsg: 'Error Message'
+        errorMsg: 'Error Message',
+        retryCount: 'Retry Count / Max',
+        retryState: 'Retry State',
+        nextRetryTime: 'Next Retry Time',
+        payloadTruncated: 'Payload Truncated'
       },
       status: {
         success: 'Success',

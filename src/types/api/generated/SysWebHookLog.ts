@@ -34,6 +34,26 @@ status: string,
  */
 statusCode: number | null, 
 /**
+ * b658：重试序号（0=首次投递，N=第 N 次重试；手动与自动重试共用同一计数）
+ */
+retryCount: number, 
+/**
+ * b658：自动重试上限快照（默认 3；测试来源或截断载荷为 0）
+ */
+maxRetryCount: number, 
+/**
+ * b658：下次自动重试到期时间（UTC；NULL=不再排队：成功/死信/测试/存量行）
+ */
+nextRetryTime: string | null, 
+/**
+ * b658：落库 payload 是否被截断（截断体不得作为重试原文重发，fail-closed）
+ */
+payloadTruncated: boolean, 
+/**
+ * b658：死信标记（自动重试耗尽或不可自动重试的失败终态，仍可人工重试）
+ */
+deadLetter: boolean, 
+/**
  * 响应体（截断存储）
  */
 response: string | null, 
