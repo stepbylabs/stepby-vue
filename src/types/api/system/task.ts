@@ -28,6 +28,8 @@ export interface SysTask {
   current: number
   resultMsg?: string
   operator?: string
+  /** 创建者用户 ID（后端归属校验：仅创建者或平台超管可下载/分享产物、取消/重试异步任务） */
+  operatorId?: number | null
   createTime?: string
   updateTime?: string
 }

@@ -47,6 +47,13 @@ vi.mock('@/store/modules/settings', () => ({
     updateUserPrefs: vi.fn()
   })
 }))
+vi.mock('@/store/modules/user', () => ({
+  default: () => ({
+    id: 1,
+    roles: ['admin'],
+    permissions: ['*:*:*']
+  })
+}))
 vi.mock('@/composables/useVisiblePolling', () => ({
   useVisiblePolling: () => ({ start: vi.fn(), stop: vi.fn() })
 }))

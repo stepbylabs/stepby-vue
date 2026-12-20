@@ -237,7 +237,11 @@
               {{ t('task.btn.viewRecording') }}
             </el-button>
             <el-button
-              v-if="scope.row.taskType === 'async_export' && scope.row.status === 'success'"
+              v-if="
+                scope.row.taskType === 'async_export' &&
+                scope.row.status === 'success' &&
+                canOperateTask(scope.row as SysTask)
+              "
               link
               type="primary"
               icon="Download"
@@ -247,9 +251,13 @@
             >
               {{ t('task.btn.downloadExport') }}
             </el-button>
-            <!-- b636：异步导入任务成功后下载失败行报告（全成功时仅含表头）；归属/超管由后端校验 -->
+            <!-- b636：异步导入任务成功后下载失败行报告（全成功时仅含表头）；归属/超管由后端校验，b653 前端先按归属隐藏 -->
             <el-button
-              v-if="scope.row.taskType === 'async_import' && scope.row.status === 'success'"
+              v-if="
+                scope.row.taskType === 'async_import' &&
+                scope.row.status === 'success' &&
+                canOperateTask(scope.row as SysTask)
+              "
               link
               type="primary"
               icon="Download"
@@ -268,7 +276,11 @@
             </el-button>
             <!-- b645：已完成异步任务可签发公开下载分享链接（随机票据、有效期、次数、可撤销；归属/超管由后端复核） -->
             <el-button
-              v-if="isAsyncTask(scope.row as SysTask) && scope.row.status === 'success'"
+              v-if="
+                isAsyncTask(scope.row as SysTask) &&
+                scope.row.status === 'success' &&
+                canOperateTask(scope.row as SysTask)
+              "
               link
               type="primary"
               icon="Share"
@@ -279,7 +291,11 @@
             </el-button>
             <!-- b640：排队中的异步任务可取消（仅 pending；running 后端返回 409） -->
             <el-button
-              v-if="isAsyncTask(scope.row as SysTask) && scope.row.status === 'pending'"
+              v-if="
+                isAsyncTask(scope.row as SysTask) &&
+                scope.row.status === 'pending' &&
+                canOperateTask(scope.row as SysTask)
+              "
               link
               type="warning"
               icon="CircleClose"
@@ -292,7 +308,9 @@
             <!-- b640：失败/已取消的异步任务可重试（新建一条任务，权限/归属由后端校验） -->
             <el-button
               v-if="
-                isAsyncTask(scope.row as SysTask) && (scope.row.status === 'failed' || scope.row.status === 'cancelled')
+                isAsyncTask(scope.row as SysTask) &&
+                (scope.row.status === 'failed' || scope.row.status === 'cancelled') &&
+                canOperateTask(scope.row as SysTask)
               "
               link
               type="primary"
@@ -352,6 +370,10 @@ import { useSortArrow } from '@/composables/useSortArrow'
 import { listTask, delTask, getTaskReplayRef, cancelTask, retryTask } from '@/api/system/task'
 import type { SysTask, TaskQueryParams } from '@/api/system/task'
 import { addDateRange } from '@/utils/stepby'
+import { checkPermi } from '@/utils/permission'
+import { ALL_PERMISSION } from '@/constants/identity'
+import useUserStore from '@/store/modules/user'
+import { canOperateTask as canOperateTaskRow } from './taskActionPermission'
 import modal from '@/plugins/modal'
 import download from '@/plugins/download'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
@@ -371,6 +393,12 @@ import type { FormInstance } from 'element-plus'
 
 const { t } = useI18n()
 const router = useRouter()
+const userStore = useUserStore()
+// 与后端 is_platform_superadmin 对齐：权限含通配 `*:*:*` 才放行所有任务行操作
+const isPlatformSuperadmin = computed(() => checkPermi([ALL_PERMISSION]))
+function canOperateTask(row: SysTask): boolean {
+  return canOperateTaskRow(row, userStore.id, isPlatformSuperadmin.value)
+}
 const queryRef = useTemplateRef<FormInstance>('queryRef')
 const taskTableRef = useTemplateRef('taskTableRef')
 const presetDialogVisible = ref(false)
