@@ -379,7 +379,9 @@ export default {
     shareOptionsRetry: '重试',
     shareOptionsEmpty: '暂无可选用户或角色',
     shareTargetRequired: '请至少选择一个共享用户或角色',
-    shareHint: '共享后符合条件的同租户成员可在“团队共享”列表中只读查看并复制为我的；导出/运行仍按当前账号权限校验。',
+    modulePermissionRequired: '当前账号没有该导出模块的导出权限，请联系管理员授权',
+    shareHint:
+      '共享后符合条件的同租户成员可在“团队共享”列表只读查看并复制为我的；仅展示其当前有导出权限的模块，导出/运行仍按当前账号权限校验。',
     shareScopeTags: {
       tenant: '全租户',
       dept: '本部门',

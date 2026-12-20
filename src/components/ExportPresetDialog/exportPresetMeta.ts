@@ -40,6 +40,26 @@ const FIELDS_BY_MODULE: Partial<Record<AsyncExportModule, string[]>> = {
   ]
 }
 
+/**
+ * b654：导出模块 → 后端导出权限键单一映射（与 stepby-axum `AsyncExportModule::permission`
+ * 逐项一致）。共享预设列表/运行/复制/新建模块选项都按当前用户有效权限过滤，
+ * 避免展示后端必然 403 的入口。
+ */
+const MODULE_PERMISSION_BY_MODULE: Record<AsyncExportModule, string> = {
+  operlog: 'monitor:operlog:export',
+  logininfor: 'monitor:logininfor:export',
+  audit_change: 'system:audit-change:export',
+  user: 'system:user:export',
+  job_log: 'monitor:job:export',
+  web_hook_log: 'system:webHook:log:query',
+  flow_doc: 'system:flow:list'
+}
+
+/** 返回某导出模块对应的权限键；未知模块返回空串（调用方按无权限拒绝） */
+export function exportPresetModulePermission(module: AsyncExportModule): string {
+  return MODULE_PERMISSION_BY_MODULE[module] ?? ''
+}
+
 /** 返回某模块可选导出字段 key 列表（不支持字段选择的模块返回空数组） */
 export function exportPresetFields(module: AsyncExportModule): string[] {
   return FIELDS_BY_MODULE[module] ?? []

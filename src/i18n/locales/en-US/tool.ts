@@ -385,8 +385,10 @@ export default {
     shareOptionsRetry: 'Retry',
     shareOptionsEmpty: 'No eligible users or roles',
     shareTargetRequired: 'Select at least one shared user or role',
+    modulePermissionRequired:
+      'Your account does not have export permission for this module. Ask an administrator to grant it.',
     shareHint:
-      'Eligible tenant members can view shared presets read-only and copy them; exports and runs still use the current account permissions.',
+      'Eligible tenant members can view shared presets read-only and copy them; only modules they can currently export are shown, and exports and runs are still checked against current account permissions.',
     shareScopeTags: {
       tenant: 'Tenant',
       dept: 'Department',

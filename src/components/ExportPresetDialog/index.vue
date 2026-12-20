@@ -51,6 +51,7 @@
           <el-table-column :label="t('exportPreset.actions')" width="230" fixed="right">
             <template #default="{ row }">
               <el-button
+                v-if="canUseExportModule((row as ExportTemplate).module)"
                 link
                 type="primary"
                 :loading="runningTemplateId === (row as ExportTemplate).id"
@@ -62,7 +63,12 @@
                     : t('exportPreset.runTemplate')
                 }}
               </el-button>
-              <el-button link type="primary" @click="startEditTemplate(row as ExportTemplate)">
+              <el-button
+                v-if="canUseExportModule((row as ExportTemplate).module)"
+                link
+                type="primary"
+                @click="startEditTemplate(row as ExportTemplate)"
+              >
                 {{ t('exportPreset.edit') }}
               </el-button>
               <el-button link type="danger" @click="handleDelete('template', row as ExportTemplate)">
@@ -94,7 +100,7 @@
               </el-form-item>
               <el-form-item :label="t('exportPreset.module')" required>
                 <el-select v-model="templateModule" class="w-[220px]">
-                  <el-option v-for="m in EXPORT_PRESET_MODULES" :key="m" :label="moduleLabel(m)" :value="m" />
+                  <el-option v-for="m in allowedExportModules" :key="m" :label="moduleLabel(m)" :value="m" />
                 </el-select>
               </el-form-item>
               <el-form-item :label="t('exportPreset.shareLabel')">
@@ -269,6 +275,7 @@
             <el-table-column :label="t('exportPreset.actions')" width="170" fixed="right">
               <template #default="{ row }">
                 <el-button
+                  v-if="canUseExportModule((row as ExportTemplate).module)"
                   link
                   type="primary"
                   :loading="runningTemplateId === (row as ExportTemplate).id"
@@ -280,7 +287,12 @@
                       : t('exportPreset.runTemplate')
                   }}
                 </el-button>
-                <el-button link type="primary" @click="copySharedTemplate(row as ExportTemplate)">
+                <el-button
+                  v-if="canUseExportModule((row as ExportTemplate).module)"
+                  link
+                  type="primary"
+                  @click="copySharedTemplate(row as ExportTemplate)"
+                >
                   {{ t('exportPreset.copyToMine') }}
                 </el-button>
               </template>
@@ -330,6 +342,7 @@
               <el-switch
                 :model-value="(row as ExportSubscription).enabled"
                 :loading="togglingSubscriptionId === (row as ExportSubscription).id"
+                :disabled="!canUseExportModule((row as ExportSubscription).module)"
                 :aria-label="t('exportPreset.enabled')"
                 @update:model-value="(v: unknown) => handleToggleSubscription(row as ExportSubscription, v === true)"
               />
@@ -391,6 +404,7 @@
           <el-table-column :label="t('exportPreset.actions')" width="230" fixed="right">
             <template #default="{ row }">
               <el-button
+                v-if="canUseExportModule((row as ExportSubscription).module)"
                 link
                 type="primary"
                 :loading="runningSubscriptionId === (row as ExportSubscription).id"
@@ -402,7 +416,12 @@
                     : t('exportPreset.runSubscription')
                 }}
               </el-button>
-              <el-button link type="primary" @click="startEditSubscription(row as ExportSubscription)">
+              <el-button
+                v-if="canUseExportModule((row as ExportSubscription).module)"
+                link
+                type="primary"
+                @click="startEditSubscription(row as ExportSubscription)"
+              >
                 {{ t('exportPreset.edit') }}
               </el-button>
               <el-button link type="danger" @click="handleDelete('subscription', row as ExportSubscription)">
@@ -434,7 +453,7 @@
               </el-form-item>
               <el-form-item :label="t('exportPreset.module')" required>
                 <el-select v-model="subscriptionModule" class="w-[220px]">
-                  <el-option v-for="m in EXPORT_PRESET_MODULES" :key="m" :label="moduleLabel(m)" :value="m" />
+                  <el-option v-for="m in allowedExportModules" :key="m" :label="moduleLabel(m)" :value="m" />
                 </el-select>
               </el-form-item>
               <el-form-item :label="t('exportPreset.shareLabel')">
@@ -654,7 +673,12 @@
             </el-table-column>
             <el-table-column :label="t('exportPreset.actions')" width="140" fixed="right">
               <template #default="{ row }">
-                <el-button link type="primary" @click="copySharedSubscription(row as ExportSubscription)">
+                <el-button
+                  v-if="canUseExportModule((row as ExportSubscription).module)"
+                  link
+                  type="primary"
+                  @click="copySharedSubscription(row as ExportSubscription)"
+                >
                   {{ t('exportPreset.copyToMine') }}
                 </el-button>
               </template>
@@ -675,6 +699,7 @@
 import { reactive } from 'vue'
 import modal from '@/plugins/modal'
 import { errorHub } from '@/utils/errorHub'
+import { checkPermi } from '@/utils/permission'
 import { submitAsyncExport } from '@/api/system/asyncExport'
 import type { AsyncExportModule } from '@/api/system/asyncExport'
 import {
@@ -707,6 +732,7 @@ import {
   EXPORT_CRON_PRESETS,
   EXPORT_PRESET_MODULES,
   exportPresetFields,
+  exportPresetModulePermission,
   formatPresetTime,
   nextCopyName,
   parseFiltersText,
@@ -803,6 +829,21 @@ const subscriptionNotifyChannels = ref<ExportNotifyChannel[]>([])
 
 const templateAvailableFields = computed(() => exportPresetFields(templateModule.value))
 const subscriptionAvailableFields = computed(() => exportPresetFields(subscriptionModule.value))
+
+/** b654：当前账号可导出的模块（模块级权限控制，与后端 effective_perm_allows 同口径）。 */
+function canUseExportModule(module: AsyncExportModule): boolean {
+  const permission = exportPresetModulePermission(module)
+  return permission !== '' && checkPermi([permission])
+}
+
+const allowedExportModules = computed<AsyncExportModule[]>(() =>
+  EXPORT_PRESET_MODULES.filter((m) => canUseExportModule(m))
+)
+
+function preferredAllowedModule(preferred: AsyncExportModule): AsyncExportModule | null {
+  if (canUseExportModule(preferred)) return preferred
+  return allowedExportModules.value[0] ?? null
+}
 
 watch(templateModule, (m: AsyncExportModule) => {
   const avail = exportPresetFields(m)
@@ -1050,12 +1091,17 @@ function closeTemplateForm() {
 }
 
 function startCreateTemplate() {
+  const targetModule = preferredAllowedModule(props.defaultModule)
+  if (!targetModule) {
+    modal.msgWarning(t('exportPreset.modulePermissionRequired'))
+    return
+  }
   editingTemplateId.value = null
   templateOriginalShared.value = false
   Object.assign(templateShare, emptyShareForm())
   templateName.value = ''
-  templateModule.value = props.defaultModule
-  const avail = exportPresetFields(props.defaultModule)
+  templateModule.value = targetModule
+  const avail = exportPresetFields(targetModule)
   const preset = props.defaultFields?.filter((f) => avail.includes(f))
   templateFields.value = preset?.length ? [...preset] : [...avail]
   templateFiltersText.value = stringifyFilters(props.defaultFilters)
@@ -1064,6 +1110,10 @@ function startCreateTemplate() {
 }
 
 function startEditTemplate(row: ExportTemplate) {
+  if (!canUseExportModule(row.module)) {
+    modal.msgWarning(t('exportPreset.modulePermissionRequired'))
+    return
+  }
   editingTemplateId.value = row.id
   templateOriginalShared.value = row.shared === true
   templateShare.shared = row.shared === true
@@ -1086,6 +1136,10 @@ function startEditTemplate(row: ExportTemplate) {
 
 /** b644：把共享模板复制为我的私有模板（避免直接覆盖/改动分享人的定义）。 */
 function copySharedTemplate(row: ExportTemplate) {
+  if (!canUseExportModule(row.module)) {
+    modal.msgWarning(t('exportPreset.modulePermissionRequired'))
+    return
+  }
   editingTemplateId.value = null
   templateOriginalShared.value = false
   Object.assign(templateShare, emptyShareForm())
@@ -1111,6 +1165,10 @@ function normalizedFields(module: AsyncExportModule, selected: string[]): string
 
 async function handleSaveTemplate() {
   if (saving.value) return
+  if (!canUseExportModule(templateModule.value)) {
+    modal.msgWarning(t('exportPreset.modulePermissionRequired'))
+    return
+  }
   const name = templateName.value.trim()
   if (!name) {
     reportValidation(t('exportPreset.nameRequired'))
@@ -1162,6 +1220,10 @@ async function handleDelete(kind: 'template' | 'subscription', row: ExportTempla
 
 async function handleRunTemplate(row: ExportTemplate) {
   if (runningTemplateId.value) return
+  if (!canUseExportModule(row.module)) {
+    modal.msgWarning(t('exportPreset.modulePermissionRequired'))
+    return
+  }
   runningTemplateId.value = row.id
   try {
     const res = await submitAsyncExport({
@@ -1196,12 +1258,17 @@ function closeSubscriptionForm() {
 }
 
 function startCreateSubscription() {
+  const targetModule = preferredAllowedModule(props.defaultModule)
+  if (!targetModule) {
+    modal.msgWarning(t('exportPreset.modulePermissionRequired'))
+    return
+  }
   editingSubscriptionId.value = null
   subscriptionOriginalShared.value = false
   Object.assign(subscriptionShare, emptyShareForm())
   subscriptionName.value = ''
-  subscriptionModule.value = props.defaultModule
-  const avail = exportPresetFields(props.defaultModule)
+  subscriptionModule.value = targetModule
+  const avail = exportPresetFields(targetModule)
   subscriptionFields.value = [...avail]
   subscriptionFiltersText.value = stringifyFilters(props.defaultFilters)
   subscriptionFiltersError.value = ''
@@ -1212,6 +1279,10 @@ function startCreateSubscription() {
 }
 
 function startEditSubscription(row: ExportSubscription) {
+  if (!canUseExportModule(row.module)) {
+    modal.msgWarning(t('exportPreset.modulePermissionRequired'))
+    return
+  }
   editingSubscriptionId.value = row.id
   subscriptionOriginalShared.value = row.shared === true
   subscriptionShare.shared = row.shared === true
@@ -1239,6 +1310,10 @@ function startEditSubscription(row: ExportSubscription) {
 
 /** b644：把共享订阅复制为我的私有订阅（默认不启用、通知渠道为空，避免无意中重复触发/代发）。 */
 function copySharedSubscription(row: ExportSubscription) {
+  if (!canUseExportModule(row.module)) {
+    modal.msgWarning(t('exportPreset.modulePermissionRequired'))
+    return
+  }
   editingSubscriptionId.value = null
   subscriptionOriginalShared.value = false
   Object.assign(subscriptionShare, emptyShareForm())
@@ -1258,6 +1333,10 @@ function copySharedSubscription(row: ExportSubscription) {
 
 async function handleSaveSubscription() {
   if (saving.value) return
+  if (!canUseExportModule(subscriptionModule.value)) {
+    modal.msgWarning(t('exportPreset.modulePermissionRequired'))
+    return
+  }
   const name = subscriptionName.value.trim()
   if (!name) {
     reportValidation(t('exportPreset.nameRequired'))
@@ -1299,6 +1378,10 @@ async function handleSaveSubscription() {
 
 async function handleToggleSubscription(row: ExportSubscription, enabled: boolean) {
   if (togglingSubscriptionId.value) return
+  if (!canUseExportModule(row.module)) {
+    modal.msgWarning(t('exportPreset.modulePermissionRequired'))
+    return
+  }
   togglingSubscriptionId.value = row.id
   try {
     const res = await saveExportSubscription({
@@ -1323,6 +1406,10 @@ async function handleToggleSubscription(row: ExportSubscription, enabled: boolea
 
 async function handleRunSubscription(row: ExportSubscription) {
   if (runningSubscriptionId.value) return
+  if (!canUseExportModule(row.module)) {
+    modal.msgWarning(t('exportPreset.modulePermissionRequired'))
+    return
+  }
   runningSubscriptionId.value = row.id
   try {
     const res = await runExportSubscription(row.id)

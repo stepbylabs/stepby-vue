@@ -12,6 +12,7 @@ import { createI18n } from 'vue-i18n'
 import zhCN from '@/i18n/locales/zh-CN'
 
 const {
+  permissionState,
   listTplMock,
   saveTplMock,
   delTplMock,
@@ -29,6 +30,7 @@ const {
   confirmMock,
   reportMock
 } = vi.hoisted(() => ({
+  permissionState: { permissions: ['*:*:*'] as string[] },
   listTplMock: vi.fn(),
   saveTplMock: vi.fn(),
   delTplMock: vi.fn(),
@@ -64,6 +66,9 @@ vi.mock('@/plugins/modal', () => ({
   default: { msgSuccess: msgSuccessMock, msgWarning: msgWarningMock, msgError: msgErrorMock, confirm: confirmMock }
 }))
 vi.mock('@/utils/errorHub', () => ({ errorHub: { report: reportMock } }))
+vi.mock('@/utils/permission', () => ({
+  checkPermi: (keys: string[]) => permissionState.permissions.some((p) => p === '*:*:*' || keys.includes(p))
+}))
 
 import ExportPresetDialog from './index.vue'
 
@@ -168,9 +173,9 @@ type DialogVm = {
   handleToggleSubscription: (row: typeof subscription, enabled: boolean) => Promise<void>
 }
 
-function factory() {
+function factory(extraProps: Record<string, unknown> = {}) {
   return mount(ExportPresetDialog, {
-    props: { modelValue: false },
+    props: { modelValue: false, ...extraProps },
     global: { plugins: [i18n], stubs, directives: { loading: () => {} } }
   })
 }
@@ -184,6 +189,7 @@ async function openDialog(w: ReturnType<typeof factory>) {
 describe('ExportPresetDialog 导出模板与定时订阅（b642）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    permissionState.permissions = ['*:*:*']
     listTplMock.mockResolvedValue({ code: 200, data: [template] })
     listSubMock.mockResolvedValue({ code: 200, data: [subscription] })
     listSharedTplMock.mockResolvedValue({ code: 200, data: [] })
@@ -431,5 +437,38 @@ describe('ExportPresetDialog 导出模板与定时订阅（b642）', () => {
       sharedUserIds: [2],
       sharedRoleIds: [3]
     })
+  })
+
+  it('b654 无模块导出权限时拒绝新建/运行/复制并回退到有权限模块', async () => {
+    permissionState.permissions = []
+    const w = factory()
+    await openDialog(w)
+    const vm = w.vm as unknown as DialogVm
+    vm.startCreateTemplate()
+    expect(vm.templateFormOpen).toBe(false)
+    expect(msgWarningMock).toHaveBeenCalled()
+    await vm.handleRunTemplate(template)
+    expect(submitExportMock).not.toHaveBeenCalled()
+    vm.startCreateSubscription()
+    expect(vm.subscriptionFormOpen).toBe(false)
+    await vm.handleRunSubscription(subscription)
+    expect(runSubMock).not.toHaveBeenCalled()
+    vm.copySharedTemplate({ ...template, shared: true })
+    expect(vm.templateFormOpen).toBe(false)
+
+    // 仅具备操作日志导出权限：从默认 user 模块新建时回退到 operlog；无权限模块的编辑/运行被拒绝。
+    permissionState.permissions = ['monitor:operlog:export']
+    const w2 = factory({ defaultModule: 'user' })
+    await openDialog(w2)
+    const vm2 = w2.vm as unknown as DialogVm
+    vm2.startCreateTemplate()
+    expect(vm2.templateFormOpen).toBe(true)
+    expect(vm2.templateModule).toBe('operlog')
+    vm2.startEditSubscription(subscription)
+    expect(vm2.subscriptionFormOpen).toBe(false)
+    await vm2.handleRunSubscription(subscription)
+    expect(runSubMock).not.toHaveBeenCalled()
+    vm2.copySharedSubscription({ ...subscription, shared: true })
+    expect(vm2.subscriptionFormOpen).toBe(false)
   })
 })

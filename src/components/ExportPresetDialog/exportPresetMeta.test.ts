@@ -3,6 +3,7 @@ import {
   EXPORT_CRON_PRESETS,
   EXPORT_PRESET_MODULES,
   exportPresetFields,
+  exportPresetModulePermission,
   formatPresetTime,
   nextCopyName,
   parseFiltersText,
@@ -25,6 +26,19 @@ describe('exportPresetMeta', () => {
     expect(exportPresetFields('flow_doc')).toContain('docId')
     expect(exportPresetFields('flow_doc')).toHaveLength(10)
     expect(exportPresetFields('user')).toEqual([])
+  })
+
+  it('b654 module permission mapping matches backend AsyncExportModule::permission', () => {
+    expect(EXPORT_PRESET_MODULES.map((m) => exportPresetModulePermission(m))).toEqual([
+      'monitor:operlog:export',
+      'monitor:logininfor:export',
+      'system:audit-change:export',
+      'system:user:export',
+      'monitor:job:export',
+      'system:webHook:log:query',
+      'system:flow:list'
+    ])
+    expect(exportPresetModulePermission('unknown' as never)).toBe('')
   })
 
   it('cron presets are 6-field expressions with seconds', () => {
