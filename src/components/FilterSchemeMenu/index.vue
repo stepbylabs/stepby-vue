@@ -67,6 +67,7 @@
     width="min(92%, 500px)"
     append-to-body
     destroy-on-close
+    :before-close="handleSaveBeforeClose"
     class="filter-scheme-dialog"
   >
     <el-form :model="saveForm" label-width="110px" @submit.prevent="confirmSave">
@@ -168,7 +169,7 @@
       <p v-if="!editingScheme" class="filter-scheme-tip">{{ t('filterScheme.saveTip') }}</p>
     </el-form>
     <template #footer>
-      <el-button @click="saveVisible = false">{{ t('filterScheme.cancel') }}</el-button>
+      <el-button @click="cancelSaveDialog">{{ t('filterScheme.cancel') }}</el-button>
       <el-button type="primary" :loading="saving" @click="confirmSave">{{ t('filterScheme.save') }}</el-button>
     </template>
   </el-dialog>
@@ -259,6 +260,7 @@
     width="min(92%, 460px)"
     append-to-body
     destroy-on-close
+    :before-close="handleTransferBeforeClose"
     class="filter-scheme-dialog"
   >
     <el-form :model="transferForm" label-width="96px" @submit.prevent="confirmTransfer">
@@ -299,7 +301,7 @@
       <p class="filter-scheme-tip">{{ t('filterScheme.transferHint') }}</p>
     </el-form>
     <template #footer>
-      <el-button @click="transferVisible = false">{{ t('filterScheme.cancel') }}</el-button>
+      <el-button @click="cancelTransferDialog">{{ t('filterScheme.cancel') }}</el-button>
       <el-button type="primary" :loading="transferring" @click="confirmTransfer">
         {{ t('filterScheme.transferConfirm') }}
       </el-button>
@@ -313,6 +315,7 @@ import { useI18n } from 'vue-i18n'
 import modal from '@/plugins/modal'
 import { activateDecorativeByKeyboard } from '@/utils/keyboard'
 import { useFilterSchemes } from '@/composables/useFilterSchemes'
+import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
 import type {
   FilterSchemeSaveForm,
   FilterSchemeShareRoleOption,
@@ -378,6 +381,34 @@ const saveForm = reactive<{
 })
 
 const transferForm = reactive<{ targetUserId: number | '' }>({ targetUserId: '' })
+
+const saveDialogGuard = useDialogDirtyGuard(saveVisible, () => ({
+  name: saveForm.name,
+  shared: saveForm.shared,
+  shareScope: saveForm.shareScope,
+  includeSubDepts: saveForm.includeSubDepts,
+  sharedUserIds: [...saveForm.sharedUserIds],
+  sharedRoleIds: [...saveForm.sharedRoleIds]
+}))
+const transferDialogGuard = useDialogDirtyGuard(transferVisible, () => ({
+  targetUserId: transferForm.targetUserId
+}))
+
+function handleSaveBeforeClose(done: () => void): void {
+  void saveDialogGuard.beforeClose(done)
+}
+
+function cancelSaveDialog(): void {
+  void saveDialogGuard.cancel()
+}
+
+function handleTransferBeforeClose(done: () => void): void {
+  void transferDialogGuard.beforeClose(done)
+}
+
+function cancelTransferDialog(): void {
+  void transferDialogGuard.cancel()
+}
 
 const shareUserOptions = computed<FilterSchemeShareUserOption[]>(() => shareOptions.value.users)
 const shareRoleOptions = computed<FilterSchemeShareRoleOption[]>(() => shareOptions.value.roles)
@@ -632,7 +663,7 @@ async function confirmSave(): Promise<void> {
 }
 
 async function toggleShare(item: SavedFilterScheme): Promise<void> {
-  if (anyActionBusy.value) return
+  if (togglingId.value || anyActionBusy.value) return
   const nextShared = !item.shared
   togglingId.value = item.id
   try {
@@ -659,7 +690,7 @@ async function toggleShare(item: SavedFilterScheme): Promise<void> {
 }
 
 async function toggleShareScope(item: SavedFilterScheme): Promise<void> {
-  if (anyActionBusy.value || !item.shared || item.shareScope === 'custom') return
+  if (scopeChangingId.value || anyActionBusy.value || !item.shared || item.shareScope === 'custom') return
   const nextScope: FilterSchemeShareScope = item.shareScope === 'department' ? 'tenant' : 'department'
   scopeChangingId.value = item.id
   try {
@@ -716,12 +747,11 @@ function formatShareUserById(userId: number): string {
 }
 
 function confirmDelete(item: SavedFilterScheme): void {
-  if (anyActionBusy.value) return
+  if (deletingId.value || anyActionBusy.value) return
+  deletingId.value = item.id
   modal
     .confirm(t('filterScheme.deleteConfirm', { name: item.name }))
     .then(async () => {
-      if (anyActionBusy.value) return
-      deletingId.value = item.id
       try {
         await removeScheme(item.id)
         modal.msgSuccess(t('filterScheme.deleted', { name: item.name }))
@@ -732,7 +762,9 @@ function confirmDelete(item: SavedFilterScheme): void {
         deletingId.value = ''
       }
     })
-    .catch(() => {})
+    .catch(() => {
+      deletingId.value = ''
+    })
 }
 </script>
 

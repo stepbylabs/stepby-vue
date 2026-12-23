@@ -103,8 +103,9 @@ export function auditCallbackValidateGates(raw: string, rel: string): SubmitGuar
       // 穿过 if 闸 ⇒ 双投（重复记录/重复令牌）。正解是**置位与判闸必须在同一同步点之前**：
       // validate 调用点之前就必须 `g.value = true`，回调内只在 !valid 时复位。
       if (!new RegExp(`\\b${g}\\.value\\s*=\\s*true\\b`).test(body)) continue
-      // 同步闸：`if (g.value) return` —— validate 之前出现
-      const syncGate = new RegExp(`\\bif\\s*\\(\\s*${g}\\.value\\s*\\)[\\s\\S]{0,24}?\\breturn\\b`).test(before)
+      // 同步闸：`if (g.value) return`（允许复合条件 `if (g.value || retryLocked.value) return`，
+      // 与 b624 的锁定窗口早退同形）—— validate 之前出现
+      const syncGate = new RegExp(`\\bif\\s*\\([^)]*\\b${g}\\.value\\b[^)]*\\)[\\s\\S]{0,24}?\\breturn\\b`).test(before)
       // b259 新增：置位必须在 validate 之前（同步占闸），不能只在异步回调里
       const setBefore = new RegExp(`\\b${g}\\.value\\s*=\\s*true\\b`).test(before)
       if (!syncGate || !setBefore) {

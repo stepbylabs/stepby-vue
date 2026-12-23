@@ -6,13 +6,15 @@
  * - 同源相对基址（embedded 为空、prod `/prod-api`、dev `/dev-api`）→ `当前 Origin + base + path`；
  * - 跨域绝对基址（`VITE_APP_BASE_API=https://api.example.com/prod-api`）→ 直接跟随基址主机。
  */
+import { isHttp } from '@/utils/validate'
+
 export function buildPublicShareUrl(path: string, origin: string, baseApi: string): string {
   const rawPath = String(path ?? '').trim()
   if (!rawPath) return ''
-  if (/^https?:\/\//i.test(rawPath)) return rawPath
+  if (isHttp(rawPath) && !rawPath.startsWith('//')) return rawPath
   const normalizedPath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`
   const rawBase = String(baseApi ?? '').trim()
-  if (/^https?:\/\//i.test(rawBase)) {
+  if (isHttp(rawBase)) {
     return `${rawBase.replace(/\/+$/, '')}${normalizedPath}`
   }
   const cleanOrigin = String(origin ?? '').replace(/\/+$/, '')

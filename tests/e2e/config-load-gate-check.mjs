@@ -81,7 +81,7 @@ try {
   const aiTestBtn = page.getByRole('button', { name: /测试连通|测试连接/ }).first()
   await aiTestBtn.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {})
   const aiDisabled = await aiTestBtn.isDisabled().catch(() => false)
-  if (!aiDisabled) await aiTestBtn.click({ force: true }).catch(() => {})
+  if (!aiDisabled) await aiTestBtn.evaluate((el) => el.click()).catch(() => {})
   await page.waitForTimeout(300)
   check('aiConfig.testButtonDisabledOnLoadFailure', aiDisabled)
   check('aiConfig.noTestRequestOnLoadFailure', aiTestCalls === 0, { aiTestCalls })
@@ -108,7 +108,7 @@ try {
   const uploadTestBtn = page.getByRole('button', { name: /测试连通|测试连接/ }).first()
   await uploadTestBtn.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {})
   const uploadDisabled = await uploadTestBtn.isDisabled().catch(() => false)
-  if (!uploadDisabled) await uploadTestBtn.click({ force: true }).catch(() => {})
+  if (!uploadDisabled) await uploadTestBtn.evaluate((el) => el.click()).catch(() => {})
   await page.waitForTimeout(300)
   check('uploadConfig.testButtonDisabledOnLoadFailure', uploadDisabled)
   check('uploadConfig.noTestRequestOnLoadFailure', uploadTestCalls === 0, { uploadTestCalls })
@@ -136,9 +136,9 @@ try {
   await ipUpdateBtn.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {})
   const ipConfigDisabled = await ipConfigBtn.isDisabled().catch(() => false)
   const ipUpdateDisabled = await ipUpdateBtn.isDisabled().catch(() => false)
-  // 真实浏览器不会向 disabled button 派发 click；若 disabled 未生效则强制触发并核验是否出网
-  if (!ipConfigDisabled) await ipConfigBtn.click({ force: true }).catch(() => {})
-  if (!ipUpdateDisabled) await ipUpdateBtn.click({ force: true }).catch(() => {})
+  // 真实浏览器不会向 disabled button 派发 click；若 disabled 未生效则用 DOM click 触发并核验是否出网（不使用 force 选项）
+  if (!ipConfigDisabled) await ipConfigBtn.evaluate((el) => el.click()).catch(() => {})
+  if (!ipUpdateDisabled) await ipUpdateBtn.evaluate((el) => el.click()).catch(() => {})
   await page.waitForTimeout(300)
   const confirmVisible = await page
     .getByRole('button', { name: /确认更新|开始更新/ })

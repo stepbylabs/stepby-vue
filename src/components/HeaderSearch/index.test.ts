@@ -186,6 +186,9 @@ describe('components/HeaderSearch', () => {
   })
 
   afterEach(() => {
+    // 清理本用例残留的假定时器：否则未触发的防抖在下一用例推进时间时触发，
+    // 会把上一用例的查询词打进下一用例（全量并行时实测串台）。
+    vi.clearAllTimers()
     vi.useRealTimers()
     // 每条用例里的 `vi.spyOn(window, 'open')` 由这里统一收尾：断言失败时用例尾句
     // `mockRestore()` **跑不到**，下一个 `vi.spyOn` 会拿回**同一枚带着历史调用的 spy**

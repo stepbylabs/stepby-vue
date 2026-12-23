@@ -149,9 +149,10 @@ function handleBind(p: EnabledOauthProvider): void {
   binding.value = p.providerCode
   getAuthorizeUrl(p.providerCode)
     .then((res) => {
-      if (res.authorizeUrl) {
+      const authorizeUrl = res.data?.authorizeUrl
+      if (authorizeUrl) {
         // 携带 redirect 返回到个人中心绑定页
-        window.location.href = res.authorizeUrl
+        window.location.href = authorizeUrl
       } else {
         errorHub.report('error', 'other', t('oauth.error.authorizeFailed'))
       }

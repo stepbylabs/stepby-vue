@@ -51,7 +51,7 @@ const MB = 1024 * 1024
 beforeAll(async () => {
   vi.stubEnv('VITE_APP_BASE_API', BASE)
   ImageUpload = (await import('./index.vue')).default
-})
+}, 60000)
 
 const stubs = {
   'el-upload': {

@@ -22,7 +22,7 @@ export function listEnabledProviders(): Promise<AjaxResult<EnabledOauthProvider[
 }
 
 // 生成授权 URL（前端拿到后 window.location.href 跳转第三方）
-export function getAuthorizeUrl(providerCode: string): Promise<OauthAuthorizeResult> {
+export function getAuthorizeUrl(providerCode: string): Promise<AjaxResult<OauthAuthorizeResult>> {
   return request({
     url: '/oauth2/authorize',
     headers: { isToken: false },

@@ -5,6 +5,7 @@
     width="min(96%, 860px)"
     append-to-body
     :close-on-click-modal="false"
+    :before-close="handleBeforeClose"
     destroy-on-close
     data-testid="task-share-dialog"
   >
@@ -148,6 +149,9 @@ import { ref, watch } from 'vue'
 import modal from '@/plugins/modal'
 import { copyText as writeClipboard } from '@/utils/clipboard'
 import { parseTime } from '@/utils/stepby'
+import { createLatestGuard } from '@/composables/latestRequest'
+import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { createDownloadShare, listDownloadShares, revokeDownloadShare } from '@/api/system/task'
 import type { DownloadShareStatus, DownloadShareVo, SysTask } from '@/api/system/task'
 import { SHARE_EXPIRE_OPTIONS, SHARE_MAX_DOWNLOAD_OPTIONS, buildPublicShareUrl } from './shareUrl'
@@ -177,7 +181,18 @@ const shares = ref<DownloadShareVo[]>([])
 const createdUrl = ref('')
 
 // 最新请求票据：切换任务/关闭重开时旧响应不得覆盖当前列表
-let listSeq = 0
+const listGuard = createLatestGuard()
+
+const { beforeClose } = useDialogDirtyGuard(visible, () => ({
+  expireMinutes: expireMinutes.value,
+  maxDownloads: maxDownloads.value
+}))
+
+function handleBeforeClose(done: () => void): void {
+  void beforeClose(done)
+}
+
+const { guarded: guardRevoke } = useRowActionGuard<string>()
 
 function formatShareTime(ms: number | null | undefined): string {
   if (!ms) return '-'
@@ -227,17 +242,17 @@ async function loadShares(): Promise<void> {
     shares.value = []
     return
   }
-  const seq = ++listSeq
+  const ticket = listGuard.begin()
   loading.value = true
   try {
     const res = await listDownloadShares(task.taskId)
-    if (seq !== listSeq) return
+    if (!listGuard.isCurrent(ticket)) return
     shares.value = (res?.data ?? []).filter((s) => s.taskId === task.taskId)
   } catch {
-    if (seq !== listSeq) return
+    if (!listGuard.isCurrent(ticket)) return
     shares.value = []
   } finally {
-    if (seq === listSeq) loading.value = false
+    if (listGuard.isCurrent(ticket)) loading.value = false
   }
 }
 
@@ -252,7 +267,7 @@ watch(
   () => [props.modelValue, props.task?.taskId] as const,
   ([open]) => {
     if (!open) {
-      listSeq += 1
+      listGuard.invalidate()
       resetDialogState()
       return
     }
@@ -296,22 +311,23 @@ async function handleCopyLink(): Promise<void> {
 
 async function handleRevoke(row: DownloadShareVo): Promise<void> {
   const task = props.task
-  if (!task || revokingId.value !== null) return
-  try {
-    await modal.confirm(t('task.share.confirmRevoke', { name: task.taskName || String(task.taskId) }))
-  } catch {
-    return
-  }
+  if (!task) return
   if (revokingId.value !== null) return
-  revokingId.value = row.id
-  try {
-    const res = await revokeDownloadShare(row.id)
-    shares.value = (res?.data ?? []).filter((s) => s.taskId === task.taskId)
-    modal.msgSuccess(t('task.share.revokeSuccess'))
-  } catch {
-    // 错误提示由请求拦截器统一处理；仅复位闸
-  } finally {
-    if (revokingId.value === row.id) revokingId.value = null
-  }
+  await guardRevoke(
+    row.id,
+    () => modal.confirm(t('task.share.confirmRevoke', { name: task.taskName || String(task.taskId) })),
+    async () => {
+      revokingId.value = row.id
+      try {
+        const res = await revokeDownloadShare(row.id)
+        shares.value = (res?.data ?? []).filter((s) => s.taskId === task.taskId)
+        modal.msgSuccess(t('task.share.revokeSuccess'))
+      } catch {
+        // 错误提示由请求拦截器统一处理；仅复位闸
+      } finally {
+        if (revokingId.value === row.id) revokingId.value = null
+      }
+    }
+  )
 }
 </script>

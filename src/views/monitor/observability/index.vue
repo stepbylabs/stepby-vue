@@ -388,12 +388,9 @@
           <el-table-column :label="t('observability.trace.column.duration')" align="center" width="100">
             <template #default="scope">{{ scope.row.durationMs }}{{ t('observability.slow.ms') }}</template>
           </el-table-column>
-          <el-table-column
-            :label="t('observability.trace.column.startedAt')"
-            prop="startedAt"
-            align="center"
-            width="210"
-          />
+          <el-table-column :label="t('observability.trace.column.startedAt')" align="center" width="210">
+            <template #default="scope">{{ parseTime(scope.row.startedAt) || '-' }}</template>
+          </el-table-column>
           <el-table-column :label="t('observability.trace.column.action')" align="center" width="100">
             <template #default="scope">
               <el-button link type="primary" @click="handleViewTrace(scope.row as TraceRecord)">
@@ -447,7 +444,7 @@
               <div>
                 <span>{{ t('observability.trace.column.status') }}：</span>
                 {{ traceDetail.status }} · {{ traceDetail.durationMs }}{{ t('observability.slow.ms') }} ·
-                {{ traceDetail.startedAt }}
+                {{ parseTime(traceDetail.startedAt) || '-' }}
               </div>
             </div>
             <el-table v-if="traceDetail" :data="traceDetail.spans">
@@ -486,6 +483,7 @@
 
 <script setup lang="ts" name="Observability">
 import { formatFileSize } from '@/utils'
+import { parseTime } from '@/utils/stepby'
 import { computed, onMounted, reactive, ref } from 'vue'
 import modal from '@/plugins/modal'
 import { createLatestGuard } from '@/composables/latestRequest'
@@ -750,6 +748,7 @@ const traceDetail = ref<TraceRecord | null>(null)
 let activeTraceId = ''
 
 function getTraceList(): Promise<boolean> {
+  if (traceLoading.value) return Promise.resolve(false)
   const ticket = traceListGuard.begin()
   traceLoading.value = true
   // 空字符串不传给后端（避免被当成非空过滤条件）

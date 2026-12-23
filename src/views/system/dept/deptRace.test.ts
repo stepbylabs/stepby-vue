@@ -83,6 +83,10 @@ vi.mock('@/plugins/modal', () => ({
   }
 }))
 vi.mock('@/utils/stepby', () => ({ handleTree: (rows: unknown) => rows }))
+vi.mock('@/utils/permission', () => ({
+  checkPermi: () => true,
+  checkRole: () => true
+}))
 
 import Dept from './index.vue'
 

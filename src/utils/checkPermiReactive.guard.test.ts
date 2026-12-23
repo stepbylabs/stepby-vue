@@ -137,11 +137,13 @@ describe('checkPermi 响应式守卫（b216 权限快照族）', () => {
   })
 
   it('④ 逐站点差异法：摘掉任一真实文件的 computed 包装必须被抓', () => {
-    const files = realFiles().filter((f) => /computed\s*\([^;]*checkPermi\s*\(/.test(codeOnly(readFileSync(f, 'utf8'))))
+    const directComputed = /computed\s*(?:<[^>]*>)?\s*\(\s*\(\s*\)\s*=>\s*checkPermi\s*\(/
+    const files = realFiles().filter((f) => directComputed.test(codeOnly(readFileSync(f, 'utf8'))))
     expect(files.length).toBeGreaterThan(0)
     for (const f of files) {
       const code = codeOnly(readFileSync(f, 'utf8'))
-      const stripped = code.replace(/computed\s*\(\s*\(\s*\)\s*=>\s*(?=checkPermi\s*\()/g, '')
+      const stripped = code.replace(/computed\s*(?:<[^>]*>)?\s*\(\s*\(\s*\)\s*=>\s*(?=checkPermi\s*\()/g, '')
+      expect(stripped, `${f}: 差异法必须实际改动源码（否则判据恒绿）`).not.toBe(code)
       expect(auditCheckPermi(stripped).length > 0, `${f}: 摘掉 computed 包装后必须被抓`).toBe(true)
     }
   })

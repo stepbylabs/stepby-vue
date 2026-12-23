@@ -374,8 +374,9 @@ function handleOauthLogin(providerCode: string): void {
   oauthLoading.value = providerCode
   getAuthorizeUrl(providerCode)
     .then((res) => {
-      if (res.authorizeUrl) {
-        window.location.href = res.authorizeUrl
+      const authorizeUrl = res.data?.authorizeUrl
+      if (authorizeUrl) {
+        window.location.href = authorizeUrl
       } else {
         errorHub.report('error', 'other', t('oauth.error.authorizeFailed'))
       }

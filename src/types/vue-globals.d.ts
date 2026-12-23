@@ -89,7 +89,7 @@ declare module 'vue' {
   }
 
   /**
-   * `src/components/SvgIcon/svgicon.ts` 的 `elementIcons` 登记表（91 个）。
+   * `src/components/SvgIcon/svgicon.ts` 的 `elementIcons` 登记表（92 个）。
    *
    * 名单与实现同源由守卫逐名对账（漏登记在运行时是**空白图标**，在类型层是下面这些报错，
    * 两边必须是同一集合，否则等于第二事实源）。
@@ -174,6 +174,7 @@ declare module 'vue' {
     Search: typeof import('@element-plus/icons-vue').Search
     Select: typeof import('@element-plus/icons-vue').Select
     Setting: typeof import('@element-plus/icons-vue').Setting
+    Share: typeof import('@element-plus/icons-vue').Share
     Sort: typeof import('@element-plus/icons-vue').Sort
     Star: typeof import('@element-plus/icons-vue').Star
     StarFilled: typeof import('@element-plus/icons-vue').StarFilled

@@ -118,12 +118,15 @@ describe('通用导出的筛选参数闭合守卫（b372 / b418 泛化）', () =
       }
     }
     expect(bad, `以下页面的导出会忽略独立筛选：\n${bad.join('\n')}`).toEqual([])
-    // 登记面：今天真正同时满足"有导出 + 有独立搜索状态"的页面只有这四处；
+    // 登记面：今天真正同时满足"有导出 + 有独立搜索状态"的页面有这六处（b665 复核：
+    // monitor/job 与 system/post 已完成 exportParams 接线，独立筛选为 dateRange）；
     // 数量变化说明新增/删除了独立筛选，必须连同后端参数一起复核
     // （防止"控件删了、导出参数还在发"这类反向漂移）。
     expect(wired.sort()).toEqual([
+      'views/monitor/job/index.vue',
       'views/system/config/index.vue',
       'views/system/dict/index.vue',
+      'views/system/post/index.vue',
       'views/system/role/index.vue',
       'views/system/webHook/index.vue'
     ])

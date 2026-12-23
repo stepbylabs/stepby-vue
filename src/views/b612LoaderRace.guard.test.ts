@@ -86,9 +86,12 @@ describe('b612 守卫：锁屏退出与录制命令弹窗加载', () => {
     const body = bodyOf(src, 'const goLogin = async () =>')
     expect(body.indexOf('if (loggingOut.value || loading.value) return')).toBeGreaterThanOrEqual(0)
     expect(body.indexOf('loggingOut.value = true')).toBeGreaterThan(body.indexOf('if (loggingOut.value'))
-    expect(src).toMatch(/if \(loading\.value \|\| loggingOut\.value\) return/)
+    const unlock = bodyOf(src, 'const handleUnlock = async () =>')
+    expect(unlock).toContain('if (loading.value || loggingOut.value || retryLocked.value) return')
+    expect(unlock.indexOf('loading.value = true')).toBeGreaterThan(unlock.indexOf('if (loading.value'))
+    expect(src).toMatch(/:disabled="loading \|\| loggingOut \|\| retryLocked"/)
     expect(src).toMatch(/:loading="loggingOut"[\s\S]{0,80}@click="goLogin"/)
-    expect(src).toContain(':disabled="loading || loggingOut"')
+    expect(src).toContain(':disabled="loading"')
   })
 
   it('RecordingCommandManager onOpen：同步单飞 + 票据判活 + allSettled 收口拒绝', () => {

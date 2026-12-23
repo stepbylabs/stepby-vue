@@ -501,6 +501,8 @@ function handleDownloadTemplate(): void {
         params,
         `${props.templateFileName}_${new Date().getTime()}.xlsx`
       )
+    } catch {
+      // 失败提示由请求拦截器统一处理；仅复位下载按钮闸
     } finally {
       templateDownloading.value = false
     }
@@ -509,7 +511,7 @@ function handleDownloadTemplate(): void {
 
 async function handlePrecheck(): Promise<void> {
   const file = selectedFile.value
-  if (!file || busy.value) return
+  if (precheckLoading.value || !file || busy.value) return
   precheckLoading.value = true
   try {
     const res = await precheckAsyncImport(props.module, file, effectiveUpdateSupport.value)
@@ -523,7 +525,7 @@ async function handlePrecheck(): Promise<void> {
 
 async function handleSubmit(): Promise<void> {
   const file = selectedFile.value
-  if (!file || busy.value) return
+  if (submitLoading.value || !file || busy.value) return
   submitLoading.value = true
   try {
     const res = await submitAsyncImport(props.module, file, effectiveUpdateSupport.value)

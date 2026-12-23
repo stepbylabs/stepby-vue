@@ -299,7 +299,7 @@
               link
               type="warning"
               icon="CircleClose"
-              :loading="taskActionKind === 'cancel' && taskActionId === scope.row.taskId"
+              :loading="taskActionId === scope.row.taskId"
               @click="handleCancelTask(scope.row as SysTask)"
               v-hasPermi="['system:task:remove']"
             >
@@ -315,7 +315,7 @@
               link
               type="primary"
               icon="RefreshRight"
-              :loading="taskActionKind === 'retry' && taskActionId === scope.row.taskId"
+              :loading="taskActionId === scope.row.taskId"
               @click="handleRetryTask(scope.row as SysTask)"
               v-hasPermi="['system:task:remove']"
             >
@@ -699,14 +699,17 @@ const taskActionKind = ref<'cancel' | 'retry' | null>(null)
 
 async function handleCancelTask(row: SysTask): Promise<void> {
   if (taskActionId.value !== null) return
+  taskActionId.value = row.taskId
+  taskActionKind.value = 'cancel'
   try {
     await modal.confirm(t('task.tip.confirmCancel', { name: row.taskName || String(row.taskId) }))
   } catch {
+    if (taskActionId.value === row.taskId) {
+      taskActionId.value = null
+      taskActionKind.value = null
+    }
     return
   }
-  if (taskActionId.value !== null) return
-  taskActionId.value = row.taskId
-  taskActionKind.value = 'cancel'
   try {
     await cancelTask(row.taskId)
     modal.msgSuccess(t('task.tip.cancelSuccess'))

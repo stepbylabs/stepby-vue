@@ -613,6 +613,7 @@ const { guarded: guardReplayDeadLetters } = useRowActionGuard<string>()
  * 请求真正结束后才释放按钮 loading，刷新列表让父行死信标记/子行结果可见。
  */
 function handleReplayDeadLetters() {
+  if (replayLoading.value) return
   void guardReplayDeadLetters(
     'replay-dead-letters',
     () => modal.confirm(t('webHook.log.tip.confirmReplayDeadLetters', { limit: DEAD_LETTER_REPLAY_LIMIT })),
@@ -636,6 +637,8 @@ function handleReplayDeadLetters() {
           })
         )
         getList()
+      } catch {
+        // 错误提示由请求拦截器统一处理；仅复位 loading 闸
       } finally {
         replayLoading.value = false
       }

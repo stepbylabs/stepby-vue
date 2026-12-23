@@ -5,6 +5,7 @@
     width="min(96%, 1040px)"
     append-to-body
     :close-on-click-modal="false"
+    :before-close="handleBeforeClose"
     destroy-on-close
   >
     <el-tabs v-model="activeTab">
@@ -89,8 +90,15 @@
             class="mt-3 rounded border border-[var(--el-border-color-lighter)] p-3"
             data-testid="export-template-form"
           >
-            <el-form label-width="120px" size="small" label-position="left">
-              <el-form-item :label="t('exportPreset.name')" required>
+            <el-form
+              ref="templateFormRef"
+              :model="templateFormModel"
+              :rules="templateRules"
+              label-width="120px"
+              size="small"
+              label-position="left"
+            >
+              <el-form-item :label="t('exportPreset.name')" prop="templateName" required>
                 <el-input
                   v-model="templateName"
                   :maxlength="30"
@@ -98,7 +106,7 @@
                   :placeholder="t('exportPreset.namePlaceholder')"
                 />
               </el-form-item>
-              <el-form-item :label="t('exportPreset.module')" required>
+              <el-form-item :label="t('exportPreset.module')" prop="templateModule" required>
                 <el-select v-model="templateModule" class="w-[220px]">
                   <el-option v-for="m in allowedExportModules" :key="m" :label="moduleLabel(m)" :value="m" />
                 </el-select>
@@ -442,8 +450,15 @@
             class="mt-3 rounded border border-[var(--el-border-color-lighter)] p-3"
             data-testid="export-subscription-form"
           >
-            <el-form label-width="120px" size="small" label-position="left">
-              <el-form-item :label="t('exportPreset.name')" required>
+            <el-form
+              ref="subscriptionFormRef"
+              :model="subscriptionFormModel"
+              :rules="subscriptionRules"
+              label-width="120px"
+              size="small"
+              label-position="left"
+            >
+              <el-form-item :label="t('exportPreset.name')" prop="subscriptionName" required>
                 <el-input
                   v-model="subscriptionName"
                   :maxlength="30"
@@ -451,7 +466,7 @@
                   :placeholder="t('exportPreset.namePlaceholder')"
                 />
               </el-form-item>
-              <el-form-item :label="t('exportPreset.module')" required>
+              <el-form-item :label="t('exportPreset.module')" prop="subscriptionModule" required>
                 <el-select v-model="subscriptionModule" class="w-[220px]">
                   <el-option v-for="m in allowedExportModules" :key="m" :label="moduleLabel(m)" :value="m" />
                 </el-select>
@@ -584,7 +599,7 @@
                   {{ t('exportPreset.filtersHint') }}
                 </div>
               </el-form-item>
-              <el-form-item :label="t('exportPreset.cron')" required>
+              <el-form-item :label="t('exportPreset.cron')" prop="subscriptionCron" required>
                 <el-select
                   v-model="subscriptionCron"
                   filterable
@@ -696,10 +711,13 @@
 </template>
 
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
+import type { FormInstance } from 'element-plus'
 import modal from '@/plugins/modal'
 import { errorHub } from '@/utils/errorHub'
 import { checkPermi } from '@/utils/permission'
+import { useDialogDirtyGuard } from '@/composables/useDialogDirtyGuard'
+import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { submitAsyncExport } from '@/api/system/asyncExport'
 import type { AsyncExportModule } from '@/api/system/asyncExport'
 import {
@@ -829,6 +847,82 @@ const subscriptionNotifyChannels = ref<ExportNotifyChannel[]>([])
 
 const templateAvailableFields = computed(() => exportPresetFields(templateModule.value))
 const subscriptionAvailableFields = computed(() => exportPresetFields(subscriptionModule.value))
+
+const templateFormRef = ref<FormInstance>()
+const subscriptionFormRef = ref<FormInstance>()
+const templateFormModel = computed(() => ({
+  templateName: templateName.value,
+  templateModule: templateModule.value
+}))
+const subscriptionFormModel = computed(() => ({
+  subscriptionName: subscriptionName.value,
+  subscriptionModule: subscriptionModule.value,
+  subscriptionCron: subscriptionCron.value
+}))
+const templateRules = {
+  templateName: [{ required: true, message: () => t('exportPreset.nameRequired'), trigger: 'blur' }],
+  templateModule: [{ required: true, message: () => t('exportPreset.modulePermissionRequired'), trigger: 'change' }]
+}
+const subscriptionRules = {
+  subscriptionName: [{ required: true, message: () => t('exportPreset.nameRequired'), trigger: 'blur' }],
+  subscriptionModule: [
+    { required: true, message: () => t('exportPreset.modulePermissionRequired'), trigger: 'change' }
+  ],
+  subscriptionCron: [{ required: true, message: () => t('exportPreset.cronRequired'), trigger: 'change' }]
+}
+
+function dialogFormSnapshot() {
+  return {
+    editingTemplateId: editingTemplateId.value,
+    templateFormOpen: templateFormOpen.value,
+    templateName: templateName.value,
+    templateModule: templateModule.value,
+    templateFields: [...templateFields.value],
+    templateFiltersText: templateFiltersText.value,
+    templateShare: {
+      ...templateShare,
+      sharedUserIds: [...templateShare.sharedUserIds],
+      sharedRoleIds: [...templateShare.sharedRoleIds]
+    },
+    editingSubscriptionId: editingSubscriptionId.value,
+    subscriptionFormOpen: subscriptionFormOpen.value,
+    subscriptionName: subscriptionName.value,
+    subscriptionModule: subscriptionModule.value,
+    subscriptionFields: [...subscriptionFields.value],
+    subscriptionFiltersText: subscriptionFiltersText.value,
+    subscriptionCron: subscriptionCron.value,
+    subscriptionEnabled: subscriptionEnabled.value,
+    subscriptionNotifyChannels: [...subscriptionNotifyChannels.value],
+    subscriptionShare: {
+      ...subscriptionShare,
+      sharedUserIds: [...subscriptionShare.sharedUserIds],
+      sharedRoleIds: [...subscriptionShare.sharedRoleIds]
+    }
+  }
+}
+
+const { beforeClose: beforeDialogClose, snapshot: snapshotDialogForm } = useDialogDirtyGuard(
+  visible,
+  dialogFormSnapshot
+)
+
+function handleBeforeClose(done: () => void): void {
+  void beforeDialogClose(done)
+}
+
+const { guarded: guardDelete } = useRowActionGuard<string>()
+
+async function validateTemplateForm(): Promise<boolean> {
+  const form = templateFormRef.value
+  if (!form?.validate) return true
+  return await form.validate().catch(() => false)
+}
+
+async function validateSubscriptionForm(): Promise<boolean> {
+  const form = subscriptionFormRef.value
+  if (!form?.validate) return true
+  return await form.validate().catch(() => false)
+}
 
 /** b654：当前账号可导出的模块（模块级权限控制，与后端 effective_perm_allows 同口径）。 */
 function canUseExportModule(module: AsyncExportModule): boolean {
@@ -1088,6 +1182,7 @@ function closeTemplateForm() {
   templateFields.value = []
   templateOriginalShared.value = false
   Object.assign(templateShare, emptyShareForm())
+  snapshotDialogForm()
 }
 
 function startCreateTemplate() {
@@ -1107,6 +1202,7 @@ function startCreateTemplate() {
   templateFiltersText.value = stringifyFilters(props.defaultFilters)
   templateFiltersError.value = ''
   templateFormOpen.value = true
+  snapshotDialogForm()
 }
 
 function startEditTemplate(row: ExportTemplate) {
@@ -1129,6 +1225,7 @@ function startEditTemplate(row: ExportTemplate) {
   templateFiltersText.value = stringifyFilters(row.filters)
   templateFiltersError.value = ''
   templateFormOpen.value = true
+  snapshotDialogForm()
   if (templateShare.shared && templateShare.shareScope === 'custom') {
     void loadShareOptions(true)
   }
@@ -1152,6 +1249,7 @@ function copySharedTemplate(row: ExportTemplate) {
   templateFiltersText.value = stringifyFilters(row.filters)
   templateFiltersError.value = ''
   templateFormOpen.value = true
+  snapshotDialogForm()
 }
 
 function normalizedFields(module: AsyncExportModule, selected: string[]): string[] | null {
@@ -1174,48 +1272,58 @@ async function handleSaveTemplate() {
     reportValidation(t('exportPreset.nameRequired'))
     return
   }
-  const parsed = parseFiltersText(templateFiltersText.value)
-  if (!parsed.ok) {
-    reportValidation(filtersErrorMessage(parsed.reason), (msg) => (templateFiltersError.value = msg))
-    return
-  }
-  const sharePayload = buildSharePayload(templateShare, templateOriginalShared.value)
-  if (!sharePayload) return
-  const payload: ExportTemplateSaveParams = {
-    name,
-    module: templateModule.value,
-    filters: parsed.value,
-    fields: normalizedFields(templateModule.value, templateFields.value),
-    ...sharePayload
-  }
-  if (editingTemplateId.value) payload.id = editingTemplateId.value
+  // b665：占闸必须是异步校验前的第一件事；否则连点会各自通过校验并重复提交
   saving.value = true
   try {
+    if (!(await validateTemplateForm())) return
+    const parsed = parseFiltersText(templateFiltersText.value)
+    if (!parsed.ok) {
+      reportValidation(filtersErrorMessage(parsed.reason), (msg) => (templateFiltersError.value = msg))
+      return
+    }
+    const sharePayload = buildSharePayload(templateShare, templateOriginalShared.value)
+    if (!sharePayload) return
+    const payload: ExportTemplateSaveParams = {
+      name,
+      module: templateModule.value,
+      filters: parsed.value,
+      fields: normalizedFields(templateModule.value, templateFields.value),
+      ...sharePayload
+    }
+    if (editingTemplateId.value) payload.id = editingTemplateId.value
     const res = await saveExportTemplate(payload)
     templates.value = res.data ?? []
     closeTemplateForm()
     modal.msgSuccess(t('exportPreset.templateSaved'))
+  } catch {
+    // 失败提示由请求拦截器统一处理；保留表单与已填内容便于重试
   } finally {
     saving.value = false
   }
 }
 
 async function handleDelete(kind: 'template' | 'subscription', row: ExportTemplate | ExportSubscription) {
-  try {
-    await modal.confirm(t('exportPreset.deleteConfirm', { name: row.name }))
-  } catch {
-    return
-  }
-  if (kind === 'template') {
-    const res = await deleteExportTemplate(row.id)
-    templates.value = res.data ?? []
-    if (editingTemplateId.value === row.id) closeTemplateForm()
-  } else {
-    const res = await deleteExportSubscription(row.id)
-    subscriptions.value = res.data ?? []
-    if (editingSubscriptionId.value === row.id) closeSubscriptionForm()
-  }
-  modal.msgSuccess(t('exportPreset.deleted'))
+  const key = `${kind}:${row.id}`
+  await guardDelete(
+    key,
+    () => modal.confirm(t('exportPreset.deleteConfirm', { name: row.name })),
+    async () => {
+      try {
+        if (kind === 'template') {
+          const res = await deleteExportTemplate(row.id)
+          templates.value = res.data ?? []
+          if (editingTemplateId.value === row.id) closeTemplateForm()
+        } else {
+          const res = await deleteExportSubscription(row.id)
+          subscriptions.value = res.data ?? []
+          if (editingSubscriptionId.value === row.id) closeSubscriptionForm()
+        }
+        modal.msgSuccess(t('exportPreset.deleted'))
+      } catch {
+        // 失败提示由请求拦截器统一处理；保留列表便于重试
+      }
+    }
+  )
 }
 
 async function handleRunTemplate(row: ExportTemplate) {
@@ -1238,6 +1346,8 @@ async function handleRunTemplate(row: ExportTemplate) {
     } else {
       void refreshTemplates()
     }
+  } catch {
+    // 失败提示由请求拦截器统一处理；仅复位按钮闸
   } finally {
     runningTemplateId.value = null
   }
@@ -1255,6 +1365,7 @@ function closeSubscriptionForm() {
   subscriptionNotifyChannels.value = []
   subscriptionOriginalShared.value = false
   Object.assign(subscriptionShare, emptyShareForm())
+  snapshotDialogForm()
 }
 
 function startCreateSubscription() {
@@ -1276,6 +1387,7 @@ function startCreateSubscription() {
   subscriptionEnabled.value = true
   subscriptionNotifyChannels.value = []
   subscriptionFormOpen.value = true
+  snapshotDialogForm()
 }
 
 function startEditSubscription(row: ExportSubscription) {
@@ -1303,6 +1415,7 @@ function startEditSubscription(row: ExportSubscription) {
     (c): c is ExportNotifyChannel => c === 'site' || c === 'email'
   )
   subscriptionFormOpen.value = true
+  snapshotDialogForm()
   if (subscriptionShare.shared && subscriptionShare.shareScope === 'custom') {
     void loadShareOptions(true)
   }
@@ -1329,6 +1442,7 @@ function copySharedSubscription(row: ExportSubscription) {
   subscriptionEnabled.value = false
   subscriptionNotifyChannels.value = []
   subscriptionFormOpen.value = true
+  snapshotDialogForm()
 }
 
 async function handleSaveSubscription() {
@@ -1347,30 +1461,34 @@ async function handleSaveSubscription() {
     reportValidation(t('exportPreset.cronRequired'))
     return
   }
-  const parsed = parseFiltersText(subscriptionFiltersText.value)
-  if (!parsed.ok) {
-    reportValidation(filtersErrorMessage(parsed.reason), (msg) => (subscriptionFiltersError.value = msg))
-    return
-  }
-  const sharePayload = buildSharePayload(subscriptionShare, subscriptionOriginalShared.value)
-  if (!sharePayload) return
-  const payload: ExportSubscriptionSaveParams = {
-    name,
-    module: subscriptionModule.value,
-    filters: parsed.value,
-    fields: normalizedFields(subscriptionModule.value, subscriptionFields.value),
-    cron,
-    enabled: subscriptionEnabled.value,
-    notifyChannels: [...subscriptionNotifyChannels.value],
-    ...sharePayload
-  }
-  if (editingSubscriptionId.value) payload.id = editingSubscriptionId.value
+  // b665：占闸必须是异步校验前的第一件事；否则连点会各自通过校验并重复提交
   saving.value = true
   try {
+    if (!(await validateSubscriptionForm())) return
+    const parsed = parseFiltersText(subscriptionFiltersText.value)
+    if (!parsed.ok) {
+      reportValidation(filtersErrorMessage(parsed.reason), (msg) => (subscriptionFiltersError.value = msg))
+      return
+    }
+    const sharePayload = buildSharePayload(subscriptionShare, subscriptionOriginalShared.value)
+    if (!sharePayload) return
+    const payload: ExportSubscriptionSaveParams = {
+      name,
+      module: subscriptionModule.value,
+      filters: parsed.value,
+      fields: normalizedFields(subscriptionModule.value, subscriptionFields.value),
+      cron,
+      enabled: subscriptionEnabled.value,
+      notifyChannels: [...subscriptionNotifyChannels.value],
+      ...sharePayload
+    }
+    if (editingSubscriptionId.value) payload.id = editingSubscriptionId.value
     const res = await saveExportSubscription(payload)
     subscriptions.value = res.data ?? []
     closeSubscriptionForm()
     modal.msgSuccess(t('exportPreset.subscriptionSaved'))
+  } catch {
+    // 失败提示由请求拦截器统一处理；保留表单与已填内容便于重试
   } finally {
     saving.value = false
   }
@@ -1399,6 +1517,8 @@ async function handleToggleSubscription(row: ExportSubscription, enabled: boolea
     })
     subscriptions.value = res.data ?? []
     modal.msgSuccess(t('exportPreset.subscriptionSaved'))
+  } catch {
+    // 失败提示由请求拦截器统一处理；仅复位按钮闸
   } finally {
     togglingSubscriptionId.value = null
   }
@@ -1423,6 +1543,8 @@ async function handleRunSubscription(row: ExportSubscription) {
       modal.msgSuccess(t('exportPreset.submitted', { taskId: result.taskId }))
       emit('submitted', result.taskId)
     }
+  } catch {
+    // 失败提示由请求拦截器统一处理；仅复位按钮闸
   } finally {
     runningSubscriptionId.value = null
   }
