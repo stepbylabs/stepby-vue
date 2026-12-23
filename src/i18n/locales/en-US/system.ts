@@ -1252,7 +1252,8 @@ export default {
       btn: {
         clean: 'Clean',
         retry: 'Retry',
-        markPending: 'Mark Pending'
+        markPending: 'Mark Pending',
+        export: 'Export'
       },
       status: {
         success: 'Success',
@@ -1261,7 +1262,8 @@ export default {
       },
       tip: {
         confirmDelete: 'Are you sure to delete the send log with ID "{ids}"?',
-        confirmClean: 'Are you sure you want to clear all send logs? This action cannot be undone!',
+        confirmClean:
+          'Clear all finished send logs (success/failed terminal states)? Pending retry records (with remaining retries) are kept. This action cannot be undone!',
         confirmRetry: 'Are you sure you want to retry send log "{logId}"?',
         confirmMarkPending:
           '{count} selected: only terminally failed rows are requeued (successful rows are skipped, so nothing is delivered twice). Continue?'

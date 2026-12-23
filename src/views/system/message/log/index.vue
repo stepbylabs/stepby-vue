@@ -93,6 +93,19 @@
           {{ t('msg.log.btn.clean') }}
         </el-button>
       </el-col>
+      <el-col :span="1.5">
+        <!-- 导出：与列表同筛选（含 status='1' 失败终态/死信筛选）与同权限键 -->
+        <el-button
+          type="warning"
+          plain
+          icon="Download"
+          :loading="exportLoading"
+          @click="handleExport"
+          v-hasPermi="['system:msg:log:list']"
+        >
+          {{ t('msg.log.btn.export') }}
+        </el-button>
+      </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
@@ -232,6 +245,7 @@
 import { applySortChange, type SortEffect } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import { listSendLog, delSendLog, cleanSendLog, retrySendLog, markPendingSendLog } from '@/api/system/msg'
+import { useExport } from '@/composables/useExport'
 import type { SysMsgSendLog, SendLogQueryParams } from '@/types/api/system/msg'
 import type { FormInstance } from 'element-plus'
 import modal from '@/plugins/modal'
@@ -374,6 +388,18 @@ function handleRetry(row: SysMsgSendLog): void {
       getList()
     }
   )
+}
+
+/** 导出按钮操作（由 useExport 提供同步重入闸与成功提示；筛选含失败终态/死信） */
+const { downloadLoading: exportLoading, handleExport: rawHandleExport } = useExport(
+  '/system/msg/log/export',
+  'msg_send_log',
+  {
+    successKey: 'common.exportSuccess'
+  }
+)
+function handleExport() {
+  rawHandleExport(addDateRange({ ...queryParams.value } as Record<string, unknown>, dateRange.value))
 }
 
 /** 批量标记待重试：把选中记录交回重试队列（后端仅改判 status='1' 的失败终态行） */

@@ -1215,7 +1215,8 @@ export default {
       btn: {
         clean: '清空',
         retry: '重试',
-        markPending: '标记待重试'
+        markPending: '标记待重试',
+        export: '导出'
       },
       status: {
         success: '成功',
@@ -1224,7 +1225,8 @@ export default {
       },
       tip: {
         confirmDelete: '是否确认删除发送记录编号为"{ids}"的数据项？',
-        confirmClean: '是否确认清空全部发送记录？此操作不可恢复！',
+        confirmClean:
+          '是否确认清空全部已结束的发送记录（成功/失败终态）？待重试记录（未耗尽重试次数）会保留，此操作不可恢复！',
         confirmRetry: '是否确认重试发送记录"{logId}"？',
         confirmMarkPending: '已选 {count} 条：仅失败终态记录会被交回重试队列（成功记录跳过，不会重复投递），确认？'
       },
