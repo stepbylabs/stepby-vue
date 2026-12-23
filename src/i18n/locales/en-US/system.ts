@@ -1664,6 +1664,10 @@ export default {
         phEventType: 'Enter event type',
         status: 'Status',
         phStatus: 'Status',
+        deadLetter: 'Dead Letter',
+        phDeadLetter: 'All',
+        deadLetterOnly: 'Dead letters only',
+        deadLetterExclude: 'Exclude dead letters',
         createTime: 'Create Time'
       },
       column: {
@@ -1688,6 +1692,7 @@ export default {
       btn: {
         clean: 'Clean',
         retry: 'Retry',
+        replayDeadLetters: 'Replay Dead Letters',
         delete: 'Delete',
         export: 'Export',
         view: 'View'
@@ -1695,7 +1700,9 @@ export default {
       tip: {
         confirmDelete: 'Are you sure to delete push record #{ids}?',
         confirmClean: 'Are you sure to clean all push records? This cannot be undone!',
-        confirmRetry: 'Are you sure to retry push record #{ids}?'
+        confirmRetry: 'Are you sure to retry push record #{ids}?',
+        confirmReplayDeadLetters:
+          'Replay up to {limit} pending dead letters matching the current filters? This will make real requests to the original targets.'
       },
       detail: {
         title: 'Push Record Detail',
@@ -1712,7 +1719,9 @@ export default {
         fail: 'Failed'
       },
       cleanSuccess: 'Push records cleaned',
-      retrySuccess: 'Retry succeeded'
+      retrySuccess: 'Retry succeeded',
+      replaySuccess:
+        'Dead-letter replay finished: selected {selected}, succeeded {succeeded}, failed {failed}, skipped {skipped}'
     },
     eventCatalog: {
       title: 'Webhook Event Catalog',

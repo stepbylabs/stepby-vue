@@ -18,6 +18,25 @@ export interface WebHookLogQueryParams extends PageDomain {
   eventType?: string
   /** 状态（0成功 1失败） */
   status?: string
+  /** 是否仅看死信（true=仅死信 false=排除死信 缺省=不过滤） */
+  deadLetter?: boolean
+}
+
+/** 死信批量重放请求（与列表筛选同口径，limit 硬上限 200） */
+export interface WebHookDeadLetterReplayParams {
+  hookId?: number
+  eventType?: string
+  beginTime?: string
+  endTime?: string
+  limit?: number
+}
+
+/** 死信批量重放结果（selected = succeeded + failed + skipped） */
+export interface WebHookDeadLetterReplayResult {
+  selected: number
+  succeeded: number
+  failed: number
+  skipped: number
 }
 
 /**

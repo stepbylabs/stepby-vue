@@ -3,6 +3,8 @@ import { download } from '@/utils/request'
 import type {
   WebHookQueryParams,
   WebHookLogQueryParams,
+  WebHookDeadLetterReplayParams,
+  WebHookDeadLetterReplayResult,
   SysWebHook,
   SysWebHookLog,
   DeliveryResult,
@@ -144,6 +146,17 @@ export function retryWebHookLog(ids: number | string | Array<number | string>): 
   return request({
     url: '/monitor/webHook/log/' + ids + '/retry',
     method: 'post'
+  })
+}
+
+// 批量重放当前筛选条件下的待处理死信（b661；单批硬上限 200，默认 50）
+export function replayWebHookDeadLetters(
+  data: WebHookDeadLetterReplayParams
+): Promise<AjaxResult<WebHookDeadLetterReplayResult>> {
+  return request({
+    url: '/monitor/webHook/log/dead-letter/retry',
+    method: 'post',
+    data
   })
 }
 

@@ -23,6 +23,18 @@
             <el-option v-for="dict in sys_common_status" :key="dict.value" :label="dict.label" :value="dict.value" />
           </el-select>
         </el-form-item>
+        <el-form-item :label="t('webHook.log.search.deadLetter')" prop="deadLetter">
+          <el-select
+            :aria-label="t('webHook.log.search.deadLetter')"
+            v-model="queryParams.deadLetter"
+            :placeholder="t('webHook.log.search.phDeadLetter')"
+            clearable
+            class="w-[160px]"
+          >
+            <el-option :label="t('webHook.log.search.deadLetterOnly')" :value="true" />
+            <el-option :label="t('webHook.log.search.deadLetterExclude')" :value="false" />
+          </el-select>
+        </el-form-item>
         <el-form-item :label="t('webHook.log.search.createTime')" class="w-[308px]">
           <el-date-picker
             v-model="dateRange"
@@ -76,6 +88,18 @@
           v-hasPermi="['system:webHook:log:retry']"
         >
           {{ t('webHook.log.btn.retry') }}
+        </el-button>
+      </el-col>
+      <el-col :span="1.5">
+        <el-button
+          type="danger"
+          plain
+          icon="Refresh"
+          :loading="replayLoading"
+          @click="handleReplayDeadLetters"
+          v-hasPermi="['system:webHook:log:retry']"
+        >
+          {{ t('webHook.log.btn.replayDeadLetters') }}
         </el-button>
       </el-col>
       <el-col :span="1.5">
@@ -331,7 +355,14 @@ import { applySortChange, type SortEffect } from '@/utils/sortDirection'
 import { useSortArrow } from '@/composables/useSortArrow'
 import { useMobileFilter } from '@/composables/useMobileFilter'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
-import { listWebHookLog, delWebHookLog, cleanWebHookLog, retryWebHookLog, exportWebHookLog } from '@/api/system/webHook'
+import {
+  listWebHookLog,
+  delWebHookLog,
+  cleanWebHookLog,
+  retryWebHookLog,
+  replayWebHookDeadLetters,
+  exportWebHookLog
+} from '@/api/system/webHook'
 import { submitAsyncExport } from '@/api/system/asyncExport'
 import type { SysWebHookLog } from '@/types/api/system/webHook'
 import modal from '@/plugins/modal'
@@ -367,6 +398,7 @@ const queryParams = ref<WebHookLogQueryParams & { pageNum: number; pageSize: num
   pageSize: 10,
   eventType: undefined,
   status: undefined,
+  deadLetter: undefined,
   orderByColumn: undefined,
   isAsc: undefined
 })
@@ -565,6 +597,48 @@ function handleRetry() {
       await retryWebHookLog(ids.value)
       modal.msgSuccess(t('webHook.log.retrySuccess'))
       getList()
+    }
+  )
+}
+
+/** b661：默认单批死信重放上限（与后端硬上限 200 配合；超出分多次点击推进） */
+const DEAD_LETTER_REPLAY_LIMIT = 50
+const replayLoading = ref(false)
+const { guarded: guardReplayDeadLetters } = useRowActionGuard<string>()
+
+/**
+ * b661：一键重放当前筛选条件下的待处理死信。
+ *
+ * 复用 useRowActionGuard：确认框在途时同步闸已占位，避免连点弹出多个确认框；
+ * 请求真正结束后才释放按钮 loading，刷新列表让父行死信标记/子行结果可见。
+ */
+function handleReplayDeadLetters() {
+  void guardReplayDeadLetters(
+    'replay-dead-letters',
+    () => modal.confirm(t('webHook.log.tip.confirmReplayDeadLetters', { limit: DEAD_LETTER_REPLAY_LIMIT })),
+    async () => {
+      replayLoading.value = true
+      try {
+        const res = await replayWebHookDeadLetters({
+          hookId: queryParams.value.hookId,
+          eventType: queryParams.value.eventType?.trim() || undefined,
+          beginTime: dateRange.value?.[0]?.trim() || undefined,
+          endTime: dateRange.value?.[1]?.trim() || undefined,
+          limit: DEAD_LETTER_REPLAY_LIMIT
+        })
+        const result = res.data ?? { selected: 0, succeeded: 0, failed: 0, skipped: 0 }
+        modal.msgSuccess(
+          t('webHook.log.replaySuccess', {
+            selected: result.selected,
+            succeeded: result.succeeded,
+            failed: result.failed,
+            skipped: result.skipped
+          })
+        )
+        getList()
+      } finally {
+        replayLoading.value = false
+      }
     }
   )
 }

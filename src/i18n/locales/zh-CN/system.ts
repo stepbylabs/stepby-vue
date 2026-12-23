@@ -1618,6 +1618,10 @@ export default {
         phEventType: '请输入事件类型',
         status: '状态',
         phStatus: '状态',
+        deadLetter: '死信状态',
+        phDeadLetter: '全部',
+        deadLetterOnly: '仅看死信',
+        deadLetterExclude: '排除死信',
         createTime: '创建时间'
       },
       column: {
@@ -1642,6 +1646,7 @@ export default {
       btn: {
         clean: '清空',
         retry: '重试',
+        replayDeadLetters: '重放死信',
         delete: '删除',
         export: '导出',
         view: '查看'
@@ -1649,7 +1654,8 @@ export default {
       tip: {
         confirmDelete: '是否确认删除推送记录编号为"{ids}"的数据项？',
         confirmClean: '是否确认清空全部推送记录？此操作不可恢复！',
-        confirmRetry: '是否确认重试推送记录编号为"{ids}"？'
+        confirmRetry: '是否确认重试推送记录编号为"{ids}"？',
+        confirmReplayDeadLetters: '是否确认按当前筛选条件重放最多 {limit} 条待处理死信？重放会向原目标地址真实投递。'
       },
       detail: {
         title: '推送记录详情',
@@ -1666,7 +1672,8 @@ export default {
         fail: '失败'
       },
       cleanSuccess: '推送记录已清空',
-      retrySuccess: '重试成功'
+      retrySuccess: '重试成功',
+      replaySuccess: '死信重放完成：选中 {selected} 条，成功 {succeeded} 条，失败 {failed} 条，跳过 {skipped} 条'
     },
     eventCatalog: {
       title: 'Webhook 事件目录',
