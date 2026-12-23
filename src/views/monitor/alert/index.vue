@@ -431,7 +431,10 @@ const metricOptions = computed(() => [
   { value: 'backup_failed_24h', label: t('alert.metric.backup_failed_24h') },
   { value: 'https_rejected_5m', label: t('alert.metric.https_rejected_5m') },
   { value: 'otlp_export_errors_5m', label: t('alert.metric.otlp_export_errors_5m') },
-  { value: 'otlp_export_dropped_5m', label: t('alert.metric.otlp_export_dropped_5m') }
+  { value: 'otlp_export_dropped_5m', label: t('alert.metric.otlp_export_dropped_5m') },
+  { value: 'notify_failed_5m', label: t('alert.metric.notify_failed_5m') },
+  { value: 'notify_dead_letter_5m', label: t('alert.metric.notify_dead_letter_5m') },
+  { value: 'notify_consecutive_failures', label: t('alert.metric.notify_consecutive_failures') }
 ])
 
 // 比较器下拉（与后端 AlertComparator::ALL 集合相等，同一把契约锁覆盖）

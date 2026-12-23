@@ -920,7 +920,10 @@ export default {
       backup_failed_24h: '24小时内备份失败次数',
       https_rejected_5m: '5分钟内 HTTPS 强约束拒绝次数',
       otlp_export_errors_5m: '5分钟内 OTLP 导出错误次数',
-      otlp_export_dropped_5m: '5分钟内 OTLP 队列丢弃次数'
+      otlp_export_dropped_5m: '5分钟内 OTLP 队列丢弃次数',
+      notify_failed_5m: '5分钟内通知渠道投递失败次数',
+      notify_dead_letter_5m: '5分钟内通知渠道死信次数',
+      notify_consecutive_failures: '通知渠道最大连续失败次数'
     },
     comparator: {
       gt: '大于',

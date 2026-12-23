@@ -925,7 +925,10 @@ export default {
       backup_failed_24h: 'Backup failures in 24 h',
       https_rejected_5m: 'HTTPS rejections in 5 min',
       otlp_export_errors_5m: 'OTLP export errors in 5 min',
-      otlp_export_dropped_5m: 'OTLP queue drops in 5 min'
+      otlp_export_dropped_5m: 'OTLP queue drops in 5 min',
+      notify_failed_5m: 'Notify channel failures in 5 min',
+      notify_dead_letter_5m: 'Notify channel dead letters in 5 min',
+      notify_consecutive_failures: 'Max consecutive notify channel failures'
     },
     comparator: {
       gt: 'Greater than',
