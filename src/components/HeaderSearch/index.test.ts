@@ -107,8 +107,14 @@ vi.mock('@/api/system/dict/type', () => ({
 
 import HeaderSearch from './index.vue'
 
+// b670：本文件多条用例在真实定时器下调用 querySearch，会排入 250ms 数据搜索定时器；
+// 此前工厂只 mount 不 unmount，旧实例定时器跨用例触发（如把 '/system' 打进后续用例的
+// listUser 断言）。统一记录 wrapper 并在 afterEach 最前面 unmount，触发组件
+// onBeforeUnmount → cancelPendingDataSearch，保证定时器不会泄漏到别的用例。
+const mountedWrappers: Array<{ unmount: () => void }> = []
+
 function factory() {
-  return mount(HeaderSearch, {
+  const wrapper = mount(HeaderSearch, {
     global: {
       stubs: {
         'el-dialog': { name: 'ElDialogStub', template: '<div class="dlg"><slot /></div>' },
@@ -128,6 +134,8 @@ function factory() {
       }
     }
   })
+  mountedWrappers.push(wrapper)
+  return wrapper
 }
 
 /** 通过 el-input 的 v-model emit 写 search（真实交互路径，而非直接改内部 ref） */
@@ -186,6 +194,9 @@ describe('components/HeaderSearch', () => {
   })
 
   afterEach(() => {
+    // b670：先卸载并触发 onBeforeUnmount → cancelPendingDataSearch，再清定时器。
+    // 真实定时器不受 vi.clearAllTimers() 管理，且旧实例会把回调打进下一条用例的 mock。
+    for (const wrapper of mountedWrappers.splice(0)) wrapper.unmount()
     // 清理本用例残留的假定时器：否则未触发的防抖在下一用例推进时间时触发，
     // 会把上一用例的查询词打进下一用例（全量并行时实测串台）。
     vi.clearAllTimers()
