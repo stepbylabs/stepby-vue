@@ -97,6 +97,36 @@ export interface SysMsgSendLog {
   lastError?: string
   /** 发送时间 */
   sendTime?: string
+  /** 站内信收件人已读时刻（b678；null/缺省=未读） */
+  readTime?: string | null
   /** 创建时间 */
   createTime?: string
+}
+
+/** b678：收件人「我的消息」分页查询参数 */
+export type MyMessageQueryParams = PageDomain
+
+/** b678：收件人视角的单条站内信 */
+export interface MyMessageItem {
+  /** 发送记录 ID（已读标记用） */
+  logId: number
+  /** 模板编码 */
+  templateCode?: string | null
+  /** 主题 */
+  subject?: string | null
+  /** 内容 */
+  content?: string | null
+  /** 发送时间 */
+  sendTime?: string | null
+  /** 已读时刻（null=未读） */
+  readTime?: string | null
+  /** 创建时间 */
+  createTime?: string | null
+  /** 是否已读 */
+  isRead: boolean
+}
+
+/** b678：未读站内信数 */
+export interface MyMessageUnreadVo {
+  unreadCount: number
 }

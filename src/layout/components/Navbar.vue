@@ -157,7 +157,12 @@
         </el-tooltip>
       </template>
 
-      <el-dropdown @command="handleCommand" class="avatar-container right-menu-item hover-effect" trigger="click">
+      <el-dropdown
+        @command="handleCommand"
+        @visible-change="handleAvatarVisibleChange"
+        class="avatar-container right-menu-item hover-effect"
+        trigger="click"
+      >
         <div
           class="avatar-wrapper"
           role="button"
@@ -173,6 +178,17 @@
           <el-dropdown-menu>
             <router-link to="/user/profile">
               <el-dropdown-item>{{ safeT('common.profile') }}</el-dropdown-item>
+            </router-link>
+            <!-- b678：站内信收件箱入口（未读角标在打开下拉时刷新，不轮询） -->
+            <router-link to="/user/profile/messages">
+              <el-dropdown-item data-test="navbar-my-messages">
+                <span class="my-messages-label">
+                  <span>{{ safeT('layout.navbar.myMessages') }}</span>
+                  <span v-if="myMessageUnread > 0" class="my-messages-badge" data-test="navbar-my-messages-badge">
+                    {{ myMessageUnread > 99 ? '99+' : myMessageUnread }}
+                  </span>
+                </span>
+              </el-dropdown-item>
             </router-link>
             <el-dropdown-item command="setLayout" v-if="settingsStore.showSettings">
               <span>{{ safeT('layout.navbar.layoutSettings') }}</span>
@@ -218,6 +234,7 @@ import { useMenuFavorites } from '@/composables/useMenuFavorites'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { translateTitle } from '@/composables/useMenuTitle'
 import { activateDecorativeByKeyboard } from '@/utils/keyboard'
+import { createLatestGuard } from '@/composables/latestRequest'
 import defAva from '@/assets/images/profile.webp'
 import { createAvatarErrorHandler } from '@/utils/avatarFallback'
 import useAppStore from '@/store/modules/app'
@@ -228,6 +245,7 @@ import useSettingsStore from '@/store/modules/settings'
 import HeaderNotice from './HeaderNotice/index.vue'
 import ErrorMonitor from './ErrorMonitor/index.vue'
 import { safeT } from '@/utils/safeI18n'
+import { getMyMessageUnreadCount } from '@/api/system/msg'
 
 const route = useRoute()
 const router = useRouter()
@@ -240,6 +258,30 @@ const settingsStore = useSettingsStore()
 const cmdVisible = ref(false)
 // 用户偏好设置对话框（仅通过头像下拉菜单触发，避免与 Navbar 图标重复入口）
 const userPrefsRef = ref<InstanceType<typeof UserPrefsDialog> | null>(null)
+// b678：头像下拉里的「我的消息」未读角标（打开下拉时刷新，不做定时轮询）
+const myMessageUnread = ref(0)
+const myMessageUnreadGuard = createLatestGuard()
+
+async function loadMyMessageUnread(): Promise<void> {
+  const ticket = myMessageUnreadGuard.begin()
+  try {
+    const res = await getMyMessageUnreadCount()
+    if (!myMessageUnreadGuard.isCurrent(ticket)) return
+    myMessageUnread.value = Number(res.data?.unreadCount ?? 0)
+  } catch {
+    // 未读数读取失败不影响导航；保持上一次显示值，不弹错误提示
+  }
+}
+
+function handleAvatarVisibleChange(visible: boolean): void {
+  if (visible) {
+    void loadMyMessageUnread()
+  }
+}
+
+onMounted(() => {
+  void loadMyMessageUnread()
+})
 
 // 菜单收藏夹
 const fav = useMenuFavorites()
@@ -545,6 +587,25 @@ onBeforeUnmount(() => {
       font-size: 11px;
       color: var(--el-text-color-secondary, #909399);
       margin-right: 6px;
+    }
+
+    .my-messages-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-width: 120px;
+
+      .my-messages-badge {
+        background: var(--el-color-danger, #f56c6c);
+        color: var(--el-color-white, #fff);
+        font-size: 11px;
+        line-height: 1;
+        padding: 2px 6px;
+        border-radius: 8px;
+        min-width: 16px;
+        text-align: center;
+      }
     }
 
     .avatar-container {

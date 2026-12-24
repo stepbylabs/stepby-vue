@@ -262,6 +262,7 @@ export default {
       layoutSize: '布局大小',
       preferences: '偏好设置',
       notifications: '消息通知',
+      myMessages: '我的消息',
       avatarAlt: '{name}的头像',
       layoutSettings: '布局设置',
       lockScreen: '锁定屏幕'

@@ -48,4 +48,8 @@ lastError: string | null,
 /**
  * 发送时间
  */
-sendTime: string | null, remark: string | null, createTime: string | null, };
+sendTime: string | null, 
+/**
+ * 站内信收件人已读时刻（b678；NULL = 未读，仅 site 渠道本人记录使用）
+ */
+readTime: string | null, remark: string | null, createTime: string | null, };

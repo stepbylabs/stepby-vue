@@ -6,6 +6,9 @@ import type {
   SysMsgChannel,
   SysMsgTemplate,
   SysMsgSendLog,
+  MyMessageQueryParams,
+  MyMessageItem,
+  MyMessageUnreadVo,
   AjaxResult,
   TableDataInfo
 } from '@/types'
@@ -148,6 +151,41 @@ export function retrySendLog(logIds: number | string | Array<number | string>): 
 export function markPendingSendLog(logIds: number | string | Array<number | string>): Promise<AjaxResult<number>> {
   return request({
     url: '/system/msg/log/markPending/' + logIds,
+    method: 'post'
+  })
+}
+
+// ==================== 收件人「我的消息」（b678，仅登录，收件人由登录态决定） ====================
+
+// 分页查询我的站内信
+export function listMyMessages(query: MyMessageQueryParams): Promise<TableDataInfo<MyMessageItem>> {
+  return request({
+    url: '/system/profile/messages',
+    method: 'get',
+    params: query
+  })
+}
+
+// 查询我的未读站内信数
+export function getMyMessageUnreadCount(): Promise<AjaxResult<MyMessageUnreadVo>> {
+  return request({
+    url: '/system/profile/messages/unread-count',
+    method: 'get'
+  })
+}
+
+// 标记本人指定站内信已读（单条或批量）；data = 实际由未读转已读条数
+export function markMyMessagesRead(logIds: number | string | Array<number | string>): Promise<AjaxResult<number>> {
+  return request({
+    url: '/system/profile/messages/read/' + logIds,
+    method: 'post'
+  })
+}
+
+// 标记本人全部站内信已读；data = 实际由未读转已读条数
+export function markAllMyMessagesRead(): Promise<AjaxResult<number>> {
+  return request({
+    url: '/system/profile/messages/read-all',
     method: 'post'
   })
 }

@@ -1863,6 +1863,23 @@ export default {
       refreshFailed: 'Avatar uploaded, but the account info refresh failed. Reload the page to see the new avatar.'
     },
     msgPref: 'Message Preferences / Do Not Disturb',
+    messages: {
+      tab: 'My Messages',
+      title: 'My Messages',
+      tip: 'In-app messages sent to you (alerts, approval reminders, report subscriptions, etc.). Click a message to mark it as read.',
+      unreadCount: '{count} unread',
+      markAll: 'Mark all read',
+      markAllSuccess: '{count} messages marked as read',
+      empty: 'No in-app messages',
+      loadFailed: 'Failed to load messages, please retry',
+      noSubject: '(No subject)',
+      unread: 'Unread',
+      read: 'Read',
+      detailTitle: 'Message Details',
+      sendTime: 'Sent at',
+      status: 'Status',
+      close: 'Close'
+    },
     pref: {
       title: 'Message Preferences / Do Not Disturb',
       tip: 'Choose which notifications to receive and your quiet hours. Changes take effect immediately.',

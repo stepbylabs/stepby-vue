@@ -261,6 +261,7 @@ export default {
       layoutSize: 'Layout Size',
       preferences: 'Preferences',
       notifications: 'Notifications',
+      myMessages: 'My Messages',
       avatarAlt: "{name}'s avatar",
       layoutSettings: 'Layout Settings',
       lockScreen: 'Lock Screen'

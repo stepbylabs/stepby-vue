@@ -88,6 +88,10 @@
             <el-tab-pane lazy v-if="isTabVisible('ssoGrants')" :label="t('sso.grants.title')" name="ssoGrants">
               <sso-grants />
             </el-tab-pane>
+            <!-- b678：站内信收件人收件箱（恒可见，仅登录自助接口） -->
+            <el-tab-pane lazy :label="t('profile.messages.tab')" name="messages">
+              <profile-messages />
+            </el-tab-pane>
             <el-tab-pane lazy :label="t('profile.msgPref')" name="pref">
               <msg-pref />
             </el-tab-pane>
@@ -112,6 +116,7 @@ import passkeys from './passkeys.vue'
 import oauth from './oauth.vue'
 import ssoGrants from './ssoGrants.vue'
 import msgPref from './msgPref.vue'
+import profileMessages from './messages.vue'
 import patToken from './patToken.vue'
 import { getUserProfile } from '@/api/system/user'
 import type { SysUser } from '@/types/api/system/user'

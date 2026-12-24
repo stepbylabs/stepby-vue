@@ -1815,6 +1815,23 @@ export default {
       refreshFailed: '头像已上传成功，但账号信息刷新失败，请刷新页面查看最新头像'
     },
     msgPref: '消息偏好 / 免打扰',
+    messages: {
+      tab: '我的消息',
+      title: '我的消息',
+      tip: '这里汇总发给您的站内信（告警通知、审批提醒、报表订阅等）；点击消息即可标记已读。',
+      unreadCount: '{count} 条未读',
+      markAll: '全部已读',
+      markAllSuccess: '已将 {count} 条消息标记为已读',
+      empty: '暂无站内信',
+      loadFailed: '站内信加载失败，请重试',
+      noSubject: '（无主题）',
+      unread: '未读',
+      read: '已读',
+      detailTitle: '消息详情',
+      sendTime: '发送时间',
+      status: '状态',
+      close: '关闭'
+    },
     pref: {
       title: '消息偏好 / 免打扰',
       tip: '设置您希望接收的通知类型与免打扰时段，保存后即时生效。',
