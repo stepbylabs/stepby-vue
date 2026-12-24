@@ -171,6 +171,18 @@ export function makeSecurityMessageBoxTest(ctx) {
       `token=${userToken ? '有' : '无'}`
     )
 
+    // b668：b619 起新手引导由**服务端每用户偏好**驱动（layout onMounted → getMessagePref
+    // → tourSeenVersion）；新账号偏好为空 ⇒ 登录后自动弹 Tour。harness 的 login() 见到
+    // `.stepby-tour-mask` 会按 Escape 收遮罩，而 Escape 同时会关掉被测的初始口令 MessageBox
+    // （M92 首跑即因此 92.3/92.4 红、92.5 偶发绿）。这里先把该测试账号的 tourSeenVersion
+    // 写成当前版本（真实偏好接口，仅作用于夹具账号），让自动引导不干扰安全提示框判据。
+    if (userToken) {
+      const tourPref = await call(userToken, 'PUT', '/system/profile/pref', { tourSeenVersion: '1' })
+      log(
+        `  ℹ [M92] 预设 tourSeenVersion=1（抑制自动引导遮罩，仅夹具账号）：code=${tourPref.json?.code} msg=${String(tourPref.json?.msg || tourPref.raw).slice(0, 40)}`
+      )
+    }
+
     // ---- ① + ② 第一次登录：弹框出现 → 点「确 定」落地到改密页签 ----
     const s1 = await openSession(initPwd)
     if (!s1.page2) {

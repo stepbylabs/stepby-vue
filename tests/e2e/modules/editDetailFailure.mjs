@@ -80,6 +80,14 @@
 const DETAIL_PATH_RE = /^\/report\/dataset\/\d+$/
 /** 给 `page.route()` 用：锚在结尾即可（`/sql` 与 `/list` 都以非数字收尾），**不得**锚在开头 */
 const DETAIL_URL_RE = /\/report\/dataset\/\d+(?:\?[^/]*)?$/
+/**
+ * 读侧与拦截侧共用的规范化路径（b668）：生产构建 `VITE_APP_BASE_API=/prod-api`
+ * 与嵌入式根路径构建只是代理形态不同，`DETAIL_PATH_RE` 是规范路径锚定；
+ * 不剥前缀时生产构建会把真实请求 `/prod-api/report/dataset/607` 漏出计数与注入，
+ * 表现为「点了修改、详情明明出网、对话框也开了，但 reqCount=0、注入从未生效」。
+ * 判据与 `capture-kit.normalizeEndpoint` / `main.mjs apiPath` 同源。
+ */
+const apiPath = (url) => new URL(url).pathname.replace(/^\/prod-api(?=\/|$)/, '')
 
 export function makeEditDetailFailureTest(ctx) {
   const { record, log, CONFIG, checkConsoleErrors, sleep, dismissTour, clickButton, getApiToken } = ctx
@@ -176,7 +184,7 @@ export function makeEditDetailFailureTest(ctx) {
     // 详情请求计数：只认这一条链，`/list`、`/{id}/sql` 都不计
     let reqCount = 0
     const onRequest = (req) => {
-      if (DETAIL_PATH_RE.test(new URL(req.url()).pathname)) reqCount += 1
+      if (DETAIL_PATH_RE.test(apiPath(req.url()))) reqCount += 1
     }
     let injectFailed = false
     const onRoute = async (route) => {
@@ -184,7 +192,7 @@ export function makeEditDetailFailureTest(ctx) {
       // 拦截面必须与计数面**同一谓词**：`DETAIL_URL_RE` 按绝对 URL 匹配，
       // `DELETE /report/dataset/{id}`（夹具回收）同样落在它里面——异常路径上 `injectFailed`
       // 可能还没复位，那时把删除请求换成 200 JSON 会让夹具留在库里（判据自己造残留）。
-      if (!injectFailed || req.method() !== 'GET' || !DETAIL_PATH_RE.test(new URL(req.url()).pathname)) {
+      if (!injectFailed || req.method() !== 'GET' || !DETAIL_PATH_RE.test(apiPath(req.url()))) {
         return route.continue()
       }
       await route.fulfill({

@@ -2010,7 +2010,8 @@ export default {
       conditionValueInvalid: '边 {from} → {to}: 条件值仅允许字符串或数字',
       endUnreachable: 'start 不可达 end（流程无出口）',
       approveNodeUnreachable: '审批节点 {id} 不可达（孤立节点）',
-      cycleDetected: '检测到环: {from} → {to}'
+      cycleDetected: '检测到环: {from} → {to}',
+      multipleDefaultOutgoing: '节点 {id} 存在多条无条件默认出边（路由歧义，仅第一条会被采用）'
     }
   },
   flow: {

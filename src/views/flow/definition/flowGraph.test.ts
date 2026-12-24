@@ -230,7 +230,7 @@ describe('validateGraph（对齐后端 flow_graph.rs 白名单）', () => {
     const cycle = validGraph()
     cycle.edges.push({ from: 'a1', to: 'start' })
     expect(keysOf(validateGraph(cycle).errors)).toContain('cycleDetected')
-    // 汇聚（菱形）不误报
+    // 汇聚（菱形）不误报：多分支必须有一条带条件、一条默认（与后端默认边唯一性同口径）
     const diamond: FlowGraph = {
       nodes: [
         { id: 'start', type: 'start' },
@@ -240,7 +240,7 @@ describe('validateGraph（对齐后端 flow_graph.rs 白名单）', () => {
         { id: 'end', type: 'end' }
       ],
       edges: [
-        { from: 'start', to: 'a' },
+        { from: 'start', to: 'a', condition: { field: 'days', op: '>', value: 3 } },
         { from: 'start', to: 'b' },
         { from: 'a', to: 'c' },
         { from: 'b', to: 'c' },
@@ -248,6 +248,13 @@ describe('validateGraph（对齐后端 flow_graph.rs 白名单）', () => {
       ]
     }
     expect(validateGraph(diamond).ok).toBe(true)
+  })
+
+  it('默认边唯一性：同一节点多条无条件出边报错（对齐后端 flow_graph.rs 步 6）', () => {
+    const dupDefault = validGraph()
+    dupDefault.nodes.push(node({ id: 'a2' }))
+    dupDefault.edges.push({ from: 'a1', to: 'a2' })
+    expect(keysOf(validateGraph(dupDefault).errors)).toContain('multipleDefaultOutgoing')
   })
 
   it('错误清单去重且一次呈现', () => {

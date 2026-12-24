@@ -1,5 +1,5 @@
 {
-  "total": 32,
-  "generatedAt": "2026-11-02T08:31:20.066Z",
-  "note": "deep-e2e 全量实测：由日志 b150_deep_final2.log 收紧（基线 32 → 32）"
+  "total": 27,
+  "generatedAt": "2026-12-24T04:21:50.271Z",
+  "note": "deep-e2e 全量实测：由日志 b668_deep_final.log 收紧（基线 28 → 27）"
 }

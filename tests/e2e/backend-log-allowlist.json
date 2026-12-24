@@ -76,8 +76,12 @@
     },
     {
       "level": "WARN",
-      "match": "JSON 请求体解析失败",
-      "why": "畸形 JSON 负路径（400 契约用例）：extract 返回可读错误并留 WARN，前端断言 body.code/状态码"
+      "match": "报表订阅邮件推送跳过：平台邮件未启用",
+      "why": "deep 报表订阅推送用例：隔离配置默认 mail.enabled=false，服务按 b232-B1 设计在 MailAvailability::Off 时跳过投递并打一条 WARN 留痕（渠道关闭不等于已发送，不推进执行时间但必须可观测）；用例断言跳过语义与站内信/Langfuse 侧结果。这是条件型告警：批次启用邮件后不再出现，生产者锚点失效时才允许撤销",
+      "producer": {
+        "file": "stepby-axum/src/service/sys_report_service.rs",
+        "contains": "报表订阅邮件推送跳过：平台邮件未启用"
+      }
     },
     {
       "level": "WARN",
@@ -166,6 +170,51 @@
       "producer": {
         "file": "stepby-axum/src/service/sys_oper_log_service.rs",
         "contains": "链写入乱序（更大 oper_id 已抢先写链）"
+      }
+    },
+    {
+      "level": "WARN",
+      "match": "审计链存在断点.*broken_at=Some\\(147444\\)",
+      "why": "主库只读快照存量历史断点：db_state 审计已登记 sys_oper_log 存量 WARN 1（oper_id=147444，历史留痕不得改写）；隔离后端每次启动校验链到该行都会如实打这条 WARN。match 限定到 broken_at=Some(147444)，其它断点/新篡改照旧判红；主库修复断点后本条目由条件型 producer 锚点保留",
+      "producer": {
+        "file": "stepby-axum/src/initialize/mod.rs",
+        "contains": "审计链存在断点"
+      }
+    },
+    {
+      "level": "ERROR",
+      "match": "审计链断点\\*\\*无法归因于已知归一化\\*\\*.*oper_id=147444",
+      "why": "主库只读快照存量历史断点 oper_id=147444 的配套 ERROR：审计链服务拒绝重算以防掩盖篡改，源头是 db_state 已登记的主库存量 WARN 1 行（历史留痕不可改写）。match 限定 oper_id=147444，其它 oper_id 的不可归因断点仍是未登记 ERROR 直接判红",
+      "producer": {
+        "file": "stepby-axum/src/service/sys_oper_log_service.rs",
+        "contains": "审计链断点**无法归因于已知归一化**"
+      }
+    },
+    {
+      "level": "WARN",
+      "match": "审计链已从断点重算回填 rebuilt=0",
+      "why": "主库只读快照已知断点 147444 在启动重算时无任何行可回填（rebuilt=0，不修改历史证据），该启动 WARN 是 db_state 存量 WARN 1 历史行的伴随输出；仅豁免 rebuilt=0 这一已知形态，其它重算结果仍会被扫描",
+      "producer": {
+        "file": "stepby-axum/src/initialize/mod.rs",
+        "contains": "审计链已从断点重算回填"
+      }
+    },
+    {
+      "level": "ERROR",
+      "match": "审计链重算后仍不通过.*broken_at=Some\\(147444\\)",
+      "why": "主库只读快照存量断点 147444 重算后仍 valid=false 的收尾 ERROR，对应 db_state 已登记 WARN 1 的同一历史行（审计留痕不可改写）；match 限定 broken_at=Some(147444)，其它断点或不带行号的失败不会被吸收",
+      "producer": {
+        "file": "stepby-axum/src/initialize/mod.rs",
+        "contains": "审计链重算后仍不通过"
+      }
+    },
+    {
+      "level": "WARN",
+      "match": "备份文件不在备份目录内，拒绝删除（记录仍会被清理）",
+      "why": "隔离快照环境边界：主库 sys_backup_log 的历史备份记录存的是父仓绝对路径（stepby-axum/backups/...），隔离后端以 _logs/b668_e2e_run 为工作目录（BACKUP_DIR=backups 相对路径）清理旧记录时，旧备份文件 canonicalize 落在隔离备份目录之外，路径守卫按设计拒绝删除并 WARN（记录仍会清理）。这恰证明目录越界守卫有效；同目录部署/真实生产文件均在 BACKUP_DIR 内，本条不豁免真实越界或删除失败（另两条 WARN 文案未登记）",
+      "producer": {
+        "file": "stepby-axum/src/service/sys_backup_service.rs",
+        "contains": "备份文件不在备份目录内，拒绝删除"
       }
     }
   ]

@@ -302,8 +302,9 @@ export function makeRecycleRestoreTest(ctx) {
       }
     }
 
-    // 兜底清理：B 若因任何原因没删掉，再试一次（不留活跃行）
-    await deleteRole(idB)
+    // 兜底清理：只在软删本身没成功时再试一次（行仍活跃，DELETE 合法）；
+    // 已软删（含已彻底删除）后再发 DELETE 会稳定造一条 404「角色不存在」失败审计，污染 oper_log 审计面
+    if (!delOkB) await deleteRole(idB)
 
     // 收尾：确认弹窗/抽屉没有残留遮挡（b436 的纪律：泄漏的遮罩会让后续用例全红）
     const leftoverBox = await page

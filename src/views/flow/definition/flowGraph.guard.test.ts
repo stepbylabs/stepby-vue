@@ -103,4 +103,14 @@ describe('流程图校验跨仓守卫（b304）', () => {
     // 前端 validateGraph：typeof 双检同形
     expect(fe).toMatch(/typeof c\.value !== 'string' && typeof c\.value !== 'number'/)
   })
+
+  it('L6：默认出边唯一性两端同判据（同一节点至多一条无条件出边）', () => {
+    const be = backendText()
+    expect(be, '后端默认边唯一性判据丢失').toMatch(
+      /if\s+e\.condition\.is_none\(\)\s*&&\s*!default_from\.insert\(e\.from\.as_str\(\)\)/
+    )
+    const fe = readFileSync(FE_GRAPH_SRC, 'utf8')
+    expect(fe, '前端缺少默认边唯一性校验（会放过后端必拒的图）').toMatch(/flowDef\.validate\.multipleDefaultOutgoing/)
+    expect(fe).toMatch(/if\s*\(!e\.condition\)/)
+  })
 })

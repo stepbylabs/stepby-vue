@@ -129,6 +129,7 @@ import { makeNoticeDetailFailureTest } from './modules/noticeDetailFailure.mjs'
 import { makeEditDetailFailureTest } from './modules/editDetailFailure.mjs'
 import { makeRecycleRestoreTest } from './modules/recycleRestore.mjs'
 import { makeNewCapabilityClicksTest } from './modules/newCapabilityClicks.mjs'
+import { makeToolbarActionClicksTest } from './modules/toolbarActionClicks.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -705,7 +706,8 @@ async function waitListQuiet(page, listHint, maxWaitMs = 6000, quietForMs = 800)
  *
  * @param {import('playwright').Page} page
  * @param {object} o
- * @param {RegExp} o.listHint 本页 list 接口特征（必须按页指定，泛化 `/list?` 会被轮询洗白）
+ * @param {RegExp|((url:string)=>boolean)} o.listHint 本页 list 接口特征（必须按页指定，泛化 `/list?` 会被轮询洗白；
+ *        同一路径被全局组件用不同查询参数复用时传谓词函数，只匹配页面自身的列表查询）
  * @param {()=>Promise<any>} [o.trigger] 重新发起请求的动作；缺省为 reload
  * @param {()=>Promise<any>} [o.activate] 触发之后执行的"让目标面板可见"动作（Tab 切换）；
  *        点击失败**不抛错也不放行**：面板没切过去就与响应行数对账不上，按真实不一致判 FAIL
@@ -717,8 +719,13 @@ async function waitListQuiet(page, listHint, maxWaitMs = 6000, quietForMs = 800)
  */
 async function verifyListLoaded(page, { listHint, trigger, activate, minRows = 0, container = '', timeoutMs = 15000 }) {
   const watch = { requested: false, status: 0, url: '', serverRows: -1, total: -1 }
+  // b668：listHint 同时支持 RegExp 与谓词函数。全局 TaskProgress 组件会对账
+  // `GET /system/task/list?pageNum=1&pageSize=20&status=running|pending`（无在途任务时
+  // 返回 0 行）——只按路径匹配会把它的 0 行覆盖掉任务页自己的 10 行响应，判据假红。
+  // 需要区分同一路径下不同查询语义的页面可传函数精确筛选。
+  const matchesUrl = typeof listHint === 'function' ? listHint : (u) => listHint.test(u)
   const handler = (resp) => {
-    if (!listHint.test(resp.url())) return
+    if (!matchesUrl(resp.url())) return
     watch.requested = true
     watch.status = resp.status()
     watch.url = resp.url()
@@ -1568,7 +1575,7 @@ async function assertOverlayClosed(page, module, name) {
  * 安全访问页面，等待 load 并检测 404
  */
 async function safeGoto(page, url, options = {}) {
-  const { waitMs = 1500, moduleName = 0, allowFail = false } = options
+  const { waitMs = 1500, moduleName = 0, allowFail = false, skipTour = false } = options
   try {
     // `waitUntil: 'load'` 超时在全量跑批里多为高负载抖动（chunk 解压与浏览器争 CPU），
     // 一次即记 ❌ 会把环境噪声冒充成模块缺陷；但**连接被拒/空响应**说明后端已不在，
@@ -1588,8 +1595,11 @@ async function safeGoto(page, url, options = {}) {
     if (navErr) throw navErr
     await sleep(waitMs)
 
-    // 关闭可能出现的 Tour 遮罩
-    await ensureTourWalked(page)
+    // 关闭可能出现的 Tour 遮罩。b668：未登录页（/login 等）没有布局也没有 Tour，
+    // 且 `ensureTourWalked` 会读服务端引导版本（无 token 必然 401→null）并按 failFast
+    // 抛"首次访问必须自动弹出"；公开页由调用方显式传 skipTour 跳过，避免把"没登录"
+    // 误判成"引导坏了"→ safeGoto 返回 false → M67 九条全写"页面不可访问"。
+    if (!skipTour) await ensureTourWalked(page)
 
     // 错误页判定走 `page-state.mjs::probeErrorPage` 唯一实现（b154 收 b151 N-150-F）。
     // 此前这里是**第二份**内联拷贝，且与主套件那份口径不同（文案正则多一条裸 `404` 支、
@@ -9184,7 +9194,11 @@ async function testModule27(page, consoleErrors, pageErrors) {
       if (dialogOpened) {
         const phoneInput = page
           .locator(
-            '.el-dialog:visible input[placeholder*="手机"], .el-dialog:visible .el-form-item:has(label:has-text("手机")) input'
+            // b668：手机号输入框本身带 aria-label="手机号码"（原生 input 上），但同一表单项
+            // #prepend 里的区号 el-select 也有一个 readonly 的内部 <input>，且排在手机号输入框
+            // **之前**。旧 fallback 没排除 readonly 时，联合选择器按文档序先命中区号只读控件，
+            // `fill` 会等 editable 直到 30s 超时。这里两路都排除 readonly，确保命中的是手机号输入框。
+            '.el-dialog:visible input[aria-label*="手机"]:not([readonly]), .el-dialog:visible .el-form-item:has(.el-form-item__label:has-text("手机")) input:not([readonly])'
           )
           .first()
         if (
@@ -9225,7 +9239,7 @@ async function testModule27(page, consoleErrors, pageErrors) {
       if (dialogOpened) {
         const usernameInput = page
           .locator(
-            '.el-dialog:visible input[placeholder*="用户名称"], .el-dialog:visible .el-form-item:has(label:has-text("用户名称")) input'
+            '.el-dialog:visible input[aria-label*="用户名称"], .el-dialog:visible input[aria-label*="用户名"], .el-dialog:visible .el-form-item:has(.el-form-item__label:has-text("用户名称")) input'
           )
           .first()
         if (
@@ -9234,8 +9248,12 @@ async function testModule27(page, consoleErrors, pageErrors) {
             .then(() => true)
             .catch(() => false)
         ) {
-          // 测试超长用户名（超过 30 字符）
+          // 测试超长用户名（超过 30 字符）：输入框自带 maxlength=30，浏览器会把 50 字硬截到 30，
+          // 因此合法结局是「出现长度校验错误」或「值被硬截到 <=30 且 maxlength=30」；
+          // 两者都不成立（能输入 50 字且无报错）才是真的没启用长度校验。
           await usernameInput.fill('a'.repeat(50))
+          const actualLen = (await usernameInput.inputValue().catch(() => '')).length
+          const maxAttr = await usernameInput.getAttribute('maxlength').catch(() => null)
           await usernameInput.blur().catch(() => {})
           await sleep(800)
           const hasError = await page
@@ -9244,7 +9262,18 @@ async function testModule27(page, consoleErrors, pageErrors) {
             .waitFor({ state: 'visible', timeout: 2000 })
             .then(() => true)
             .catch(() => false)
-          record(M, '用户名长度校验: 超长报错', hasError, hasError ? '错误提示可见' : '可能未启用长度校验')
+          const cappedByMaxlength = actualLen > 0 && actualLen <= 30 && String(maxAttr) === '30'
+          const lenPass = hasError || cappedByMaxlength
+          record(
+            M,
+            '用户名长度校验: 超长报错',
+            lenPass,
+            hasError
+              ? '错误提示可见'
+              : cappedByMaxlength
+                ? `maxlength=${maxAttr} 生效：输入 50 字被截为 ${actualLen} 字`
+                : `可能未启用长度校验（实际长度=${actualLen}, maxlength=${maxAttr}, 无错误提示）`
+          )
         } else {
           record(M, '用户名长度校验: 超长报错', false, '用户名输入框不可见')
         }
@@ -9560,8 +9589,8 @@ async function testModule28(page, consoleErrors, pageErrors, token) {
 
   // 28.4 登录日志：验证当前用户登录记录存在
   if (await safeGoto(page, `${CONFIG.frontendUrl}/monitor/logininfor`, { moduleName: M, waitMs: 2000 })) {
-    // 本页双面板**共用同一个** `/monitor/logininfor/list`：全部日志不带 userName，
-    // 我的登录带 `userName=<当前用户>`（reload 抓包实证两条 URL）。
+    // 本页双面板两个接口：全部日志 `/monitor/logininfor/list`（不带 userName），
+    // 我的登录 `/monitor/my-login/list`（属主由后端登录态定死，b426 起不再传 userName）。
     // 旧 `page.locator('.el-table__row').count() > 0` 数的是两个面板之和（实测 10+10=20），
     // "可见面板只渲染了一半数据"这类真缺陷会被隐藏面板洗白。
     const li = await verifyListLoaded(page, {
@@ -9580,7 +9609,7 @@ async function testModule28(page, consoleErrors, pageErrors, token) {
     ) {
       // minRows=1：本轮已登录成功，"我的登录"必然 ≥1 条；旧 `>= 0` 把接口 500 / 空表都记 ✅
       const ml = await verifyListLoaded(page, {
-        listHint: /\/monitor\/logininfor\/list\?(?=.*userName=)/,
+        listHint: /\/monitor\/my-login\/list(\?|$)/,
         minRows: 1,
         container: '.el-tab-pane:visible',
         activate: () => myLoginTab.click({ timeout: 3000 })
@@ -10213,12 +10242,25 @@ async function testModule30(page, consoleErrors, pageErrors) {
         await sleep(1000)
         await ensureTourWalked(page)
         // 检查表格表头、按钮、表单 label 中的中文残留
+        // b668：表格数据列里的链接按钮渲染的是**行数据**（如公告标题 `scope.row.noticeTitle`），
+        // 不是 UI 文案——必须跳过；但操作列按钮（表头 操作/Action/Operation）仍属 UI 文案，继续扫描。
         const hasChinese = await page
           .evaluate(() => {
             const elements = document.querySelectorAll(
               '.el-table th, .el-button, .el-form-item__label, .el-dialog__title, .el-tabs__item'
             )
             for (const el of elements) {
+              if (el.classList.contains('el-button') && el.closest('.el-table__body')) {
+                const td = el.closest('td')
+                const table = el.closest('.el-table')
+                if (!td || !table) continue
+                const headers = Array.from(table.querySelectorAll('.el-table__header th')).map((th) =>
+                  (th.textContent || '').trim()
+                )
+                const idx = Array.from(td.parentElement.children).indexOf(td)
+                const header = headers[idx] || ''
+                if (!/操作|Action|Operation/i.test(header)) continue
+              }
               const text = el.textContent || ''
               // 排除一些允许的中文（如版权信息）
               if (/[\u4e00-\u9fa5]{2,}/.test(text) && !/版权| copyright |©/i.test(text)) {
@@ -13479,7 +13521,9 @@ async function testModule46(page, consoleErrors, pageErrors) {
 
         const phoneInput = page
           .locator(
-            `${activePane} .el-form-item:has(.el-form-item__label:has-text("手机")) input, ${activePane} .el-form-item:has(.el-form-item__label:has-text("Phone")) input`
+            // b668 横向同族：区号 el-select 的内部 readonly input 排在手机号输入框之前，
+            // 不加 :not([readonly]) 会“命中”选择器却实际验的是区号控件（假绿）。
+            `${activePane} .el-form-item:has(.el-form-item__label:has-text("手机")) input:not([readonly]), ${activePane} .el-form-item:has(.el-form-item__label:has-text("Phone")) input:not([readonly])`
           )
           .first()
         const phoneVisible = await phoneInput
@@ -14637,7 +14681,13 @@ async function testModule53(page, consoleErrors, pageErrors) {
 
         // 数据行数（机械取证 sys_task=0 行 ⇒ 空态合法，但"接口必须发出 + 表格落定 + DOM=响应行数"
         // 才是判据；旧 `rowCount >= 0` 把接口 500、表格没挂载一律记 ✅）
-        const tp = await verifyListLoaded(page, { listHint: /\/system\/task\/list(\?|$)/ })
+        // b668：只认任务中心页自己的列表查询（pageSize=10，无 status/taskIds 过滤）；
+        // 布局里的全局 TaskProgress 对账也请求 /system/task/list（pageSize=20&status=...），
+        // 无在途任务时返回 0 行，不能让它覆盖列表响应的行数。
+        const tp = await verifyListLoaded(page, {
+          listHint: (u) =>
+            /\/system\/task\/list\?/.test(u) && /[?&]pageSize=10(?:&|$)/.test(u) && !/[?&](?:status|taskIds)=/.test(u)
+        })
         record(
           M,
           '任务进度: 数据行数',
@@ -16948,7 +16998,22 @@ async function testModule67(browser, consoleErrors, pageErrors) {
   // 创建独立 context 以隔离登录页测试（不携带已登录会话）
   const { page, context } = await createPage(browser)
   try {
-    if (await safeGoto(page, `${CONFIG.frontendUrl}/login`, { moduleName: M, waitMs: 2500, allowFail: true })) {
+    const loginPageOk = await safeGoto(page, `${CONFIG.frontendUrl}/login`, {
+      moduleName: M,
+      waitMs: 2500,
+      allowFail: true,
+      skipTour: true
+    })
+    if (!loginPageOk) {
+      // b668：safeGoto 因 allowFail=true 不写原因；这里补一条可复核的失败现场（URL + 三态探针），
+      // 避免 9 条判据只写"页面不可访问"而无法区分导航失败/路由 404/探针读不出。
+      const st = await probeErrorPage(page, { timeout: 500 }).catch((e) => ({
+        state: 'probe-error',
+        detail: String(e && e.message ? e.message : e).slice(0, 120)
+      }))
+      log(`[M67] /login 不可访问：url=${page.url()} state=${st.state} detail=${st.detail}`)
+    }
+    if (loginPageOk) {
       // 67.1 登录表单容器
       const hasLoginForm = await page
         .locator('.login-form, form, .login-container')
@@ -17311,7 +17376,8 @@ async function testModule69(page, consoleErrors, pageErrors) {
       // 69.3 手机号输入框
       const phoneInput = page
         .locator(
-          '.el-form-item:has(.el-form-item__label:has-text("手机")) input, .el-form-item:has(.el-form-item__label:has-text("Phone")) input'
+          // b668 横向同族：排除区号 el-select 的 readonly input，确保验的是手机号输入框本身。
+          '.el-form-item:has(.el-form-item__label:has-text("手机")) input:not([readonly]), .el-form-item:has(.el-form-item__label:has-text("Phone")) input:not([readonly])'
         )
         .first()
       const phoneVisible = await phoneInput
@@ -17789,6 +17855,22 @@ async function testModule71(page, consoleErrors, pageErrors) {
   // 任务详情对话框本身已由 M21.4 在 /monitor/job 行内真实链路上验证。
   const JOB_LOG_ITEMS = ['任务详情: 页面加载', '任务详情: 基本信息区', '任务详情: 日志表格', '任务详情: 日志详情对话框']
   {
+    // b668：隔离库（主库只读快照）里 sys_job_log 可能已被日志保留期清空，
+    // 不能假定 job_id=1 历史上有日志；先通过真实 API 手动执行一次默认无参任务
+    // （demoTask.demoNoParams：纯打日志、不改任何业务状态）产出本轮日志夹具。
+    try {
+      const token = await getApiToken()
+      if (token) {
+        const runResp = await fetch(`${CONFIG.backendUrl}/monitor/job/run`, {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jobId: 1, jobGroup: 'DEFAULT' })
+        })
+        log(`[M71] 调度日志夹具：PUT /monitor/job/run(jobId=1) -> HTTP ${runResp.status}`)
+      }
+    } catch (err) {
+      log(`[M71] 调度日志夹具执行异常：${err.message}`)
+    }
     const logGoto = await safeGoto(page, `${CONFIG.frontendUrl}/monitor/job-log/index/1`, {
       moduleName: M,
       waitMs: 2500
@@ -19909,6 +19991,38 @@ async function testModule80(page, consoleErrors, pageErrors) {
   }
 
   // 80.3 发送记录页：清空（只验证弹窗后取消）/ 重试（有数据才执行，否则 SKIP）
+  //
+  // b668：隔离快照的「干净库」没有发送记录 ⇒ `lgRows=0` 使重试按钮与确认框两条恒走 SKIP，
+  // 而上一轮旧轮次恰好残留过一行才使基线收紧到 28（同源码换干净库就回退到 29，棘轮假红）。
+  // 发送记录只能由真实投递/重试队列产生，没有「创建发送记录」的管理 API；按本仓对无写接口夹具
+  // 的统一做法用本地 SQLite 直连插入一条**失败终态**夹具（status='1'，重试按钮可见且可点），
+  // 断言仍走真实 UI/API，收尾物理删除并回查；远端环境本模块保留原 SKIP 分支。
+  let msgLogFixtureId = null
+  const dbFile80 = e2eDbPath()
+  if (fs.existsSync(dbFile80)) {
+    try {
+      const { DatabaseSync } = await import('node:sqlite')
+      const db = new DatabaseSync(dbFile80)
+      try {
+        db.exec('PRAGMA busy_timeout = 5000')
+        const ins = db
+          .prepare(
+            `INSERT INTO sys_msg_send_log
+              (template_code, channel_code, to_addr, subject, content, status,
+               retry_count, max_retry_count, last_error, create_time, tenant_id, remark)
+             VALUES ('flow_todo', 'site', '1', 'E2E80 retry fixture', 'E2E80 retry fixture', '1',
+                     0, 3, 'E2E80 fixture failure', datetime('now'), 0, 'b81 e2e fixture')`
+          )
+          .run()
+        msgLogFixtureId = Number(ins.lastInsertRowid) || null
+        log(`  ℹ 80.3 发送记录重试夹具已创建: logId=${msgLogFixtureId}`)
+      } finally {
+        db.close()
+      }
+    } catch (e) {
+      log(`  ⚠ 80.3 发送记录重试夹具写入失败（将走 SKIP）: ${String(e && e.message).slice(0, 120)}`)
+    }
+  }
   if (await safeGoto(page, `${CONFIG.frontendUrl}/system/msg/log`, { moduleName: M, waitMs: 2200 })) {
     await assertPageLoaded(page, M, '发送记录: 页面加载')
     const lgDel = await isButtonVisible(page, ['删除'])
@@ -19960,6 +20074,31 @@ async function testModule80(page, consoleErrors, pageErrors) {
     }
   } else {
     record(M, '发送记录: 页面加载', false, '页面不可访问')
+  }
+
+  // b668：发送记录夹具收尾（物理删除 + 回查，残留不是「跳过」）。
+  if (msgLogFixtureId != null) {
+    let removed = 0
+    let left = -1
+    try {
+      const { DatabaseSync } = await import('node:sqlite')
+      const db = new DatabaseSync(dbFile80)
+      try {
+        db.exec('PRAGMA busy_timeout = 5000')
+        removed = db.prepare('DELETE FROM sys_msg_send_log WHERE log_id = ?').run(msgLogFixtureId).changes
+        left = Number(db.prepare('SELECT COUNT(*) AS c FROM sys_msg_send_log WHERE log_id = ?').get(msgLogFixtureId).c)
+      } finally {
+        db.close()
+      }
+    } catch (e) {
+      log(`  ⚠ 80.3 发送记录夹具清理异常: ${String(e && e.message).slice(0, 120)}`)
+    }
+    record(
+      M,
+      '发送记录: 重试夹具清理（物理删除且回查无残留）',
+      removed === 1 && left === 0,
+      `logId=${msgLogFixtureId} / 删除行数=${removed} / 残留=${left}`
+    )
   }
 
   // 豁免说明：渠道连通性测试（handleTest → runTest）会真实调用邮件/短信服务，本环境未启用
@@ -21067,7 +21206,9 @@ async function testModule85(page, consoleErrors, pageErrors) {
  *     渲染后 subject 回显。该接口前端无 UI 入口（grep msg/send 在 src/ 无调用方），只能 API 驱动，
  *     历史上从未被任何 e2e 覆盖。
  *   - 说明：site 渠道投递为「系统内记录」语义（sys_msg_service.rs site 分支仅日志不写 notice 表），
- *     故收件箱（notice-center）验证不适用，以发送记录页回显为组合链终点（F113 已单独覆盖收件箱）。
+ *     但 b348 起 to_addr 必须是**存活用户 ID**（非数字/不存在按失败落 status='2' 进重试链），
+ *     故夹具取当前登录管理员（存活用户）的 userId，不能再用任意占位串；
+ *     收件箱（notice-center）验证不适用，以发送记录页回显为组合链终点（F113 已单独覆盖收件箱）。
  *   - 负路径：未知模板编码发送 → 404 且不落新记录（error.msg.template_not_found）。
  *   - 数据前缀沿用本套件惯例 E2E86*；清理：API 删发送记录行（日志页无行级删除按钮）+ UI 删模板。
  */
@@ -21115,13 +21256,24 @@ async function testModule86(page, consoleErrors, pageErrors) {
   let sendLogId = null
   let sendOkDetail = ''
   let sendOk = false
+  // site 渠道收件人必须是存活用户 id：取当前管理员真实 userId（/getInfo 事实源），
+  // 不回落到写死常量；取不到才用种子 admin 的 id=1。86.2 与 86.3 共用。
+  let siteRecipientId = '1'
   if (token) {
+    try {
+      const infoResp = await fetch(`${backend}/getInfo`, { headers: jsonHeaders })
+      const infoJson = infoResp.ok ? await infoResp.json().catch(() => null) : null
+      const uid = infoJson?.data?.user?.userId ?? infoJson?.user?.userId
+      if (uid !== undefined && uid !== null && String(uid).trim()) siteRecipientId = String(uid).trim()
+    } catch (err) {
+      log(`  ⚠️ [M86] /getInfo 取 userId 失败，回落 admin 种子 id=1：${err.message}`)
+    }
     const resp = await fetch(`${backend}/system/msg/send`, {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({
         templateCode: tplCode,
-        toAddr: 'e2e86',
+        toAddr: siteRecipientId,
         params: { name: RENDER_NAME, no: RENDER_NO }
       })
     }).catch(() => null)
@@ -21156,7 +21308,7 @@ async function testModule86(page, consoleErrors, pageErrors) {
     const negResp = await fetch(`${backend}/system/msg/send`, {
       method: 'POST',
       headers: jsonHeaders,
-      body: JSON.stringify({ templateCode: `e2e86_noexist_${ts}`, toAddr: 'e2e86', params: {} })
+      body: JSON.stringify({ templateCode: `e2e86_noexist_${ts}`, toAddr: siteRecipientId, params: {} })
     }).catch(() => null)
     const listAfter = await fetch(
       `${backend}/system/msg/log/list?pageNum=1&pageSize=50&templateCode=${encodeURIComponent(tplCode)}`,
@@ -22684,6 +22836,23 @@ const testModule100 = makeNewCapabilityClicksTest({
   sleep
 })
 
+// 模块 101（b668）：b632–b645 新增工具栏动作缺点击证据的收口
+// （异步导出 / 异步导入 / 批量下载 / 重放死信 / 清空链路 / 导出模板/订阅）。
+// 隔离环境跑 actgate 时这 18 条工具栏按钮被判为"新增未覆盖"，本模块补真实点击 + 接口闭环。
+const testModule101 = makeToolbarActionClicksTest({
+  record,
+  log,
+  safeGoto,
+  assertPageLoaded,
+  checkConsoleErrors,
+  CONFIG,
+  sleep,
+  closeDialog,
+  clickDialogBtn,
+  clickMessageBoxBtn,
+  checkRow
+})
+
 // 构建 testFns 映射表（id → 测试函数）
 // 测试函数本体仍在本文件中定义（第三阶段将迁移到 e2e/modules/*/）
 const testFns = {
@@ -22786,7 +22955,8 @@ const testFns = {
   97: testModule97,
   98: testModule98,
   99: testModule99,
-  100: testModule100
+  100: testModule100,
+  101: testModule101
 }
 
 // 传递可变状态的 getter（runner 通过 getter 读取最新计数，避免 ESM live-binding 陷阱）
@@ -22916,12 +23086,17 @@ try {
 }
 
 /**
- * 运行库路径（与 main.mjs 的 e2eDbPath 同口径：E2E_DB_PATH 覆盖 → 默认本仓后端库）。
+ * 运行库路径（与 main.mjs 的 e2eDbPath 同口径）：
+ * E2E_DB_PATH 显式覆盖 → STEPBY_DB（与 db-path.mjs / 门禁脚本同一事实源）→ 默认本仓后端库。
  * 残留自清理要用它，所以 deep-e2e 也必须能自己解析，不能依赖 main.mjs。
+ * b668 立案：此前只认 E2E_DB_PATH，隔离运行（设 STEPBY_DB 指向快照库）时本函数
+ * 静默回落主库 —— M88 的代码生成物理表/消息重试夹具打在主库、断言却读隔离库，两侧异库。
  */
 function e2eDbPath() {
   const custom = process.env.E2E_DB_PATH
   if (custom && custom.trim()) return path.resolve(custom.trim())
+  const stepbyDb = process.env.STEPBY_DB
+  if (stepbyDb && stepbyDb.trim()) return path.resolve(stepbyDb.trim())
   return path.resolve(__dirname, '../../../stepby-axum/data/stepby.db')
 }
 
@@ -23605,12 +23780,26 @@ async function testModule87(page, consoleErrors, pageErrors) {
       await realClick(tab)
       await sleep(1600)
       const spy = netSpy()
-      const clicked = await clickBtn(/重新分析异常/)
-      const resp = await page
-        .waitForResponse((r) => /logininfor|myLogin|logininfor\/my/i.test(r.url()) && r.status() === 200, {
+      // b668：先挂响应等待再点击（旧写法点完才 waitForResponse，快响应会漏捕）；
+      // 「我的登录」b426 起走 /monitor/my-login/list（属主后端定死），旧特征只认
+      // logininfor/myLogin 捕不到该请求。
+      const respP = page
+        .waitForResponse((r) => /logininfor|my-login|myLogin/i.test(r.url()) && r.status() === 200, {
           timeout: 10000
         })
         .catch(() => null)
+      // 文案与 realClick 相距 ≤3 行，动作清单的点击证据窗才能识别（clickBtn 不在公共助手清单）。
+      const reloginBtn = page.locator('.el-button:visible, button:visible').filter({ hasText: '重新分析异常' }).first()
+      let clicked = false
+      if (
+        await reloginBtn
+          .waitFor({ state: 'visible', timeout: 4000 })
+          .then(() => true)
+          .catch(() => false)
+      ) {
+        clicked = !!(await realClick(reloginBtn))
+      }
+      const resp = await respP
       await sleep(600)
       const toasts = await toastTexts()
       record(
@@ -23818,6 +24007,10 @@ async function testModule87(page, consoleErrors, pageErrors) {
       if (!hasReg) {
         record(M, '表单构建: 选中字段后出现「添加规则」', false, `右侧未渲染规则区（组件点选=${picked || 'false'}）`)
       } else {
+        // b668：等页面初始网络静默再开探针。`realClick` 点击前的 `ensureTourWalked` 会用
+        // tour.mjs 的按 page 服务端版本缓存（同一页面只核对一次，不重复 fetch pref），
+        // 因此点击窗口里不应再出现任何引导/初始化请求。
+        await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {})
         const spy = netSpy()
         const before = await page
           .locator('.reg-item')

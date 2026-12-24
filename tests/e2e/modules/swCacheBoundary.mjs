@@ -81,7 +81,11 @@ export function makeSwCacheBoundaryTest(ctx) {
       const keys = await caches.keys()
       const hits = {}
       for (const u of list) {
-        const res = await caches.match(u)
+        // b668：静态响应带 `Vary: origin, Accept-Language`（后端全局层），Cache API 的 match
+        // 默认会拿**匹配请求的请求头**逐项比对 Vary；用裸 URL 字符串构造的 Request 没有这些
+        // 头 ⇒ 已入库的响应也会命中 null（负向断言则变成恒绿）。这里只判"该 URL 是否在缓存里"，
+        // 显式 ignoreVary；真实命中/离线可回放由 96.7 的离线 fetch 另行证明。
+        const res = await caches.match(u, { ignoreVary: true })
         hits[u] = res ? res.status : null
       }
       return { keys, hits }
@@ -311,7 +315,9 @@ export function makeSwCacheBoundaryTest(ctx) {
           const cacheState = await swPage.evaluate(
             async ({ u, name }) => {
               const c = await caches.open(name)
-              const hit = await c.match(u)
+              // 同 readCacheState：响应带 `Vary: origin, Accept-Language`，裸 URL match 会因
+              // 合成 Request 缺 Vary 头而误报 null（b668 实测：SW 已入库，判据却红）。
+              const hit = await c.match(u, { ignoreVary: true })
               return { hit: hit ? hit.status : null, keys: await caches.keys() }
             },
             { u: controlUrl, name: PUBLIC_STATIC_CACHE }

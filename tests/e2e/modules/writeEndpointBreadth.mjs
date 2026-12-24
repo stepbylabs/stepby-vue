@@ -421,7 +421,9 @@ export function makeWriteEndpointBreadthTest(ctx) {
     // **不属于 `e2e%` 命名族**的用户（`residue-cleanup` 覆盖不到 ⇒ 残留每轮 +1 无人报），
     // 而第二次跑它会变成"用户名不能重复" ⇒ 判据结论由上一轮决定（环境耦合）。
     // 夹具生成器与它的 ZIP 结构自证在 `xlsx-fixture.mjs`；后端读侧是 calamine，实测接受。
-    const IMP_HEADERS = ['登录名称*', '用户姓名*', '部门名称', '手机号码', '邮箱', '性别', '状态']
+    // b668：与 importTemplate 当前下发模板表头逐字一致（必填由模板元数据 required 标注，
+    // 表头不再带 `*` 后缀；带 `*` 会被后端「导入模板表头不完整」整单 400 拒绝）。
+    const IMP_HEADERS = ['登录名称', '用户姓名', '部门名称', '手机号码', '邮箱', '性别', '状态']
     const impUser = `e2e90imp${ts}`
     const impOther = `e2e90imx${ts}`
 

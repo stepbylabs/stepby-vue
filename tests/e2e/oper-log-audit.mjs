@@ -54,10 +54,12 @@ import {
   windowToEpoch,
   windowsOverlap
 } from './dataset-window.mjs'
+// 运行库路径与 check-db / endpoint-coverage 共用唯一事实源：支持 STEPBY_DB 覆盖；
+// 此前本脚本只认 --db=，隔离库跑收口时静默读回主库（b668 实测：主库窗口内 0 条 ⇒ EXIT=2）。
+import { DB_PATH } from './db-path.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const REPO = path.resolve(HERE, '../../..')
-const DEFAULT_DB = path.join(REPO, 'stepby-axum', 'data', 'stepby.db')
 const DEFAULT_ALLOW = path.join(HERE, 'oper-log-allowlist.json')
 // 条件型豁免的验证与 backend-log-audit 共用 producer-kit（两份实现必漂）
 const PRODUCER_LIVE = makeProducerLive(REPO)
@@ -863,7 +865,8 @@ function main() {
     console.error('EXIT=2 必须显式加 --gate（本判据要求调用者声明这次要的是判定；未加 ⇒ 不作结论）')
     process.exit(2)
   }
-  const dbFile = path.resolve(opt('db') || DEFAULT_DB)
+  // 优先级：显式 --db= > STEPBY_DB（经 db-path.mjs 解析）> 默认主库；与其它诊断脚本同口径。
+  const dbFile = path.resolve(opt('db') || DB_PATH)
   const since = normalizeWindow(opt('since') || process.env.STEPBY_OPER_SINCE || '')
   const untilGiven = normalizeWindow(opt('until') || process.env.STEPBY_OPER_UNTIL || '')
   const until = untilGiven || '9999-12-31 23:59:59'

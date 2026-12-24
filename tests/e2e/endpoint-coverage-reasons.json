@@ -87,6 +87,22 @@
     "kind": "by-design",
     "why": "清库类；发送记录还是 M86 状态流转判据的数据源"
   },
+  "DELETE /system/profile/download-shares/{shareId}": {
+    "kind": "needs-fixture",
+    "why": "b645 公开下载分享撤销端点：撤销前需先有本人「已完成」异步导出任务作为签发分享链接的前置，当前浏览器套件尚无已完成导出任务夹具（deep/main 只读现有记录，不造异步导出）；服务层 src/service/download_share_service.rs 5 条单测覆盖令牌一次返回/归属校验/撤销语义"
+  },
+  "DELETE /system/profile/export-subscriptions/{subId}": {
+    "kind": "needs-fixture",
+    "why": "b642/b644 定时导出订阅删除端点：需先由本人创建订阅并取得 subId（订阅模板又依赖导出行字段配置），当前浏览器套件无订阅创建夹具；src/service/sys_user_pref_service.rs 25 条单测覆盖订阅/模板/筛选方案的归属与校验"
+  },
+  "DELETE /system/profile/export-templates/{templateId}": {
+    "kind": "needs-fixture",
+    "why": "b642 导出模板删除端点：需先创建本人导出模板并取得 templateId，当前浏览器套件未造模板夹具；src/service/sys_user_pref_service.rs 25 条单测覆盖模板 CRUD 与归属校验"
+  },
+  "DELETE /system/profile/filter-schemes/{schemeId}": {
+    "kind": "needs-fixture",
+    "why": "b642 筛选方案删除端点（src/handler/sys_user_pref_handler.rs:10）：需先以本人身份保存筛选方案取得 schemeId，当前浏览器套件只读现有方案、未造筛选方案夹具；src/service/sys_user_pref_service.rs 25 条单测覆盖筛选方案 CRUD 与归属校验"
+  },
   "DELETE /system/tenant/domain/{domainId}": {
     "kind": "other-suite",
     "why": "本轮窗口（2026-10-20 04:59:30 .. 2026-10-20 05:45:20 UTC）未触达；oper_log 今日窗口外实测另有 4 行留痕（00:58:13 .. 06:14:51 UTC，样例 DELETE /system/tenant/domain/412）⇒ 由同日其他轮天天在打，不在本条判据的窗口里，故不重复建判据"
@@ -159,6 +175,10 @@
     "kind": "other-suite",
     "why": "本轮窗口（2026-10-20 04:59:30 .. 2026-10-20 05:45:20 UTC）未触达；oper_log 今日窗口外实测另有 1 行留痕（01:12:19 .. 01:12:19 UTC，样例 POST /oauth2/bind）⇒ 由同日其他轮天天在打，不在本条判据的窗口里，故不重复建判据"
   },
+  "POST /public/alertmanager/webhook": {
+    "kind": "needs-fixture",
+    "why": "外部 Alertmanager 推送入口（免登录、按 HMAC/Token 校验）：没有浏览器页面会调用它，端到端需要真实 Alertmanager 投递夹具；src/service/alertmanager_service.rs 5 条单测覆盖载荷解析、鉴权拒绝与路由失配（告警消费链路由 src/integration_tests/monitor_alert.rs 在受保护端点上覆盖）"
+  },
   "POST /report/dashboard": {
     "kind": "other-suite",
     "why": "本轮窗口（2026-10-20 04:59:30 .. 2026-10-20 05:45:20 UTC）未触达；oper_log 今日窗口外实测另有 1 行留痕（01:09:03 .. 01:09:03 UTC，样例 POST /report/dashboard）⇒ 由同日其他轮天天在打，不在本条判据的窗口里，故不重复建判据"
@@ -186,6 +206,18 @@
   "POST /system/aiConfig/test": {
     "kind": "other-suite",
     "why": "本轮窗口（2026-10-20 04:59:30 .. 2026-10-20 05:45:20 UTC）未触达；oper_log 今日窗口外实测另有 2 行留痕（01:00:51 .. 06:17:30 UTC，样例 POST /system/aiConfig/test）⇒ 由同日其他轮天天在打，不在本条判据的窗口里，故不重复建判据"
+  },
+  "POST /system/async-import/{module}/precheck": {
+    "kind": "needs-fixture",
+    "why": "b636/b641 通用异步导入预检端点：需先上传 xlsx 取得上传句柄再预检，当前浏览器套件没有导入上传夹具（xlsx-fixture 只用于导出下载校验）；src/service/async_import_service.rs 7 条单测覆盖模块解析/权限单一来源、xlsx 大小/类型限制、预检有效/非法/重复计数与失败报告"
+  },
+  "POST /system/async-import/{module}/submit": {
+    "kind": "needs-fixture",
+    "why": "b636/b641 通用异步导入提交端点：提交需要预检通过后的上传句柄与模块导入权限，当前浏览器套件未造「预检通过→提交」夹具；状态机由 src/service/async_import_service.rs 7 条单测与 src/service/async_task_control.rs 状态机单测覆盖，src/integration_tests/sys_task.rs 另覆盖 async_import 任务取消/重试守卫"
+  },
+  "POST /system/async-import/{module}/template": {
+    "kind": "needs-fixture",
+    "why": "b636/b641 通用异步导入模板下载端点：用户点击「下载导入模板」才触发，deep 的 XLSX 下载判据只覆核既有导出按钮；src/service/async_import_service.rs 7 条单测覆盖模块解析/权限单一来源与模板字段构造；模板下载 handler 为复用 import_template 字段元数据的表单响应，当前无浏览器点击路径夹具"
   },
   "POST /system/backup": {
     "kind": "other-suite",
@@ -251,6 +283,10 @@
     "kind": "other-suite",
     "why": "本轮窗口（2026-10-20 04:59:30 .. 2026-10-20 05:45:20 UTC）未触达；oper_log 今日窗口外实测另有 2 行留痕（00:47:13 .. 06:03:39 UTC，样例 POST /system/menu）⇒ 由同日其他轮天天在打，不在本条判据的窗口里，故不重复建判据"
   },
+  "POST /system/msg/log/export": {
+    "kind": "other-suite",
+    "why": "Rust 集成测试 src/integration_tests/sys_msg.rs 已直接 POST /system/msg/log/export 并把任务写入 oper_log 外的测试库，覆盖导出响应与异步任务行；浏览器套件只验消息列表/重试，未重复打该导出按钮，故本轮运行态窗口无痕，由集成测试套件承担回归"
+  },
   "POST /system/oauth/client": {
     "kind": "other-suite",
     "why": "本轮窗口（2026-10-20 04:59:30 .. 2026-10-20 05:45:20 UTC）未触达；oper_log 今日窗口外实测另有 4 行留痕（00:51:50 .. 06:20:59 UTC，样例 POST /system/oauth/client）⇒ 由同日其他轮天天在打，不在本条判据的窗口里，故不重复建判据"
@@ -270,6 +306,14 @@
   "POST /system/rateLimit/export": {
     "kind": "other-suite",
     "why": "本轮窗口（2026-10-20 04:59:30 .. 2026-10-20 05:45:20 UTC）未触达；oper_log 今日窗口外实测另有 1 行留痕（01:22:33 .. 01:22:33 UTC，样例 POST /system/rateLimit/export）⇒ 由同日其他轮天天在打，不在本条判据的窗口里，故不重复建判据"
+  },
+  "POST /system/task/{taskId}/cancel": {
+    "kind": "other-suite",
+    "why": "Rust 集成测试 src/integration_tests/sys_task.rs::test_async_task_cancel_state_machine_and_retry_guards 覆盖 async_export/async_import 任务 cancel（pending/cancelled 分支、非任务类型 400 守卫）；浏览器套件无任务中心取消操作夹具，故运行态窗口无痕，由集成测试套件承担回归"
+  },
+  "POST /system/task/{taskId}/retry": {
+    "kind": "other-suite",
+    "why": "Rust 集成测试 src/integration_tests/sys_task.rs::test_async_task_cancel_state_machine_and_retry_guards 覆盖 failed/cancelled 可重试与 pending 409 守卫（/system/task/{id}/retry）；浏览器套件无任务重试夹具，故运行态窗口无痕，由集成测试套件承担回归"
   },
   "POST /system/tenant/domain": {
     "kind": "other-suite",
@@ -310,6 +354,14 @@
   "POST /tool/gen/importTable": {
     "kind": "other-suite",
     "why": "本轮窗口（2026-10-20 04:59:30 .. 2026-10-20 05:45:20 UTC）未触达；oper_log 今日窗口外实测另有 2 行留痕（00:57:22 .. 06:14:00 UTC，样例 POST /tool/gen/importTable?tables=sys_notice&tplWebType=element-plus-typescript）⇒ 由同日其他轮天天在打，不在本条判据的窗口里，故不重复建判据"
+  },
+  "POST /tool/recording-command": {
+    "kind": "other-suite",
+    "why": "Rust 集成测试 src/integration_tests/recording_command.rs::test_recording_command_crud_chain 覆盖 POST /tool/recording-command 创建命令并校验归属；该功能是纯 API 工具页（独立 tests/e2e/recording-command.mjs），不在 deep/main 浏览器套件里，故运行态窗口无痕，由集成测试套件承担回归"
+  },
+  "POST /tool/recording-command/{commandId}/execute": {
+    "kind": "other-suite",
+    "why": "Rust 集成测试 src/integration_tests/recording_command.rs::test_recording_command_execute_starts_replay_and_task 覆盖启用命令 execute 真正启动回放并写 replay 任务行，另有停用拒绝、非法归属与 PAT 缺 replay scope 拒绝用例；浏览器套件不进入录制回放执行，故运行态窗口无痕"
   },
   "POST /tool/report-board": {
     "kind": "other-suite",
@@ -418,5 +470,9 @@
   "PUT /system/webhook/event/{id}/enabled": {
     "kind": "other-suite",
     "why": "本轮窗口（2026-10-20 04:59:30 .. 2026-10-20 05:45:20 UTC）未触达；oper_log 今日窗口外实测另有 10 行留痕（00:59:11 .. 06:15:49 UTC，样例 PUT /system/webhook/event/1/enabled）⇒ 由同日其他轮天天在打，不在本条判据的窗口里，故不重复建判据"
+  },
+  "PUT /tool/recording-command/{commandId}": {
+    "kind": "other-suite",
+    "why": "Rust 集成测试 src/integration_tests/recording_command.rs::test_recording_command_crud_chain 覆盖 PUT /tool/recording-command/{id} 更新命令与 DTO 校验；纯 API 录制命令页由独立 tests/e2e/recording-command.mjs 覆盖，不在 deep/main 浏览器套件里，故运行态窗口无痕"
   }
 }

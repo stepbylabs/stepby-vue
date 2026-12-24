@@ -123,8 +123,8 @@
       "method": "PUT",
       "url": "^/system/report/\\d+/status$",
       "error": "^HTTP 400$",
-      "msg": "^status: 长度不能超过 1$",
-      "why": "M88 报表状态负路径：超长状态值必须被 garde 拒绝，避免枚举列写入脏值。"
+      "msg": "^状态：长度不能超过 1$",
+      "why": "M88 报表状态负路径：超长状态值必须被 garde 拒绝，避免枚举列写入脏值（字段标签已本地化为「状态」，b668 运行态窗口实测）。"
     },
     {
       "method": "POST",
@@ -151,8 +151,8 @@
       "method": "PUT",
       "url": "^/system/rateLimit$",
       "error": "^HTTP 400$",
-      "msg": "^capacity: 数值不能小于 1$",
-      "why": "M88 限流夹具负路径：capacity=0 会把路由打成全拒，garde 下限必须拦住。"
+      "msg": "^容量：数值不能小于 1$",
+      "why": "M88 限流夹具负路径：capacity=0 会把路由打成全拒，garde 下限必须拦住（字段标签已本地化为「容量」，b668 运行态窗口实测）。"
     },
     {
       "method": "POST",
@@ -223,9 +223,9 @@
     {
       "method": "POST",
       "url": "^/system/user/profile/avatar$",
-      "error": "^HTTP 400$",
+      "error": "^HTTP 413$",
       "msg": "^文件大小不能超过 5MB$",
-      "why": "F25 头像体积上限负路径：超 5MB 必须 400，防止无界写入。"
+      "why": "F25 头像体积上限负路径：超 5MB 由请求体体积上限直接 413 拒绝（统一错误契约），防止无界写入。"
     },
     {
       "method": "POST",
@@ -268,8 +268,8 @@
       "method": "POST",
       "url": "^/system/notice$",
       "error": "^HTTP 400$",
-      "msg": "^Failed to parse request parameters$",
-      "why": "畸形 JSON 负路径：请求体解析失败必须 400 且不落库；对应后端 extract WARN 同一用例。"
+      "msg": "^Notice Title: length is lower than 1$",
+      "why": "F43 校验消息 locale 负路径：en-US 下空 noticeTitle 走到 garde 校验返回英文长度错误（可反序列化请求体不再在 Json 提取层失败），用例断言英文文案且不落库。"
     },
     {
       "method": "GET",
@@ -610,6 +610,20 @@
       "url": "^/system/tenant/menu/list$",
       "error": "^权限拒绝：缺少所需权限 system:tenantMenu:list$",
       "why": "F166 ④ 能力位同态判据（b163 立）：租户管理员登录后访问平台专属的租户菜单清单必须 403——菜单面缺席的 API 面双保险，每轮 main 全量与 --feature=166 都产生。"
+    },
+    {
+      "method": "DELETE",
+      "url": "^/system/role/94052$",
+      "error": "^HTTP 404$",
+      "msg": "^角色不存在$",
+      "why": "b668 fresh 运行态窗口（2026-12-24 03:20..05:08 UTC）夹具缺陷遗留行，精确到本窗口该 roleId 不设通配：deep modules/recycleRestore.mjs「用例 3」在彻底删除成功后仍无条件兜底 deleteRole(idB)，对已物理删除行再 DELETE 稳定 404。已在同轮修为仅 !delOkB（软删本身未成功）才兜底，并定向复跑验证不再产生；历史窗口证据不改写，故只登记本条已修缺陷的遗留行，不豁免其它角色 404。"
+    },
+    {
+      "method": "DELETE",
+      "url": "^/system/user/profile/tokens/(b2cf73980cf540888da88e3ebc7782d9|b7c2affe64b14d148b6ae760465d0e1b)$",
+      "error": "^HTTP 404$",
+      "msg": "^令牌不存在$",
+      "why": "b668 fresh 运行态窗口（2026-12-24 03:20..05:08 UTC）夹具缺陷遗留行，精确到本窗口两个 patId 不设通配：main.mjs mLevelCleanupPats 清理 e2e 前缀历史 PAT 时未跳已吊销行（列表仍返回 status='1'），对其再 DELETE 必 404（F48 管理员吊销 b2cf…、F79 D3 删除 b7c2… 后清理再删）。已在同轮修为仅 status==='0' 才删，并定向复跑验证不再产生；历史窗口证据不改写，故只登记本条已修缺陷的遗留行，不豁免其它令牌 404。"
     }
   ],
   "updatedAt": "2026-11-08T05:49:25Z"

@@ -5043,11 +5043,13 @@ async function testFeature22(page) {
     const namesResp = await fetch(`${CONFIG.backendUrl}/monitor/cache/getNames`, { headers: authHeaders })
       .then((r) => r.json())
       .catch(() => null)
-    cacheNamesOk = namesResp?.code === 200 && Array.isArray(namesResp?.data)
+    // b432 起 getNames/getKeys 返回截断信号信封 CacheScanVo{rows:[...]}（不再是裸数组）：
+    // rows 才是列表本体，scanned/limit/truncated 是溢出告知。
+    cacheNamesOk = namesResp?.code === 200 && Array.isArray(namesResp?.data?.rows)
   } catch (err) {
     log(`  cache getNames 异常: ${err.message.slice(0, 80)}`)
   }
-  record(22, '缓存名称 getNames', cacheNamesOk, '返回数组')
+  record(22, '缓存名称 getNames', cacheNamesOk, 'data.rows 为数组')
 
   // 缓存前缀候选列表（白名单内，按可用性排序）
   // online: 通常有在线会话键；sys_config: / dict: 可能在刷新缓存后才有键
@@ -5062,21 +5064,21 @@ async function testFeature22(page) {
       })
         .then((r) => r.json())
         .catch(() => null)
-      if (keysResp?.code === 200 && Array.isArray(keysResp?.data) && keysResp.data.length > 0) {
-        testCacheKey = keysResp.data[0]
+      if (keysResp?.code === 200 && Array.isArray(keysResp?.data?.rows) && keysResp.data.rows.length > 0) {
+        testCacheKey = keysResp.data.rows[0]
         usedCacheName = prefix
         cacheKeysOk = true
         break
       }
     }
-    // 如果所有前缀都没键，但至少有一个返回了 200 + 数组，仍认为 getKeys 接口可用
+    // 如果所有前缀都没键，但至少有一个返回了 200 + rows 信封，仍认为 getKeys 接口可用
     if (!cacheKeysOk) {
       const fallbackResp = await fetch(`${CONFIG.backendUrl}/monitor/cache/getKeys/${encodeURIComponent('online:')}`, {
         headers: authHeaders
       })
         .then((r) => r.json())
         .catch(() => null)
-      cacheKeysOk = fallbackResp?.code === 200 && Array.isArray(fallbackResp?.data)
+      cacheKeysOk = fallbackResp?.code === 200 && Array.isArray(fallbackResp?.data?.rows)
       usedCacheName = 'online:'
     }
   } catch (err) {
@@ -7624,14 +7626,19 @@ async function testFeature33(page) {
         .then(() => true)
         .catch(() => false)
     ) {
-      // 错误密码：后端 401 → 拦截器弹「重新登录」ElMessageBox（也可能错误 Toast），锁屏不解除
+      // b625 起错误口令返回 HTTP 400（不是 401）：前端 request.ts 走 400 业务分支经 errorHub
+      // 弹 warning 级提示（此前的 .el-message--error / 重新登录框选择器已失配）——
+      // 以「POST /unlockscreen 返回 400 + 出现可见提示条 + 仍停在 /lock」三条共同判定。
+      const unlockRespPromise = page
+        .waitForResponse((r) => r.url().includes('/unlockscreen') && r.request().method() === 'POST', { timeout: 6000 })
+        .catch(() => null)
       await pwdInput.fill('wrong-pass-123')
       await pwdInput.press('Enter')
-      const errToast = page.locator('.el-message--error').first()
+      const unlockResp = await unlockRespPromise
+      const feedbackToast = page.locator('.el-message--error, .el-message--warning').first()
       const reloginBox = page.locator('.el-message-box:visible').first()
-      // 注意 isVisible({timeout}) 不等待——toast/弹窗在 401 后 2~3s 才出现，必须 waitFor
       const rejected = await Promise.race([
-        errToast
+        feedbackToast
           .waitFor({ state: 'visible', timeout: 6000 })
           .then(() => true)
           .catch(() => false),
@@ -7641,7 +7648,7 @@ async function testFeature33(page) {
           .catch(() => false)
       ])
       const stillLock = page.url().includes('/lock')
-      lockWrongOk = rejected && stillLock
+      lockWrongOk = unlockResp?.status() === 400 && rejected && stillLock
       // 关闭「重新登录」确认框（取消 → 留在锁屏页），再继续解锁链
       if (
         await reloginBox
@@ -7820,24 +7827,26 @@ async function testFeature34(page) {
   }
 
   // ---------- 4. 我的登录页面 API 调用验证 ----------
+  // b668：b426 起「我的登录」走 /monitor/my-login/list（属主由后端登录态定死，不传 userName）；
+  // 旧写法的 /monitor/logininfor/list?userName= 是「全部日志按用户名筛选」，不是我的登录端点。
   try {
     const apiResult = await fetchWithAuth(
       page,
-      `/prod-api/monitor/logininfor/list?pageNum=1&pageSize=5&orderByColumn=loginTime&isAsc=desc`
+      `/prod-api/monitor/my-login/list?pageNum=1&pageSize=5&orderByColumn=loginTime&isAsc=desc`
     )
     if (apiResult.ok) {
       const data = apiResult.data
       record(
         34,
-        '我的登录 API（/monitor/logininfor/list）',
+        '我的登录 API（/monitor/my-login/list）',
         Number.isFinite(data.total) && Array.isArray(data.rows),
         `total=${data.total}, rows=${(data.rows || []).length}`
       )
     } else {
-      record(34, '我的登录 API（/monitor/logininfor/list）', false, `HTTP ${apiResult.status}`)
+      record(34, '我的登录 API（/monitor/my-login/list）', false, `HTTP ${apiResult.status}`)
     }
   } catch (err) {
-    record(34, '我的登录 API（/monitor/logininfor/list）', false, `异常: ${err.message.slice(0, 80)}`)
+    record(34, '我的登录 API（/monitor/my-login/list）', false, `异常: ${err.message.slice(0, 80)}`)
   }
 
   // ---------- 5. 关于系统页面渲染验证 ----------
@@ -10232,59 +10241,62 @@ async function testFeature40(page) {
   }
 
   // ---------- 5b. TierB-5 骨架屏实际渲染验证（列表页 loading 期间显示） ----------
+  let releaseList
   try {
-    // 拦截 list 请求制造延迟，让骨架屏有时间渲染
+    // b668：构造确定性在途加载态，而不是「延迟 800ms + 固定 sleep(200) 抓一帧」——
+    // 路由守卫/水合稍慢时 200ms 还没挂到列表页，全量高负载轮会偶发 loading时显示=false。
+    // 与 deep M25 同法：按住 list 响应，等骨架屏真正可见并测尺寸后再放行。
+    const listGate = new Promise((resolve) => {
+      releaseList = resolve
+    })
     await page
       .route('**/system/user/list**', async (route) => {
-        await new Promise((r) => setTimeout(r, 800))
+        await listGate
         await route.continue()
       })
       .catch(() => {})
 
     await page.goto(`${CONFIG.frontendUrl}/system/user`, { waitUntil: 'domcontentloaded' })
-    // 在 loading 期间立即检查骨架屏
-    await sleep(200)
     const skeletonVisible = await page
-      .evaluate(() => {
-        const el = document.querySelector('.skeleton-table')
-        if (!el) return false
-        const rect = el.getBoundingClientRect()
-        return rect.width > 100 && rect.height > 50
+      .locator('.skeleton-table')
+      .first()
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(async () => {
+        const rect = await page
+          .locator('.skeleton-table')
+          .first()
+          .boundingBox()
+          .catch(() => null)
+        return !!rect && rect.width > 100 && rect.height > 50
       })
       .catch(() => false)
+    releaseList?.()
 
-    // 等待列表加载完成
-    await sleep(2000)
-    // 验证骨架屏在加载完成后消失
+    // 放行后轮询到骨架屏消失（不靠固定 sleep 猜加载完成时刻）
     const skeletonGone = await page
-      .evaluate(() => {
-        const el = document.querySelector('.skeleton-table')
-        return !el || el.style.display === 'none'
-      })
-      .catch(() => null)
+      .waitForFunction(
+        () => {
+          const el = document.querySelector('.skeleton-table')
+          return !el || el.style.display === 'none' || el.getClientRects().length === 0
+        },
+        { timeout: 5000 }
+      )
+      .then(() => true)
+      .catch(() => false)
 
-    // 「骨架屏loading时出现」和「加载完必须消失」是同一条链的两端：只查前者会漏掉
-    // "骨架屏常驻遮挡表格"这一真实故障形态；旧写法把后者当 detail 打印、`.catch(()=>true)`
-    // 兜成"消失了"，等于永远不检验。读不到状态时记 SKIP（不判过、也不误判失败）。
-    if (skeletonGone === null) {
-      recordSkip(
-        40,
-        'TierB-5 骨架屏实际渲染（loading 期间显示）',
-        '加载完成后骨架屏状态读取失败（页面跳转/DOM 不可用），本轮无法判定'
-      )
-    } else {
-      record(
-        40,
-        'TierB-5 骨架屏实际渲染（loading 期间显示）',
-        skeletonVisible && skeletonGone,
-        `loading时显示=${skeletonVisible}, 加载完成后消失=${skeletonGone}`
-      )
-    }
+    record(
+      40,
+      'TierB-5 骨架屏实际渲染（loading 期间显示）',
+      skeletonVisible && skeletonGone,
+      `loading时显示=${skeletonVisible}, 加载完成后消失=${skeletonGone}`
+    )
   } catch (err) {
+    releaseList?.()
     record(40, 'TierB-5 骨架屏实际渲染（loading 期间显示）', false, `异常: ${err.message.slice(0, 80)}`)
   } finally {
     // 取消路由拦截放 finally——此前 body 中途抛异常（goto 失败等）会跳过 unroute，
-    // 800ms 延迟拦截器泄漏到全量后续所有 user/list 请求（批三十四登记的脚本债，批三十五修复）
+    // 延迟拦截器泄漏到全量后续所有 user/list 请求（批三十四登记的脚本债，批三十五修复）
+    releaseList?.()
     await page.unroute('**/system/user/list**').catch(() => {})
   }
 
@@ -11257,11 +11269,12 @@ async function testFeature43(page) {
   let validateLocaleOk = false
   try {
     const token = await getAdminToken(page)
-    // 发送非法请求体触发 garde 校验错误，带 Accept-Language: en-US
+    // 发送可反序列化但 garde 校验不过的请求体：`{}` 缺必填 String 字段在 Json 提取层就
+    // 已 422（Failed to parse request parameters），根本到不了 garde 的 locale 文案。
     const resp = await fetch(`${CONFIG.backendUrl}/system/notice`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Accept-Language': 'en-US' },
-      body: '{}'
+      body: JSON.stringify({ noticeTitle: '', noticeType: '1' })
     })
     const body = await resp.json().catch(() => ({}))
     // en-US 下校验消息应为英文（garde DefaultI18n）或英文业务文案；zh-CN 下为中文
@@ -13369,6 +13382,13 @@ async function testFeature51(page) {
     await page.context().clearCookies()
     const ok = await login(page)
     log(`  51 会话恢复（end_session 拉黑后重新登录）: ${ok ? '成功' : '失败'}`)
+    // end_session 已把功能入口捕获的旧 admin 会话快照作废：登录成功后必须刷新基线，
+    // 否则本功能 finally 的 restoreAdminStorageState 会把刚登录的有效态覆盖回被拉黑的旧 token，
+    // 后续 feature 的会话身份基线全部 unknown（b668 全量实测的级联根因）。
+    if (ok) {
+      ADMIN_STORAGE_STATE = await captureAdminStorageState(page)
+      log('  admin 会话基线已刷新（end_session 后重新登录）')
+    }
   } catch (err) {
     log(`  ⚠️ 51 会话恢复异常: ${err.message.slice(0, 80)}`)
   }
@@ -13568,6 +13588,20 @@ async function testFeature52(page) {
         .then(() => true)
         .catch(() => false)
       await sleep(350)
+      // 多选 el-select（如角色）选中首项后下拉不会自动收起，浮层会压住对话框右下角的
+      // 取消/确定按钮（b668 实测 fail-F52：role 下拉恰盖在 footer 上 ⇒ 确定点击 30s 超时）。
+      // 每次选完统一收浮层：Escape 优先，仍可见则点对话框标题区让焦点移出 select。
+      if (await dd.isVisible().catch(() => false)) {
+        await page.keyboard.press('Escape').catch(() => {})
+        await dd.waitFor({ state: 'hidden', timeout: 1500 }).catch(() => {})
+      }
+      if (await dd.isVisible().catch(() => false)) {
+        await dialog
+          .locator('.el-dialog__header')
+          .first()
+          .click({ position: { x: 12, y: 12 }, timeout: 2000 })
+          .catch(() => {})
+      }
     }
     const itemText = await itemByLabel(label)
       .evaluate((el) => (el.textContent || '').replace(/\s+/g, ''))
@@ -13596,8 +13630,10 @@ async function testFeature52(page) {
   } else {
     await itemByLabel('用户名称').locator('input').first().fill(uname)
     await itemByLabel('用户昵称').locator('input').first().fill(nick1)
-    await itemByLabel('手机号码').locator('input').first().fill(e2ePhone())
-    await itemByLabel('邮箱').locator('input').first().fill('e2e_ui@example.com')
+    // 手机表单项里国区号 el-select 内部是 readonly 的 combobox input，文档序在手机号输入框之前；
+    // `.locator('input').first()` 会命中只读区号控件（fill 30s 超时），必须排除 readonly（b668 修复）。
+    await itemByLabel('手机号码').locator('input:not([readonly])').first().fill(e2ePhone())
+    await itemByLabel('邮箱').locator('input').first().fill(`${uname}@example.com`)
     await itemByLabel('用户密码').locator('input').first().fill('Test@12345')
     // 归属部门：tree-select 选首节点；角色：多选下拉选首项（对齐 API 样板最小可用集）
     const deptPick = await pickFirstFromSelect('归属部门', '.el-tree-node__content')
@@ -14240,7 +14276,7 @@ async function testFeature56(page) {
         nickName: `开关测试${uniq}`,
         password: 'Test@12345',
         phonenumber: e2ePhone(),
-        email: 'e2e_sw@example.com',
+        email: `${uname}@example.com`,
         sex: '0',
         status: '0',
         roleIds: [2],
@@ -15230,7 +15266,7 @@ async function testFeature62(page) {
         nickName: `密码测试${uniq}`,
         password: 'Test@12345',
         phonenumber: e2ePhone(),
-        email: 'e2e_pwd@example.com',
+        email: `${uname}@example.com`,
         sex: '0',
         status: '0',
         roleIds: [2],
@@ -15637,20 +15673,15 @@ async function testFeature65(page) {
   page.off('request', reqH2)
 
   // —— C：任务名链接→详情弹窗（getJob 200 + 详情卡渲染 + 名称回显 + 关闭） ——
-  const linkText = (
-    await firstRow
-      .locator('.el-link')
-      .first()
-      .innerText()
-      .catch(() => '')
-  ).trim()
+  const jobNameLink = firstRow.locator('.el-button.is-link, .el-link, a').first()
+  const linkText = (await jobNameLink.innerText().catch(() => '')).trim()
   let jobGetStatus = null
   const respH = async (r) => {
     const p = new URL(r.url()).pathname
     if (r.request().method() === 'GET' && /\/monitor\/job\/\d+$/.test(p)) jobGetStatus = r.status()
   }
   page.on('response', respH)
-  await firstRow.locator('.el-link').first().click()
+  await jobNameLink.click()
   await sleep(1200)
   page.off('response', respH)
   const detailDlg = page
@@ -19214,13 +19245,17 @@ async function testFeature75(page) {
 // ==================== 主流程 ====================
 
 /**
- * e2e 直连的数据库路径（UX/隔离：默认开发库，可用 E2E_DB_PATH 指向独立测试库）
+ * e2e 直连的数据库路径（UX/隔离：E2E_DB_PATH 显式覆盖 → STEPBY_DB → 默认开发库）。
  * 注意：夹具注入与 DB 直连断言都走此路径 —— 若启用独立测试库，
  * 后端也必须以 DATABASE_URL 指向同一文件启动（两者必须是同一份库）。
+ * b668 立案：此前只认 E2E_DB_PATH，隔离运行（只设 STEPBY_DB）时直连夹具/断言会
+ * 静默打到主库；与 db-path.mjs（门禁脚本）统一为 STEPBY_DB 兜底。
  */
 function e2eDbPath() {
   const custom = process.env.E2E_DB_PATH
   if (custom && custom.trim()) return path.resolve(custom.trim())
+  const stepbyDb = process.env.STEPBY_DB
+  if (stepbyDb && stepbyDb.trim()) return path.resolve(stepbyDb.trim())
   return path.resolve(__dirname, '../../../stepby-axum/data/stepby.db')
 }
 
@@ -23412,6 +23447,19 @@ async function testFeature165(page) {
   const TELEMETRY = '/monitor/frontendError/report'
   const SKIP_PRIMARY = /\/(login|logout|getRouters|getInfo|captchaImage|dict\/)/
   const BACKEND_ORIGIN = new URL(CONFIG.backendUrl).origin
+  // b668：浏览器实际发出的 URL 带 `/prod-api` 前缀（如 /prod-api/system/tenant/list），
+  // 而 PAGES.api / TELEMETRY 是剥前缀的路由路径。旧代码拿带前缀 pathname 做全等比较：
+  // ① observed 恒 false，全部页面回落到「最后一个 GET」——全局 TaskProgress 轮询
+  //   /system/task/list 时，tenant/dataRule 等页被错误注入到 task/list，主接口根本没拦到；
+  // ② TELEMETRY 排除恒不命中，主接口失败触发的 /prod-api/monitor/frontendError/report
+  //   遥测上报被算进「写请求」，写请求=0 恒红。统一先归一再比对。
+  const apiPath = (url) => {
+    try {
+      return new URL(url).pathname.replace(/^\/prod-api(?=\/|$)/, '')
+    } catch {
+      return ''
+    }
+  }
 
   /**
    * F165 专用最小导航：goto + 沉降窗 + is404 判定。
@@ -23482,8 +23530,9 @@ async function testFeature165(page) {
         if (t !== 'xhr' && t !== 'fetch') return
         const u = new URL(r.url())
         if (u.origin !== BACKEND_ORIGIN || r.request().method() !== 'GET') return
-        if (SKIP_PRIMARY.test(u.pathname)) return
-        seen.push(u.pathname)
+        const p = apiPath(r.url())
+        if (SKIP_PRIMARY.test(p)) return
+        seen.push(p)
       } catch {}
     }
     page.on('response', onResponse)
@@ -23515,23 +23564,20 @@ async function testFeature165(page) {
         )
         continue
       }
-      const isPrimary = (url) => {
-        try {
-          return new URL(url).pathname === primary
-        } catch {
-          return false
-        }
-      }
+      const isPrimary = (url) => apiPath(url) === primary
 
       // ---- Phase A：注入业务失败（HTTP 200 + code 500），判错误反馈 / 不白屏 / 零业务写 ----
       let writes = 0
+      const writeReqs = []
       let hits = 0
       const onRequest = (req) => {
         try {
           const u = new URL(req.url())
           if (u.origin !== BACKEND_ORIGIN || req.method() === 'GET') return
-          if (u.pathname === TELEMETRY) return
+          const p = apiPath(req.url())
+          if (p === TELEMETRY) return
           writes++
+          writeReqs.push(`${req.method()} ${p}`)
         } catch {}
       }
       page.on('request', onRequest)
@@ -23558,7 +23604,8 @@ async function testFeature165(page) {
         `① ${PATH}：接口失败有错误反馈且不白屏（写请求=0）`,
         fail.ok && writes === 0,
         `主接口=${primary} 命中=${hits} 错误吐司=${fail.facts?.errToast} 内容区=${fail.facts?.mainAlive} ` +
-          `行数=${fail.facts?.rows} 写请求=${writes} 吐司=${JSON.stringify(fail.facts?.toastTexts || []).slice(0, 80)}（等 ${fail.elapsedMs}ms）`
+          `行数=${fail.facts?.rows} 写请求=${writes}${writeReqs.length ? `(${writeReqs.join(',')})` : ''} ` +
+          `吐司=${JSON.stringify(fail.facts?.toastTexts || []).slice(0, 80)}（等 ${fail.elapsedMs}ms）`
       )
       if (PATH === '/system/aiConfig') {
         // 页面自己的降级契约：load-error 档可见 + 保存禁用（未读到服务端配置不许保存，
@@ -23701,7 +23748,7 @@ async function testFeature165(page) {
       const onReq = (req) => {
         try {
           const u = new URL(req.url())
-          if (u.origin === BACKEND_ORIGIN && u.pathname === TELEMETRY) return
+          if (u.origin === BACKEND_ORIGIN && apiPath(req.url()) === TELEMETRY) return
           if (req.url().includes('/system/flow/definition') && req.method() !== 'GET') detailWrites++
         } catch {}
       }
@@ -24774,7 +24821,9 @@ async function mLevelCleanupPats(token) {
   const rows = list?.rows || list?.data?.rows || []
   let cleaned = 0
   for (const pat of rows) {
-    if (String(pat.name || '').startsWith('e2e')) {
+    // 只删仍有效的令牌（status='0'）：吊销后 status='1' 的行仍会出现在列表里，
+    // 对它再调 DELETE 必回 404「令牌不存在」，稳定污染 oper_log 审计面（b668 运行态门禁实测）
+    if (String(pat.name || '').startsWith('e2e') && String(pat.status ?? '0') === '0') {
       await fetch(`${CONFIG.backendUrl}/system/user/profile/tokens/${pat.patId}`, {
         method: 'DELETE',
         headers: h
@@ -24983,7 +25032,15 @@ async function testFeature78(page) {
   const created = await api('/monitor/webHook', {
     method: 'POST',
     headers: jsonHeaders,
-    body: JSON.stringify({ hookName, targetUrl: target, subscribedEvents: 'login.success,user.created', status: '0' })
+    // timeoutSecs 必须显式缩短：1.1.1.1:81 在本环境 SYN 被丢弃，默认 10s 恰好撞上
+    // Node fetch 的 10s headersTimeout ⇒ 客户端先 abort 拿到空响应（非后端失败）。
+    body: JSON.stringify({
+      hookName,
+      targetUrl: target,
+      subscribedEvents: 'login.success,user.created',
+      timeoutSecs: 2,
+      status: '0'
+    })
   })
   record(
     78,
@@ -25017,6 +25074,7 @@ async function testFeature78(page) {
       hookName,
       targetUrl: target,
       subscribedEvents: ['login.success', 'user.created'],
+      timeoutSecs: 2,
       status: '0'
     })
   })
@@ -25040,7 +25098,12 @@ async function testFeature78(page) {
     headers: jsonHeaders,
     body: JSON.stringify({ eventKey: 'login.success' })
   })
-  record(78, 'D1 test-send 走真实发送链路', ts.code === 200, JSON.stringify(ts.data || {}).slice(0, 100))
+  record(
+    78,
+    'D1 test-send 走真实发送链路',
+    ts.code === 200 && ts.data && typeof ts.data.ok === 'boolean' && ts.data.logId > 0,
+    `code=${ts.code} data=${JSON.stringify(ts.data || {}).slice(0, 100)}`
+  )
 
   // E. 非法事件键拒绝
   const bad = await api('/monitor/webHook', {
@@ -26952,7 +27015,7 @@ async function testFeature95(page) {
   const sbLogin = await fetch(`${CONFIG.backendUrl}/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'stepby', password: secondaryPassword })
+    body: JSON.stringify({ username: CONFIG.secondaryUsername, password: CONFIG.secondaryPassword })
   }).then((r) => r.json())
   const sbToken = sbLogin?.data?.token || sbLogin?.token || ''
   if (!sbToken) {
@@ -27064,7 +27127,7 @@ async function testFeature96(page) {
   const sbLogin = await fetch(`${CONFIG.backendUrl}/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'stepby', password: secondaryPassword })
+    body: JSON.stringify({ username: CONFIG.secondaryUsername, password: CONFIG.secondaryPassword })
   }).then((r) => r.json())
   const sbToken = sbLogin?.data?.token || sbLogin?.token || ''
   if (!sbToken) {
@@ -27214,12 +27277,14 @@ async function testFeature98(page) {
     body: JSON.stringify({ fileName: 'e2e-chunk.zip', totalParts, totalSize: TOTAL, partSize: PART_SIZE })
   }).then((r) => r.json())
   const sessionId = initRes?.data?.sessionId
-  // chunkSize 为服务端推导（ceil(total/parts)），非客户端声明的 partSize
+  // chunkSize 为服务端片长上限 = max(ceil(total/parts) 下界, 客户端声明 partSize 封顶 body_limit)
+  // （common/upload_chunk.rs::part_size_limit 单一事实源；非整除时下界只是下限，不能当上限断言）
+  const expectedChunkSize = Math.max(Math.ceil(TOTAL / totalParts), PART_SIZE)
   record(
     98,
     'init 创建会话',
-    initRes?.code === 200 && !!sessionId && initRes.data.chunkSize === Math.ceil(TOTAL / totalParts),
-    `sessionId=${sessionId} chunkSize=${initRes?.data?.chunkSize}`
+    initRes?.code === 200 && !!sessionId && initRes.data.chunkSize === expectedChunkSize,
+    `sessionId=${sessionId} chunkSize=${initRes?.data?.chunkSize} expected=${expectedChunkSize}`
   )
 
   // 2. 断点续传重演：先只传第 0 片 → session 查缺失 → 补传 1、2 片
@@ -28502,7 +28567,7 @@ async function testFeature104(page) {
         nickName: `详情测试${uname.slice(-6)}`,
         password: 'Test@12345',
         phonenumber: e2ePhone(),
-        email: 'e2e_view@example.com',
+        email: `${uname}@example.com`,
         sex: '0',
         status: '0',
         roleIds: [],
@@ -28552,7 +28617,8 @@ async function testFeature104(page) {
     }
     record(104, '① 搜索定位临时用户行', rowOk)
     if (rowOk) {
-      await row.locator('a.el-link, .el-link').first().click()
+      // 账号名入口是 element-plus <el-button link>（DOM 为 .el-button.is-link，不是 .el-link）
+      await row.locator('.el-button.is-link, .el-link, a').first().click()
       const drawer = page.locator('.el-drawer:visible').first()
       const drawerOk = await drawer
         .waitFor({ state: 'visible', timeout: 5000 })
@@ -32739,6 +32805,25 @@ async function testFeature133(page) {
     `cards=${cardsBefore}→${cardsAfterAdd}, assignees=${assigneeOk}`
   )
 
+  // ③b 删除骨架自带的 a1→end 直连边：后端 flow_graph 步 6 禁止同一节点多条无条件出边
+  // （保留直连边会让 a1 同时无条件指向 end 与 ap_e2e133 ⇒ 保存 400、前端旧校验未拦）
+  const edgeCardsBeforeRemove = await page.locator('.el-card').count()
+  await page
+    .locator('.el-card')
+    .nth(5)
+    .locator('button')
+    .first()
+    .evaluate((el) => el.click())
+    .catch(() => {})
+  await sleep(300)
+  const defaultEdgeRemoved = (await page.locator('.el-card').count()) === edgeCardsBeforeRemove - 1
+  record(
+    133,
+    '③b 删除默认直连边 a1→end（消除多条无条件出边）',
+    defaultEdgeRemoved,
+    `cards=${edgeCardsBeforeRemove}→${await page.locator('.el-card').count()}`
+  )
+
   // ④ 连线补充断言：a1→ap_e2e133、ap_e2e133→end（新审批节点必须有入边+出边才通过
   //    validateGraph 连通性校验，故两次添加、各断言边卡片 +1，随保存链一起提交）
   const edge1 = await addEdgeViaDialog('a1', 'ap_e2e133')
@@ -33991,7 +34076,8 @@ async function testFeature142(page) {
       .then(() => true)
       .catch(() => false)
     const finalUrl = page.url()
-    const local = finalUrl.startsWith('http://localhost:8080') || finalUrl.startsWith('http://127.0.0.1:8080')
+    // 隔离/预发环境前端口不一定是 8080：以本次运行的 FRONTEND_URL origin 为唯一判据
+    const local = new URL(finalUrl).origin === new URL(CONFIG.frontendUrl).origin
     record(
       142,
       '② 开放重定向防护（//evil.example.com 不回跳外域）',
@@ -34202,7 +34288,10 @@ async function testFeature144(page) {
     )
 
     // ② 往返闭合：键名原值 → 出网段（必须等于 encodeURIComponent 形态）→ 响应回显原值
-    const firstKeys = (getKeys[0]?.json?.data ?? []).map((x) => (typeof x === 'string' ? x : x?.key)).filter(Boolean)
+    const rawKeyData = getKeys[0]?.json?.data
+    // b432 起 getKeys 返回 CacheScanVo{rows:[...]}（不再是裸数组）；兼容旧响应形态
+    const keyList = Array.isArray(rawKeyData) ? rawKeyData : (rawKeyData?.rows ?? [])
+    const firstKeys = keyList.map((x) => (typeof x === 'string' ? x : x?.key)).filter(Boolean)
     const clicked = firstKeys[0] ?? null
     const hit = getValue[0]
     if (clicked && hit) {

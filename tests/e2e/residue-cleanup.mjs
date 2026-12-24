@@ -277,6 +277,8 @@ export const RESIDUE_STEPS = [
   // 批八十一 M88：消息记录夹具（产品没有"造失败终态"的接口，只能直接落库）。
   // remark 是夹具唯一标记；正常路径在 finally 物理删除，进程被杀时由这条兜底，
   // 否则 status='1' 的失败记录会永久留在发送日志里，下一轮数据审计把它当真实业务失败报。
+  // b668 M80 发送记录页重试夹具复用同一 remark 族（`b81 e2e fixture`）：模块内显式删除并回查，
+  // 进程被杀/断言中断时由本条兜底。
   ['msg_send_log_fixture', "DELETE FROM sys_msg_send_log WHERE remark = 'b81 e2e fixture'"],
   // 批一百四十九：F158/F159 的**回放任务行**。回放会在 `sys_task` 落一行
   // （`task_type='replay'`，`task_name` 由生产码 `format!("回放：{}", recording.name)` 生成，

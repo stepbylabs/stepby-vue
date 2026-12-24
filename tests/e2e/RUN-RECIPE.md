@@ -3409,18 +3409,24 @@ STEPBY_TEST_USER=admin STEPBY_TEST_PASS=admin123 STEPBY_BASE_URL=http://localhos
   node tests/e2e/deep-e2e.mjs > tests/e2e/_deep_full.log 2>&1
 # 2) 同批重生成基线（先比后写；有新增未触达就拒绝落盘）
 node tests/e2e/endpoint-coverage.mjs --operlog --update-baseline
+# 2b) 新增路由尚未触达且已在 reasons 登记（b668）：逐条点名吸收并在基线留痕
+node tests/e2e/endpoint-coverage.mjs --operlog --update-baseline \
+  --accept-new-key='POST /system/async-import/{module}/precheck' \
+  --accept-new-key='DELETE /system/profile/download-shares/{shareId}'
 # 3) 退役"本轮已打过"的登记（只在同断面 + 全部已签名时允许）
 node tests/e2e/endpoint-coverage.mjs --operlog --retire-stale
 # 4) 判据
 node tests/e2e/endpoint-coverage.mjs --gate --operlog
 ```
 
+- `--accept-new-key=<METHOD /path>`（b668）只允许与 `--update-baseline` 同用，且必须先在该路由的 reasons 条目写清理由；它只吸收点名的新增未触达键并写入基线 `acceptedNewKeys`，未点名的仍拒绝落盘；`--gate` 始终按未触达全集判定，不接受未签名键。单独传 `--accept-new-key=` 视为旗标误用 EXIT=2。
 - 新闸的行为：`--gate` 且窗口取自数据集自证字段时，基线窗口必须**逐字符等于**本轮窗口，
   否则 `[FATAL] … EXIT=2`；显式 `--since/--until` 视为历史对账，本闸不介入。
 - `--retire-stale` 需要 `--operlog` + 可比对基线 + 数据集自证窗口 + 未触达集合全部已签名，
   四个条件缺一个就 `EXIT=2`/`EXIT=1`，**不改文件**。它只删"未触达集合里已经没有的键"。
-- 自检：`node tests/e2e/endpoint-coverage.mjs --selftest` ⇒ 48 条双向（新增 ㉒ 新鲜度 4 条、
-  ㉓ 退役 4 条，其中"未触达条目的理由一个都不许删"是反向控制组）。
+- 自检：`node tests/e2e/endpoint-coverage.mjs --selftest` ⇒ 78 条双向（b668 实测；新增
+  ㉒ 新鲜度 4 条、㉓ 退役 4 条，以及 `--accept-new-key` 吸收/未吸收拒绝/错用拒绝 4 条，
+  其中"未触达条目的理由一个都不许删"是反向控制组）。
 
 ### 3.73 动作清单：无点击证据要分"点不动"与"没点"（b82 口径）
 
@@ -3788,6 +3794,57 @@ node tests/e2e/oper-log-audit.mjs     --gate --since=2026-10-22T06:05:00Z --unti
 判据侧配套的硬闸（b85）：`--gate` 必须显式给；窗口优先级 `--since=` > 环境变量 > 数据集自证；
 未命中对账与退役通道都在（`allowlist unused ⇒ 判红`）。缺的那一半是**用法**：
 没人规定"这个窗口应该覆盖什么"，于是每次都按脚本缺省跑，跑出 54 条假退役信号。本节就是补这一半。
+
+**b668 补充（隔离库与按日轮转日志）**：
+
+- `oper-log-audit.mjs` 的 DB 优先 `--db=<path>`，否则取 `tests/e2e/db-path.mjs` 的 `DB_PATH`
+  （`STEPBY_DB` / `E2E_DB_PATH` 生效），不再固定读主库；隔离库跑门禁必须设 `STEPBY_DB`
+  或显式 `--db=`，跑完先确认输出里打印的是隔离库路径。`--since/--until` 必须写成
+  `YYYY-MM-DD HH:MM:SS`（整秒，UTC，与 `oper_time` 同文本），`--until` 取最后一条操作所在秒再加 1s
+  覆盖该秒内小数；窗口校验会拒绝带毫秒的字符串。
+- 后端按 UTC 午夜轮转 `logs/app.log.YYYY-MM-DD` 时，若整批跨了午夜，不要改原件，也不要直接拿
+  「多轮诊断合在一起」的整份日志：按本批**权威轮**（如 deep full + main full）各自实测的
+  `reqstats` 窗口，从轮转文件只读抽行生成派生批日志（`_logs/..._authoritative_batch.log`），
+  再以同一批的起止时间（起点早于后端启动、终点晚于最后套件结束）跑 `backend-log-audit --gate`
+  与 `oper-log-audit --gate`。隔离重跑时最好在 UTC 同日、清空隔离 `logs/` 后启动后端，
+  让新 `app.log.YYYY-MM-DD` 只含这一批。
+- b668 修复了 `oper_log` 响应体捕获：Axum `Json`/`Bytes` 不带 `Content-Length` 头时
+  `Body::size_hint` 是精确值，应正常缓冲并脱敏落库；只有 size_hint 也不精确的真流式响应
+  才记 `[streaming response, not buffered]`。因此 `oper-log-audit` 若在窗口内看到大量
+  `json_result='[streaming response, not buffered]'`，先查隔离后端 exe 是否包含该修复，
+  不要把占位符当成业务 msg 去补允许表。
+- b668 补充 `/prod-api` 归一：嵌入产物若用 `.env.production`（`VITE_APP_BASE_API='/prod-api'`）
+  构建，页面请求 `pathname` 自带 `/prod-api`；它和根路径构建只是代理形态不同，端点身份必须
+  先归一。`capture-kit.normalizeEndpoint`（reqstats 键）、`modules/editDetailFailure.mjs` 的
+  `apiPath` 与 `endpoint-coverage.normPath`、`main.mjs apiPath` 已统一为「剥一次
+  `/^\/prod-api(?=\/|$)/`」；新写的 `page.route` / `waitForResponse` 计数与注入守卫不得再用
+  未归一的 `pathname` 做 `^…$` 精确锚定（否则换构建模式就静默漏计数、漏注入，M98 曾因此 5 条全红）。
+- b668 补充发送记录页夹具：干净主库快照内 `sys_msg_send_log` 可能为 0 行，M80 的「重试行内按钮」
+  与「确认框」不能用 SKIP 掩盖。模块 80 在 `safeGoto` 前用本地 SQLite 直连插入一条
+  `status='1'`、`remark='b81 e2e fixture'` 的失败终态夹具（与既有夹具同族，`residue-cleanup.mjs`
+  的 `msg_send_log_fixture` 兜底），真实点击行内「重试」并取消确认框，收尾物理删除并回查残留；
+  无本地库的远端环境才保留 SKIP 分支。
+- b668 运行态收尾补充（失败操作审计面不制造假噪声）：
+  - 模块 99 回收站用例 3 的兜底 `deleteRole(idB)` 只在软删本身未成功（`!delOkB`）时执行；
+    对已软删/已彻底删除的行再发 `DELETE` 必回 404「角色不存在」，会稳定污染 `oper_log` 失败审计。
+  - `main.mjs::mLevelCleanupPats` 只删除 `status === '0'` 的 e2e 历史 PAT；`/system/user/profile/tokens`
+    列表同时返回已吊销（`status='1'`）行，对其再 `DELETE` 必回 404「令牌不存在」。
+  - 历史窗口内已产生的上述 404 行不改写，只在 `oper-log-allowlist.json` 精确登记窗口内具体 id（不设
+    通配），理由写明根因与已修位置；`POST /system/notice` 的 en-US 校验消息（`Notice Title: length is lower than 1`）、
+    本地化字段标签（`状态：…`/`容量：…`）与头像超限 HTTP 413 按真实契约更新既有条目，不放宽 `msg` 判据。
+- b668 运行态收尾补充（窗口与隔离环境）：
+  - PowerShell 的 `[datetime]::ParseExact(..., AssumeUniversal)` 会返回本地 Kind，直接 `.ToString(...'Z')`
+    会把 UTC 窗口整体 +8h 造成与 `deep-e2e-reqstats.json` 自证窗口不相交；必须同时加 `AdjustToUniversal`
+    （或用 `DateTimeOffset.ParseExact(..., AssumeUniversal).UtcDateTime`）后再格式化。判定窗口起点取批次
+    `startedUtc - 2s`、终点取 `endedUtc + 2s`，门禁重跑追加到同一日志的行都落在窗口外。
+  - 运行态门禁的 `action-inventory` / `operlog-audit-probe` / `perf-throttle-check` 依赖后端在线；
+    审计窗口固定后，为门禁重启隔离后端不改变已固定窗口（追加日志/操作行在窗口外），但跑完必须停后端。
+  - `endpoint-coverage --update-baseline --operlog` 之前必须先让 `endpoint-coverage-reasons.json`
+    对全部未触达写路由有签名（含 `DELETE /system/profile/filter-schemes/{schemeId}`）；未签名时不要靠
+    `--accept-new-key` 绕过，补齐真实理由后再更新基线，随后 `--gate --operlog` 必须同窗口逐条一致。
+  - 隔离快照的旧备份记录保存父仓绝对路径，隔离后端（`BACKUP_DIR=backups` 相对 cwd）清理旧记录时
+    路径守卫会按设计拒绝删除并打 WARN「备份文件不在备份目录内」；该条登记进
+    `backend-log-allowlist.json` 并带 producer 锚点，不豁免其它备份删除失败文案。
 
 ### 3.90 `click-failure-audit` 要求两路输入**同一批**：全量单轮主套件不可省（b85 固化）
 

@@ -694,6 +694,10 @@ export function createCaptureHub(page, options = {}) {
     } catch {
       /* 相对路径形态（非本项目入参），原样使用 */
     }
+    // b668：生产构建（VITE_APP_BASE_API=/prod-api）与嵌入式根路径构建只是代理形态不同，
+    // 端点身份必须与 `endpoint-coverage.normPath` / `main.mjs apiPath` 同一判据——剥一次前缀。
+    // 不剥时同一份前端源码换构建模式就会把 request-storm 的 778 个基线键整体漂成新键。
+    pathname = pathname.replace(/^\/prod-api(?=\/|$)/, '')
     return pathname.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, 'N').replace(/\d+/g, 'N')
   }
   page.on('request', (req) => {

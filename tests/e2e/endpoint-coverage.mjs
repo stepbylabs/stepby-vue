@@ -651,6 +651,19 @@ function runSelftest() {
   if (reg.length !== 1 || reg[0] !== 'POST /new') fail.push(`⑳ 集合式对账没抓到新增未触达项：${JSON.stringify(reg)}`)
   if (coverageRegressions(['POST /a'], ['POST /a']).length !== 0) fail.push('⑳ 完全一致被判成退步（正控失败）')
   if (coverageRegressions([], ['POST /x']).length !== 1) fail.push('⑳ 空基线下的新增项没报')
+  // ⑳b 新增键显式吸收通道：点名的才可入基线，未点名 / 点错名照样拒；既有键回退不受影响
+  const acceptOk = resolveNewUncovered(['POST /a'], ['POST /a', 'POST /new'], ['POST /new'])
+  if (acceptOk.unacceptedNew.length !== 0 || acceptOk.acceptedNew.join('|') !== 'POST /new')
+    fail.push(`⑳b 显式点名的合法新增键必须被吸收：${JSON.stringify(acceptOk)}`)
+  const acceptMissing = resolveNewUncovered(['POST /a'], ['POST /a', 'POST /new'], [])
+  if (acceptMissing.acceptedNew.length !== 0 || acceptMissing.unacceptedNew.join('|') !== 'POST /new')
+    fail.push(`⑳b 未点名的新增键不得被吸收：${JSON.stringify(acceptMissing)}`)
+  const acceptWrong = resolveNewUncovered(['POST /a'], ['POST /a', 'POST /new'], ['POST /other'])
+  if (acceptWrong.unacceptedNew.join('|') !== 'POST /new')
+    fail.push(`⑳b 点名了别的键不得顺带吸收未点名的新增键：${JSON.stringify(acceptWrong)}`)
+  const acceptRegression = resolveNewUncovered(['POST /old'], ['POST /old', 'POST /new'], ['POST /new'])
+  if (acceptRegression.acceptedNew.join('|') !== 'POST /new' || acceptRegression.added.length !== 1)
+    fail.push(`⑳b 既有键不得被吸收通道改写：${JSON.stringify(acceptRegression)}`)
   // ㉑ 未触达登记表对账（双向）：这一条把 §7.19 里"逐条带理由登记"那句承诺变成可执行的判据
   // 理由自足性判据与两张日志允许表**共用 producer-kit 的同一份**（b87）：
   // 这里的夹具文案因此必须写成"真自足"的样子——短到 10 字符以下本身就是被 ban 的形状。
@@ -902,6 +915,10 @@ function runSelftest() {
       unknownFlagGap(['--gate', '--since=2026-01-01T00:00:00Z', '--until=2026-01-02T00:00:00Z']) === null
     ],
     [
+      '取值型 --accept-new-key= 必须放行（正控：新增键显式吸收通道）',
+      unknownFlagGap(['--update-baseline', '--operlog', '--accept-new-key=POST /x']) === null
+    ],
+    [
       '每一个在册旗标单独给都必须放行（正控，逐条由集合派生，不手抄）',
       KNOWN_FLAGS.every((f) => unknownFlagGap([f]) === null) && KNOWN_FLAGS.length >= 5
     ],
@@ -964,6 +981,23 @@ function sourceTag({ withOperLog }) {
 export function coverageRegressions(prevUncovered, curUncovered) {
   const prev = new Set(prevUncovered)
   return curUncovered.filter((k) => !prev.has(k))
+}
+
+/**
+ * b668：新增写路由（基线里从未出现过的端点）与“既有覆盖回退”分开算。
+ *
+ * 只靠 `coverageRegressions` 的旧棘轮时，路由全集从 202 长到 222 后基线永远无法合法重生成：
+ * 新端点天然不在旧基线里 ⇒ `added` 非空 ⇒ `--update-baseline` 永久拒绝落盘，
+ * 只剩“放宽棘轮”或“伪造覆盖”两条歪路。这里引入显式吸收通道（与 request-storm
+ * 的 `--accept-new-key` 同族）：新增未触达必须逐条由调用者用 `--accept-new-key=<METHOD /path>`
+ * 点名；没点名的仍然归入 `unacceptedNew` 被拒，既有键的覆盖回退永远不可被本通道豁免。
+ */
+export function resolveNewUncovered(prevUncovered, curUncovered, accepted = []) {
+  const added = coverageRegressions(prevUncovered, curUncovered)
+  const acceptedSet = new Set(accepted)
+  const acceptedNew = added.filter((k) => acceptedSet.has(k))
+  const unacceptedNew = added.filter((k) => !acceptedSet.has(k))
+  return { added, acceptedNew, unacceptedNew }
 }
 
 /**
@@ -1059,13 +1093,15 @@ export function assertFreshBaseline(base, { since, until, fileLabel = BASELINE }
  * 超窗后两源 `--gate` 的触达数会**因为库里没行而下跌**——那读起来像覆盖退化，
  * 实际是判据输入被保留期清掉了。所以基线必须随每轮全量重生成，不能当长期档案。
  */
-function writeBaseline({ sources, total, uncovered, since, until, withOperLog, migratedFrom }) {
+function writeBaseline({ sources, total, uncovered, since, until, withOperLog, migratedFrom, acceptedNewKeys = [] }) {
   const body = {
     generatedAt: new Date().toISOString(),
     full: true,
     sources,
     total,
     window: withOperLog ? { since, until } : null,
+    // b668：显式吸收的新增未触达端点留痕（只记录仍在当前 uncovered 里的键；被覆盖后自动消失）
+    ...(acceptedNewKeys.length ? { acceptedNewKeys } : {}),
     // 口径迁移必须**写在文件里**，不能让"数字变小"这件事冒充覆盖变好：
     // 这份基线如果是从不可比对的旧基线覆盖来的，就如实记下旧基线的口径与条数。
     ...(migratedFrom ? { migratedFrom } : {}),
@@ -1110,7 +1146,7 @@ function migrateChannelCheck(list) {
  * 在册集合**刻意窄**：新增旗标时忘了登记会 EXIT=2（响亮）而不是被放过（静默）。
  */
 const KNOWN_FLAGS = ['--selftest', '--gate', '--update-baseline', '--migrate-baseline', '--retire-stale', '--operlog']
-const KNOWN_VALUE_FLAGS = ['--since=', '--until=']
+const KNOWN_VALUE_FLAGS = ['--since=', '--until=', '--accept-new-key=']
 
 function unknownFlagGap(list) {
   const stray = list.filter(
@@ -1159,6 +1195,14 @@ async function main() {
     process.exit(2)
   }
   const withOperLog = args.includes('--operlog')
+  const acceptNewKeys = args
+    .filter((a) => a.startsWith('--accept-new-key='))
+    .map((a) => a.slice('--accept-new-key='.length).trim())
+    .filter(Boolean)
+  if (acceptNewKeys.length && !args.includes('--update-baseline')) {
+    console.log('[FATAL] --accept-new-key= 只在 --update-baseline 写基线时生效，单独使用或配 --gate 等于静默无效')
+    process.exit(2)
+  }
   let since = (args.find((a) => a.startsWith('--since=')) || '').slice('--since='.length)
   let until = (args.find((a) => a.startsWith('--until=')) || '').slice('--until='.length)
   let routes, touched
@@ -1311,25 +1355,35 @@ async function main() {
       log(
         `窗口对账：基线记的是 ${base.window ? `${base.window.since} .. ${base.window.until}` : '(无，单源基线)'}，本轮实际用 ${since} .. ${until}`
       )
-      // 集合式对账：**任何**基线里没有的未触达项都是退步，条数下降不能抵消它
-      const added = coverageRegressions(prev, cur)
+      // 集合式对账：**任何**基线里没有的未触达项都是退步，条数下降不能抵消它；
+      // b668：新增写路由只能逐条用 --accept-new-key= 显式吸收，未被点名的仍算退步。
+      const { added, acceptedNew, unacceptedNew } = resolveNewUncovered(prev, cur, acceptNewKeys)
       const removed = prev.filter((k) => !cur.includes(k))
       if (added.length) {
         console.log(
           `❌ 新增未触达写端点 ${added.length} 条（基线 ${prev.length} → 本轮 ${cur.length}，另消掉 ${removed.length} 条）：`
         )
-        added.forEach((k) => console.log(`    · ${k}`))
+        added.forEach((k) =>
+          console.log(`    · ${k}${acceptedNew.includes(k) ? '（已用 --accept-new-key 显式吸收）' : ''}`)
+        )
         if (args.includes('--gate')) process.exit(1)
       } else {
         log(`✅ 与基线逐条一致或更好（基线 ${prev.length} → 本轮 ${cur.length}，消掉 ${removed.length} 条，新增 0 条）`)
       }
       if (args.includes('--update-baseline')) {
-        if (added.length || cur.length > prev.length) {
+        if (unacceptedNew.length) {
           console.log(
-            `❌ 拒绝放松棘轮：新增未触达 ${added.length} 条 / 本轮总数 ${cur.length} > 基线 ${prev.length}，基线**未改动**`
+            `❌ 拒绝放松棘轮：新增未触达 ${unacceptedNew.length} 条未显式吸收（已点名 ${acceptedNew.length}/${added.length} 条）/ 本轮总数 ${cur.length} > 基线 ${prev.length}，基线**未改动**` +
+              `\n    如确认这些是路由全集扩张的新端点且有登记理由，逐条加 --accept-new-key='<METHOD /path>'；既有键回退不允许用本通道`
           )
+          console.log(unacceptedNew.map((k) => `    · 未吸收：${k}`).join('\n'))
           process.exit(1)
         }
+        if (acceptedNew.length) {
+          log(`✅ 显式吸收新增未触达写端点 ${acceptedNew.length} 条（--accept-new-key）：${acceptedNew.join(', ')}`)
+        }
+        const priorAccepted = Array.isArray(base.acceptedNewKeys) ? base.acceptedNewKeys : []
+        const acceptedNewKeys = [...new Set([...priorAccepted, ...acceptedNew])].filter((k) => cur.includes(k))
         writeBaseline({
           sources,
           total: res.total,
@@ -1337,6 +1391,7 @@ async function main() {
           since,
           until,
           withOperLog,
+          acceptedNewKeys,
           // 口径迁移这件事必须由文件自己说出来，否则下一个人会把这个更低的数字读成"覆盖变好了"
           // （`comparable` 用的是**上面那道已经跑过的闸**，不在这里重复判一次——两处判据会漂）
           ...(comparable || !migrate

@@ -2068,7 +2068,9 @@ export default {
       conditionValueInvalid: 'Edge {from} → {to}: condition value must be a string or a number',
       endUnreachable: 'end is unreachable from start (the flow has no exit)',
       approveNodeUnreachable: 'Approval node {id} is unreachable (orphan node)',
-      cycleDetected: 'Cycle detected: {from} → {to}'
+      cycleDetected: 'Cycle detected: {from} → {to}',
+      multipleDefaultOutgoing:
+        'Node {id} has multiple unconditional default outgoing edges (ambiguous routing; only the first is used)'
     }
   },
   flow: {

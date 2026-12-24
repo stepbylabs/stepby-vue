@@ -18,8 +18,17 @@
  * 因为"引导坏了"是真缺陷，不该被静默吞掉。
  */
 
-/** 引导"已看过"标记（与 `layout/index.vue` 的 `storage-key` 同源）。 */
+/** 引导"已看过"标记基名（与 `layout/index.vue` 的 `TOUR_LOCAL_STORAGE_BASE` 同源）。
+ *  b620 起应用按账号作用域存键（`stepby-layout-tour:<userId>`），旧的无分区键应用不再读取；
+ *  e2e 另有脚本预置旧键表达"跳过引导"的意图，所以两族都认（见 readMarker）。 */
 export const TOUR_MARKER_KEY = 'stepby-layout-tour'
+
+/** b668：同一 page 上已从服务端读到"已看过"的版本缓存。
+ *  此前 `ensureTourWalked` 每次都无条件 fetch `/system/profile/pref`——它被 `safeGoto`
+ *  和 `realClick`（每次点击前收遮罩）高频调用，一轮全量能打出数百次只读请求，
+ *  把出网密度棘轮冲成"退步"（实际是测试夹具噪声）。本地有标记或本轮已读到服务端版本时
+ *  不再重复请求；`resetTourMarker` 会清掉该缓存以便重新验证"未看过/该弹"。 */
+const serverSeenCache = new WeakMap()
 
 /** 引导挂载延时（与布局里的 `setTimeout(…, 1000)` 同源；改一处必须改两处）。 */
 export const TOUR_MOUNT_DELAY_MS = 1000
@@ -49,9 +58,19 @@ async function visibleWithin(locator, ms) {
 
 async function readMarker(page) {
   try {
-    return await page.evaluate((k) => {
+    return await page.evaluate((base) => {
       try {
-        return window.localStorage.getItem(k)
+        // b668：应用 b620 后真实键是 `base:<userId>`（按账号隔离），旧的无分区键不再被应用读取，
+        // 但仍可能由脚本/旧会话预置；两族任一有值都表示"该上下文已表达看过引导"。
+        const ls = window.localStorage
+        for (let i = 0; i < ls.length; i++) {
+          const k = ls.key(i)
+          if (k === base || (k && k.startsWith(`${base}:`))) {
+            const v = ls.getItem(k)
+            if (v) return v
+          }
+        }
+        return null
       } catch {
         return null
       }
@@ -63,10 +82,17 @@ async function readMarker(page) {
 
 /** 清掉"已看过"标记（想强制验证引导弹出时用；调用后需要 reload 才会重新挂载）。 */
 export async function resetTourMarker(page) {
+  serverSeenCache.delete(page)
   await page
-    .evaluate((k) => {
+    .evaluate((base) => {
       try {
-        window.localStorage.removeItem(k)
+        const ls = window.localStorage
+        const doomed = []
+        for (let i = 0; i < ls.length; i++) {
+          const k = ls.key(i)
+          if (k === base || (k && k.startsWith(`${base}:`))) doomed.push(k)
+        }
+        doomed.forEach((k) => ls.removeItem(k))
       } catch {
         /* 隐私模式：忽略 */
       }
@@ -161,7 +187,17 @@ export async function ensureTourWalked(page, opts = {}) {
     // "已看过"现在有两个落点：本地镜像 + 每用户服务端记录（换浏览器后本地是空的，
     // 只有服务端那份能解释"为什么不弹"）。
     const marker = await readMarker(page)
-    const serverVersion = await readServerTourVersion(page)
+    // b668：本地镜像已表达"看过"时不必再问服务端；否则同一 page 只向服务端核对一次
+    // （否则每个 realClick 前的收引导都会打一条 GET /system/profile/pref）。
+    let serverVersion = null
+    if (!marker) {
+      if (serverSeenCache.has(page)) {
+        serverVersion = serverSeenCache.get(page)
+      } else {
+        serverVersion = await readServerTourVersion(page)
+        if (serverVersion) serverSeenCache.set(page, serverVersion)
+      }
+    }
     if (!marker && !serverVersion) {
       problems.push(
         `引导未在 ${waitMs}ms 内出现，且本地/服务端都没有"已看过"记录` +

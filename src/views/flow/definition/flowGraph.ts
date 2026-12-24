@@ -176,6 +176,17 @@ export function validateGraph(graph: FlowGraph): GraphValidationResult {
     state.set(id, 2)
   }
   dfs(startId)
+  // 6. 默认边唯一性：同一节点多条无条件出边时路由只采用声明序第一条，其余分支永远
+  //    不可达（BFS 却会误以为可达）。与后端 flow_graph.rs 步 6 同口径，放在环检测之后。
+  const defaultFrom = new Set<string>()
+  for (const e of graph.edges as FlowGraphEdge[]) {
+    if (!e.condition) {
+      if (defaultFrom.has(e.from)) {
+        errors.push({ key: 'flowDef.validate.multipleDefaultOutgoing', params: { id: e.from } })
+      }
+      defaultFrom.add(e.from)
+    }
+  }
   // 环错误去重（DFS 可能报同环多次）
   return { ok: errors.length === 0, errors: dedupeMessages(errors) }
 }

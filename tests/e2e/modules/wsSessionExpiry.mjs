@@ -277,7 +277,10 @@ export function makeWsSessionExpiryTest(ctx) {
       await context.close().catch(() => {})
       consoleErrors.push(...ce)
       pageErrors.push(...pe)
-      checkConsoleErrors(consoleErrors, pageErrors, M)
+      // 本模块故意让会话在服务端侧失效：handleSessionExpired 会先调 logOut('expired') 再清本地态
+      // （src/utils/sessionExpiry.ts 注释明示），令牌已失效时该登出请求必然收到 401，浏览器把它
+      // 记为资源级 console error。这是负向测试的预期副作用，不是前端缺陷；仅豁免 401 这一条。
+      checkConsoleErrors(consoleErrors, pageErrors, M, [/status of 401\s*\(Unauthorized\)/i])
     }
   }
 }

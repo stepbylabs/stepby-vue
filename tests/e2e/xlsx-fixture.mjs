@@ -193,7 +193,7 @@ export function buildXlsx(sheetName, headers, rows) {
  */
 export function selftest() {
   const fails = []
-  const headers = ['登录名称*', '用户姓名*', '部门名称']
+  const headers = ['登录名称', '用户姓名', '部门名称']
   const rows = [
     ['e2e90imp', '张三', '研发部'],
     ['e2e90imp2', '李四', '']
