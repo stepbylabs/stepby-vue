@@ -3,8 +3,9 @@
 # 触发条件：push 到 main/master 分支，或针对 main/master 的 Pull Request
 #
 # Jobs:
-# 1. frontend —— pnpm 安装 / vue-tsc 类型检查 / ESLint / vitest / 生产构建
+# 1. frontend —— pnpm 安装 / vue-tsc 活性+棘轮门禁 / ESLint / vitest / 生产构建
 #               + 性能预算门禁（perf-budget.json）+ 重复依赖检测
+#               （b669：类型门禁与根仓 CI 对齐为 scripts/check-vuetsc.mjs，禁用裸 vue-tsc）
 #
 # 说明：本文件为 stepby-vue 单仓自治版（发布于 stepbylabs 组织）。
 
@@ -15,15 +16,20 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   frontend:
     name: Frontend (Vue)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -42,8 +48,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Type check (vue-tsc)
-        run: npx vue-tsc --noEmit
+      # 与根仓 CI 同一把尺：已知必错活性探针 + 逐文件棘轮，禁止裸 vue-tsc 在类型面
+      # 塌陷时静默报 0 错（类型检查面自证先于本体）。
+      - name: Type check gate selftest (vue-tsc activity + ratchet)
+        run: node scripts/check-vuetsc.mjs --selftest
+
+      - name: Type check gate (vue-tsc activity + ratchet)
+        run: node scripts/check-vuetsc.mjs
 
       - name: Lint
         run: npm run lint
