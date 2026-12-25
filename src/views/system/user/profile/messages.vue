@@ -112,10 +112,12 @@
 </template>
 
 <script setup lang="ts" name="ProfileMessages">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { parseTime } from '@/utils/stepby'
 import { createLatestGuard } from '@/composables/latestRequest'
+import { useActivatedEvents } from '@/composables/useActivatedEvents'
+import { wsService } from '@/utils/websocket'
 import { getMyMessageUnreadCount, listMyMessages, markAllMyMessagesRead, markMyMessagesRead } from '@/api/system/msg'
 import type { MyMessageItem } from '@/types'
 
@@ -238,8 +240,20 @@ async function handleMarkAll(): Promise<void> {
   }
 }
 
+// b679：站内信真实送达后仅推送「有变化」提示帧，这里回源拉取未读数与列表（权威值由登录态接口给）
+const { guard } = useActivatedEvents()
+const handleSiteMessage = guard('siteMessage', () => {
+  void loadUnread()
+  void loadList()
+})
+
 onMounted(() => {
+  wsService.on('siteMessage', handleSiteMessage)
   void refreshAll()
+})
+
+onUnmounted(() => {
+  wsService.off('siteMessage', handleSiteMessage)
 })
 </script>
 

@@ -102,6 +102,11 @@ const EXEMPTIONS: Exemption[] = [
     file: 'src/store/modules/notification.ts',
     event: 'reconnectFailed',
     why: 'b255 新增的全局重连失败标记：与同文件 open/close/system 同构——pinia store 没有 onActivated 可用，处理器写的是"WS 连接已耗尽重连"这一全局事实供 App 级横幅与通知中心读取，不是某一页的取数；重连成功（open）时双向清标记，不包守卫反而会丢失耗尽态'
+  },
+  {
+    file: 'src/layout/components/Navbar.vue',
+    event: 'siteMessage',
+    why: 'b679 顶栏未读角标订阅：Navbar 由 layout/index.vue 固定渲染在路由缓存分支之外，结构上不会 deactivated；它是全局入口，任何页面收到站内信都必须立即刷新角标，包一层回来再补会让用户停在旧未读数'
   }
 ]
 

@@ -246,6 +246,7 @@ import HeaderNotice from './HeaderNotice/index.vue'
 import ErrorMonitor from './ErrorMonitor/index.vue'
 import { safeT } from '@/utils/safeI18n'
 import { getMyMessageUnreadCount } from '@/api/system/msg'
+import { wsService } from '@/utils/websocket'
 
 const route = useRoute()
 const router = useRouter()
@@ -279,8 +280,18 @@ function handleAvatarVisibleChange(visible: boolean): void {
   }
 }
 
-onMounted(() => {
+// b679：收到站内信实时提醒帧后回源刷新未读角标（帧不携带正文/计数，权威数仍由登录态接口给）
+function handleSiteMessage(): void {
   void loadMyMessageUnread()
+}
+
+onMounted(() => {
+  wsService.on('siteMessage', handleSiteMessage)
+  void loadMyMessageUnread()
+})
+
+onUnmounted(() => {
+  wsService.off('siteMessage', handleSiteMessage)
 })
 
 // 菜单收藏夹

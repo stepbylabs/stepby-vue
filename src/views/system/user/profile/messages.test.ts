@@ -36,6 +36,30 @@ vi.mock('element-plus', () => ({
   ElMessage: { success: vi.fn(), error: vi.fn() }
 }))
 
+// b679：站内信实时提醒订阅（帧只作「有变化」信号，组件必须回源拉取）
+const wsHoisted = vi.hoisted(() => ({
+  listeners: new Map<string, Set<(...args: unknown[]) => void>>()
+}))
+vi.mock('@/utils/websocket', () => ({
+  wsService: {
+    on(type: string, cb: (...args: unknown[]) => void) {
+      if (!wsHoisted.listeners.has(type)) wsHoisted.listeners.set(type, new Set())
+      wsHoisted.listeners.get(type)!.add(cb)
+    },
+    off(type: string, cb: (...args: unknown[]) => void) {
+      wsHoisted.listeners.get(type)?.delete(cb)
+    }
+  }
+}))
+
+function emitWs(type: string, payload?: unknown): void {
+  wsHoisted.listeners.get(type)?.forEach((cb) => cb(payload))
+}
+
+function wsListenerCount(type: string): number {
+  return wsHoisted.listeners.get(type)?.size ?? 0
+}
+
 import ProfileMessages from './messages.vue'
 
 const stubs = {
@@ -80,6 +104,7 @@ const row = (id: number, isRead = false) => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  wsHoisted.listeners.clear()
   hoisted.listMyMessages.mockResolvedValue({ total: 2, rows: [row(1), row(2)] })
   hoisted.getMyMessageUnreadCount.mockResolvedValue({ data: { unreadCount: 2 } })
   hoisted.markMyMessagesRead.mockResolvedValue({ data: 1 })
@@ -202,5 +227,25 @@ describe('我的消息收件箱（b678）', () => {
     const items = w.findAll('.message-item')
     expect(items).toHaveLength(1)
     expect(items[0].attributes('data-test')).toBe('my-message-30')
+  })
+
+  it('收到 siteMessage 帧 ⇒ 回源刷新未读数与列表；卸载后取消订阅', async () => {
+    const w = mountPage()
+    await flushPromises()
+    expect(hoisted.listMyMessages).toHaveBeenCalledTimes(1)
+    expect(hoisted.getMyMessageUnreadCount).toHaveBeenCalledTimes(1)
+    expect(wsListenerCount('siteMessage'), '挂载后应订阅 siteMessage').toBe(1)
+
+    hoisted.listMyMessages.mockResolvedValue({ total: 3, rows: [row(3), row(1), row(2)] })
+    hoisted.getMyMessageUnreadCount.mockResolvedValue({ data: { unreadCount: 3 } })
+    emitWs('siteMessage', { action: 'received', logId: 3 })
+    await flushPromises()
+
+    expect(hoisted.listMyMessages, '收到提醒应回源拉列表').toHaveBeenCalledTimes(2)
+    expect(hoisted.getMyMessageUnreadCount, '收到提醒应回源刷新角标').toHaveBeenCalledTimes(2)
+    expect(w.find('[data-test="my-message-3"]').exists()).toBe(true)
+
+    w.unmount()
+    expect(wsListenerCount('siteMessage'), '卸载后不应残留监听').toBe(0)
   })
 })
