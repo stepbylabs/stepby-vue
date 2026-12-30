@@ -49,6 +49,7 @@ export default {
     workbench: 'Workbench',
     workbenchIndex: 'Workbench Home',
     recycle: 'Recycle bin',
+    mq: 'MQ Monitor',
     shortcuts: 'Shortcuts',
     help: 'Usage Help',
     helpCenter: 'Help Center',

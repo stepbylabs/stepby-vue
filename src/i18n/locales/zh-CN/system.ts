@@ -49,6 +49,7 @@ export default {
     workbench: '工作台',
     workbenchIndex: '工作台首页',
     recycle: '回收站',
+    mq: 'MQ 监控',
     shortcuts: '快捷键中心',
     help: '使用帮助',
     helpCenter: '帮助中心',

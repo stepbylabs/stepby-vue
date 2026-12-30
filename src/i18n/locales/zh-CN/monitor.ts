@@ -923,7 +923,10 @@ export default {
       otlp_export_dropped_5m: '5分钟内 OTLP 队列丢弃次数',
       notify_failed_5m: '5分钟内通知渠道投递失败次数',
       notify_dead_letter_5m: '5分钟内通知渠道死信次数',
-      notify_consecutive_failures: '通知渠道最大连续失败次数'
+      notify_consecutive_failures: '通知渠道最大连续失败次数',
+      mq_pending: 'MQ outbox 待投递（pending）条数',
+      mq_dead: 'MQ outbox 死信（dead）条数',
+      mq_oldest_pending_age_seconds: 'MQ 最老 pending 待投递时长（秒）'
     },
     comparator: {
       gt: '大于',
@@ -973,6 +976,61 @@ export default {
       firedYes: '已触发',
       firedNo: '未触发',
       reason: '结果说明'
+    }
+  },
+  mq: {
+    title: 'MQ Outbox 监控',
+    overview: {
+      enabled: 'Provider 状态',
+      on: '已启用',
+      off: '未启用',
+      provider: 'Provider',
+      pending: '待投递（pending）',
+      dead: '死信（dead）',
+      published: '已投递（published）',
+      oldestPendingAge: '最老 pending 待投递',
+      ageSeconds: '{n} 秒',
+      loadFailed: 'MQ 概览加载失败',
+      refresh: '刷新'
+    },
+    search: {
+      status: '状态',
+      statusPlaceholder: '全部状态',
+      eventType: '事件类型',
+      eventTypePlaceholder: '按事件类型包含过滤（如 tenant.created）',
+      tenantId: '租户 ID',
+      tenantIdPlaceholder: '精确匹配（0 = 平台事件）'
+    },
+    status: {
+      pending: '待投递',
+      published: '已投递',
+      dead: '死信'
+    },
+    table: {
+      id: 'ID',
+      eventId: '事件 ID',
+      tenantId: '租户 ID',
+      eventType: '事件类型',
+      status: '状态',
+      attempts: '尝试次数',
+      nextRetryAt: '下次重试',
+      lastError: '最近错误',
+      createdAt: '创建时间',
+      publishedAt: '投递时间',
+      empty: '暂无 outbox 记录',
+      noError: '—',
+      platformTenant: '平台'
+    },
+    replay: {
+      button: '重放所选（{n}）',
+      confirmTitle: '确认重放死信',
+      confirm: '将把选中的 {n} 条 dead 记录重置为 pending 并清零重试计数（保留 eventId，下游可幂等去重）。是否继续？',
+      resultTitle: '重放结果',
+      summary: '请求 {requested} 条，成功重放 {replayed} 条，跳过 {skipped} 条',
+      replayed: '已重放',
+      skipped: '已跳过',
+      reason: '原因',
+      hint: '仅 dead 状态的行可勾选重放；已成功重放或状态已变化的行会幂等跳过，不会重复重置或写审计。'
     }
   }
 }

@@ -928,7 +928,10 @@ export default {
       otlp_export_dropped_5m: 'OTLP queue drops in 5 min',
       notify_failed_5m: 'Notify channel failures in 5 min',
       notify_dead_letter_5m: 'Notify channel dead letters in 5 min',
-      notify_consecutive_failures: 'Max consecutive notify channel failures'
+      notify_consecutive_failures: 'Max consecutive notify channel failures',
+      mq_pending: 'MQ outbox pending rows',
+      mq_dead: 'MQ outbox dead-letter rows',
+      mq_oldest_pending_age_seconds: 'MQ oldest pending age (seconds)'
     },
     comparator: {
       gt: 'Greater than',
@@ -978,6 +981,62 @@ export default {
       firedYes: 'Fired',
       firedNo: 'Not fired',
       reason: 'Reason'
+    }
+  },
+  mq: {
+    title: 'MQ Outbox Monitor',
+    overview: {
+      enabled: 'Provider status',
+      on: 'Enabled',
+      off: 'Disabled',
+      provider: 'Provider',
+      pending: 'Pending',
+      dead: 'Dead letters',
+      published: 'Published',
+      oldestPendingAge: 'Oldest pending age',
+      ageSeconds: '{n}s',
+      loadFailed: 'Failed to load MQ overview',
+      refresh: 'Refresh'
+    },
+    search: {
+      status: 'Status',
+      statusPlaceholder: 'All statuses',
+      eventType: 'Event type',
+      eventTypePlaceholder: 'Contains filter (e.g. tenant.created)',
+      tenantId: 'Tenant ID',
+      tenantIdPlaceholder: 'Exact match (0 = platform event)'
+    },
+    status: {
+      pending: 'Pending',
+      published: 'Published',
+      dead: 'Dead'
+    },
+    table: {
+      id: 'ID',
+      eventId: 'Event ID',
+      tenantId: 'Tenant ID',
+      eventType: 'Event type',
+      status: 'Status',
+      attempts: 'Attempts',
+      nextRetryAt: 'Next retry',
+      lastError: 'Last error',
+      createdAt: 'Created at',
+      publishedAt: 'Published at',
+      empty: 'No outbox records',
+      noError: '—',
+      platformTenant: 'Platform'
+    },
+    replay: {
+      button: 'Replay selected ({n})',
+      confirmTitle: 'Confirm dead-letter replay',
+      confirm:
+        'The {n} selected dead rows will be reset to pending with attempts cleared (eventId preserved for downstream idempotency). Continue?',
+      resultTitle: 'Replay result',
+      summary: 'Requested {requested}, replayed {replayed}, skipped {skipped}',
+      replayed: 'Replayed',
+      skipped: 'Skipped',
+      reason: 'Reason',
+      hint: 'Only dead rows are selectable. Rows already replayed or no longer dead are skipped idempotently without resetting or writing audit again.'
     }
   }
 }
