@@ -24050,6 +24050,1006 @@ async function testFeature166(page) {
   }
 }
 
+/**
+ * 功能 167（b686）：可插拔 MQ 管理面（/monitor/mq）真实浏览器全链路。
+ *
+ * 覆盖 b684/b685 新增但此前零 E2E 覆盖的页面：概览计数与 API 对账、只读列表不泄漏
+ * payload、死信行可选而非 dead 行禁用、事件类型/状态筛选与重置、重放二次确认取消
+ * 零副作用、确认重放后的结果弹窗 + 列表/概览刷新 + sys_event_outbox 行状态与
+ * sys_audit_change 审计写入、同一 id 再次重放幂等 skipped 不重复写审计。
+ *
+ * 夹具用 node:sqlite 直连隔离库注入 pending/dead/published 三行，全部断言走真实
+ * HTTP + 浏览器 UI；finally 按 id 清理 outbox 行与对应审计行（含早期早退路径）。
+ */
+async function testFeature167(page) {
+  log('=== 功能 167：MQ Outbox 监控与死信重放全链路（b686） ===')
+  const BACKEND = CONFIG.backendUrl
+  const DB_PATH = e2eDbPath()
+  const stamp = Date.now()
+  const prefix = `e2e-b686-${stamp}`
+  const eventType = `e2e.b686.${stamp}`
+  const payloadMarker = `e2e-b686-payload-${stamp}`
+  const deadError = `e2e-b686-dead-error-${stamp}`
+  const fixtureIds = []
+  let authToken = null
+  let db = null
+  let requestListener = null
+
+  const apiHeaders = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` })
+  const apiLogin = async () => {
+    const res = await fetch(`${BACKEND}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: CONFIG.username, password: CONFIG.password, code: '', uuid: '' })
+    })
+    const body = await res.json().catch(() => ({}))
+    return body.token || body.data?.token || null
+  }
+  const apiGet = async (pathname) => {
+    const res = await fetch(`${BACKEND}${pathname}`, { headers: apiHeaders() })
+    const body = await res.json().catch(() => null)
+    return { status: res.status, body }
+  }
+  const apiReplay = async (ids) => {
+    const res = await fetch(`${BACKEND}/monitor/mq/outbox/replay`, {
+      method: 'POST',
+      headers: apiHeaders(),
+      body: JSON.stringify({ ids })
+    })
+    const body = await res.json().catch(() => null)
+    return { status: res.status, body }
+  }
+  const poll = async (fn, timeout = 8000, interval = 150) => {
+    const deadline = Date.now() + timeout
+    let last = null
+    while (Date.now() < deadline) {
+      last = await fn().catch(() => null)
+      if (last) return last
+      await sleep(interval)
+    }
+    return last
+  }
+  const cleanupFixtures = async () => {
+    if (!db || fixtureIds.length === 0) return { outbox: 0, audit: 0 }
+    const ph = fixtureIds.map(() => '?').join(',')
+    db.prepare(`DELETE FROM sys_audit_change WHERE table_name = 'sys_event_outbox' AND row_pk IN (${ph})`).run(
+      ...fixtureIds.map(String)
+    )
+    db.prepare(`DELETE FROM sys_event_outbox WHERE id IN (${ph})`).run(...fixtureIds)
+    const outboxLeft = Number(
+      db.prepare(`SELECT COUNT(*) AS c FROM sys_event_outbox WHERE id IN (${ph})`).get(...fixtureIds)?.c || 0
+    )
+    const auditLeft = Number(
+      db
+        .prepare(
+          `SELECT COUNT(*) AS c FROM sys_audit_change WHERE table_name = 'sys_event_outbox' AND row_pk IN (${ph})`
+        )
+        .get(...fixtureIds.map(String))?.c || 0
+    )
+    return { outbox: outboxLeft, audit: auditLeft }
+  }
+
+  try {
+    // ---- ① 前置：平台管理员 API 登录 + 基线概览 ----
+    authToken = await apiLogin()
+    record(167, '① 前置：平台管理员 API 登录', !!authToken, authToken ? 'token 已获取（不落日志）' : '登录失败')
+    if (!authToken) return
+    const baseOv = await apiGet('/monitor/mq/overview')
+    const baseData = baseOv.body?.data
+    const baseOk = baseOv.status === 200 && baseOv.body?.code === 200 && !!baseData
+    record(
+      167,
+      '①b 前置：概览接口可用并取得基线计数',
+      baseOk,
+      baseOk
+        ? `enabled=${baseData.enabled} provider=${baseData.provider} pending=${baseData.pending} dead=${baseData.dead} published=${baseData.published}`
+        : `HTTP=${baseOv.status} body=${JSON.stringify(baseOv.body).slice(0, 160)}`
+    )
+    if (!baseOk) return
+
+    // ---- ② 直连隔离库注入三态夹具（pending / dead / published） ----
+    const { DatabaseSync } = await importSyncDatabase()
+    db = new DatabaseSync(DB_PATH)
+    db.exec('PRAGMA busy_timeout = 5000')
+    const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ')
+    const insertOutbox = db.prepare(
+      `INSERT INTO sys_event_outbox
+        (event_id, tenant_id, event_type, payload, status, attempts, next_retry_at, lease_owner, lease_until, last_error, created_at, published_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)`
+    )
+    const payload = JSON.stringify({
+      source: 'e2e-b686',
+      event: 'tenant.created',
+      occurredAt: new Date().toISOString(),
+      data: { marker: payloadMarker }
+    })
+    const pendingId = Number(
+      insertOutbox.run(`${prefix}-pending`, 0, eventType, payload, 'pending', 0, null, null, nowStr, null)
+        .lastInsertRowid
+    )
+    const deadId = Number(
+      insertOutbox.run(`${prefix}-dead`, 0, eventType, payload, 'dead', 3, nowStr, deadError, nowStr, null)
+        .lastInsertRowid
+    )
+    const publishedId = Number(
+      insertOutbox.run(`${prefix}-published`, 0, eventType, payload, 'published', 1, null, null, nowStr, nowStr)
+        .lastInsertRowid
+    )
+    fixtureIds.push(pendingId, deadId, publishedId)
+    const injected = db
+      .prepare(`SELECT COUNT(*) AS c FROM sys_event_outbox WHERE id IN (${fixtureIds.map(() => '?').join(',')})`)
+      .get(...fixtureIds)
+    record(
+      167,
+      '② 夹具注入：pending / dead / published 三态行',
+      Number(injected?.c) === 3 && fixtureIds.every((n) => Number.isInteger(n) && n > 0),
+      `ids=${fixtureIds.join(',')}`
+    )
+
+    const afterInsertOv = await apiGet('/monitor/mq/overview')
+    const afterInsertData = afterInsertOv.body?.data || {}
+    const deltaOk =
+      afterInsertData.pending === baseData.pending + 1 &&
+      afterInsertData.dead === baseData.dead + 1 &&
+      afterInsertData.published === baseData.published + 1
+    record(
+      167,
+      '②b 夹具后 API 概览计数各 +1',
+      deltaOk,
+      `pending ${baseData.pending}→${afterInsertData.pending} dead ${baseData.dead}→${afterInsertData.dead} published ${baseData.published}→${afterInsertData.published}`
+    )
+
+    // ---- ③ 真实浏览器打开 /monitor/mq，捕获概览与列表首屏响应 ----
+    const [ovResp, listResp, reached] = await Promise.all([
+      page
+        .waitForResponse((r) => r.url().includes('/monitor/mq/overview') && r.request().method() === 'GET', {
+          timeout: 20000
+        })
+        .catch(() => null),
+      page
+        .waitForResponse((r) => r.url().includes('/monitor/mq/outbox/list') && r.request().method() === 'GET', {
+          timeout: 20000
+        })
+        .catch(() => null),
+      openPage(page, '/monitor/mq', '/monitor/mq')
+    ])
+    const ovBody = ovResp ? await ovResp.json().catch(() => null) : null
+    const listBody = listResp ? await listResp.json().catch(() => null) : null
+    record(
+      167,
+      '③ 页面加载：/monitor/mq 非 404 且概览/列表接口均 200',
+      reached &&
+        ovResp?.status() === 200 &&
+        listResp?.status() === 200 &&
+        ovBody?.code === 200 &&
+        Array.isArray(listBody?.rows),
+      `reached=${reached} ovHTTP=${ovResp?.status()} listHTTP=${listResp?.status()} rows=${listBody?.rows?.length}`
+    )
+    if (!(reached && ovResp && listResp)) return
+
+    const apiOv = ovBody?.data || {}
+    const rowsLoaded = await poll(async () => {
+      const texts = await page.locator('.el-table__body-wrapper tbody tr').allInnerTexts()
+      const joined = texts.join('\n')
+      return texts.length >= 3 &&
+        joined.includes(`${prefix}-pending`) &&
+        joined.includes(`${prefix}-dead`) &&
+        joined.includes(`${prefix}-published`) &&
+        joined.includes('待投递') &&
+        joined.includes('死信') &&
+        joined.includes('已投递') &&
+        joined.includes(deadError)
+        ? texts
+        : null
+    })
+    record(
+      167,
+      '④ 列表渲染三态行与最近错误文案',
+      !!rowsLoaded,
+      rowsLoaded ? `rows=${rowsLoaded.length}` : '未在超时内看到三态夹具行'
+    )
+
+    // ---- ⑤ 概览卡片计数与接口响应逐项对账 ----
+    const cardValue = async (label) => {
+      const card = page.locator('.app-container .grid > div').filter({ hasText: label }).first()
+      return (
+        await card
+          .locator('.text-2xl')
+          .first()
+          .innerText()
+          .catch(() => '')
+      ).trim()
+    }
+    const cardState = await page
+      .locator('.app-container .grid > div')
+      .first()
+      .innerText()
+      .catch(() => '')
+    const cardPending = await cardValue('待投递（pending）')
+    const cardDead = await cardValue('死信（dead）')
+    const cardPublished = await cardValue('已投递（published）')
+    const stateOk =
+      cardState.includes(apiOv.enabled ? '已启用' : '未启用') && cardState.includes(String(apiOv.provider))
+    const cardOk =
+      cardPending === String(apiOv.pending) &&
+      cardDead === String(apiOv.dead) &&
+      cardPublished === String(apiOv.published)
+    const cardPoll = cardOk
+      ? true
+      : await poll(async () => {
+          const [p, d, u] = await Promise.all([
+            cardValue('待投递（pending）'),
+            cardValue('死信（dead）'),
+            cardValue('已投递（published）')
+          ])
+          return p === String(apiOv.pending) && d === String(apiOv.dead) && u === String(apiOv.published)
+        })
+    record(
+      167,
+      '⑤ 概览卡片：Provider 状态与 pending/dead/published 均与接口一致',
+      stateOk && !!cardPoll,
+      `状态="${cardState.replace(/\s+/g, ' ').slice(0, 60)}" pending=${cardPending}/${apiOv.pending} dead=${cardDead}/${apiOv.dead} published=${cardPublished}/${apiOv.published}`
+    )
+
+    // ---- ⑥ 列表接口不泄漏 payload ----
+    const listRows = Array.isArray(listBody?.rows) ? listBody.rows : []
+    const listText = JSON.stringify(listRows)
+    const hasFixtures =
+      listRows.some((r) => r.id === pendingId) &&
+      listRows.some((r) => r.id === deadId) &&
+      listRows.some((r) => r.id === publishedId)
+    const noPayload = listRows.every((r) => !('payload' in r)) && !listText.includes(payloadMarker)
+    record(
+      167,
+      '⑥ 列表 DTO 不含 payload（夹具明文标记不泄漏）',
+      hasFixtures && noPayload,
+      `hasFixtures=${hasFixtures} noPayload=${noPayload}`
+    )
+
+    // ---- ⑦ 勾选规则与重放按钮联动 ----
+    const rowOf = (evId) => page.locator('.el-table__body-wrapper tbody tr').filter({ hasText: evId }).first()
+    const checkboxDisabled = async (evId) =>
+      rowOf(evId)
+        .locator('.el-checkbox')
+        .first()
+        .evaluate((el) => el.classList.contains('is-disabled') || !!el.querySelector('input[disabled]'))
+        .catch(() => null)
+    const pendingDisabled = await checkboxDisabled(`${prefix}-pending`)
+    const deadDisabled = await checkboxDisabled(`${prefix}-dead`)
+    const publishedDisabled = await checkboxDisabled(`${prefix}-published`)
+    const replayBtn = page
+      .locator('.app-container button')
+      .filter({ hasText: /重放所选/ })
+      .first()
+    const btnTextBefore = (await replayBtn.innerText().catch(() => '')).trim()
+    const btnDisabledBefore = !(await replayBtn.isEnabled().catch(() => true))
+    record(
+      167,
+      '⑦ 仅 dead 行可勾选；未选中时重放按钮禁用（0）',
+      pendingDisabled === true &&
+        deadDisabled === false &&
+        publishedDisabled === true &&
+        btnDisabledBefore &&
+        /重放所选（0）/.test(btnTextBefore),
+      `disabled: pending=${pendingDisabled} dead=${deadDisabled} published=${publishedDisabled} btn="${btnTextBefore}" btnDisabled=${btnDisabledBefore}`
+    )
+
+    await rowOf(`${prefix}-dead`).locator('.el-checkbox').first().click()
+    const btnSelected = await poll(async () => {
+      const text = (await replayBtn.innerText().catch(() => '')).trim()
+      const enabled = await replayBtn.isEnabled().catch(() => false)
+      return enabled && /重放所选（1）/.test(text) ? text : null
+    })
+    record(167, '⑦b 勾选 dead 行后按钮变为可用的「重放所选（1）」', !!btnSelected, `btn="${btnSelected}"`)
+
+    // ---- ⑧ 事件类型筛选 + 状态筛选 + 重置 ----
+    const eventInput = page.getByPlaceholder('按事件类型包含过滤（如 tenant.created）')
+    await eventInput.fill(eventType)
+    const [eventResp] = await Promise.all([
+      page
+        .waitForResponse(
+          (r) =>
+            r.url().includes('/monitor/mq/outbox/list') &&
+            r.request().method() === 'GET' &&
+            new URL(r.url()).searchParams.get('eventType') === eventType,
+          { timeout: 15000 }
+        )
+        .catch(() => null),
+      page.locator('.el-form button:has-text("搜索")').first().click()
+    ])
+    const eventBody = eventResp ? await eventResp.json().catch(() => null) : null
+    const eventRowsOk = await poll(async () => {
+      const count = await page.locator('.el-table__body-wrapper tbody tr').count()
+      return count === 3 ? count : null
+    })
+    record(
+      167,
+      '⑧ 事件类型筛选：请求携带 eventType 且返回三行',
+      eventResp?.status() === 200 && eventBody?.rows?.length === 3 && eventRowsOk === 3,
+      `HTTP=${eventResp?.status()} rows=${eventBody?.rows?.length} ui=${eventRowsOk}`
+    )
+
+    const statusItem = page
+      .locator('.el-form-item')
+      .filter({ has: page.locator('.el-form-item__label', { hasText: /^状态$/ }) })
+      .first()
+    await statusItem.locator('.el-select__wrapper').click()
+    const deadOpt = page
+      .locator('.el-select-dropdown__item:visible')
+      .filter({ hasText: /^死信$/ })
+      .first()
+    await deadOpt.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {})
+    const [statusResp] = await Promise.all([
+      page
+        .waitForResponse(
+          (r) =>
+            r.url().includes('/monitor/mq/outbox/list') &&
+            r.request().method() === 'GET' &&
+            new URL(r.url()).searchParams.get('status') === 'dead',
+          { timeout: 15000 }
+        )
+        .catch(() => null),
+      deadOpt.click().catch(() => {})
+    ])
+    const statusBody = statusResp ? await statusResp.json().catch(() => null) : null
+    const statusRowOk = await poll(async () => {
+      const texts = await page.locator('.el-table__body-wrapper tbody tr').allInnerTexts()
+      return texts.length === 1 && texts[0].includes(`${prefix}-dead`) && texts[0].includes('死信') ? texts : null
+    })
+    record(
+      167,
+      '⑧b 状态筛选=死信：只显示 dead 夹具行',
+      statusResp?.status() === 200 &&
+        statusBody?.rows?.length === 1 &&
+        statusBody?.rows?.[0]?.id === deadId &&
+        !!statusRowOk,
+      `HTTP=${statusResp?.status()} apiRows=${statusBody?.rows?.length} ui=${statusRowOk ? statusRowOk.length : '未命中'}`
+    )
+
+    const [resetResp] = await Promise.all([
+      page
+        .waitForResponse(
+          (r) =>
+            r.url().includes('/monitor/mq/outbox/list') &&
+            r.request().method() === 'GET' &&
+            !new URL(r.url()).searchParams.get('status') &&
+            !new URL(r.url()).searchParams.get('eventType'),
+          { timeout: 15000 }
+        )
+        .catch(() => null),
+      page.locator('.el-form button:has-text("重置")').first().click()
+    ])
+    const resetRowsOk = await poll(async () => {
+      const count = await page.locator('.el-table__body-wrapper tbody tr').count()
+      return count >= 3 ? count : null
+    })
+    const resetInputsOk =
+      (await eventInput.inputValue().catch(() => '')) === '' &&
+      !(await statusItem.innerText().catch(() => '')).includes('死信')
+    record(
+      167,
+      '⑧c 重置：清空 eventType/状态条件并恢复全量列表',
+      resetResp?.status() === 200 && !!resetRowsOk && resetInputsOk,
+      `HTTP=${resetResp?.status()} rows=${resetRowsOk} inputsCleared=${resetInputsOk}`
+    )
+
+    // ---- ⑨ 重放二次确认：取消零副作用 ----
+    let replayPostCount = 0
+    requestListener = (req) => {
+      if (req.method() === 'POST' && req.url().includes('/monitor/mq/outbox/replay')) replayPostCount += 1
+    }
+    page.on('request', requestListener)
+    await rowOf(`${prefix}-dead`).locator('.el-checkbox').first().click()
+    const btnArmed = await poll(async () => {
+      const text = (await replayBtn.innerText().catch(() => '')).trim()
+      return /重放所选（1）/.test(text) && (await replayBtn.isEnabled().catch(() => false)) ? text : null
+    })
+    await replayBtn.click()
+    const mbox = page.locator('.el-message-box:visible').first()
+    const mboxVisible = await mbox
+      .waitFor({ state: 'visible', timeout: 4000 })
+      .then(() => true)
+      .catch(() => false)
+    const mboxText = mboxVisible ? await mbox.innerText().catch(() => '') : ''
+    const confirmTitleOk = mboxText.includes('确认重放死信') && mboxText.includes('1 条 dead')
+    await mbox
+      .locator('button')
+      .filter({ hasText: /取\s*消/ })
+      .first()
+      .click()
+      .catch(() => {})
+    await mbox.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {})
+    await poll(async () => replayPostCount > 0, 450, 100)
+    const beforeCancelSnap = db
+      .prepare('SELECT status, attempts, last_error FROM sys_event_outbox WHERE id = ?')
+      .get(deadId)
+    const auditBefore = Number(
+      db
+        .prepare("SELECT COUNT(*) AS c FROM sys_audit_change WHERE table_name = 'sys_event_outbox' AND row_pk = ?")
+        .get(String(deadId))?.c || 0
+    )
+    record(
+      167,
+      '⑨ 取消重放：不发 POST、DB 保持 dead 且不写审计',
+      !!btnArmed &&
+        mboxVisible &&
+        confirmTitleOk &&
+        replayPostCount === 0 &&
+        beforeCancelSnap?.status === 'dead' &&
+        beforeCancelSnap?.attempts === 3 &&
+        auditBefore === 0,
+      `armed=${!!btnArmed} dialog=${mboxVisible} titleOk=${confirmTitleOk} posts=${replayPostCount} status=${beforeCancelSnap?.status} attempts=${beforeCancelSnap?.attempts} audit=${auditBefore}`
+    )
+
+    // ---- ⑩ 确认重放：结果弹窗、状态翻转、概览与 DB/审计闭环 ----
+    await replayBtn.click()
+    const mbox2 = page.locator('.el-message-box:visible').first()
+    await mbox2.waitFor({ state: 'visible', timeout: 4000 }).catch(() => {})
+    const [replayResp] = await Promise.all([
+      page
+        .waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/monitor/mq/outbox/replay'), {
+          timeout: 15000
+        })
+        .catch(() => null),
+      mbox2
+        .locator('.el-button--primary')
+        .first()
+        .click()
+        .catch(() => {})
+    ])
+    const replayBody = replayResp ? await replayResp.json().catch(() => null) : null
+    const resultDlg = page.locator('.el-dialog:visible').filter({ hasText: '重放结果' }).first()
+    const dlgVisible = await resultDlg
+      .waitFor({ state: 'visible', timeout: 4000 })
+      .then(() => true)
+      .catch(() => false)
+    const dlgText = dlgVisible ? await resultDlg.innerText().catch(() => '') : ''
+    record(
+      167,
+      '⑩ 确认重放：接口回执 replayed=1 且结果弹窗展示明细',
+      replayResp?.status() === 200 &&
+        replayBody?.code === 200 &&
+        replayBody?.data?.requested === 1 &&
+        replayBody?.data?.replayed === 1 &&
+        replayBody?.data?.skipped === 0 &&
+        replayBody?.data?.items?.[0]?.id === deadId &&
+        replayBody?.data?.items?.[0]?.outcome === 'replayed' &&
+        dlgVisible &&
+        dlgText.includes('请求 1 条，成功重放 1 条，跳过 0 条') &&
+        dlgText.includes(`#${deadId}`) &&
+        dlgText.includes('已重放'),
+      `HTTP=${replayResp?.status()} data=${JSON.stringify(replayBody?.data).slice(0, 180)} dlg=${dlgVisible}`
+    )
+    await resultDlg
+      .locator('.el-dialog__footer button')
+      .first()
+      .click()
+      .catch(() => {})
+
+    const rowFlipped = await poll(async () => {
+      const text = await rowOf(`${prefix}-dead`)
+        .innerText()
+        .catch(() => '')
+      return text.includes('待投递') && !text.includes('死信') ? text : null
+    })
+    const ovAfter = await apiGet('/monitor/mq/overview')
+    const ovAfterData = ovAfter.body?.data || {}
+    const cardAfter = await poll(async () => {
+      const [p, d, u] = await Promise.all([
+        cardValue('待投递（pending）'),
+        cardValue('死信（dead）'),
+        cardValue('已投递（published）')
+      ])
+      return p === String(ovAfterData.pending) && d === String(ovAfterData.dead) && u === String(ovAfterData.published)
+        ? { p, d, u }
+        : null
+    })
+    const ovDeltaOk =
+      ovAfterData.pending === baseData.pending + 2 &&
+      ovAfterData.dead === baseData.dead &&
+      ovAfterData.published === baseData.published + 1
+    record(
+      167,
+      '⑪ 重放后 UI 刷新：夹具行变待投递，概览计数回到 dead+0 / pending+2',
+      !!rowFlipped && ovDeltaOk && !!cardAfter,
+      `rowFlipped=${!!rowFlipped} api(pending=${ovAfterData.pending},dead=${ovAfterData.dead},published=${ovAfterData.published}) cards=${cardAfter ? `${cardAfter.p}/${cardAfter.d}/${cardAfter.u}` : '未对账'}`
+    )
+
+    const afterSnap = db
+      .prepare(
+        'SELECT event_id, status, attempts, next_retry_at, last_error, published_at FROM sys_event_outbox WHERE id = ?'
+      )
+      .get(deadId)
+    const auditRows = db
+      .prepare(
+        "SELECT action, before_data, after_data FROM sys_audit_change WHERE table_name = 'sys_event_outbox' AND row_pk = ?"
+      )
+      .all(String(deadId))
+    const dbOk =
+      afterSnap?.event_id === `${prefix}-dead` &&
+      afterSnap?.status === 'pending' &&
+      afterSnap?.attempts === 0 &&
+      afterSnap?.next_retry_at == null &&
+      afterSnap?.last_error == null &&
+      afterSnap?.published_at == null
+    const auditOk =
+      auditRows.length === 1 &&
+      auditRows[0]?.action === 'UPDATE' &&
+      String(auditRows[0]?.before_data || '').includes('dead') &&
+      String(auditRows[0]?.after_data || '').includes('pending')
+    record(
+      167,
+      '⑫ DB 与审计：状态重置为 pending 且同事务写入 1 条前后快照',
+      dbOk && auditOk,
+      `status=${afterSnap?.status} attempts=${afterSnap?.attempts} audit=${auditRows.length} action=${auditRows[0]?.action}`
+    )
+
+    // ---- ⑫ 幂等：同一 id 再次重放返回 skipped 且不新增审计 ----
+    const again = await apiReplay([deadId])
+    const auditAfterAgain = Number(
+      db
+        .prepare("SELECT COUNT(*) AS c FROM sys_audit_change WHERE table_name = 'sys_event_outbox' AND row_pk = ?")
+        .get(String(deadId))?.c || 0
+    )
+    const againItem = again.body?.data?.items?.[0]
+    record(
+      167,
+      '⑬ 幂等重放：已非 dead 返回 skipped=1 且审计仍为 1 条',
+      again.status === 200 &&
+        again.body?.code === 200 &&
+        again.body?.data?.replayed === 0 &&
+        again.body?.data?.skipped === 1 &&
+        againItem?.id === deadId &&
+        againItem?.outcome === 'skipped' &&
+        !!againItem?.reason &&
+        auditAfterAgain === 1,
+      `HTTP=${again.status} replayed=${again.body?.data?.replayed} skipped=${again.body?.data?.skipped} reason=${againItem?.reason || '-'} audit=${auditAfterAgain}`
+    )
+
+    // ---- ⑬ 清理夹具并复核零残留 ----
+    if (requestListener) {
+      page.off('request', requestListener)
+      requestListener = null
+    }
+    const cleaned = await cleanupFixtures()
+    db.close()
+    db = null
+    record(
+      167,
+      '⑭ 清理：outbox 夹具与审计行零残留',
+      cleaned.outbox === 0 && cleaned.audit === 0,
+      `outboxLeft=${cleaned.outbox} auditLeft=${cleaned.audit}`
+    )
+  } catch (e) {
+    record(167, 'MQ 管理面全链路', false, `异常: ${String(e?.message || e).slice(0, 240)}`)
+  } finally {
+    if (requestListener) {
+      page.off('request', requestListener).catch?.(() => {})
+    }
+    if (db) {
+      await cleanupFixtures().catch((err) => log(`  MQ 夹具清理失败: ${String(err?.message || err).slice(0, 120)}`))
+      try {
+        db.close()
+      } catch {}
+    }
+  }
+}
+
+/**
+ * 功能 168（b686）：我的消息收件箱（/user/profile/messages）真实浏览器全链路。
+ *
+ * 覆盖 b678/b679 新增但此前零 E2E 覆盖的页面：三态消息列表（未读/已读）、点击明细并
+ * 标记单条已读（角标减一 + DB read_time）、全部已读（角标消失 + 按钮禁用 + 无主行时
+ * 不误报）、只有本人 site 渠道成功且 send_time 非空的记录可见、读取 500 时进入失败态
+ * 且与空态可区分、点击重试恢复列表。夹具用 node:sqlite 注入并记录基线未读行，
+ * finally 删除夹具并恢复基线行 read_time（防止全部已读污染既有数据）。
+ */
+async function testFeature168(page) {
+  log('=== 功能 168：我的消息收件箱全链路（b686） ===')
+  const BACKEND = CONFIG.backendUrl
+  const DB_PATH = e2eDbPath()
+  const stamp = Date.now()
+  const subjectPrefix = `[e2e-b686-msg-${stamp}]`
+  const fixtureIds = []
+  let baselineUnreadIds = []
+  let adminUserId = null
+  let authToken = null
+  let db = null
+  let routeInstalled = false
+  const routePattern = /\/system\/profile\/messages(\?|$)/
+
+  const apiLogin = async () => {
+    const res = await fetch(`${BACKEND}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: CONFIG.username, password: CONFIG.password, code: '', uuid: '' })
+    })
+    const body = await res.json().catch(() => ({}))
+    return body.token || body.data?.token || null
+  }
+  const apiGet = async (pathname) => {
+    const res = await fetch(`${BACKEND}${pathname}`, {
+      headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' }
+    })
+    const body = await res.json().catch(() => null)
+    return { status: res.status, body }
+  }
+  const poll = async (fn, timeout = 8000, interval = 150) => {
+    const deadline = Date.now() + timeout
+    let last = null
+    while (Date.now() < deadline) {
+      last = await fn().catch(() => null)
+      if (last) return last
+      await sleep(interval)
+    }
+    return last
+  }
+  const cleanupFixtures = async () => {
+    if (!db) return { fixtures: 0, baselineRestored: 0 }
+    const ph = fixtureIds.map(() => '?').join(',')
+    if (fixtureIds.length > 0) {
+      db.prepare(`DELETE FROM sys_msg_send_log WHERE log_id IN (${ph})`).run(...fixtureIds)
+    }
+    if (baselineUnreadIds.length > 0) {
+      const bph = baselineUnreadIds.map(() => '?').join(',')
+      db.prepare(`UPDATE sys_msg_send_log SET read_time = NULL WHERE log_id IN (${bph})`).run(...baselineUnreadIds)
+    }
+    const fixturesLeft = fixtureIds.length
+      ? Number(
+          db.prepare(`SELECT COUNT(*) AS c FROM sys_msg_send_log WHERE log_id IN (${ph})`).get(...fixtureIds)?.c || 0
+        )
+      : 0
+    const baselineRestored = baselineUnreadIds.length
+      ? Number(
+          db
+            .prepare(
+              `SELECT COUNT(*) AS c FROM sys_msg_send_log WHERE log_id IN (${baselineUnreadIds.map(() => '?').join(',')}) AND read_time IS NULL`
+            )
+            .get(...baselineUnreadIds)?.c || 0
+        )
+      : 0
+    return { fixtures: fixturesLeft, baselineRestored }
+  }
+
+  try {
+    // ---- ① 前置：API 登录 + 解析管理员 user_id + 基线未读数/未读行 ----
+    authToken = await apiLogin()
+    const { DatabaseSync } = await importSyncDatabase()
+    db = new DatabaseSync(DB_PATH)
+    db.exec('PRAGMA busy_timeout = 5000')
+    const adminRow = db.prepare('SELECT user_id FROM sys_user WHERE user_name = ?').get(CONFIG.username)
+    adminUserId = Number(adminRow?.user_id || 0)
+    const unreadBaseRes = await apiGet('/system/profile/messages/unread-count')
+    const baseUnread = Number(unreadBaseRes.body?.data?.unreadCount ?? -1)
+    baselineUnreadIds = db
+      .prepare(
+        `SELECT log_id FROM sys_msg_send_log
+           WHERE to_addr = ? AND channel_code = 'site' AND status = '0'
+             AND send_time IS NOT NULL AND read_time IS NULL`
+      )
+      .all(String(adminUserId))
+      .map((r) => Number(r.log_id))
+    record(
+      168,
+      '① 前置：管理员 API 登录、user_id 与基线未读数可用',
+      !!authToken &&
+        adminUserId > 0 &&
+        unreadBaseRes.status === 200 &&
+        baseUnread >= 0 &&
+        baseUnread === baselineUnreadIds.length,
+      `userId=${adminUserId} baseUnread=${baseUnread} dbUnread=${baselineUnreadIds.length}`
+    )
+    if (!authToken || adminUserId <= 0 || baseUnread < 0) return
+
+    // ---- ② 夹具：2 条未读 + 1 条已读（另插 1 条被抑制/非 site 干扰行验证过滤口径） ----
+    const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ')
+    const insertMsg = db.prepare(
+      `INSERT INTO sys_msg_send_log
+        (tenant_id, template_code, channel_code, to_addr, subject, content, status, retry_count, max_retry_count,
+         send_time, read_time, create_time)
+       VALUES (0, 'e2e_inbox', ?, ?, ?, ?, '0', 0, 3, ?, ?, ?)`
+    )
+    const unreadId1 = Number(
+      insertMsg.run(
+        'site',
+        String(adminUserId),
+        `${subjectPrefix}-unread-1`,
+        `${subjectPrefix}-content-1`,
+        nowStr,
+        null,
+        nowStr
+      ).lastInsertRowid
+    )
+    const unreadId2 = Number(
+      insertMsg.run(
+        'site',
+        String(adminUserId),
+        `${subjectPrefix}-unread-2`,
+        `${subjectPrefix}-content-2`,
+        nowStr,
+        null,
+        nowStr
+      ).lastInsertRowid
+    )
+    const readId = Number(
+      insertMsg.run(
+        'site',
+        String(adminUserId),
+        `${subjectPrefix}-read`,
+        `${subjectPrefix}-content-read`,
+        nowStr,
+        nowStr,
+        nowStr
+      ).lastInsertRowid
+    )
+    // 干扰行 1：site 渠道但 status='0' 且 send_time=NULL（被偏好/免打扰抑制）不应可见
+    const suppressedId = Number(
+      insertMsg.run('site', String(adminUserId), `${subjectPrefix}-suppressed`, 'suppressed', null, null, nowStr)
+        .lastInsertRowid
+    )
+    // 干扰行 2：同一 to_addr 但 channel_code='email' 不应被当成站内信
+    const emailId = Number(
+      insertMsg.run('email', String(adminUserId), `${subjectPrefix}-email`, 'email', nowStr, null, nowStr)
+        .lastInsertRowid
+    )
+    fixtureIds.push(unreadId1, unreadId2, readId, suppressedId, emailId)
+    record(
+      168,
+      '② 夹具注入：未读 2 + 已读 1 + 两条应被过滤的干扰行',
+      fixtureIds.every((n) => Number.isInteger(n) && n > 0),
+      `ids=${fixtureIds.join(',')}`
+    )
+
+    const listBefore = await apiGet('/system/profile/messages?pageNum=1&pageSize=10')
+    const rowsBefore = listBefore.body?.rows || []
+    const beforeIds = rowsBefore.map((r) => r.logId)
+    const fixturesVisible = [unreadId1, unreadId2, readId].every((id) => beforeIds.includes(id))
+    const distractorsHidden = beforeIds.includes(suppressedId) === false && beforeIds.includes(emailId) === false
+    const isReadFlags =
+      rowsBefore.find((r) => r.logId === unreadId1)?.isRead === false &&
+      rowsBefore.find((r) => r.logId === readId)?.isRead === true
+    record(
+      168,
+      '②b 收件箱接口过滤口径：仅 site+成功+有发送时间的本人消息，isRead 派生正确',
+      listBefore.status === 200 && fixturesVisible && distractorsHidden && isReadFlags,
+      `visible=${fixturesVisible} distractorsHidden=${distractorsHidden} isReadFlags=${isReadFlags}`
+    )
+
+    // ---- ③ 打开深链 /user/profile/messages ----
+    const [listResp, unreadResp, reached] = await Promise.all([
+      page
+        .waitForResponse(
+          (r) =>
+            routePattern.test(new URL(r.url()).pathname + new URL(r.url()).search) && r.request().method() === 'GET',
+          { timeout: 20000 }
+        )
+        .catch(() => null),
+      page
+        .waitForResponse(
+          (r) => r.url().includes('/system/profile/messages/unread-count') && r.request().method() === 'GET',
+          { timeout: 20000 }
+        )
+        .catch(() => null),
+      openPage(page, '/user/profile/messages', '/user/profile')
+    ])
+    const listJson = listResp ? await listResp.json().catch(() => null) : null
+    const unreadJson = unreadResp ? await unreadResp.json().catch(() => null) : null
+    const tabActive = await page
+      .locator('.el-tabs__item.is-active')
+      .first()
+      .innerText()
+      .then((s) => s.trim())
+      .catch(() => '')
+    const loaded = await poll(async () => {
+      const texts = await page.locator('.message-item').allInnerTexts()
+      const joined = texts.join('\n')
+      return texts.length >= 3 &&
+        joined.includes(`${subjectPrefix}-unread-1`) &&
+        joined.includes(`${subjectPrefix}-unread-2`) &&
+        joined.includes(`${subjectPrefix}-read`) &&
+        !joined.includes(`${subjectPrefix}-suppressed`) &&
+        !joined.includes(`${subjectPrefix}-email`)
+        ? texts
+        : null
+    })
+    const unreadBadge = page.locator('[data-test="my-messages-unread-count"]')
+    const badgeText = await unreadBadge.innerText().catch(() => '')
+    record(
+      168,
+      '③ 深链打开我的消息页签：列表仅显示三条站内信，未读角标=基线+2',
+      reached &&
+        listResp?.status() === 200 &&
+        unreadResp?.status() === 200 &&
+        listJson?.rows?.length >= 3 &&
+        unreadJson?.data?.unreadCount === baseUnread + 2 &&
+        tabActive.includes('我的消息') &&
+        !!loaded &&
+        badgeText.includes(`${baseUnread + 2} 条未读`),
+      `reached=${reached} tab="${tabActive}" rows=${loaded?.length} badge="${badgeText}" apiUnread=${unreadJson?.data?.unreadCount}`
+    )
+    if (!(reached && listResp && unreadResp)) return
+
+    // ---- ④ 点击未读消息：详情弹窗 + 单条已读 + 角标减一 ----
+    const rowUnread1 = page.locator(`[data-test="my-message-${unreadId1}"]`)
+    await rowUnread1.scrollIntoViewIfNeeded().catch(() => {})
+    const [readResp] = await Promise.all([
+      page
+        .waitForResponse(
+          (r) => r.request().method() === 'POST' && r.url().includes(`/system/profile/messages/read/${unreadId1}`),
+          { timeout: 10000 }
+        )
+        .catch(() => null),
+      rowUnread1.click()
+    ])
+    const readJson = readResp ? await readResp.json().catch(() => null) : null
+    const detailDlg = page.locator('.el-dialog:visible').filter({ hasText: '消息详情' }).first()
+    const detailShown = await detailDlg
+      .waitFor({ state: 'visible', timeout: 4000 })
+      .then(() => true)
+      .catch(() => false)
+    const detailText = detailShown ? await detailDlg.innerText().catch(() => '') : ''
+    const detailReadShown = await poll(async () => {
+      const text = await detailDlg.innerText().catch(() => '')
+      return text.includes('状态：已读') && !text.includes('状态：未读') ? text : null
+    })
+    const rowReadTag = await poll(async () => {
+      const text = await rowUnread1.innerText().catch(() => '')
+      return text.includes('已读') && !text.includes('未读') ? text : null
+    })
+    const badgeAfterOne = await poll(async () => {
+      const text = await unreadBadge.innerText().catch(() => '')
+      return baseUnread + 1 > 0 ? (text.includes(`${baseUnread + 1} 条未读`) ? text : null) : text === ''
+    })
+    const dbAfterOne = db.prepare('SELECT read_time FROM sys_msg_send_log WHERE log_id = ?').get(unreadId1)
+    record(
+      168,
+      '④ 点击未读消息：详情弹窗展示正文并标记已读（接口 affected=1、角标-1、DB read_time 落库）',
+      readResp?.status() === 200 &&
+        readJson?.code === 200 &&
+        Number(readJson?.data) === 1 &&
+        detailShown &&
+        detailText.includes(`${subjectPrefix}-unread-1`) &&
+        detailText.includes(`${subjectPrefix}-content-1`) &&
+        !!detailReadShown &&
+        !!rowReadTag &&
+        !!badgeAfterOne &&
+        dbAfterOne?.read_time != null,
+      `HTTP=${readResp?.status()} affected=${readJson?.data} detail=${detailShown} readState=${!!detailReadShown} row=${!!rowReadTag} badge=${!!badgeAfterOne} dbRead=${dbAfterOne?.read_time}`
+    )
+    await detailDlg
+      .locator('.el-dialog__footer button')
+      .first()
+      .click()
+      .catch(() => {})
+    await detailDlg.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {})
+
+    // ---- ⑤ 全部已读：affected=剩余未读、角标消失、按钮禁用、toast ----
+    const markAllBtn = page.locator('[data-test="my-messages-mark-all"]')
+    const markAllEnabled = await markAllBtn.isEnabled().catch(() => false)
+    const [markAllResp] = await Promise.all([
+      page
+        .waitForResponse(
+          (r) => r.request().method() === 'POST' && r.url().includes('/system/profile/messages/read-all'),
+          { timeout: 10000 }
+        )
+        .catch(() => null),
+      markAllBtn.click()
+    ])
+    const markAllJson = markAllResp ? await markAllResp.json().catch(() => null) : null
+    const toastOk = await poll(async () => {
+      const texts = await page
+        .locator('.el-message--success')
+        .allInnerTexts()
+        .catch(() => [])
+      return texts.find((t) => t.includes('已将') && t.includes('条消息标记为已读')) || null
+    })
+    const allReadUi = await poll(async () => {
+      const unreadTagCount = await page.locator('[data-test="my-messages-unread-count"]').count()
+      const btnDisabled = !(await markAllBtn.isEnabled().catch(() => true))
+      const texts = await page.locator('.message-item').allInnerTexts()
+      const fixtureTexts = texts.filter((t) => t.includes(subjectPrefix))
+      return unreadTagCount === 0 && btnDisabled && fixtureTexts.every((t) => t.includes('已读') && !t.includes('未读'))
+        ? { unreadTagCount, btnDisabled }
+        : null
+    })
+    const unreadAfterAll = await apiGet('/system/profile/messages/unread-count')
+    const dbAfterAll = db
+      .prepare(`SELECT COUNT(*) AS c FROM sys_msg_send_log WHERE log_id IN (?,?,?) AND read_time IS NOT NULL`)
+      .get(unreadId1, unreadId2, readId)
+    record(
+      168,
+      '⑤ 全部已读：affected=剩余未读、行标签全量转已读、角标消失且按钮禁用',
+      markAllEnabled &&
+        markAllResp?.status() === 200 &&
+        markAllJson?.code === 200 &&
+        Number(markAllJson?.data) === baseUnread + 1 &&
+        !!toastOk &&
+        !!allReadUi &&
+        unreadAfterAll.body?.data?.unreadCount === 0 &&
+        Number(dbAfterAll?.c) === 3,
+      `enabled=${markAllEnabled} affected=${markAllJson?.data}/${baseUnread + 1} toast=${!!toastOk} ui=${!!allReadUi} apiUnread=${unreadAfterAll.body?.data?.unreadCount} dbRead=${dbAfterAll?.c}`
+    )
+
+    // ---- ⑥ 列表读取 500：失败态与空态可区分，点重试恢复 ----
+    await waitToastsCleared(page)
+    await page.route(routePattern, async (route) => {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 500, msg: 'e2e simulated inbox load failure' })
+      })
+    })
+    routeInstalled = true
+    await page.goto(`${CONFIG.frontendUrl}/user/profile/messages`, { waitUntil: 'load' })
+    await skipTour(page).catch(() => {})
+    const errAlert = page.locator('[data-test="my-messages-load-error"]')
+    const errShown = await errAlert
+      .waitFor({ state: 'visible', timeout: 10000 })
+      .then(() => true)
+      .catch(() => false)
+    const emptyShown = await page
+      .locator('[data-test="my-messages-empty"]')
+      .isVisible()
+      .catch(() => false)
+    const listItemsAfterErr = await page
+      .locator('.message-item')
+      .count()
+      .catch(() => -1)
+    await page.unroute(routePattern)
+    routeInstalled = false
+    const [retryResp] = await Promise.all([
+      page
+        .waitForResponse(
+          (r) =>
+            routePattern.test(new URL(r.url()).pathname + new URL(r.url()).search) && r.request().method() === 'GET',
+          { timeout: 10000 }
+        )
+        .catch(() => null),
+      errAlert.locator('button:has-text("重试")').first().click()
+    ])
+    const recovered = await poll(async () => {
+      const count = await page
+        .locator('.message-item')
+        .count()
+        .catch(() => 0)
+      return count >= 3 ? count : null
+    })
+    record(
+      168,
+      '⑥ 列表 500：显示失败态而非空态，点击重试后 200 恢复列表',
+      errShown && !emptyShown && listItemsAfterErr === 0 && retryResp?.status() === 200 && !!recovered,
+      `errorAlert=${errShown} emptyVisible=${emptyShown} itemsOnErr=${listItemsAfterErr} retryHTTP=${retryResp?.status()} recovered=${recovered}`
+    )
+
+    // ---- ⑦ 清理夹具并恢复基线未读行 ----
+    if (routeInstalled) {
+      await page.unroute(routePattern).catch(() => {})
+      routeInstalled = false
+    }
+    const cleaned = await cleanupFixtures()
+    db.close()
+    db = null
+    record(
+      168,
+      '⑦ 清理：站内信夹具零残留、基线未读行 read_time 已恢复',
+      cleaned.fixtures === 0 && cleaned.baselineRestored === baselineUnreadIds.length,
+      `fixturesLeft=${cleaned.fixtures} baselineRestored=${cleaned.baselineRestored}/${baselineUnreadIds.length}`
+    )
+  } catch (e) {
+    record(168, '我的消息收件箱全链路', false, `异常: ${String(e?.message || e).slice(0, 240)}`)
+  } finally {
+    if (routeInstalled) {
+      await page.unroute(routePattern).catch(() => {})
+    }
+    if (db) {
+      await cleanupFixtures().catch((err) => log(`  站内信夹具清理失败: ${String(err?.message || err).slice(0, 120)}`))
+      try {
+        db.close()
+      } catch {}
+    }
+  }
+}
+
 async function main() {
   parseCliArgs()
   // 批六十四质量工程：--merge 模式（合并各 shard JSON 输出总汇总）——不起浏览器、
@@ -24366,7 +25366,9 @@ async function main() {
       { id: 163, fn: testFeature163 },
       { id: 164, fn: testFeature164 },
       { id: 165, fn: testFeature165 },
-      { id: 166, fn: testFeature166 }
+      { id: 166, fn: testFeature166 },
+      { id: 167, fn: testFeature167 },
+      { id: 168, fn: testFeature168 }
     ]
 
     // 注册表自检（b73 轮 16，无条件执行，不受 --feature 过滤影响）：
