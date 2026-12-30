@@ -10,7 +10,7 @@ import request from '@/utils/request'
 
 export interface MqOverview {
   enabled: boolean
-  /** off | redis_stream */
+  /** off | redis_stream | rabbitmq | kafka | nats */
   provider: string
   pending: number
   dead: number
