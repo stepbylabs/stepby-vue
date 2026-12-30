@@ -24074,6 +24074,12 @@ async function testFeature167(page) {
   let authToken = null
   let db = null
   let requestListener = null
+  let tenantId = 0
+  let tenantName = ''
+  let tenantCode = ''
+  let tenantAdminUserName = ''
+  const tenantAdminUserId = 0
+  let tenantCleaned = true
 
   const apiHeaders = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` })
   const apiLogin = async () => {
@@ -24081,6 +24087,15 @@ async function testFeature167(page) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: CONFIG.username, password: CONFIG.password, code: '', uuid: '' })
+    })
+    const body = await res.json().catch(() => ({}))
+    return body.token || body.data?.token || null
+  }
+  const loginWithCreds = async (username, password) => {
+    const res = await fetch(`${BACKEND}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password, code: '', uuid: '' })
     })
     const body = await res.json().catch(() => ({}))
     return body.token || body.data?.token || null
@@ -24127,6 +24142,44 @@ async function testFeature167(page) {
         .get(...fixtureIds.map(String))?.c || 0
     )
     return { outbox: outboxLeft, audit: auditLeft }
+  }
+  const cleanupTenantFixture = async () => {
+    if (tenantCleaned || !tenantId || !authToken) return { skipped: !tenantId, removed: tenantCleaned }
+    let uid = tenantAdminUserId
+    if (!uid && tenantAdminUserName) {
+      const userList = await apiGet(
+        `/system/user/list?pageNum=1&pageSize=20&userName=${encodeURIComponent(tenantAdminUserName)}`
+      )
+      const rows = userList.body?.rows || userList.body?.data?.rows || []
+      uid = Number(rows.find((u) => u.userName === tenantAdminUserName)?.userId || 0)
+    }
+    let userDeleted = false
+    if (uid) {
+      const delUser = await tenantWrite(
+        `${BACKEND}/system/user/${uid}`,
+        { method: 'DELETE', headers: apiHeaders() },
+        'DELETE /system/user'
+      )
+      const delUserBody = await delUser.json().catch(() => null)
+      userDeleted = delUser.status === 200 && delUserBody?.code === 200
+    }
+    const delTenant = await tenantWrite(
+      `${BACKEND}/system/tenant/${tenantId}`,
+      { method: 'DELETE', headers: apiHeaders() },
+      'DELETE /system/tenant'
+    )
+    const delTenantBody = await delTenant.json().catch(() => null)
+    const list = await apiGet(`/system/tenant/list?pageNum=1&pageSize=50&tenantCode=${encodeURIComponent(tenantCode)}`)
+    const rows = list.body?.data || list.body?.rows || []
+    const left = rows.filter((t) => Number(t.tenantId) === tenantId).length
+    tenantCleaned = left === 0 && delTenant.status === 200 && delTenantBody?.code === 200
+    return {
+      skipped: false,
+      removed: tenantCleaned,
+      userDeleted,
+      tenantDeleted: delTenant.status === 200 && delTenantBody?.code === 200,
+      left
+    }
   }
 
   try {
@@ -24620,6 +24673,113 @@ async function testFeature167(page) {
       cleaned.outbox === 0 && cleaned.audit === 0,
       `outboxLeft=${cleaned.outbox} auditLeft=${cleaned.audit}`
     )
+
+    // ---- ⑮ ~ ⑱ 租户管理员浏览器面（b688）：菜单不可见 + 直达落 404 + API 403 ----
+    tenantCode = `mq${String(stamp).slice(-8)}`
+    tenantName = `E2E-MQ租户${stamp}`
+    const tenantAddRes = await tenantWrite(
+      `${BACKEND}/system/tenant`,
+      {
+        method: 'POST',
+        headers: apiHeaders(),
+        body: JSON.stringify({ tenantName, tenantCode, status: '0' })
+      },
+      'POST /system/tenant'
+    )
+    const tenantAddBody = await tenantAddRes.json().catch(() => null)
+    tenantId = Number(tenantAddBody?.data?.tenantId || 0)
+    tenantAdminUserName = String(tenantAddBody?.data?.adminUserName || '')
+    const tenantAdminPassword = String(tenantAddBody?.data?.adminInitPassword || '')
+    tenantCleaned = tenantId <= 0
+    record(
+      167,
+      '⑮ 前置：创建临时租户并取得一次性管理员凭据',
+      tenantAddRes.status === 200 &&
+        tenantAddBody?.code === 200 &&
+        tenantId > 0 &&
+        !!tenantAdminUserName &&
+        !!tenantAdminPassword,
+      `tenantId=${tenantId} adminUser=${tenantAdminUserName} status=${tenantAddRes.status}`
+    )
+    if (tenantId > 0 && tenantAdminUserName && tenantAdminPassword) {
+      const tenantToken = await loginWithCreds(tenantAdminUserName, tenantAdminPassword)
+      const tenantHdr = { Authorization: `Bearer ${tenantToken || ''}` }
+      const tenantOverview = await fetch(`${BACKEND}/monitor/mq/overview`, { headers: tenantHdr })
+      const tenantList = await fetch(`${BACKEND}/monitor/mq/outbox/list?pageNum=1&pageSize=10`, {
+        headers: tenantHdr
+      })
+      const tenantReplay = await fetch(`${BACKEND}/monitor/mq/outbox/replay`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...tenantHdr },
+        body: JSON.stringify({ ids: [1] })
+      })
+      const routersRes = await fetch(`${BACKEND}/getRouters`, { headers: tenantHdr })
+      const routersBody = await routersRes.json().catch(() => null)
+      const routersJson = JSON.stringify(routersBody?.data || [])
+      const routersNoMq = !routersJson.includes('monitor/mq') && !routersJson.includes('MQ 监控')
+      record(
+        167,
+        '⑯ 租户 API 边界：MQ 概览/列表/重放均 403，getRouters 无 MQ 菜单',
+        !!tenantToken &&
+          tenantOverview.status === 403 &&
+          tenantList.status === 403 &&
+          tenantReplay.status === 403 &&
+          routersRes.status === 200 &&
+          routersNoMq,
+        `token=${!!tenantToken} overview=${tenantOverview.status} list=${tenantList.status} replay=${tenantReplay.status} routersHTTP=${routersRes.status} noMq=${routersNoMq}`
+      )
+
+      // 浏览器切到租户管理员：侧边栏不出现 MQ 入口；直达 /monitor/mq 不进业务页、不发 MQ 接口请求、渲染 404
+      await logout(page)
+      const tenantLoggedIn = await login(page, tenantAdminUserName, tenantAdminPassword)
+      const sidebarInfo = await poll(
+        async () => {
+          const info = await page.evaluate(() => {
+            const root = document.querySelector('.sidebar-container')
+            if (!root) return null
+            const links = Array.from(root.querySelectorAll('a')).map((a) => a.getAttribute('href') || '')
+            return { text: root.innerText || '', links }
+          })
+          return info && info.links.length > 0 ? info : null
+        },
+        12000,
+        150
+      )
+      const menuHidden =
+        !!sidebarInfo &&
+        !sidebarInfo.text.includes('MQ 监控') &&
+        !sidebarInfo.links.some((href) => href.includes('/monitor/mq'))
+      let mqRequests = 0
+      const tenantReqListener = (req) => {
+        // 仅统计 MQ 后台接口（overview/outbox/*）；页面导航 document 本身不算接口请求
+        if (req.resourceType() === 'document') return
+        const u = new URL(req.url())
+        if (/\/monitor\/mq(\/|$|\?)/.test(u.pathname + u.search)) mqRequests += 1
+      }
+      page.on('request', tenantReqListener)
+      await page.goto(`${CONFIG.frontendUrl}/monitor/mq`, { waitUntil: 'load' })
+      const tenant404 = await is404Page(page, { timeout: 8000 }).catch(() => false)
+      const directUrl = page.url()
+      page.off('request', tenantReqListener)
+      const bodyText = await page
+        .locator('body')
+        .innerText()
+        .catch(() => '')
+      const mqContentVisible = /MQ 监控|死信重放|Provider 状态/.test(bodyText)
+      record(
+        167,
+        '⑰ 租户浏览器面：侧边栏无 MQ 菜单，直达 /monitor/mq 落 404 且零 MQ 接口请求',
+        tenantLoggedIn && menuHidden && tenant404 && mqRequests === 0 && !mqContentVisible,
+        `login=${tenantLoggedIn} menuHidden=${menuHidden} direct404=${tenant404} mqRequests=${mqRequests} content=${mqContentVisible} url=${directUrl}`
+      )
+    }
+    const tenantClean = await cleanupTenantFixture()
+    record(
+      167,
+      '⑱ 清理：临时租户与管理员已回收、列表无残留',
+      tenantId > 0 && tenantClean.removed === true && tenantClean.left === 0,
+      `tenantId=${tenantId} removed=${tenantClean.removed} userDeleted=${tenantClean.userDeleted} left=${tenantClean.left}`
+    )
   } catch (e) {
     record(167, 'MQ 管理面全链路', false, `异常: ${String(e?.message || e).slice(0, 240)}`)
   } finally {
@@ -24631,6 +24791,11 @@ async function testFeature167(page) {
       try {
         db.close()
       } catch {}
+    }
+    if (tenantId > 0 && !tenantCleaned) {
+      await cleanupTenantFixture().catch((err) =>
+        log(`  临时租户清理失败: ${String(err?.message || err).slice(0, 120)}`)
+      )
     }
   }
 }
@@ -24656,6 +24821,7 @@ async function testFeature168(page) {
   let authToken = null
   let db = null
   let routeInstalled = false
+  let wsListener = null
   const routePattern = /\/system\/profile\/messages(\?|$)/
 
   const apiLogin = async () => {
@@ -24670,6 +24836,15 @@ async function testFeature168(page) {
   const apiGet = async (pathname) => {
     const res = await fetch(`${BACKEND}${pathname}`, {
       headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' }
+    })
+    const body = await res.json().catch(() => null)
+    return { status: res.status, body }
+  }
+  const apiPost = async (pathname, payload) => {
+    const res = await fetch(`${BACKEND}${pathname}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
     })
     const body = await res.json().catch(() => null)
     return { status: res.status, body }
@@ -25021,7 +25196,243 @@ async function testFeature168(page) {
       `errorAlert=${errShown} emptyVisible=${emptyShown} itemsOnErr=${listItemsAfterErr} retryHTTP=${retryResp?.status()} recovered=${recovered}`
     )
 
-    // ---- ⑦ 清理夹具并恢复基线未读行 ----
+    // ---- ⑦ 真实 WebSocket siteMessage 推送 → Navbar「我的消息」未读角标刷新（b688） ----
+    // 不依赖收件箱页内的消息监听：停留在 /index，仅靠 Navbar onMounted 的站点消息订阅
+    // 回源拉取 unread-count。发送走真实 POST /system/msg/send（site 渠道 + report_push 模板），
+    // 链路覆盖：模板渲染 → 发送日志落库 → WsHub 定向推 siteMessage → 前端回源刷新角标。
+    const wsFrames = []
+    wsListener = (ws) => {
+      if (!ws.url().includes('/ws')) return
+      ws.on('framereceived', (ev) => {
+        try {
+          wsFrames.push(JSON.parse(String(ev.payload)))
+        } catch {
+          /* 非 JSON 帧（心跳等）忽略 */
+        }
+      })
+    }
+    page.on('websocket', wsListener)
+    await page.goto(`${CONFIG.frontendUrl}/index`, { waitUntil: 'load' })
+    await skipTour(page).catch(() => {})
+    const wsConnectedFrame = await poll(
+      async () => wsFrames.find((m) => m?.type === 'system' && m?.data?.kind === 'connected') || null,
+      15000,
+      150
+    )
+    const avatarWrapper = page.locator('.avatar-container .avatar-wrapper').first()
+    const avatarVisible = await avatarWrapper
+      .waitFor({ state: 'visible', timeout: 10000 })
+      .then(() => true)
+      .catch(() => false)
+    const [openUnreadResp] = avatarVisible
+      ? await Promise.all([
+          page
+            .waitForResponse(
+              (r) =>
+                r.request().method() === 'GET' &&
+                r.url().includes('/system/profile/messages/unread-count') &&
+                r.status() === 200,
+              { timeout: 8000 }
+            )
+            .catch(() => null),
+          avatarWrapper.click()
+        ])
+      : [null]
+    const openUnreadJson = openUnreadResp ? await openUnreadResp.json().catch(() => null) : null
+    const navMenuVisible = await page
+      .locator('[data-test="navbar-my-messages"]')
+      .first()
+      .waitFor({ state: 'visible', timeout: 5000 })
+      .then(() => true)
+      .catch(() => false)
+    const badgeCountBefore = await page.locator('[data-test="navbar-my-messages-badge"]').count()
+    const beforeZero = openUnreadJson?.data?.unreadCount === 0 && badgeCountBefore === 0
+
+    const wsSubject = `${subjectPrefix}-ws`
+    const pushedUnreadPromise = page
+      .waitForResponse(
+        (r) =>
+          r.request().method() === 'GET' &&
+          r.url().includes('/system/profile/messages/unread-count') &&
+          r.status() === 200,
+        { timeout: 15000 }
+      )
+      .catch(() => null)
+    const sendRes = await apiPost('/system/msg/send', {
+      templateCode: 'report_push',
+      channelCode: 'site',
+      toAddr: String(adminUserId),
+      params: {
+        report_name: `${wsSubject}-subject`,
+        content: `${wsSubject}-content`
+      }
+    })
+    const sendLogId = Number(sendRes.body?.data?.logId || 0)
+    if (sendLogId > 0) fixtureIds.push(sendLogId)
+    const pushedUnreadResp = await pushedUnreadPromise
+    const pushedUnreadJson = pushedUnreadResp ? await pushedUnreadResp.json().catch(() => null) : null
+    const badgeAfterPush = await poll(
+      async () => {
+        const badge = page.locator('[data-test="navbar-my-messages-badge"]').first()
+        if (!(await badge.isVisible().catch(() => false))) return null
+        const text = (await badge.innerText().catch(() => '')).trim()
+        return text === '1' ? text : null
+      },
+      12000,
+      150
+    )
+    const pushedFrame = wsFrames.find((m) => m?.type === 'siteMessage' && Number(m?.data?.logId) === sendLogId)
+    const sendLogRow =
+      sendLogId > 0 && db
+        ? db.prepare('SELECT status, send_time, read_time FROM sys_msg_send_log WHERE log_id = ?').get(sendLogId)
+        : null
+    record(
+      168,
+      '⑦ 真实 WebSocket siteMessage 推送：Navbar 未读角标 0→1 且回源刷新',
+      !!wsConnectedFrame &&
+        avatarVisible &&
+        navMenuVisible &&
+        beforeZero &&
+        sendRes.status === 200 &&
+        sendRes.body?.code === 200 &&
+        sendLogId > 0 &&
+        pushedUnreadJson?.data?.unreadCount === 1 &&
+        badgeAfterPush === '1' &&
+        !!pushedFrame &&
+        !!sendLogRow?.send_time &&
+        !sendLogRow?.read_time,
+      `wsConnected=${!!wsConnectedFrame} menu=${navMenuVisible} openUnread=${openUnreadJson?.data?.unreadCount} sendHTTP=${sendRes.status} logId=${sendLogId} pushFrame=${!!pushedFrame} unreadResp=${pushedUnreadJson?.data?.unreadCount} badge=${badgeAfterPush || 'none'} dbSendTime=${!!sendLogRow?.send_time}`
+    )
+
+    // ---- ⑦b 同类横向：收件箱页内 siteMessage 监听同样回源刷新列表与未读数（b688） ----
+    // 页面卸载时旧 WS 断开、新页面重连；等新连接的 connected 帧与首屏 1 条未读稳定后再推第二条。
+    const wsMarkBeforeInbox = wsFrames.length
+    const [inboxListResp, inboxUnreadResp] = await Promise.all([
+      page
+        .waitForResponse(
+          (r) =>
+            r.request().method() === 'GET' &&
+            new URL(r.url()).pathname === '/system/profile/messages' &&
+            r.status() === 200,
+          { timeout: 15000 }
+        )
+        .catch(() => null),
+      page
+        .waitForResponse(
+          (r) =>
+            r.request().method() === 'GET' &&
+            r.url().includes('/system/profile/messages/unread-count') &&
+            r.status() === 200,
+          { timeout: 15000 }
+        )
+        .catch(() => null),
+      page.goto(`${CONFIG.frontendUrl}/user/profile/messages`, { waitUntil: 'load' })
+    ])
+    await skipTour(page).catch(() => {})
+    const inboxWsConnected = await poll(
+      async () =>
+        wsFrames.slice(wsMarkBeforeInbox).find((m) => m?.type === 'system' && m?.data?.kind === 'connected') || null,
+      12000,
+      150
+    )
+    const inboxReady = await poll(
+      async () => {
+        const texts = await page
+          .locator('.message-item')
+          .allInnerTexts()
+          .catch(() => [])
+        const tag = await page
+          .locator('[data-test="my-messages-unread-count"]')
+          .innerText()
+          .catch(() => '')
+        return texts.length === 4 && texts.some((t) => t.includes(wsSubject)) && tag.includes('1')
+          ? { texts, tag }
+          : null
+      },
+      12000,
+      150
+    )
+    const ws2Subject = `${subjectPrefix}-ws2`
+    const listPushPromise = page
+      .waitForResponse(
+        (r) =>
+          r.request().method() === 'GET' &&
+          new URL(r.url()).pathname === '/system/profile/messages' &&
+          r.status() === 200,
+        { timeout: 15000 }
+      )
+      .catch(() => null)
+    const unreadPushPromise = page
+      .waitForResponse(
+        (r) =>
+          r.request().method() === 'GET' &&
+          r.url().includes('/system/profile/messages/unread-count') &&
+          r.status() === 200,
+        { timeout: 15000 }
+      )
+      .catch(() => null)
+    const sendRes2 = await apiPost('/system/msg/send', {
+      templateCode: 'report_push',
+      channelCode: 'site',
+      toAddr: String(adminUserId),
+      params: {
+        report_name: `${ws2Subject}-subject`,
+        content: `${ws2Subject}-content`
+      }
+    })
+    const sendLogId2 = Number(sendRes2.body?.data?.logId || 0)
+    if (sendLogId2 > 0) fixtureIds.push(sendLogId2)
+    const [listPushResp, unreadPushResp] = await Promise.all([listPushPromise, unreadPushPromise])
+    const listPushJson = listPushResp ? await listPushResp.json().catch(() => null) : null
+    const unreadPushJson = unreadPushResp ? await unreadPushResp.json().catch(() => null) : null
+    const inboxRows = Array.isArray(listPushJson?.rows) ? listPushJson.rows : []
+    const inboxAfterPush = await poll(
+      async () => {
+        const texts = await page
+          .locator('.message-item')
+          .allInnerTexts()
+          .catch(() => [])
+        const tag = await page
+          .locator('[data-test="my-messages-unread-count"]')
+          .innerText()
+          .catch(() => '')
+        const hit = texts.some((t) => t.includes(`${ws2Subject}-subject`))
+        return texts.length === 5 && hit && tag.includes('2') ? { len: texts.length, hit, tag } : null
+      },
+      12000,
+      150
+    )
+    const pushedFrame2 = wsFrames.find((m) => m?.type === 'siteMessage' && Number(m?.data?.logId) === sendLogId2)
+    const sendLogRow2 =
+      sendLogId2 > 0 && db
+        ? db.prepare('SELECT status, send_time, read_time FROM sys_msg_send_log WHERE log_id = ?').get(sendLogId2)
+        : null
+    record(
+      168,
+      '⑦b 同类横向：收件箱页内监听同步刷新列表与未读数（第二条推送 → 2 条未读）',
+      inboxListResp?.status() === 200 &&
+        inboxUnreadResp?.status() === 200 &&
+        !!inboxWsConnected &&
+        !!inboxReady &&
+        sendRes2.status === 200 &&
+        sendRes2.body?.code === 200 &&
+        sendLogId2 > 0 &&
+        listPushResp?.status() === 200 &&
+        unreadPushResp?.status() === 200 &&
+        unreadPushJson?.data?.unreadCount === 2 &&
+        inboxRows.some((r) => Number(r.logId) === sendLogId2) &&
+        !!inboxAfterPush &&
+        !!pushedFrame2 &&
+        !!sendLogRow2?.send_time &&
+        !sendLogRow2?.read_time,
+      `inboxReady=${!!inboxReady} ws2=${!!inboxWsConnected} sendHTTP=${sendRes2.status} logId=${sendLogId2} pushFrame=${!!pushedFrame2} unreadResp=${unreadPushJson?.data?.unreadCount} rows=${inboxRows.length} ui=${JSON.stringify(inboxAfterPush)} dbSendTime=${!!sendLogRow2?.send_time}`
+    )
+
+    // ---- ⑧ 清理夹具并恢复基线未读行 ----
+    if (wsListener) {
+      page.off('websocket', wsListener)
+      wsListener = null
+    }
     if (routeInstalled) {
       await page.unroute(routePattern).catch(() => {})
       routeInstalled = false
@@ -25029,15 +25440,21 @@ async function testFeature168(page) {
     const cleaned = await cleanupFixtures()
     db.close()
     db = null
+    const restoredUnread = await apiGet('/system/profile/messages/unread-count')
     record(
       168,
-      '⑦ 清理：站内信夹具零残留、基线未读行 read_time 已恢复',
-      cleaned.fixtures === 0 && cleaned.baselineRestored === baselineUnreadIds.length,
-      `fixturesLeft=${cleaned.fixtures} baselineRestored=${cleaned.baselineRestored}/${baselineUnreadIds.length}`
+      '⑧ 清理：站内信夹具零残留、基线未读行 read_time 已恢复',
+      cleaned.fixtures === 0 &&
+        cleaned.baselineRestored === baselineUnreadIds.length &&
+        Number(restoredUnread.body?.data?.unreadCount ?? -1) === baseUnread,
+      `fixturesLeft=${cleaned.fixtures} baselineRestored=${cleaned.baselineRestored}/${baselineUnreadIds.length} unread=${restoredUnread.body?.data?.unreadCount}/${baseUnread}`
     )
   } catch (e) {
     record(168, '我的消息收件箱全链路', false, `异常: ${String(e?.message || e).slice(0, 240)}`)
   } finally {
+    if (wsListener) {
+      page.off('websocket', wsListener)
+    }
     if (routeInstalled) {
       await page.unroute(routePattern).catch(() => {})
     }
