@@ -35,6 +35,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # b694（E1 远端 CI 首跑实证）：本仓一批跨仓镜像守卫测试按
+      # resolve(VUE_ROOT,'..','stepby-axum',...) 读后端源码（src/api/blobTimeout.guard.test.ts、
+      # src/utils/*.guard.test.ts、src/components/SvgIcon/*.guard.test.ts 等）。单仓 CI 的
+      # 工作区是 $GITHUB_WORKSPACE=<...>/stepby-vue，`..` 是同级目录而非工作区内部 ⇒
+      # 必须显式检出后端仓到工作区内，并建同级软链让 `../stepby-axum` 落到同一份源码。
+      - name: Checkout stepby-axum (cross-repo guard mirrors)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: main
+          path: stepby-axum
+
+      - name: Link sibling stepby-axum (cross-repo guard mirrors)
+        run: |
+          set -euo pipefail
+          ln -sfn "$GITHUB_WORKSPACE/stepby-axum" "$GITHUB_WORKSPACE/../stepby-axum"
+          test -d "$GITHUB_WORKSPACE/../stepby-axum"
+          test -f "$GITHUB_WORKSPACE/../stepby-axum/src/service/mq_service.rs"
+
       - name: Install pnpm
         run: npm install -g pnpm
 

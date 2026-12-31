@@ -30,7 +30,7 @@
  * 采集面带体量下限（扫不全 ≠ 没缺口），并把本批修过的 15 个文件签成 must-hit 正控。
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { CRUD_CALL_RE, maskVueScript, maskVueSource, templateRegion } from '@/utils/listPageSurface'
@@ -246,7 +246,11 @@ function surfaceFiles(): Array<{ rel: string; raw: string }> {
   const files = collectVue(resolve(SRC_DIR, 'src'))
   return (
     files
-      .map((full) => ({ full, rel: full.replace(SRC_DIR + '\\', '').replace(/\\/g, '/') }))
+      // b694（E1 远端 CI 首跑实证）：原写法 `full.replace(SRC_DIR + '\\', '')` 把分隔符写死成
+      // Windows 反斜杠，Linux runner 上 rel 仍是绝对 POSIX 路径 ⇒ WIRED_FILES 的
+      // `src/views/...` 一条都匹配不上（采集面 35 个却报"必须在采集面内"失败）。
+      // 用 path.relative 统一派生相对路径再归一成正斜杠，两端同口径。
+      .map((full) => ({ full, rel: relative(SRC_DIR, full).replace(/\\/g, '/') }))
       .filter(({ full }) => {
         const raw = readFileSync(full, 'utf8')
         return /@sort-change="/.test(raw)

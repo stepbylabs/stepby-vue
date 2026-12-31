@@ -120,11 +120,21 @@ const stubs = {
   'svg-icon': { template: '<i />' }
 }
 
+// b694（E1 远端 CI 首跑实证）：本文件多个用例用真实定时器输入关键字（如 'logout'），
+// 组件内 300ms 防抖定时器会存活到后续用例里；若后续用例切到 vi.useFakeTimers() 后
+// 执行 advanceTimersByTimeAsync，残留的真实定时器在等待期间到点 ⇒ 多出一次
+// globalSearch('logout') 调用，既污染调用计数又抢走 mockResolvedValueOnce 队列
+// （CI 上表现为 b617 两条用例随机器快慢交替失败）。统一登记 wrapper，afterEach 先
+// unmount（组件 onBeforeUnmount 会 clearTimeout(searchTimer)）再还真实定时器。
+const wrappers: Array<{ unmount: () => void }> = []
+
 function factory(props: Record<string, unknown> = {}) {
-  return mount(CommandPalette, {
+  const w = mount(CommandPalette, {
     props: { visible: true, ...props },
     global: { plugins: [i18n], stubs }
   })
+  wrappers.push(w)
+  return w
 }
 
 describe('components/CommandPalette', () => {
@@ -145,6 +155,8 @@ describe('components/CommandPalette', () => {
   })
 
   afterEach(() => {
+    // 先卸载（此时仍是本用例的时钟，clearTimeout 对真实/假定时器都能命中），再恢复真实时钟
+    for (const w of wrappers.splice(0)) w.unmount()
     vi.useRealTimers()
   })
 

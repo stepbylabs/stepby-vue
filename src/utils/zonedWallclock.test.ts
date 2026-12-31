@@ -37,7 +37,7 @@ describe('formatZonedWallclock 行为', () => {
     }
   })
 
-  it('反向控制组：parseTime 对空格串按本地解释（与本函数是两条语义）', () => {
+  it('反向控制组：带时区的绝对时刻走 parseTime（按浏览器本地时区渲染），不受运行环境时区影响', () => {
     // 两者对同一空格串都返回字面值，但**语义不同**：parseTime 认为它是本地时刻，
     // 本函数认为它是 tzName 的墙钟。这条钉住"我们没有偷偷把它改成 parseTime 的别名"
     // 的外部证据：本函数对带 T/Z 的串必须走 parseTime（绝对时刻要换算）。
@@ -46,8 +46,15 @@ describe('formatZonedWallclock 行为', () => {
     const viaParse = parseTime(utcInstant)
     // 带 T/Z ⇒ 交给 parseTime，两者一致（tzName 不参与绝对时刻的换算）
     expect(viaFn).toBe(viaParse)
-    expect(viaFn).toContain('2026-12-04')
-    expect(viaFn).toContain('03:00:00')
+    // b694（E1 远端 CI 首跑实证）：原断言硬编码 UTC+8 本地时区的 '2026-12-04'/'03:00:00'，
+    // GitHub Actions runner（UTC）下必然红。绝对时刻按 parseTime 口径渲染成**浏览器本地**
+    // 分量，期望值必须从同一个 Date 的本地 getter 独立推导（UTC 机器得 12-03 19:00:00，
+    // UTC+8 机器得 12-04 03:00:00），既保持"确实按本地时区换算过"的语义又与时区无关。
+    const d = new Date(utcInstant)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const expectedLocal = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+    expect(viaFn).toBe(expectedLocal)
+    expect(viaFn).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:00:00$/)
   })
 
   it('DST 边界不 panic 且保持墙钟（America/New_York 3 月第二个周日）', () => {
