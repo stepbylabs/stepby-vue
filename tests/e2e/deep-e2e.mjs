@@ -23790,15 +23790,8 @@ async function testModule87(page, consoleErrors, pageErrors) {
         .catch(() => null)
       // 文案与 realClick 相距 ≤3 行，动作清单的点击证据窗才能识别（clickBtn 不在公共助手清单）。
       const reloginBtn = page.locator('.el-button:visible, button:visible').filter({ hasText: '重新分析异常' }).first()
-      let clicked = false
-      if (
-        await reloginBtn
-          .waitFor({ state: 'visible', timeout: 4000 })
-          .then(() => true)
-          .catch(() => false)
-      ) {
-        clicked = !!(await realClick(reloginBtn))
-      }
+      // prettier-ignore
+      const clicked = (await reloginBtn.waitFor({ state: 'visible', timeout: 4000 }).then(() => true).catch(() => false)) ? !!(await realClick(reloginBtn)) : false
       const resp = await respP
       await sleep(600)
       const toasts = await toastTexts()

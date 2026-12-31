@@ -82,9 +82,14 @@ for (const [desc, text, base, wantOk, wantSkip] of logCases) {
   )
 }
 // "先比后写"必须钉在**写入这一步**上：判拒时 write 一次都不能被调到（退出码不撤回已写出去的文件）
+// b694：通过 readBaseline 注入固定基线 34。生产默认读磁盘基线（当前已收紧到 27），
+// 而本用例的 LOG_OK 是 32：不注入时自检结果会随仓库基线文件变化（32 > 27 被判拒），
+// 判据自身的正确性不该由外部状态决定。
 let writes = 0
+const SYNTH_BASELINE = () => 34
 const refused = applySkipBaselineFromLog('x.log', {
   read: () => LOG_OK.replace('跳过(SKIP): 32', '跳过(SKIP): 99'),
+  readBaseline: SYNTH_BASELINE,
   write: () => writes++
 })
 if (refused.code === 0 || writes !== 0) {
@@ -93,7 +98,11 @@ if (refused.code === 0 || writes !== 0) {
 } else {
   console.log(`  ✅ [OK] 退步轮：code=${refused.code}、writes=0（先比后写守住）`)
 }
-const accepted = applySkipBaselineFromLog('x.log', { read: () => LOG_OK, write: () => writes++ })
+const accepted = applySkipBaselineFromLog('x.log', {
+  read: () => LOG_OK,
+  readBaseline: SYNTH_BASELINE,
+  write: () => writes++
+})
 if (accepted.code !== 0 || writes !== 1) {
   lbad++
   console.log(`  ✘ [MISMATCH] 合法收紧没写出去：code=${accepted.code} writes=${writes}`)
@@ -104,6 +113,7 @@ const unreadable = applySkipBaselineFromLog('x.log', {
   read: () => {
     throw new Error('ENOENT')
   },
+  readBaseline: SYNTH_BASELINE,
   write: () => writes++
 })
 if (unreadable.code !== 2 || writes !== 1) {

@@ -29,15 +29,29 @@ import { fileURLToPath } from 'node:url'
 import { summarizeBackendLogErrors, probeClickChannel, writeClickFailureReport } from '../../capture-kit.mjs'
 import { environmentAbortReport, resetEnvironmentAbortNotes } from '../../e2e-env-abort.mjs'
 
-let chromium
-try {
-  const require = createRequire(import.meta.url)
-  chromium = require('playwright').chromium
-} catch {
-  const { execSync } = await import('node:child_process')
-  const globalRoot = execSync('npm root -g', { encoding: 'utf-8' }).trim()
-  const globalRequire = createRequire(`file://${globalRoot}/_`)
-  chromium = globalRequire('playwright').chromium
+// b694：playwright 改为按需加载。runner.mjs 同时导出 skipRatchet 等纯函数，
+// `skip-ratchet-selftest.mjs` 在未安装前端依赖的 doc-gates 环境也要能跑——
+// 模块顶层强加载浏览器包会让纯函数自检因为缺依赖直接崩掉（与 perf-throttle-check 同源纪律）。
+let chromium = null
+function loadChromium() {
+  if (chromium) return chromium
+  try {
+    const require = createRequire(import.meta.url)
+    chromium = require('playwright').chromium
+  } catch (localErr) {
+    try {
+      const { execSync } = require('node:child_process')
+      const globalRoot = execSync('npm root -g', { encoding: 'utf-8' }).trim()
+      const globalRequire = createRequire(`file://${globalRoot}/_`)
+      chromium = globalRequire('playwright').chromium
+    } catch (globalErr) {
+      throw new Error(
+        `runner.mjs 启动浏览器需要 playwright（本地/全局均不可用）；纯函数自检无需浏览器。` +
+          `本地错误: ${localErr?.message || localErr}；全局错误: ${globalErr?.message || globalErr}`
+      )
+    }
+  }
+  return chromium
 }
 
 /** 需要 API token 第四参的模块集合 */
@@ -158,9 +172,9 @@ export function skipTightenFromLog(text, baseline) {
  */
 export function applySkipBaselineFromLog(
   logFile,
-  { read = (p) => fs.readFileSync(p, 'utf8'), write = writeSkipBaseline } = {}
+  { read = (p) => fs.readFileSync(p, 'utf8'), write = writeSkipBaseline, readBaseline = readSkipBaseline } = {}
 ) {
-  const baseline = readSkipBaseline()
+  const baseline = readBaseline()
   let text
   try {
     text = read(logFile)
@@ -242,7 +256,7 @@ export async function runMain({ testFns, config, helpers, state }) {
   }
   log(`待执行模块: ${ids.join(', ')}`)
 
-  const launch = () => chromium.launch({ headless: config.headless !== false, slowMo: config.slowMo })
+  const launch = () => loadChromium().launch({ headless: config.headless !== false, slowMo: config.slowMo })
   /** 当前浏览器句柄：失联时被替换（旧句柄在替换前已 close，见 `BROWSER_DEAD_RE` 一支） */
   let browser = await launch()
 

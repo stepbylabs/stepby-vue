@@ -41,12 +41,34 @@ import { capturePageCaptcha, fillCaptchaOnPage } from './e2e/run/auth.mjs'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const require = createRequire(import.meta.url)
-const { chromium } = require('playwright')
+
+// b694：playwright 按需加载。`--selftest` 只靠纯函数与合成源码判据，不得因为
+// 未安装前端依赖（root CI 的 doc-gates job 不跑 pnpm install）而崩在模块顶层。
+let chromium = null
+function loadChromium() {
+  if (chromium) return chromium
+  try {
+    chromium = require('playwright').chromium
+  } catch (localErr) {
+    try {
+      const { execSync } = require('node:child_process')
+      const globalRoot = execSync('npm root -g', { encoding: 'utf-8' }).trim()
+      const globalRequire = createRequire(`file://${globalRoot}/_`)
+      chromium = globalRequire('playwright').chromium
+    } catch (globalErr) {
+      throw new Error(
+        `action-inventory 真实扫描需要 playwright（本地/全局均不可用）；--selftest 无需浏览器。` +
+          `本地错误: ${localErr?.message || localErr}；全局错误: ${globalErr?.message || globalErr}`
+      )
+    }
+  }
+  return chromium
+}
 
 const BASE = process.env.STEPBY_BASE_URL || 'http://localhost:8080'
-// b322：凭据走 test-config 单源（fail-fast 纪律同套件其余脚本）
-const USER = TEST_USER
-import { TEST_USER, TEST_PASS } from './test-config.mjs'
+// b694：凭据改为真实登录时按需加载。`--selftest` 是纯函数判据，不读凭据；
+// 顶层静态 import test-config 会在模块加载期因缺 STEPBY_TEST_USER 直接 process.exit(2)
+// （root CI doc-gates job 只跑自检、不提供测试账号环境变量）。
 import { ensureTourWalked } from './tour.mjs'
 
 // b322 e2e 健康度：模块作用域 fetch 包装——裸 fetch 无超时，后端卡死时脚本无限挂起。
@@ -54,7 +76,6 @@ import { ensureTourWalked } from './tour.mjs'
 const _rawFetch = globalThis.fetch
 const fetch = (url, opts = {}) => _rawFetch(url, { ...opts, signal: opts.signal ?? AbortSignal.timeout(10_000) })
 
-const PASS = TEST_PASS
 const OUT_DIR = path.join(__dirname, 'reports')
 
 const args = process.argv.slice(2)
@@ -1092,6 +1113,9 @@ function loadSuiteSources() {
 }
 
 async function login(page) {
+  // b322：凭据走 test-config 单源（fail-fast 纪律同套件其余脚本）；
+  // 仅在真实浏览器扫描入口加载，避免 `--selftest` 被凭据环境变量挡在模块加载期。
+  const { TEST_USER, TEST_PASS } = await import('./test-config.mjs')
   const captchaPromise = capturePageCaptcha(page)
   await page.goto(`${BASE}/login`, { waitUntil: 'networkidle' }).catch(() => {})
   await sleep(1200)
@@ -1102,10 +1126,10 @@ async function login(page) {
   }
   const u = page.locator('input[placeholder="账号"], input[name="username"]').first()
   await u.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {})
-  await u.fill(USER)
+  await u.fill(TEST_USER)
   const p = page.locator('input[placeholder="密码"], input[type="password"]').first()
   await p.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
-  await p.fill(PASS)
+  await p.fill(TEST_PASS)
   await fillCaptchaOnPage(page, await captchaPromise)
   await page
     .locator('button:has-text("登 录"), button:has-text("登录"), button[type="submit"]')
@@ -3522,7 +3546,9 @@ function runSelftest() {
   // （b163 的发现路径要 6 分钟）。missing 带 `(实有/承诺)` 形态并给各文件计数分布——
   // 一眼看出坏在哪份文件（b168：loadSuiteSourceFiles 单一清单，两处共用）。
 
-  if (windowBad) process.exit(1)
+  // b694：evBad 同时承载前面的合成证据窗自检与这里的承诺面看守：
+  // 此处失败若只加计数不退出，`--selftest` 会打印 ❌ 却以 0 结束（"判据失败被读成通过"）。
+  if (windowBad || evBad) process.exit(1)
 
   if (deferredFails.length) {
     for (const m of deferredFails) console.error(`❌ ${m}`)
@@ -3584,7 +3610,7 @@ function main() {
       if (rec.failClosed) process.exit(2)
       if (rec.hasProblem && (GATE || UPDATE_BASELINE)) process.exit(1)
     }
-    const browser = await chromium.launch({ headless: HEADLESS })
+    const browser = await loadChromium().launch({ headless: HEADLESS })
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     const page = await ctx.newPage()
     /**
