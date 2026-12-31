@@ -24375,7 +24375,7 @@ async function testFeature167(page) {
       .filter({ hasText: /重放所选/ })
       .first()
     const btnTextBefore = (await replayBtn.innerText().catch(() => '')).trim()
-    const btnDisabledBefore = !(await replayBtn.isEnabled().catch(() => true))
+    const btnDisabledBefore = await replayBtn.isDisabled().catch(() => false)
     record(
       167,
       '⑦ 仅 dead 行可勾选；未选中时重放按钮禁用（0）',
@@ -25120,7 +25120,7 @@ async function testFeature168(page) {
     })
     const allReadUi = await poll(async () => {
       const unreadTagCount = await page.locator('[data-test="my-messages-unread-count"]').count()
-      const btnDisabled = !(await markAllBtn.isEnabled().catch(() => true))
+      const btnDisabled = await markAllBtn.isDisabled().catch(() => false)
       const texts = await page.locator('.message-item').allInnerTexts()
       const fixtureTexts = texts.filter((t) => t.includes(subjectPrefix))
       return unreadTagCount === 0 && btnDisabled && fixtureTexts.every((t) => t.includes('已读') && !t.includes('未读'))
