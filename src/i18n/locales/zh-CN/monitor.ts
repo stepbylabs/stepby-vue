@@ -682,6 +682,7 @@ export default {
       recording: '操作录制',
       httpDebug: 'HTTP 调试',
       sso: 'SSO 协议端点',
+      mq: '消息队列',
       other: '其他'
     },
     pdfFilename: '操作日志'

@@ -685,6 +685,7 @@ export default {
       recording: 'Op Recording',
       httpDebug: 'HTTP Debug',
       sso: 'SSO Endpoints',
+      mq: 'Message Queue',
       other: 'Other'
     },
     pdfFilename: 'Operation Log'

@@ -19,4 +19,9 @@ regexes = [
   # .env 的 SCIM_ENABLED 只在本机开启；生产凭据走环境变量注入不入库，
   # main.mjs 已改为 process.env.SCIM_BEARER_TOKEN 读取，此处豁免的是历史 commit 7e7ba10）
   '''e2e_scim_bearer_[0-9a-f]+''',
+  # b694：CI Security Scan 全历史实跑暴露的 5 处测试夹具占位值：
+  # 下载分享 token 测试串 / E2E 脚本内部实例变量名（非凭据）/ 会话 token 形状夹具。
+  '''sbdl\.1\.dl_0123456789abcdef\.x''',
+  '''__b15[145](?:Spa|Tail)Instance''',
+  '''abcdefgh-ijklmnop-12345678''',
 ]
