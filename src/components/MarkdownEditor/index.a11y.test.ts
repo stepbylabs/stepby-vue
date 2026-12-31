@@ -9,7 +9,7 @@
 // 可证伪：若移除 index.vue 里的 applyA11y 注入，`aria-label` 断言立即变红。
 // 注意：jsdom 下 CodeMirror 偶尔打印 `getClientRects is not a function` 的 stderr（其自身测量逻辑），
 // 与本测试断言无关，不影响通过。
-import { beforeAll, describe, it, expect, vi } from 'vitest'
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import MarkdownEditor from './index.vue'
@@ -24,6 +24,17 @@ beforeAll(() => {
       value: () => []
     })
   }
+})
+
+// b694：md-editor-v3 的目录渲染 watcher 挂了一个 `renderDelay: 500ms` 的
+// `window.setTimeout(() => H(), 500)`（lib/cjs/chunks/index4.cjs），且组件卸载时
+// 该 timer 不会被取消。本文件三个用例挂载/卸载都很快，CI（run 53047432058）在
+// jsdom 环境拆除后 timer 才触发 → `ReferenceError: document is not defined` 被
+// Vitest 记为 1 个 Unhandled Rejection，4250 条断言全过仍 exit 1（本地快/慢机时序不同会偶发绿）。
+// 这里在文件收尾保留 jsdom 到所有挂载的 500ms 延迟回调都执行完再拆除（一次 600ms，
+// 不 mock 上游行为，也不改被测可达性断言）。
+afterAll(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 600))
 })
 
 async function mountEditor() {
