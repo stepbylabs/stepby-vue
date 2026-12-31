@@ -1,6 +1,9 @@
 # 运行时产物 / 调试脚本（不入库）
 *.log
 *.txt
+# b694：CI fresh clone 没有 gitignored 的 tests/e2e/_logs/ 真实全量日志；
+# 提交两份由真实日志裁剪（仅判定行 + 汇总行）的紧凑夹具，供 main-feature-diff --selftest 正控读取。
+!fixtures/main-logs/*.log
 node_modules/
 .pw-browsers/
 screenshots/

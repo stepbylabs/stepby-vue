@@ -1,0 +1,1388 @@
+[05:03:08] ✅ PASS [功能0] 注册表自检: 编号 1..N 连续、无重复且数量与最大编号吻合 - 157 项，编号 1..157（与 --plan 派生口径一致）
+[05:03:12] ✅ PASS [功能1] 页面加载（确定态对账） - layout=true, contentNodes=21, scopeText=458, emptyState=false, msgToast=0, crashed=false, notFound=false
+[05:03:12] ✅ PASS [功能1] 在线用户表格
+[05:03:12] ✅ PASS [功能1] 强退按钮存在
+[05:03:15] ✅ PASS [功能2] Dashboard 页面加载
+[05:03:15] ✅ PASS [功能2] 全屏拒绝桩已装上
+[05:03:16] ✅ PASS [功能2] 全屏被拒时给出可见提示（点击落地 + 文案） - 按钮可见=true 点击=true 提示=true
+[05:03:16] ✅ PASS [功能2] 全屏被拒后图标状态不得变化 - 前="进入全屏" 后="进入全屏"
+[05:03:16] ✅ PASS [功能2] 全屏桩还原（后续用例不得继承被改造的环境）
+[05:03:21] ⏭ SKIP [功能2] scheduler 已注册 login_anomaly_detector - SKIP：后端启动日志已确认，无运行时 API 可兜底（兜底 API=无）
+[05:03:25] ✅ PASS [功能3] 页面加载（确定态对账） - layout=true, contentNodes=52, scopeText=1445, emptyState=false, msgToast=0, crashed=false, notFound=false
+[05:03:25] ✅ PASS [功能3] 创建备份按钮存在
+[05:04:02] ✅ PASS [功能3] 备份记录生成 - 表格行数: 10
+[05:04:02] ✅ PASS [功能3] 下载按钮存在
+[05:04:02] ✅ PASS [功能3] 删除按钮存在
+[05:04:04] ✅ PASS [功能3] 下载链路无确认框（提示框仅来自登录期口令态） - 点击后 2s 内 .el-overlay-message-box 可见数=0
+[05:04:04] ✅ PASS [功能3] 下载功能端到端验证 - 文件: 20261031_130327_53823bd63f34433d96fbb1b0dab683fc.db
+[05:04:05] ✅ PASS [功能3] 下载失败：后端理由在提示里且只一条（页面不得二次弹窗） - count=1, toast=b137 注入：备份文件不存在或无权下载（追踪号：b137-backup-1793423044479）
+[05:04:05] ✅ PASS [功能3] 下载失败：同一条追踪号出现在提示里 - trace=b137-backup-1793423044479
+[05:04:05] ✅ PASS [功能3] 下载失败：页面未被卸载
+[05:04:10] ✅ PASS [功能3] 对照组：撤掉故障后同一按钮仍能下载 - file=20261031_130327_53823bd63f34433d96fbb1b0dab683fc.db
+[05:04:16] ✅ PASS [功能4] 页面加载（确定态对账） - layout=true, contentNodes=39, scopeText=173, emptyState=false, msgToast=0, crashed=false, notFound=false
+[05:04:16] ✅ PASS [功能4] 统计卡片 - 找到 57 个卡片
+[05:04:16] ✅ PASS [功能4] ECharts 图表渲染 - 找到 6 个图表
+[05:04:16] ✅ PASS [功能4] 时间范围选择器
+[05:04:21] ✅ PASS [功能5] 页面加载（确定态对账） - layout=true, contentNodes=41, scopeText=1126, emptyState=false, msgToast=0, crashed=false, notFound=false
+[05:04:21] ✅ PASS [功能5] 导出按钮存在
+[05:04:22] ✅ PASS [功能5] 导出字段选择对话框弹出
+[05:04:22] ✅ PASS [功能5] 导出范围选择器
+[05:04:23] ✅ PASS [功能5] 字段列表 - 找到 22 个字段选项
+[05:04:23] ✅ PASS [功能5] 全选/清空按钮
+[05:04:23] ✅ PASS [功能5] 确认/取消按钮
+[05:04:24] ✅ PASS [功能5] 链校验按钮存在
+[05:05:03] ✅ PASS [功能5] 链校验弹窗（valid/broken 结果展示） - valid
+[05:05:04] ✅ PASS [功能5] 合规报告按钮存在
+[05:05:04] ✅ PASS [功能5] 合规报告弹窗（数据展示）
+[05:05:05] ✅ PASS [功能5] 归档下载按钮存在
+[05:05:05] ✅ PASS [功能5] 归档锚点对话框（列表结构）
+[05:05:11] ✅ PASS [功能6] 页面加载（确定态对账） - layout=true, contentNodes=21, scopeText=117, emptyState=true, msgToast=0, crashed=false, notFound=false
+[05:05:11] ✅ PASS [功能6] 任务列表表格
+[05:05:11] ✅ PASS [功能6] 删除按钮存在
+[05:05:11] ✅ PASS [功能6] TaskProgress 浮层组件 - 即使无任务也应显示折叠状态
+[05:05:15] ✅ PASS [功能7] 页面加载（确定态对账） - layout=true, contentNodes=41, scopeText=598, emptyState=false, msgToast=0, crashed=false, notFound=false
+[05:05:15] ✅ PASS [功能7] 新增按钮存在
+[05:05:17] ✅ PASS [功能7] 新增对话框弹出
+[05:05:17] ✅ PASS [功能7] 邮件通知选项存在
+[05:05:19] ✅ PASS [功能7] 状态筛选夹具创建（一条关闭 / 一条正常） - 关闭=200 正常=200
+[05:05:20] ✅ PASS [功能7] 状态筛选：下拉可交互且请求真带 status=1，返回全为关闭态（关闭在、正常不在） - 下拉可见=true 选中=true 选项=["正常","关闭"] HTTP=200 行数=1 全关闭=true 关闭夹具=true 正常夹具误现=false
+[05:05:20] ✅ PASS [功能7] 状态筛选夹具收尾删除 - 删除 2/2 条
+[05:05:24] ✅ PASS [功能8] 页面加载（确定态对账） - layout=true, contentNodes=41, scopeText=1450, emptyState=false, msgToast=0, crashed=false, notFound=false
+[05:05:24] ✅ PASS [功能8] 限流配置表格 - 行数=10
+[05:05:25] ✅ PASS [功能8] 默认全局配置存在 - 过滤后行数=1，全局默认 tag=true
+[05:05:26] ✅ PASS [功能8] 启用状态 switch 开关
+[05:05:26] ✅ PASS [功能8] 新增按钮存在
+[05:05:28] ✅ PASS [功能8] 新增对话框弹出
+[05:05:28] ✅ PASS [功能8] 表单字段完整 - 路由前缀=true, 桶容量=true, 补充速率=true, 描述=true
+[05:05:29] ✅ PASS [功能8] 搜索表单（路由前缀过滤）
+[05:05:33] ✅ PASS [功能9] 字典类型页面加载（确定态对账） - layout=true, contentNodes=55, scopeText=953, emptyState=false, msgToast=0, crashed=false, notFound=false
+[05:05:33] ✅ PASS [功能9] 字典数据列表入口
+[05:05:38] ✅ PASS [功能9] 英文标签列存在
+[05:05:38] ✅ PASS [功能9] 新增按钮存在
+[05:05:40] ✅ PASS [功能9] 新增对话框弹出
+[05:05:40] ✅ PASS [功能9] 新增对话框英文标签字段
+[05:05:40] ✅ PASS [功能10] 触发 PUT 修改配置 - configId=2, response code=200
+[05:05:42] ✅ PASS [功能10] oper_before 字段已写入 - 长度=331
+[05:05:42] ✅ PASS [功能10] oper_diff 字段级差异已写入 - remark: "初始化密码 123456" → "测试审计追踪 1793423140726"
+[05:05:47] ✅ PASS [功能10] 操作日志页面加载
+[05:05:47] ✅ PASS [功能10] 操作日志表格
+[05:05:48] ✅ PASS [功能10] 详情页渲染变更对比卡片 - 已打开 1 个详情框，命中变更对比=true，含 remark 字段=true
+[05:05:48] ✅ PASS [功能10] compliance-report 接口可用 - summary={"total":16191,"success":13661,"fail":2530}
+[05:05:53] ✅ PASS [功能11] 审计大屏页面加载（确定态对账） - layout=true, contentNodes=39, scopeText=174, emptyState=false, msgToast=0, crashed=false, notFound=false
+[05:05:53] ✅ PASS [功能11] 导出合规报告按钮存在
+[05:05:55] ✅ PASS [功能11] PDF 导出功能触发 - 文件: 审计合规报告_2026-10-31.pdf
+[05:05:55] ✅ PASS [功能11] 报告周期选择器
+[05:05:58] ✅ PASS [功能12] 中文模式列标题（路由前缀）
+[05:05:59] ✅ PASS [功能12] 语言切换菜单 English 选项
+[05:06:03] ✅ PASS [功能12] 英文模式列标题（Route Pattern）
+[05:06:03] ✅ PASS [功能12] 英文模式按钮文本切换 - 已切换为英文
+[05:06:04] ✅ PASS [功能12] 刷新后保持英文（懒加载启动路径） - lang=en-US, 表头=true
+[05:06:05] ✅ PASS [功能12] 切回中文（html lang 落地） - lang=zh-CN
+[05:06:14] ✅ PASS [功能13] stepby 用户登录
+[05:06:17] ✅ PASS [功能13] stepby 用户角色信息 - roles=common
+[05:06:30] ✅ PASS [功能14] 用户管理页面权限隔离 - 新增可见=false, 删除可见=false（stepby 只读：均应隐藏）
+[05:06:34] ✅ PASS [功能14] 角色管理页面权限隔离 - 新增可见=false, 删除可见=false（均应隐藏）
+[05:06:38] ✅ PASS [功能14] 限流配置页面权限隔离 - 新增可见=false, 删除可见=false（均应隐藏）
+[05:06:42] ✅ PASS [功能14] 权限隔离综合验证 - 生效页面数: 3/3
+[05:06:59] ✅ PASS [功能15] 注册页面加载
+[05:06:59] ✅ PASS [功能15] 注册表单-用户名字段
+[05:06:59] ✅ PASS [功能15] 注册表单-密码字段
+[05:06:59] ✅ PASS [功能15] 注册表单-确认密码字段 - 找到 2 个密码输入框
+[05:06:59] ✅ PASS [功能15] 注册提交按钮
+[05:07:01] ✅ PASS [功能15] 注册流程拦截验证 - 后端 POST /register → code=403 msg=当前系统未开放注册，请联系管理员
+[05:08:07] ✅ PASS [功能16] 中文模式页面扫描 - 共扫描 17 个页面，中文文本总数: 1187
+[05:08:07] ✅ PASS [功能16] 英文模式残留中文检测 - 无残留中文（i18n 覆盖完整）
+[05:08:07] ✅ PASS [功能16] i18n 完整性评估 - 残留中文 0 处（阈值 10）
+[05:08:22] ✅ PASS [功能17] 备份面对平台普通角色不可达（菜单已剔除，强于"仅隐藏恢复按钮"） - 页面 404（不可达），URL=http://localhost:8080/monitor/backup
+[05:08:28] ✅ PASS [功能17] 审计大屏数据加载 - 统计数据加载=true, 图表渲染=true
+[05:08:28] ✅ PASS [功能17] 审计大屏 API 权限 - HTTP 200 OK
+[05:08:43] ✅ PASS [功能17] admin 备份页可达（对照） - URL=http://localhost:8080/monitor/backup?pageNum=1&pageSize=10（期望可达）
+[05:08:43] ✅ PASS [功能17] 权限修复综合验证 - 备份收紧=true, admin对照=true, 大屏=true, API=true
+[05:08:48] ✅ PASS [功能18] admin 页面可访问（确定态对账） - layout=true, contentNodes=16, scopeText=367, emptyState=false, msgToast=0, crashed=false, notFound=false
+[05:08:48] ✅ PASS [功能18] admin 状态卡片加载 - 状态卡片数量=4
+[05:08:48] ✅ PASS [功能18] admin 操作按钮可见 - 热加载=true, 立即更新=true, 配置=true
+[05:08:52] ✅ PASS [功能18] admin 配置对话框 - 对话框字段完整=true
+[05:08:54] ✅ PASS [功能18] admin API 状态接口 - GET /system/ipLocation/status
+[05:08:54] ✅ PASS [功能18] admin API 配置接口 - GET /system/ipLocation/config
+[05:09:14] ✅ PASS [功能18] stepby 权限验证 - 页面=true, 写按钮已隐藏=true, 只读200/写403=true
+[05:09:25] ✅ PASS [功能18] 无 token 鉴权 - 所有接口应返回 401
+[05:09:25] ✅ PASS [功能18] IP 库管理综合验证 - 8 项检查通过 8/8
+[05:09:27] ✅ PASS [功能19] admin 登录获取 token - token 获取成功
+[05:09:27] ✅ PASS [功能19] status API scheduler + xdb 字段 - autoUpdateCron=0 0 4 * * 2, xdbLoaded=false
+[05:09:27] ✅ PASS [功能19] autoUpdateCron 6 字段格式 - cron="0 0 4 * * 2"
+[05:09:27] ✅ PASS [功能19] reloadXdb 结局正确（200 或 400+可读文案） - HTTP 400: ip2region 库文件不存在，请先在「IP 归属地」页下载或手动放置该文件后重试
+[05:09:27] ✅ PASS [功能19] xdb 状态字段一致性 - xdbLoaded=false, xdbSize=0
+[05:09:27] ✅ PASS [功能19] autoUpdateEnabled 开关可读写 - autoUpdateEnabled: false → true → false（已恢复）
+[05:09:27] ✅ PASS [功能19] reloadXdb 无 token 鉴权 - 应返回 401
+[05:09:27] ✅ PASS [功能19] stepby 用户 reloadXdb 权限一致 - stepby 已分配权限，应可访问（200）或被拒（403），不应 401/404
+[05:09:31] ✅ PASS [功能19] 前端 IP 库管理页面 - cron 表达式显示正常
+[05:09:31] ✅ PASS [功能19] scheduler + 双库综合验证 - 9 项检查通过 9/9
+[05:09:33] ✅ PASS [功能20] admin 登录获取 token - token 获取成功
+[05:09:33] ✅ PASS [功能20] 初始状态 enabled=false - GET /system/user/totp/status
+[05:09:33] ✅ PASS [功能20] setup 返回结构完整 - secret 长度=32, qrCode 前缀=OK
+[05:09:33] ✅ PASS [功能20] verify 验证码启用 TOTP - POST /system/user/totp/verify
+[05:09:33] ✅ PASS [功能20] 启用后 enabled=true - GET /system/user/totp/status
+[05:09:35] ✅ PASS [功能20] disable 解绑 TOTP - POST /system/user/totp/disable
+[05:09:35] ✅ PASS [功能20] 解绑后 enabled=false - GET /system/user/totp/status
+[05:09:35] ✅ PASS [功能20] 无 token 鉴权 - status/setup 应返回 401
+[05:09:35] ✅ PASS [功能20] TOTP 综合验证 - 8 项检查通过 8/8
+[05:09:37] ✅ PASS [功能21] admin 登录获取 token - token 获取成功
+[05:09:37] ✅ PASS [功能21] 岗位 POST 新增 - POST /system/post
+[05:09:37] ✅ PASS [功能21] 岗位 list 查询 - postId=1004
+[05:09:37] ✅ PASS [功能21] 岗位 PUT 修改 - PUT /system/post
+[05:09:37] ✅ PASS [功能21] 岗位 DELETE 删除 - postId=1004
+[05:09:37] ✅ PASS [功能21] 通知 POST 新增 - POST /system/notice
+[05:09:37] ✅ PASS [功能21] 通知 list 查询 - noticeId=861
+[05:09:37] ✅ PASS [功能21] 通知 PUT 修改 - PUT /system/notice
+[05:09:37] ✅ PASS [功能21] 通知 markRead 标记已读 - POST /system/notice/markRead
+[05:09:37] ✅ PASS [功能21] 通知 DELETE 删除 - noticeId=861
+[05:09:37] ✅ PASS [功能21] 配置 POST 新增 - POST /system/config
+[05:09:37] ✅ PASS [功能21] 配置 list 查询 - configId=16821
+[05:09:37] ✅ PASS [功能21] 配置 configKey 查询 - key=testconfigkey1793423377302
+[05:09:37] ✅ PASS [功能21] 配置 PUT 修改 - PUT /system/config
+[05:09:37] ✅ PASS [功能21] 配置 DELETE 删除 - configId=16821
+[05:09:37] ✅ PASS [功能21] 治理锁定键清单（平台） - 29 个锁定键
+[05:09:37] ✅ PASS [功能21] 治理属性建参回读（platform_default/1/1） - {"addStatus":200,"addCode":200,"rows":1,"scope":"platform_default","te":"1"}
+[05:09:37] ✅ PASS [功能21] 字典 POST 新增 - POST /system/dict/type
+[05:09:37] ✅ PASS [功能21] 字典 list 查询 - dictId=903
+[05:09:37] ✅ PASS [功能21] 字典 PUT 修改 - PUT /system/dict/type
+[05:09:37] ✅ PASS [功能21] 字典 DELETE 删除 - dictId=903
+[05:09:37] ✅ PASS [功能21] 部门 POST 新增 - POST /system/dept
+[05:09:37] ✅ PASS [功能21] 部门 list 查询 - deptId=3139
+[05:09:37] ✅ PASS [功能21] 部门 PUT 修改 - PUT /system/dept
+[05:09:37] ✅ PASS [功能21] 部门 DELETE 删除 - deptId=3139
+[05:09:37] ✅ PASS [功能21] 核心 CRUD 综合验证 - 23 项检查通过 23/23
+[05:09:39] ✅ PASS [功能22] admin 登录获取 token - token 获取成功
+[05:09:39] ✅ PASS [功能22] 操作日志 list 查询 - firstOperLogId=137943
+[05:09:39] ✅ PASS [功能22] 操作日志按业务类型筛选 - businessType=2
+[05:09:40] ✅ PASS [功能22] 操作日志 export 导出 - 返回 Excel blob
+[05:09:40] ✅ PASS [功能22] 操作日志单条删除 - operId=137943
+[05:09:40] ✅ PASS [功能22] 操作日志批量删除 - operId=137942
+[05:09:40] ✅ PASS [功能22] 登录日志 list 查询 - firstInfoId=26732
+[05:09:40] ✅ PASS [功能22] 登录日志按 userName 筛选 - userName=admin
+[05:09:41] ✅ PASS [功能22] 登录日志按 status 筛选 - status=0
+[05:09:43] ✅ PASS [功能22] 登录日志 export 导出 - 返回 Excel blob
+[05:09:43] ✅ PASS [功能22] 登录日志单条删除 - infoId=26732
+[05:09:43] ✅ PASS [功能22] 缓存概览 GET /monitor/cache - dbSize + info
+[05:09:43] ✅ PASS [功能22] 缓存名称 getNames - 返回数组
+[05:09:43] ✅ PASS [功能22] 缓存键 getKeys - 前缀=online:, key=online:cd34fd436905ce9a37f4b445e764230acc201d9565c6bf91661afc6ff211cd0d
+[05:09:43] ✅ PASS [功能22] 缓存值 getValue - key=online:cd34fd436905ce9a37f4b445e764230acc201d9565c6bf91661afc6ff211cd0d
+[05:09:43] ✅ PASS [功能22] 缓存清理 clearCacheKey - 使用不存在的测试 key
+[05:09:43] ✅ PASS [功能22] 服务器监控 GET /monitor/server - CPU/内存/磁盘信息
+[05:09:47] ✅ PASS [功能22] 服务器监控页渲染（路由可达）
+[05:09:47] ✅ PASS [功能22] 服务器监控页图表 canvas 挂载
+[05:09:47] ✅ PASS [功能22] 服务器监控页刷新按钮触发数据重拉
+[05:09:47] ✅ PASS [功能22] 日志模块综合验证 - 17 项检查通过 17/17
+[05:09:49] ✅ PASS [功能23] admin 登录获取 token - token 获取成功
+[05:09:49] ✅ PASS [功能23] 用户 POST 新增 - userName=testuser1793423389074
+[05:09:49] ✅ PASS [功能23] 用户 list 查询 - userId=4928
+[05:09:49] ✅ PASS [功能23] 用户 PUT 修改 - 修改昵称
+[05:09:49] ✅ PASS [功能23] 用户 changeStatus 启停 - 0→1→0
+[05:09:49] ✅ PASS [功能23] 用户 DELETE 删除 - userId=4928
+[05:09:49] ✅ PASS [功能23] 角色 POST 新增 - roleName=testrole1793423389074
+[05:09:49] ✅ PASS [功能23] 角色 list 查询 - roleId=2952
+[05:09:49] ✅ PASS [功能23] 角色 PUT 修改 - 修改名称
+[05:09:49] ✅ PASS [功能23] 角色 changeStatus 启停 - 0→1→0
+[05:09:50] ✅ PASS [功能23] 角色 DELETE 删除 - roleId=2952
+[05:09:50] ✅ PASS [功能23] 菜单 POST 新增 - menuName=测试菜单1793423389074
+[05:09:50] ✅ PASS [功能23] 菜单 list 查询 - menuId=9376
+[05:09:50] ✅ PASS [功能23] 菜单 treeselect 验证 - 返回树结构
+[05:09:50] ✅ PASS [功能23] 菜单 PUT 修改 - 修改名称
+[05:09:50] ✅ PASS [功能23] 菜单 DELETE 删除 - menuId=9376
+[05:09:50] ✅ PASS [功能23] 超管保护 user_id=1 不可删 - DELETE /system/user/1 应失败
+[05:09:50] ✅ PASS [功能23] 用户/角色/菜单综合验证 - 17 项检查通过 17/17
+[05:09:50] ✅ PASS [功能24] GET / 返回 index.html - status=200, ct=text/html, cache=no-cache, no-store, must-revalidate
+[05:09:50] ✅ PASS [功能24] index.html 不缓存策略 - cache-control=no-cache, no-store, must-revalidate
+[05:09:50] ✅ PASS [功能24] SPA fallback 返回 index.html - status=200, ct=text/html, bodyLen=14735
+[05:09:50] ✅ PASS [功能24] 静态资源 .js 404 不走 SPA fallback - status=404, ct=text/plain; charset=utf-8, bodyLen=9
+[05:09:50] ✅ PASS [功能24] 静态资源 .css 404 不走 SPA fallback - status=404, ct=text/plain; charset=utf-8
+[05:09:50] ✅ PASS [功能24] API 路由 /health 不受嵌入模式影响 - status=200, ct=application/json
+[05:09:50] ✅ PASS [功能24] 嵌入式前端模式综合验证 - 6 项检查通过 6/6
+[05:09:50] ✅ PASS [功能25] admin 登录获取 token - 使用缓存 token（避免重复登录触发限流）
+[05:09:50] ✅ PASS [功能25] 上传合法 PNG 头像（含落库完整性） - status=200, code=200, complete=true, imgUrl=/uploads/0/avatar/f88da5b8-e668-4d3f-b915-fe25640c
+[05:09:50] ✅ PASS [功能25] 上传合法 JPEG 头像（含落库完整性） - status=200, code=200, complete=true
+[05:09:50] ✅ PASS [功能25] 伪造扩展名（magic bytes 不匹配）被拒绝 - status=400, code=400, msg=无法识别的图片格式，仅支持 jpg/jpeg/png/gif
+[05:09:50] ✅ PASS [功能25] 空文件被拒绝 - status=400, code=400, msg=上传文件为空
+[05:09:50] ✅ PASS [功能25] 超大文件（>5MB）被拒绝 - status=400, code=400, msg=文件大小不能超过 5MB
+[05:09:50] ✅ PASS [功能25] 无 token 鉴权 401 - POST /system/user/profile/avatar 应返回 401
+[05:09:50] ✅ PASS [功能25] 头像上传 MIME 校验综合验证 - 7 项检查通过 7/7
+[05:09:50] ✅ PASS [功能26] admin 登录获取 token - 使用缓存 token（避免重复登录触发限流）
+[05:09:50] ✅ PASS [功能26] POST /common/upload 上传合法 txt - url=/uploads/0/file/49533bf1-3b91-4ebf-84f6-8a5de37735c9.txt, newFileName=49533bf1-3b91-4ebf-84f6-8a5de37735c9.txt, original=test-1793423390394.txt
+[05:09:50] ✅ PASS [功能26] common_dir 配置（url 前缀 /uploads/0/file/） - UploadConfig.common_url_prefix
+[05:09:50] ✅ PASS [功能26] 非法扩展名 .exe 被拒绝 - status=400, code=400, msg=不支持的文件类型: exe
+[05:09:50] ✅ PASS [功能26] 路径穿越防护 /common/download fileName=.. - status=400, code=400
+[05:09:50] ✅ PASS [功能26] 路径穿越防护 /common/download/resource resource=.. - status=400, code=400
+[05:09:50] ✅ PASS [功能26] resource 必须以 uploads/ 开头 - 前缀校验
+[05:09:50] ✅ PASS [功能26] POST /system/file/upload 上传 - url=/uploads/0/file/d1dcd62b-106b-4e5f-9aa1-7e8405c7b893.txt
+[05:09:50] ✅ PASS [功能26] GET /system/file/list - total=453, rows=10
+[05:09:50] ✅ PASS [功能26] DELETE /system/file/delete - fileName=d1dcd62b-106b-4e5f-9aa1-7e8405c7b893.txt
+[05:09:50] ✅ PASS [功能26] /common/download 正向回环（读+删除生效） - 200回读一致=true, 删除后404=true, name=c5351f78-e82c-4e74-bb18-11281bcca9e3.txt
+[05:09:50] ✅ PASS [功能26] 通用文件上传综合验证 - 11 项检查通过 11/11
+[05:09:52] ✅ PASS [功能27] admin 登录获取 token - status=200, token 获取成功（尝试 1/3）
+[05:09:53] ✅ PASS [功能27] logininfor 记录 login_ip 字段（XFF 被信任） - ipaddr=203.0.113.99, loginTime=2026-10-31T05:09:52Z
+[05:09:53] ✅ PASS [功能27] XFF 头被信任（trusted_proxies 含 127.0.0.1） - 记录 IP=203.0.113.99, XFF=203.0.113.99, 一致=XFF 被信任（预期）
+[05:09:55] ✅ PASS [功能27] oper_log 记录 oper_ip 字段 - operIp=127.0.0.1, operName=admin
+[05:09:55] ✅ PASS [功能27] oper_location 字段存在 - operLocation="内网IP"
+[05:09:55] ✅ PASS [功能27] IP 提取综合验证 - 5 项检查通过 5/5
+[05:09:55] ✅ PASS [功能28] admin 登录获取 token - 使用缓存 token（避免重复登录触发限流）
+[05:09:58] ✅ PASS [功能28] POST 写操作被 oper_log 记录 - operId=137977, businessType=1, method=/system/post
+[05:09:58] ✅ PASS [功能28] PUT 写操作被 oper_log 记录 - operId=137978, requestMethod=PUT
+[05:09:58] ✅ PASS [功能28] DELETE 写操作被 oper_log 记录 - operId=137979, operUrl=/system/post/1005
+[05:10:00] ✅ PASS [功能28] GET 请求不被 oper_log 记录 - 岗位管理 GET 日志数=0（应为 0）
+[05:10:00] ✅ PASS [功能28] oper_param 字段记录请求参数 - operParam 长度=115
+[05:10:00] ✅ PASS [功能28] 审计日志写操作覆盖综合验证 - 6 项检查通过 6/6
+[05:10:00] ✅ PASS [功能29] admin 登录获取 token - 使用缓存 token（避免重复登录触发限流）
+[05:10:00] ✅ PASS [功能29] 创建字典类型 - dictType=i18n_test_1793423400079, dictId=904
+[05:10:00] ✅ PASS [功能29] 创建字典数据（带 dict_label_en） - dictCode=1119
+[05:10:00] ✅ PASS [功能29] GET /dict/data/list 返回 dict_label_en - dictLabel=测试1793423400079, dictLabelEn=test1793423400079
+[05:10:00] ✅ PASS [功能29] GET /dict/data/type/{dictType} 返回 dict_label_en - dictLabelEn=test1793423400079
+[05:10:00] ✅ PASS [功能29] GET /dict/data/{dictCode} 详情返回 dict_label_en - dictLabelEn=test1793423400079
+[05:10:00] ✅ PASS [功能29] PUT 修改 dict_label_en 字段 - 更新后 dictLabelEn=updated1793423400079
+[05:10:00] ✅ PASS [功能29] 数据字典国际化综合验证 - 7 项检查通过 7/7
+[05:10:00] ✅ PASS [功能30] admin 登录获取 token - 使用缓存 token（避免重复登录触发限流）
+[05:10:00] ✅ PASS [功能30] GET list 无参数（基线） - total=68, rows=20
+[05:10:00] ✅ PASS [功能30] routePattern=* 过滤 - rows=1, hasGlobal=true
+[05:10:00] ✅ PASS [功能30] routePattern=/login 精确过滤 - rows=2, allMatchLogin=true
+[05:10:00] ✅ PASS [功能30] enabled=true 过滤 - rows=20, allEnabled=true
+[05:10:00] ✅ PASS [功能30] enabled=false 过滤 - rows=0, allDisabled=true
+[05:10:00] ✅ PASS [功能30] GET /system/rateLimit/{id} 详情 - id=232, routePattern=/system/ai/history/admin/export, capacity=5
+[05:10:00] ✅ PASS [功能30] 无 token 鉴权 401 - 应返回 401
+[05:10:00] ✅ PASS [功能30] 限流可视化查询参数综合验证 - 7 项检查通过 7/7
+[05:10:00] ✅ PASS [功能31] admin 登录获取 token - 使用缓存 token（避免重复登录触发限流）
+[05:10:14] ✅ PASS [功能31] admin 创建备份 - backupId=543
+[05:10:15] ✅ PASS [功能31] stepby 登录获取 token - status=200, token 获取成功（尝试 1/3）
+[05:10:15] ✅ PASS [功能31] stepby GET /system/backup/list（system:backup:list 平台专属，期望 403） - status=403, code=403（期望 403）
+[05:10:15] ✅ PASS [功能31] admin GET /system/backup/list（对照，期望 200） - status=200, code=200（期望 200）
+[05:10:15] ✅ PASS [功能31] stepby GET /system/backup/{id}（system:backup:query 平台专属，期望 403） - status=403, code=403（期望 403）
+[05:10:15] ✅ PASS [功能31] admin GET /system/backup/{id}（对照，期望 200） - status=200, code=200（期望 200）
+[05:10:15] ✅ PASS [功能31] stepby GET /system/backup/download/{id}（system:backup:query 平台专属，期望 403） - status=403（期望 403）
+[05:10:15] ✅ PASS [功能31] admin GET /system/backup/download/{id}（对照，期望 200） - status=200（期望 200）
+[05:10:15] ✅ PASS [功能31] stepby POST /system/backup/restore/{id}（system:backup:edit 权限隔离） - status=403, code=403, msg=没有权限访问该资源
+[05:10:15] ✅ PASS [功能31] stepby POST /system/backup（system:backup:add 权限隔离） - status=403, code=403
+[05:10:15] ✅ PASS [功能31] 备份恢复权限综合验证 - 11 项检查通过 11/11
+[05:10:15] ✅ PASS [功能32] admin 登录获取 token - 使用缓存 token（避免重复登录触发限流）
+[05:10:15] ✅ PASS [功能32] admin GET /operlog/stats 响应结构 - summary={"total":16265,"success":13720,"fail":2545}, businessTypes=8, topOperators=10, daily=7
+[05:10:16] ✅ PASS [功能32] admin GET /operlog/compliance-report 响应结构 - summary={"total":16265,"success":13720,"fail":2545}, anomalies=50
+[05:10:16] ✅ PASS [功能32] days 参数边界（1/365/1000） - days=1: 200, days=365: 200, days=1000: 200
+[05:10:16] ✅ PASS [功能32] stepby 登录获取 token - 使用缓存 token（避免重复登录触发限流）
+[05:10:16] ✅ PASS [功能32] stepby GET /operlog/stats（monitor:audit:list） - status=200, code=200
+[05:10:16] ✅ PASS [功能32] stepby GET /operlog/compliance-report（monitor:audit:list） - status=200, code=200
+[05:10:16] ✅ PASS [功能32] 无 token 鉴权 401 - stats + compliance-report 应返回 401
+[05:10:18] ✅ PASS [功能32] 前端 i18n 资源加载（zh-CN） - zh-CN 资源已加载
+[05:10:18] ✅ PASS [功能32] 审计大屏权限 + i18n 综合验证 - 8 项检查通过 8/8
+[05:10:18] ✅ PASS [功能33] /401 未授权页 SPA fallback - HTTP 200, Content-Type: text/html
+[05:10:19] ✅ PASS [功能33] /403 禁止访问页 SPA fallback - HTTP 200, Content-Type: text/html
+[05:10:19] ✅ PASS [功能33] /500 服务器错误页 SPA fallback - HTTP 200, Content-Type: text/html
+[05:10:21] ✅ PASS [功能33] /401 错误页组件渲染（i18n 标题） - HTTP 200, title=Stepby管理系统, body前80字=返回
+[05:10:24] ✅ PASS [功能33] /403 错误页组件渲染（大数字标题） - HTTP 200, title=Stepby管理系统, body前80字=403
+[05:10:27] ✅ PASS [功能33] /500 错误页组件渲染（大数字标题） - HTTP 200, title=Stepby管理系统, body前80字=500
+[05:10:30] ✅ PASS [功能33] /network-error 网络错误页渲染（i18n 文案） - HTTP 200, title=Stepby管理系统, body前80字=网络异常
+[05:10:32] ✅ PASS [功能33] /network-error 重试/返回按钮存在
+[05:10:35] ✅ PASS [功能33] /privacy 隐私政策页渲染 - HTTP 200, title=Stepby管理系统, body前80字=隐私政策
+[05:10:38] ✅ PASS [功能33] /lock 锁屏页渲染 - HTTP 200, title=Stepby管理系统, body前80字=跳转到主内容
+[05:10:45] ✅ PASS [功能33] /lock 错误密码被拒且停留锁屏 - errToast=true, unlocked=true, now=http://localhost:8080/index
+[05:10:45] ✅ PASS [功能33] /lock 正确密码解锁回原页 - errToast=true, unlocked=true, now=http://localhost:8080/index
+[05:10:45] ✅ PASS [功能33] 404 兜底（不存在的路径返回 SPA HTML） - HTTP 200, Content-Type: text/html
+[05:10:48] ✅ PASS [功能33] /dashboard 数据看板页渲染（登录后） - HTTP 200, title=Stepby管理系统, body前80字=跳转到主内容
+[05:10:51] ✅ PASS [功能33] /user/profile 个人中心页渲染（登录后） - HTTP 200, title=Stepby管理系统, body前80字=跳转到主内容
+[05:10:51] ✅ PASS [功能33] 未覆盖路由综合验证 - 12 项检查通过 12/12
+[05:10:51] ✅ PASS [功能34] 登录日志菜单注册（含我的登录 Tab） - path=logininfor, name=monitor-logininfor
+[05:10:51] ✅ PASS [功能34] 关于系统菜单注册（getRouters 返回） - path=about, name=tool-about
+[05:10:53] ✅ PASS [功能34] 登录日志页面渲染（含我的登录 Tab） - 内容匹配=true, 无错误=true, body长度=1385
+[05:10:53] ✅ PASS [功能34] 我的登录 API（/monitor/logininfor/list） - total=26373, rows=5
+[05:10:55] ✅ PASS [功能34] 关于系统页面渲染 - 内容匹配=true, 无错误=true, body长度=1037
+[05:10:56] ✅ PASS [功能34] 关于系统版本号显示 - 检测到版本: v0.3.0
+[05:10:57] ✅ PASS [功能34] Dashboard 快捷入口卡片渲染 - 检测到快捷入口区域
+[05:10:59] ✅ PASS [功能34] 快捷入口点击跳转（关于系统） - 点击后 URL: http://localhost:8080/tool/about
+[05:11:01] ✅ PASS [功能34] 快捷入口数量（admin 应≥6） - 检测到 8 个快捷入口
+[05:11:01] ✅ PASS [功能34] 低成本高价值功能综合验证 - 9/9 项检查通过
+[05:11:01] ✅ PASS [功能35] 会话身份前提（套件管理员账号） - 会话身份=admin
+[05:11:01] ✅ PASS [功能35] 通知中心菜单注册（getRouters 返回） - path=notice-center, name=system-notice-center
+[05:11:01] ✅ PASS [功能35] 在线会话菜单注册（含我的会话 Tab） - path=online, name=monitor-online
+[05:11:02] ✅ PASS [功能35] 通知中心页面渲染 - 页面正常显示
+[05:11:02] ✅ PASS [功能35] 通知中心 API（/system/notice/list） - HTTP 200, 共 6 条
+[05:11:02] ✅ PASS [功能35] 通知中心 listTop API（unreadCount） - unreadCount=0
+[05:11:03] ✅ PASS [功能35] 在线会话页面渲染（含我的会话 Tab） - 页面正常显示
+[05:11:03] ✅ PASS [功能35] 会话管理 API（/monitor/online/list） - HTTP 200, 共 3 条
+[05:11:04] ✅ PASS [功能35] 主题切换功能（dark class + user-prefs） - html.dark=false, user-prefs=未存储, followSystemDark=null
+[05:11:08] ✅ PASS [功能35] i18n 翻译完整性（noticeCenter + mySession + theme） - noticeCenter.title=true, unread=true, mySession.title=true, activeCount=true, theme=true
+[05:11:08] ✅ PASS [功能35] 低成本高价值功能 V2 综合验证 - 10/10 项检查通过
+[05:11:08] ✅ PASS [功能36] 个人工作台菜单注册（getRouters 返回） - path=/workbench, name=workbench, component=Layout
+[05:11:08] ✅ PASS [功能36] 快捷键中心菜单注册（getRouters 返回） - path=shortcuts, name=tool-shortcuts
+[05:11:08] ✅ PASS [功能36] 帮助中心菜单注册（getRouters 返回） - path=help, name=tool-help
+[05:11:10] ✅ PASS [功能36] 个人工作台页面渲染 - 内容匹配=true, 无错误=true, body长度=481
+[05:11:10] ✅ PASS [功能36] 个人工作台数据聚合（listTop + online/list） - listTop.unreadCount=0, online.total=3
+[05:11:12] ✅ PASS [功能36] 快捷键中心页面渲染 - 内容匹配=true, 无错误=true
+[05:11:12] ✅ PASS [功能36] 快捷键中心搜索过滤 - 搜索"锁屏"后仅显示锁屏相关项
+[05:11:14] ✅ PASS [功能36] 帮助中心页面渲染 - 内容匹配=true, 无错误=true
+[05:11:14] ✅ PASS [功能36] 帮助中心目录与 FAQ 折叠 - 目录=true, FAQ折叠=true
+[05:11:15] ✅ PASS [功能36] i18n 翻译完整性（workbench + shortcuts + help） - workbench.greeting=true, shortcuts.title=true, help.title=true, help.section=true
+[05:11:15] ✅ PASS [功能36] 低成本高价值功能 V3 综合验证 - 10/10 项检查通过
+[05:11:21] ✅ PASS [功能37] U1 dashboard 跳转操作日志路由 - 跳转到: /system/log/operlog?pageNum=1&pageSize=10
+[05:11:23] ✅ PASS [功能37] U3 请求超时配置 30s - 找到 30000 in index-BPbrVPwx.js
+[05:11:27] ✅ PASS [功能37] U20 图表加载/错误状态 UI - 图表容器=0, 错误块=0, 源码检查={"hasChartBox":true,"hasChartError":true,"hasChartLoading":false}
+[05:11:27] ✅ PASS [功能37] U13 浏览器通知权限按需请求 - 方法存在=true, permission=denied
+[05:11:29] ✅ PASS [功能37] U17 Tags 关闭按钮尺寸 20x20 - W=20px, H=20px
+[05:11:29] ✅ PASS [功能37] U11 keep-alive max=20 - max:20: true, max:10(旧): false
+[05:11:29] ✅ PASS [功能37] U6 路由守卫 HTTP status 判断 - network-error 路由=true, 403 路由=true
+[05:11:30] ✅ PASS [功能37] U18 ECharts resize 防抖 - URL 稳定=true, 视口切换无崩溃
+[05:11:30] ✅ PASS [功能37] U4 网络错误重试按钮 - 重试逻辑存在=true
+[05:11:30] ✅ PASS [功能37] U12 loadView 组件不存在提示 - 提示逻辑存在=true
+[05:11:35] ✅ PASS [功能37] U11 keep-alive 实际缓存验证 - tags数量=true
+[05:11:35] ✅ PASS [功能37] U3 axios 超时 30s（精确数值验证） - 30s=true (10000 可能在其他代码中出现，仅验证 30000 存在)
+[05:11:35] ✅ PASS [功能37] U6 路由守卫 403/500/network-error 路由 - httpStatus判断=true, 403=true, 500=true, network-error=true
+[05:11:35] ✅ PASS [功能37] 第一批次 UX Bug 修复综合验证 - 13/13 项检查通过
+[05:11:35] ✅ PASS [功能38] TierS-1 动态标题（源码检查） - useDynamicTitle=true
+[05:11:39] ✅ PASS [功能38] TierS-2 更新日志页面 - timeline=true, is404=false, search=true, comp=true
+[05:11:39] ✅ PASS [功能38] TierS-3 表格密度（源码+CSS class） - 字段=true, CSS=true, htmlClass=true
+[05:11:39] ✅ PASS [功能38] TierS-4 水印启用（userPrefs+layout） - 字段=true, v-watermark=true, 开关=true
+[05:11:39] ✅ PASS [功能38] TierS-5 主题色预设（双入口） - --el-color-primary=true, predefine=true, toggleTheme=true, 主题色=true
+[05:11:42] ✅ PASS [功能38] TierS-6 图表下载（getDataURL+按钮） - 函数=true, getDataURL=true, 按钮数=3
+[05:11:46] ✅ PASS [功能38] TierS-6 图表下载真实点击（提示为「已发起下载」而非「已下载」） - 画布=true, 按钮=true, 提示=true, 旧文案=0
+[05:11:46] ✅ PASS [功能38] TierS-7 自动刷新（composable+列表页接入） - useAutoRefresh=true, count=14, interval=true, 列表页集成=true
+[05:11:51] ✅ PASS [功能38] TierS-8 RightToolbar 集成（列设置+持久化） - RightToolbar=42, showSearch=145, columns=true, showColumnsType=true, storageKey=14, 列设置弹窗=false
+[05:11:53] ✅ PASS [功能38] TierS-3/4 表格密度+水印（CSS class+指令+用户偏好） - html密度class=true, comfortable=true, compact=true, watermark=true
+[05:11:53] ✅ PASS [功能38] 第二批次 Tier S 功能综合验证 - 10/10 项检查通过
+[05:11:54] ✅ PASS [功能39] TierA-1 顶部进度条（计数器+NProgress） - nprogress=true, css=true, trickle=true
+[05:11:55] ✅ PASS [功能39] TierA-2 Favicon 红点（composable+通知集成） - badge=false, update=true, notif=true
+[05:11:55] ✅ PASS [功能39] TierA-3 失焦暂停（visibilitychange+回调） - pause=false, event=true, cb=true
+[05:11:56] ✅ PASS [功能39] TierA-4 空状态 CTA（EmptyState 组件+列表页集成） - EmptyState=true, action=true, el-empty=false, integI18n=true, integIcon=true
+[05:11:59] ✅ PASS [功能39] TierA-5 密码强度指示器（组件+注册页集成） - comp=true, bars=true, dom=true
+[05:12:01] ✅ PASS [功能39] TierA-6 表格打印（printTable+RightToolbar 集成+列表页启用） - printTable=true, showPrint=true, printer=true, printTitle=true
+[05:12:04] ✅ PASS [功能39] TierA-5 密码强度（resetPwd 页面使用验证） - comp=true, resetPwd=true, dom=true
+[05:12:07] ✅ PASS [功能39] TierA-1 进度条（路由+axios 触发） - nprogress=true, routerStart=true, routerDone=true, reqStart=true, resDone=true, triggered=false
+[05:12:07] ✅ PASS [功能39] 第三批次 Tier A 功能综合验证 - 8/8 项检查通过
+[05:12:07] ✅ PASS [功能40] TierB-1 ErrorBoundary（onErrorCaptured+UI） - comp=true, hook=true, icon=true
+[05:12:07] ✅ PASS [功能40] TierB-2 会话超时（无操作登出） - comp=true, events=true, pref=true
+[05:12:07] ✅ PASS [功能40] TierB-3 搜索保存（localStorage+恢复） - comp=false, key=true, api=true
+[05:12:15] ✅ PASS [功能40] TierB-3 搜索保存（实际操作：输入→刷新→恢复） - inputVisible=true, savedLen=62, saved="{"data":{"userName":"test_persist"},"timestamp":179342353213", restored="test_persist"
+[05:12:17] ✅ PASS [功能40] TierB-4 头像裁剪增强（拖拽上传） - cropper=true, drop=true, magic=false, dom=true
+[05:12:17] ✅ PASS [功能40] TierB-5 骨架屏（SkeletonTable 集成） - css=true, count=6, ElSkeleton=true
+[05:12:19] ✅ PASS [功能40] TierB-5 骨架屏实际渲染（loading 期间显示） - loading时显示=true, 加载完成后消失=true
+[05:12:19] ✅ PASS [功能40] TierB-1 ErrorBoundary（onErrorCaptured+重试+回首页） - comp=true, hook=true, retryI18n=true, homeI18n=true, reporter=false, css=true
+[05:12:21] ✅ PASS [功能40] TierB-2 会话超时配置（Pinia store 验证） - 字段存在=true, 当前值=30
+[05:12:21] ✅ PASS [功能40] 第四批次 Tier B 功能综合验证 - 9/9 项检查通过
+[05:12:21] ✅ PASS [功能41] Perf-1 echarts 按需导入（统一模块 + 4 页面迁移） - module=true, core=true, charts=true, renderers=true, use=true, useChartRoutes=true, migrated=4/4, fullEcharts=0
+[05:12:21] ✅ PASS [功能41] Perf-2 Bundle 可视化分析工具（visualizer 插件 + 脚本 + 环境变量） - script=true, dep=true, env=true, flag=true, plugin=true, integ=true
+[05:12:21] ✅ PASS [功能41] Perf-3 Vite 构建配置优化（target es2020 + treeshake） - config=true, target=true, treeshake=true, cssMinify=true
+[05:12:21] ✅ PASS [功能41] Perf-4 图片懒加载完善（workbench + totp + ImageUpload） - lazy=3/3, index.vue=true, totp.vue=true, index.vue=true
+[05:12:21] ✅ PASS [功能41] 第五批次 性能优化综合验证 - 4/4 项检查通过
+[05:12:21] ✅ PASS [功能42] U5 后端 DashboardStatsVo 扩展 8 字段 + RecentOperLog + tokio::join! 聚合 - missing=none, recentLog=true, join=true, scan=true, reExport=true
+[05:12:21] ✅ PASS [功能42] U5 前端 dashboard loadStats 单次调用 /dashboard/stats - single=true, noUserList=true, noRoleList=true, noOnline=true, fields=true
+[05:12:21] ✅ PASS [功能42] U14 后端 user_stats handler + UserStatsVo + 30 天趋势 - handler=true, missing=none, trendItem=true, 30d=true
+[05:12:21] ✅ PASS [功能42] U14 路由注册 /dashboard/user-stats - stats=true, userStats=true, handler=true
+[05:12:21] ✅ PASS [功能42] U14 前端 loadUserTrend 改用 /dashboard/user-stats - call=true, noLegacy=true, trend=true
+[05:12:21] ✅ PASS [功能42] U19 isRelogin 并发 401 Promise 队列（加强验证） - queue=true, promise=true, trigger=true, enqueue=true, flush=true, used=true
+[05:12:21] ✅ PASS [功能42] U18 ECharts resize 防抖 150ms（composable 防抖+清理 & 页面绑定/解绑） - composables=2/2 [useChart.ts=debounce/clean, useAuditCharts.ts=debounce/clean], pagesBound=6/4
+[05:12:21] ✅ PASS [功能42] U20 ECharts 加载/错误状态（3 页面 + 仪表盘卡片组：v-loading + 错误空态） - loading=4/4, error=4/4, index.vue=load/err, index.vue=load/err, CacheOverview.vue=load/err, dashboard-widgets(3)=load/err
+[05:12:22] ✅ PASS [功能42] U5+U14 运行时验证（API 调用返回完整聚合字段） - stats=true/true, userStats=true/true, trendLen=30
+[05:12:22] ✅ PASS [功能42] U5+U14 后端聚合接口综合验证 - 9/9 项检查通过
+[05:12:24] ✅ PASS [功能43] operlog title 列 te() 回退渲染 - title 列已本地化/回退显示
+[05:12:24] ✅ PASS [功能43] 路由 fade-transform 过渡样式存在 - fade-transform CSS 已注入
+[05:12:25] ✅ PASS [功能43] Accept-Language 请求头注入 - 请求携带 Accept-Language: zh-CN
+[05:12:27] ✅ PASS [功能43] 导出响应管路（X-Export-Truncated 头就绪） - 导出 200, truncated=false
+[05:12:27] ✅ PASS [功能43] 校验消息按 locale 本地化（en-US） - msg="Failed to parse request parameters"
+[05:12:27] ✅ PASS [功能43] i18n/动效/交互优化综合验证 - 5/5 项检查通过
+[05:12:27] ✅ PASS [功能44] service 层文案 locale 本地化（用户不存在） - en="User does not exist" zh="用户不存在"
+[05:12:27] ✅ PASS [功能44] 超管保护文案 locale（en-US） - msg="Cannot delete the super administrator"
+[05:12:28] ✅ PASS [功能44] HeaderNotice 空状态统一 el-empty - el-empty 样式已注入
+[05:12:28] ✅ PASS [功能44] 提交按钮 :loading 就位（user 新增对话框） - submitLoading 绑定就位（17 处引用，含 finally 重置）
+[05:12:28] ✅ PASS [功能44] P3 文案/空状态/提交态综合验证 - 4/4 项检查通过
+[05:12:29] ✅ PASS [功能45] 默认 sideTheme 为 theme-auto - wrapper class="sidebar-theme-wrapper has-logo theme-auto sidebar-container sidebar-container"
+[05:12:29] ✅ PASS [功能45] CSS 变量定义（亮色模式） - sidebarBg=#fff, navbarBg=#fff
+[05:12:29] ✅ PASS [功能45] 侧边栏背景色 = var(--sidebar-bg) - computed=rgb(255, 255, 255), var=rgb(255, 255, 255)
+[05:12:29] ✅ PASS [功能45] 亮色模式侧边栏为浅色背景 - bg=rgb(255, 255, 255), lightness=1.00
+[05:12:30] ✅ PASS [功能45] 深色模式侧边栏为深色背景 - bg=rgb(20, 20, 20), lightness=0.08
+[05:12:30] ✅ PASS [功能45] 深色模式 menu-hover 使用白色透明度 - menuHover=#ffffff14
+[05:12:30] ✅ PASS [功能45] 深色模式 navbar hover 可见（白色透明度） - navbar-hover=#ffffff14
+[05:12:30] ✅ PASS [功能45] 深色模式 navbar box-shadow 可见 - shadow=rgba(255, 255, 255, 0.08) 0px 1px 4px 0px
+[05:12:30] ✅ PASS [功能45] theme-dark 强制深色侧边栏（亮色模式下） - bg=rgb(26, 31, 46), lightness=0.12
+[05:12:31] ✅ PASS [功能45] theme-light 强制浅色侧边栏（深色模式下） - bg=rgb(255, 255, 255), lightness=1.00
+[05:12:31] ✅ PASS [功能45] Settings 抽屉 theme-auto 资源可访问 - auto.svg=true, dark.svg=true, light.svg=true
+[05:12:31] ✅ PASS [功能45] i18n 翻译键（sideAuto/autoThemeStyle） - sideAuto=true, autoThemeStyle=true, autoThemePreview=true, sideDarkMode已清理=true
+[05:12:31] ✅ PASS [功能45] ThemeEditor 单选框值一致（theme-auto/dark/light） - auto=true, dark=true, light=true, 旧值清理=true
+[05:12:33] ✅ PASS [功能45] 平台旋钮 sys.index.sideTheme 真实生效（含用户优先与复原） - 平台=sidebar-theme-wrapper has-logo theme-dark sideba(等250ms) | 用户覆盖=sidebar-theme-wrapper has-logo theme-light sideb(等250ms) | 复原=sidebar-theme-wrapper has-logo theme-auto sideba(等250ms)
+[05:12:33] ✅ PASS [功能45] 侧边栏/主题优化综合验证 - 14/14 项检查通过
+[05:12:34] ✅ PASS [功能46] 页面内 WS 连接成功（全链路） - welcome type=system
+[05:12:34] ✅ PASS [功能46] Node 直连后端 WS 连接成功 - opened (no 429)
+[05:12:34] ✅ PASS [功能46] WebSocket 实时通知连接综合验证 - 2/2 项检查通过（429 回归防线）
+[05:12:34] ✅ PASS [功能47] 列出日志文件 /monitor/log/files - status=200, rows=14
+[05:12:34] ✅ PASS [功能47] 读取日志尾部 /monitor/log/tail - status=200, file=app.log.2026-10-31, total=500, rows=500
+[05:12:34] ✅ PASS [功能47] 非法日志文件名防护（../ 拒绝） - status=400
+[05:12:34] ✅ PASS [功能47] 实时日志接口无 token 被拒（401） - status=401
+[05:12:38] ✅ PASS [功能47] 实时日志前端页面渲染 - 页面渲染成功
+[05:12:38] ✅ PASS [功能47] 实时日志模块综合验证 - 5/5 项检查通过
+[05:12:38] ✅ PASS [功能48] 获取 scope 选项（含全权限） - status=200, 选项数=4
+[05:12:38] ✅ PASS [功能48] 创建受限令牌（明文一次性 + 响应脱敏） - status=200, 前缀=sb_3, 泄漏tokenHash=false
+[05:12:38] ✅ PASS [功能48] PAT 作用域内接口可访问（system:config:list → 200） - status=200
+[05:12:38] ✅ PASS [功能48] PAT 越权接口被拒（monitor:operlog:list → 403） - status=403
+[05:12:38] ✅ PASS [功能48] PAT 不得访问令牌管理接口（防自我扩权 → 403） - status=403
+[05:12:38] ✅ PASS [功能48] 管理员全量列表可见（含属主用户名） - status=200, rows=1
+[05:12:38] ✅ PASS [功能48] 管理员吊销后旧令牌立即失效（→401） - revoke=200, after=401
+[05:12:42] ✅ PASS [功能48] 个人中心「API 令牌」标签页渲染 - 令牌面板可见
+[05:12:45] ✅ PASS [功能48] 监控/PAT 管理页面渲染 - 页面渲染成功(过滤器=true)
+[05:12:45] ✅ PASS [功能48] PAT 模块综合验证 - 9/9 项检查通过
+[05:12:49] ✅ PASS [功能49] 仪表盘工具栏渲染（自定义按钮） - 工具栏可见
+[05:12:49] ✅ PASS [功能49] 图表卡片渲染（echarts canvas） - canvas 数=3
+[05:12:50] ✅ PASS [功能49] 进入编辑态出现拖拽抓手 - 抓手数=7
+[05:12:50] ✅ PASS [功能49] 隐藏卡片生效（出现隐藏占位） - 隐藏占位数=1
+[05:12:50] ✅ PASS [功能49] 布局写入 localStorage 且含隐藏标记 - 长度=7/7
+[05:12:54] ✅ PASS [功能49] 刷新后布局持久化恢复 - 可见卡片=6（期望 6）
+[05:12:57] ✅ PASS [功能49] 恢复默认布局（全部显示） - 持久化全显=true, 可见卡片=7/7
+[05:12:57] ✅ PASS [功能49] 可拖拽仪表盘综合验证 - 7/7 项检查通过
+[05:12:57] ✅ PASS [功能50] 定位可编辑参数行并快照原值 - configId=2
+[05:12:59] ✅ PASS [功能50] 参数值列渲染行内编辑单元格 - editable-cell 数=10
+[05:13:00] ✅ PASS [功能50] 双击进入编辑态出现输入框 - input visible=true
+[05:13:00] ✅ PASS [功能50] 回车提交触发 PUT 保存成功 - status=200
+[05:13:00] ✅ PASS [功能50] 保存成功反馈（toast + 单元格回显新值） - toast=true, 显示="e2e_1793423580009"
+[05:13:01] ✅ PASS [功能50] 空值被必填校验拦截（不发 PUT + 错误提示） - putFired=false, errToast=true
+[05:13:01] ✅ PASS [功能50] 测试后恢复原值（清理 LIVE 数据） - restore=200, 现值="123456"
+[05:13:01] ✅ PASS [功能51] OIDC 发现文档标准端点齐全（authorization/token/userinfo/end_session + PKCE S256） - issuer=http://127.0.0.1:8080, alg=RS256,HS256
+[05:13:03] ✅ PASS [功能51] 新增客户端返回一次性明文 secret - clientId=app_tGkULS…, secretLen=43
+[05:13:03] ✅ PASS [功能51] 列表/详情命中且绝不回泄密钥 - list命中=true, 详情=true, 无密钥字段=true
+[05:13:03] ✅ PASS [功能51] 编辑客户端名称生效 - 现名=E2E-SSO-1793423581995-改
+[05:13:03] ✅ PASS [功能51] 启停切换（enabled 0↔1） - off=0, on=1
+[05:13:03] ✅ PASS [功能51] authorize 302→/sso-consent 且 scope 以 %20 编码 - status=302, location=/sso-consent?clientId=app_tGkULSpTjsVbFQlG&clientName=E2E-SSO-1793423581995-%E6%94%B9&scope=openid%20profile&r
+[05:13:06] ✅ PASS [功能51] 真实浏览器(SPA)渲染同意页并展示授权按钮 - 同意页=true, 授权按钮=true, 非无效态=true, 含客户端=true
+[05:13:11] ✅ PASS [功能51] 登出态 RP 全链路：真实登录后端路由回跳并渲染同意页 - 登录页=true, redirect未丢=true, 同意页=true, 授权按钮=true, 非无效态=true
+[05:13:13] ✅ PASS [功能51] 多参深链登录回跳全程保留查询参数 - 登录页=true, redirect完整=true, 三参保留=true
+[05:13:13] ✅ PASS [功能51] authorize 携会话 Cookie 返回 302（待同意） - type=basic, status=302
+[05:13:13] ✅ PASS [功能51] authorize 非法 response_type 按 RFC 302 回跳 error - status=302, location=http://localhost:8080/sso/e2e-callback?error=unsupported_response_type&error_description=%E4%BB%85%E6%94%AF%E6%8C%81+res
+[05:13:13] ✅ PASS [功能51] consent 批准签发授权码且 state 回带 - code=y3y6yaSEeY…, state匹配=true
+[05:13:14] ✅ PASS [功能51] token 端点 PKCE 交换成功（access+id_token） - token_type=Bearer, scope=openid profile, exp=3600
+[05:13:14] ✅ PASS [功能51] id_token 声明 iss/aud/sub/nonce 正确 - iss=http://127.0.0.1:8080, aud=app_tGkULSpTjsVbFQlG, sub=1, nonce匹配=true
+[05:13:14] ✅ PASS [功能51] userinfo 返回且 sub 与 id_token 一致 - status=200, sub=1, user=admin
+[05:13:14] ✅ PASS [功能51] 授权码重放被拒（一次性） - status=400
+[05:13:14] ✅ PASS [功能51] PKCE：错误 code_verifier 被拒 - status=400
+[05:13:17] ✅ PASS [功能51] SSO 客户端管理页正常渲染 - 非404=true, 表格=true
+[05:13:19] ✅ PASS [功能51] grants 列表含刚授权的客户端（含 consentedAt 快照） - rows=1, hit=true, clientName=E2E-SSO-1793423581995-改
+[05:13:19] ✅ PASS [功能51] 撤销授权后该客户端 AT 级联失效（userinfo 401） - del=200, userinfo=401
+[05:13:20] ✅ PASS [功能51] RP-initiated logout：hint 验签通过且白名单精确回跳 302 - status=302, loc=http://localhost:8080/sso/e2e-callback
+[05:13:20] ✅ PASS [功能51] end_session 后原 access_token 即刻失效（userinfo 401） - status=401
+[05:13:20] ✅ PASS [功能51] 篡改 id_token_hint → fail-closed 不回跳 - status=200, loc=无
+[05:13:22] ✅ PASS [功能51] 清理：删除测试客户端且详情不再可见 - del=200, 已消失=true
+[05:13:33] ✅ PASS [功能52] 用户管理页加载
+[05:13:33] ✅ PASS [功能52] 打印弹窗有真实数据行且不含内联脚本 - 弹窗行数=2 脚本数=0 标题="用户管理"
+[05:13:33] ✅ PASS [功能52] 新增对话框打开
+[05:13:35] ✅ PASS [功能52] 归属部门下拉：点 wrapper 展开并选中首节点 - 展开=true, 点击落地=true, 选项="Stepby科技"
+[05:13:35] ✅ PASS [功能52] 归属部门选中值回显到表单 - 回显=含首节点文本
+[05:13:36] ✅ PASS [功能52] 角色下拉：点 wrapper 展开并选中首项 - 展开=true, 点击落地=true, 选项="超级管理员"
+[05:13:36] ✅ PASS [功能52] 角色选中值回显到表单 - 回显=含首项文本
+[05:13:38] ✅ PASS [功能52] UI 新增提交成功（Toast 恰1成功0错误0校验失败） - ok=1, err=0, formErr=0
+[05:13:39] ✅ PASS [功能52] 新增后列表出现该用户行 - rows=1
+[05:13:39] ✅ PASS [功能52] 搜索后地址栏不含对象序列化垃圾（params=[object Object]） - url=http://localhost:8080/system/user?pageNum=1&pageSize=10&userName=e2e_ui_vvy41dn
+[05:13:39] ✅ PASS [功能52] 行内编辑按钮可见
+[05:13:39] ✅ PASS [功能52] 编辑对话框回填原昵称 - 回填=E2E甲vvy41dn
+[05:13:42] ✅ PASS [功能52] UI 编辑提交成功（Toast 恰1成功0错误） - ok=1, err=0
+[05:13:43] ✅ PASS [功能52] 编辑后列表即时反映新昵称 - nick=E2E乙vvy41dn
+[05:13:46] ✅ PASS [功能52] 删除弹出确认框
+[05:13:48] ✅ PASS [功能52] UI 删除提交成功（Toast 恰1成功0错误） - ok=1, err=0
+[05:13:56] ✅ PASS [功能52] 删除后列表行消失
+[05:13:57] ✅ PASS [功能52] 用户导出物证（xlsx PK 魔数） - 文件=user_1793423636975.xlsx
+[05:13:57] ✅ PASS [功能52] UI 写/导出操作入审计（用户管理 增1改2删3导出5） - 用户管理日志 5 条
+[05:14:00] ✅ PASS [功能53] /monitor/online 页加载
+[05:14:00] ✅ PASS [功能53] /monitor/online 有数据行（链可执行） - rows=8
+[05:14:01] ✅ PASS [功能53] 强退弹出确认框
+[05:14:03] ✅ PASS [功能53] 强退取消后框关闭且无成功/错误Toast - closed=true, ok=0, err=0
+[05:14:03] ✅ PASS [功能53] 强退取消后会话行未被踢出 - 8→8
+[05:14:06] ✅ PASS [功能53] /system/log/operlog 页加载
+[05:14:06] ✅ PASS [功能53] /system/log/operlog 有数据行（链可执行） - rows=10
+[05:14:07] ✅ PASS [功能53] 清空(operlog)弹出确认框
+[05:14:08] ✅ PASS [功能53] 清空(operlog)取消后框关闭且无成功/错误Toast - closed=true, ok=0, err=0
+[05:14:08] ✅ PASS [功能53] 清空取消后日志总数不变 - before="共 16463 条"
+[05:14:12] ✅ PASS [功能53] /monitor/logininfor 页加载
+[05:14:12] ✅ PASS [功能53] /monitor/logininfor 有数据行（链可执行） - rows=20
+[05:14:12] ✅ PASS [功能53] 解锁按钮未勾选时禁用（选择校验在位）
+[05:14:13] ✅ PASS [功能53] 勾选一行后解锁变为可点
+[05:14:13] ✅ PASS [功能53] 解锁弹出确认框
+[05:14:15] ✅ PASS [功能53] 解锁取消后框关闭且无成功/错误Toast - closed=true, ok=0, err=0
+[05:14:16] ✅ PASS [功能53] 清空(logininfor)弹出确认框
+[05:14:17] ✅ PASS [功能53] 清空(logininfor)取消后框关闭且无成功/错误Toast - closed=true, ok=0, err=0
+[05:14:21] ✅ PASS [功能53] /monitor/job 页加载
+[05:14:21] ✅ PASS [功能53] /monitor/job 有数据行（链可执行） - rows=3
+[05:14:21] ✅ PASS [功能53] 执行一次弹出确认框
+[05:14:23] ✅ PASS [功能53] 执行一次取消后框关闭且无成功/错误Toast - closed=true, ok=0, err=0
+[05:14:26] ✅ PASS [功能53] /monitor/frontendError 页加载
+[05:14:26] ✅ PASS [功能53] 前端错误页: 默认不含性能采样（开关关） - 开关可见=true, 已开启=false
+[05:14:27] ✅ PASS [功能53] 前端错误页: 列表请求带 excludeSource=vital - pageNum=1&pageSize=10&excludeSource=vital
+[05:14:27] ✅ PASS [功能53] 前端错误页: 返回行无性能采样 - rows=10, sources=resource
+[05:14:27] ✅ PASS [功能53] 前端错误页清空按钮可见
+[05:14:27] ✅ PASS [功能53] 清空(frontendError)弹出确认框
+[05:14:29] ✅ PASS [功能53] 清空(frontendError)取消后框关闭且无成功/错误Toast - closed=true, ok=0, err=0
+[05:14:33] ✅ PASS [功能54] /monitor/cache 页加载
+[05:14:33] ✅ PASS [功能54] /monitor/cache 存在可切换页签 - tabs=3
+[05:14:34] ✅ PASS [功能54] /monitor/cache 页签「缓存监控」渲染无控制台错误且内容非空 - errs=0
+[05:14:35] ✅ PASS [功能54] /monitor/cache 页签「缓存列表」渲染无控制台错误且内容非空 - errs=0
+[05:14:36] ✅ PASS [功能54] /monitor/cache 页签「热 Key 提示」渲染无控制台错误且内容非空 - errs=0
+[05:14:40] ✅ PASS [功能54] /monitor/online 页加载
+[05:14:40] ✅ PASS [功能54] /monitor/online 存在可切换页签 - tabs=2
+[05:14:41] ✅ PASS [功能54] /monitor/online 页签「全部在线」渲染无控制台错误且内容非空 - errs=0
+[05:14:42] ✅ PASS [功能54] /monitor/online 页签「我的会话」渲染无控制台错误且内容非空 - errs=0
+[05:14:46] ✅ PASS [功能54] /monitor/logininfor 页加载
+[05:14:46] ✅ PASS [功能54] /monitor/logininfor 存在可切换页签 - tabs=2
+[05:14:47] ✅ PASS [功能54] /monitor/logininfor 页签「全部日志」渲染无控制台错误且内容非空 - errs=0
+[05:14:48] ✅ PASS [功能54] /monitor/logininfor 页签「我的登录」渲染无控制台错误且内容非空 - errs=0
+[05:14:51] ✅ PASS [功能54] /monitor/observability 页加载
+[05:14:51] ✅ PASS [功能54] /monitor/observability 存在可切换页签 - tabs=2
+[05:14:52] ✅ PASS [功能54] /monitor/observability 页签「慢请求」渲染无控制台错误且内容非空 - errs=0
+[05:14:53] ✅ PASS [功能54] /monitor/observability 页签「错误聚合」渲染无控制台错误且内容非空 - errs=0
+[05:14:57] ✅ PASS [功能54] /user/profile/index 页加载
+[05:14:57] ✅ PASS [功能54] /user/profile/index 存在可切换页签 - tabs=7
+[05:14:58] ✅ PASS [功能54] /user/profile/index 页签「基本资料」渲染无控制台错误且内容非空 - errs=0
+[05:14:59] ✅ PASS [功能54] /user/profile/index 页签「修改密码」渲染无控制台错误且内容非空 - errs=0
+[05:15:00] ✅ PASS [功能54] /user/profile/index 页签「安全设置 (MFA)」渲染无控制台错误且内容非空 - errs=0
+[05:15:01] ✅ PASS [功能54] /user/profile/index 页签「我的第三方账号绑定」渲染无控制台错误且内容非空 - errs=0
+[05:15:02] ✅ PASS [功能54] /user/profile/index 页签「已授权应用」渲染无控制台错误且内容非空 - errs=0
+[05:15:04] ✅ PASS [功能54] /user/profile/index 页签「消息偏好 / 免打扰」渲染无控制台错误且内容非空 - errs=0
+[05:15:05] ✅ PASS [功能54] /user/profile/index 页签「API 令牌」渲染无控制台错误且内容非空 - errs=0
+[05:15:07] ✅ PASS [功能55] 注销后登录页表单可见
+[05:15:08] ✅ PASS [功能55] 空提交出现恰好全部必填错误 - is-error=2, expected=2, captcha=false
+[05:15:09] ✅ PASS [功能55] 正确填写提交后校验错误全部清除 - is-error=0, userOk=true, pwdOk=true, captchaFilled=true
+[05:15:09] ✅ PASS [功能55] 密码显隐切换图标可见
+[05:15:10] ✅ PASS [功能55] 点击后密码框类型翻转 - password→text
+[05:15:10] ✅ PASS [功能55] 再次点击恢复 password 类型
+[05:15:13] ✅ PASS [功能55] 错误凭据：非200封套或业务码拒绝 - status=401
+[05:15:13] ✅ PASS [功能55] 错误凭据：恰好1错误Toast且无成功Toast - err=2, ok=0
+[05:15:13] ✅ PASS [功能55] 错误凭据：停留在登录页（无半登录跳转）
+[05:15:13] ✅ PASS [功能55] OAuth 按钮/分隔线与启用供应商数一致 - api=0, btn=0, divider=0
+[05:15:20] ✅ PASS [功能55] 测后恢复登录态
+[05:15:20] ✅ PASS [功能56] 准备：API 创建测试用户(status=0) - code=200
+[05:15:34] ✅ PASS [功能56] 行内开关初始为启用态(checked)
+[05:15:34] ✅ PASS [功能56] 停用弹出确认框
+[05:15:36] ✅ PASS [功能56] 取消后开关回弹为启用且无任何Toast - checked=true, ok=0, err=0
+[05:15:36] ✅ PASS [功能56] 再次停用弹出确认框
+[05:15:38] ✅ PASS [功能56] 停用确认：恰1成功0错误Toast - ok=1, err=0
+[05:15:38] ✅ PASS [功能56] 停用已落库（API status=1） - status=1
+[05:15:40] ✅ PASS [功能56] 再启用恢复落库（API status=0） - status=0
+[05:15:52] ✅ PASS [功能56] 下一页到第2页
+[05:16:00] ✅ PASS [功能56] 超大页号钳制到末页(≤1647) - active=1647, pageCount=1647(快照=1647)
+[05:16:09] ✅ PASS [功能56] 页号0钳制回第1页
+[05:16:09] ✅ PASS [功能56] 分页边界全程无错误Toast - err=0
+[05:16:13] ✅ PASS [功能57] 任务新增对话框打开（含生成表达式按钮）
+[05:16:13] ✅ PASS [功能57] 生成器对话框打开
+[05:16:13] ✅ PASS [功能57] 七个字段页签齐全 - tabs=7
+[05:16:13] ✅ PASS [功能57] 初始回显=表单值（expression prop 链） - cell="0 0 12 * * ?"
+[05:16:13] ✅ PASS [功能57] 最近执行时间预览真实计算 - items=15, first=2026-10-31 13:16:13
+[05:16:14] ✅ PASS [功能57] 分钟页签切换后单选项渲染 - radios=4
+[05:16:15] ✅ PASS [功能57] 重置回默认且≠初值 - cell="0 0 * * * ?"
+[05:16:15] ✅ PASS [功能57] 确定后生成器关闭
+[05:16:15] ✅ PASS [功能57] 确定回写表单（@fill 链） - form="0 0 * * * ?", gen="0 0 * * * ?"
+[05:16:17] ✅ PASS [功能57] 重开回显回写后的新值（prop 响应式）
+[05:16:17] ✅ PASS [功能57] 取消不改表单值 - val="0 0 * * * ?"
+[05:16:17] ✅ PASS [功能57] 全程无错误/警告 Toast - err=0
+[05:16:17] ✅ PASS [功能57] 脏表单取消触发确认守卫（UX-5）
+[05:16:18] ✅ PASS [功能57] 取消新增关闭且不提交 - closed=true, ok=0
+[05:16:25] ✅ PASS [功能58] user：空提交逐字段报错数=空必填项数 - errs=3, emptyReq=3
+[05:16:25] ✅ PASS [功能58] user：错误只落必填项（格式规则不误伤空值） - nonReq=0
+[05:16:25] ✅ PASS [功能58] user：拦截生效——无POST/0Toast/对话框未关 - posted=false, err=0, ok=0, open=true
+[05:16:33] ✅ PASS [功能58] dept：空提交逐字段报错数=空必填项数 - errs=3, emptyReq=3
+[05:16:33] ✅ PASS [功能58] dept：错误只落必填项（格式规则不误伤空值） - nonReq=0
+[05:16:33] ✅ PASS [功能58] dept：拦截生效——无POST/0Toast/对话框未关 - posted=false, err=0, ok=0, open=true
+[05:16:40] ✅ PASS [功能58] menu：空提交逐字段报错数=空必填项数 - errs=3, emptyReq=3
+[05:16:40] ✅ PASS [功能58] menu：错误只落必填项（格式规则不误伤空值） - nonReq=0
+[05:16:40] ✅ PASS [功能58] menu：拦截生效——无POST/0Toast/对话框未关 - posted=false, err=0, ok=0, open=true
+[05:16:47] ✅ PASS [功能58] notice：空提交逐字段报错数=空必填项数 - errs=2, emptyReq=2
+[05:16:47] ✅ PASS [功能58] notice：错误只落必填项（格式规则不误伤空值） - nonReq=0
+[05:16:47] ✅ PASS [功能58] notice：拦截生效——无POST/0Toast/对话框未关 - posted=false, err=0, ok=0, open=true
+[05:16:48] ✅ PASS [功能58] 四个对话框全部取消关闭 - visible=0
+[05:16:50] ✅ PASS [功能59] 导航栏语言入口可见
+[05:16:51] ✅ PASS [功能59] 下拉两选项且当前「简体中文」禁用 - count=2, zhDisabled=true
+[05:16:52] ✅ PASS [功能59] 切EN：成功Toast恰1且为英文文案 - ok=["Language switched successfully"], err=0
+[05:16:52] ✅ PASS [功能59] 切EN：localStorage 与 html lang 同步 - ls=en-US, lang=en-US
+[05:16:55] ✅ PASS [功能59] EN态：用户新增对话框打开
+[05:16:55] ✅ PASS [功能59] EN态：表单标签全英文无CJK - labels=12, cjk=0
+[05:16:56] ✅ PASS [功能59] EN态：空提交报错数=空必填项数 - errs=3, emptyReq=3
+[05:16:56] ✅ PASS [功能59] EN态：错误文案全英文无中文 - errCJK=0, texts=3
+[05:16:56] ✅ PASS [功能59] EN态：拦截生效——无POST且对话框未关 - posted=false, open=true
+[05:17:00] ✅ PASS [功能59] 刷新后语言持久化且登录态不丢 - {"ls":"en-US","lang":"en-US","path":"/system/user"}
+[05:17:01] ✅ PASS [功能59] 刷新后下拉当前项「English」禁用
+[05:17:02] ✅ PASS [功能59] 回切中文：Toast/localStorage/html lang 全部恢复 - ls=zh-CN, lang=zh-CN, ok=["语言切换成功"]
+[05:17:02] ✅ PASS [功能59] 全链路无错误/警告 Toast
+[05:17:05] ✅ PASS [功能60] 菜单页展开/折叠按钮可见
+[05:17:08] ✅ PASS [功能60] 菜单展开：可见行数增加且存在展开态图标 - collapsed=8, expanded=246, expIcons=57
+[05:17:10] ✅ PASS [功能60] 菜单折叠：可见行数还原顶层且无错误Toast - back=8, base=8, err=0
+[05:17:13] ✅ PASS [功能60] 部门页展开/折叠按钮可见
+[05:17:15] ✅ PASS [功能60] 部门折叠：默认展开页折叠后可见行数减少 - default=10, collapsed=1
+[05:17:16] ✅ PASS [功能60] 部门再展开：可见行数还原 - back=10, base=10
+[05:17:16] ✅ PASS [功能60] 添加下级对话框：上级部门树选择器可见 - dlg=true
+[05:17:17] ✅ PASS [功能60] 树选择下拉展开：根节点显示 - nodes=1
+[05:17:18] ✅ PASS [功能60] 树节点箭头展开：可见节点数增加（多层级出现） - arrows=true, before=1, after=3
+[05:17:19] ✅ PASS [功能60] 点选节点：选中回填=目标节点文本且变更 - v0=Stepby科技, v1=深圳总公司, idx=1
+[05:17:19] ✅ PASS [功能60] 选择后下拉自动收起
+[05:17:19] ✅ PASS [功能60] 树选择交互全程无错误Toast - err=0
+[05:17:20] ✅ PASS [功能60] 脏表单守卫：取消后弹「离开且不保存」确认框且确认后对话框关闭（未写入数据） - guard=true, visible=0
+[05:17:23] ✅ PASS [功能61] 角色列表加载（超管保护首行无操作钮） - rows=2
+[05:17:23] ✅ PASS [功能61] 第二行角色「修改」按钮可见
+[05:17:23] ✅ PASS [功能61] 修改角色对话框打开
+[05:17:25] ✅ PASS [功能61] 菜单树展开勾选：可见节点增加至全量 - before=8, after=59, dom=59
+[05:17:25] ✅ PASS [功能61] 全选：全部节点复选框选中 - checked=59, nodes=59
+[05:17:26] ✅ PASS [功能61] 全不选：清零 - checked=0
+[05:17:26] ✅ PASS [功能61] 定位兄弟≥2的父下的首个子节点 - idx=1
+[05:17:27] ✅ PASS [功能61] 联动：勾选多兄弟之一→自身选中且祖先半选 - half=1, checked=1
+[05:17:28] ✅ PASS [功能61] 取消修改：无 PUT /system/role 发出 - put=false
+[05:17:28] ✅ PASS [功能61] 行内「数据权限」按钮可见
+[05:17:28] ✅ PASS [功能61] 数据权限对话框打开
+[05:17:30] ✅ PASS [功能61] 自定义数据权限：部门树显示（默认全展开） - nodes=10, visible=10
+[05:17:31] ✅ PASS [功能61] 部门树全选：全部选中（联动含子孙） - checked=10, nodes=10
+[05:17:31] ✅ PASS [功能61] 部门树全不选：清零 - checked=0
+[05:17:32] ✅ PASS [功能61] 全程零 PUT（取消即无痕）+ 无错误 Toast + 对话框全关 - put=false, err=0
+[05:17:32] ✅ PASS [功能62] 准备：API 创建测试用户并查到 userId - uid=4931
+[05:17:35] ✅ PASS [功能62] 用户页搜索框可达（导航对账） - 搜索框可见，已可交互
+[05:17:36] ✅ PASS [功能62] 搜索定位测试用户行
+[05:17:36] ✅ PASS [功能62] 重置密码 Prompt 弹出
+[05:17:37] ✅ PASS [功能62] 弱口令被 inputValidator 拦截：弹框未关+校验提示非空+无 PUT - open=true, hint="密码长度必须介于 6 和 20 之间", put=false
+[05:17:38] ✅ PASS [功能62] 取消：弹框关闭且 0 错误/0 成功 Toast（取消无痕） - closed=true, err=0
+[05:17:38] ✅ PASS [功能62] 全程未触发 resetPwd PUT - put=false
+[05:17:40] ✅ PASS [功能62] 分配角色跳转到 /system/user-auth/role/:id 且页面渲染 - path=true, 404=false, table=true
+[05:17:41] ✅ PASS [功能62] 返回用户列表正常 - rows=1
+[05:17:44] ✅ PASS [功能63] 右工具栏三按钮可见（搜索切换/刷新/显隐列）
+[05:17:44] ✅ PASS [功能63] 搜索区初始可见
+[05:17:44] ✅ PASS [功能63] 点「隐藏搜索」→搜索区不可见（v-show 收起）
+[05:17:45] ✅ PASS [功能63] aria-label 随状态翻转且再点恢复可见
+[05:17:46] ✅ PASS [功能63] 点「刷新」→重新发出列表 GET 请求 - reqs=1
+[05:17:47] ✅ PASS [功能63] 显隐列下拉打开：全选+各列复选框 ≥8 - items=10
+[05:17:48] ✅ PASS [功能63] 取消一列→表头恰好少 1 列（DOM 同源推导） - lost=["用户编号"]
+[05:17:48] ✅ PASS [功能63] user-prefs 写入可见列数组（隐藏后非空） - visibleLen=8
+[05:17:51] ✅ PASS [功能63] 刷新后该列仍隐藏（storageKey 恢复链）
+[05:17:51] ✅ PASS [功能63] 刷新后 user-prefs 持久化一致 - visibleLen=8/8
+[05:17:52] ✅ PASS [功能63] 再勾选→列恢复且表头数回到初始水平 - len0=12, len3=12
+[05:17:52] ✅ PASS [功能63] 恢复后可见列数 +1（回写生效） - visibleLen=9/8
+[05:17:53] ✅ PASS [功能63] 全程 0 错误 Toast 且终态搜索区可见（无残留） - err=0, search=true
+[05:17:55] ✅ PASS [功能64] dict：工具栏「刷新」按钮可见
+[05:17:56] ✅ PASS [功能64] dict：DELETE /system/dict/type/refreshCache 发出且 200 - status=200
+[05:17:56] ✅ PASS [功能64] dict：恰 1 成功 Toast 且 0 错误 Toast - ok=1, err=0
+[05:17:56] ✅ PASS [功能64] dict：刷新后列表不受扰（行数>0） - rows=10
+[05:18:02] ✅ PASS [功能64] config：工具栏「刷新」按钮可见
+[05:18:04] ✅ PASS [功能64] config：DELETE /system/config/refreshCache 发出且 200 - status=200
+[05:18:04] ✅ PASS [功能64] config：恰 1 成功 Toast 且 0 错误 Toast - ok=1, err=0
+[05:18:04] ✅ PASS [功能64] config：刷新后列表不受扰（行数>0） - rows=10
+[05:18:07] ✅ PASS [功能64] 双页全程 0 错误 Toast - err=0
+[05:18:10] ✅ PASS [功能65] 定时任务列表渲染（行数>0） - rows=3
+[05:18:10] ✅ PASS [功能65] 点开关先弹确认框（modal.confirm 前置拦截）
+[05:18:11] ✅ PASS [功能65] 取消→开关回滚原状态（catch 还原，中途确曾翻转） - before=false, mid=true, after=false
+[05:18:11] ✅ PASS [功能65] 取消后零 changeStatus PUT（取消无痕） - put=0
+[05:18:12] ✅ PASS [功能65] 「执行一次」确认框出现且含任务名 - text=系统提示
+[05:18:13] ✅ PASS [功能65] 取消执行一次：零 /run PUT 且 0 成功/0 错误 Toast - put=0, ok=0, err=0
+[05:18:14] ✅ PASS [功能65] 详情弹窗出现：getJob 200 + 详情卡≥3 - status=200, cards=4
+[05:18:14] ✅ PASS [功能65] 详情回显任务名与链接一致 - name=系统默认（无参）
+[05:18:15] ✅ PASS [功能65] 关闭按钮收起详情且列表不受扰 - closed=true, rows=3
+[05:18:17] ✅ PASS [功能65] 调度日志跳 /monitor/job-log/index/:jobId 且非404渲染 - path=true, 404=false, table=true
+[05:18:18] ✅ PASS [功能65] 返回定时任务列表正常 - rows=3
+[05:18:18] ✅ PASS [功能65] 终态开关状态与初始一致（全程无残留变更） - end=false, init=false
+[05:18:22] ✅ PASS [功能65] 全链 0 错误 Toast - err=0, warn=0（警告仅观察）
+[05:18:22] ✅ PASS [功能66] 准备：API 导入 sys_notice 表 - code=200
+[05:18:22] ✅ PASS [功能66] 准备：列表查到 tableId - tableId=323
+[05:18:24] ✅ PASS [功能66] 列表显示导入的表 - rows=2
+[05:18:26] ✅ PASS [功能66] 预览弹窗打开：preview 200 + 默认首文件代码渲染非空 - status=200, len=2650
+[05:18:26] ✅ PASS [功能66] 默认文件按 SQL 高亮（Prism token>0 且语言标签=sql） - tokens=58, tag=sql
+[05:18:27] ✅ PASS [功能66] 文件下拉列出 ≥8 个模板文件 - opts=8
+[05:18:28] ✅ PASS [功能66] 切换文件：语言标签=typescript 且内容非空 - tag=typescript, len=6536
+[05:18:28] ✅ PASS [功能66] TS 文件同样获 Prism 高亮 token - tokens=145
+[05:18:29] ✅ PASS [功能66] 复制：两条通道都失败时必须报失败，且弹窗不得被卸载 - stub=true, toast=true, dlg=true
+[05:18:29] ✅ PASS [功能66] 复制：降级通道返回成功时必须报成功（指令回调消费真实结果） - stub=true, toast=true
+[05:18:29] ✅ PASS [功能66] 复制：剪贴板桩已还原 - restored=true
+[05:18:36] ✅ PASS [功能66] 关闭按钮收起预览弹窗
+[05:18:36] ✅ PASS [功能66] 同步确认框出现且含表名 - open=true, text=系统提示
+[05:18:37] ✅ PASS [功能66] 取消同步：零 synchDb POST 且 0 Toast - post=0, ok=0, err=0
+[05:18:38] ✅ PASS [功能66] 清理：删除后列表 total 还原为导入前基线 - before=1, after=1
+[05:18:40] ✅ PASS [功能67] 打开个人中心：GET profile 200 + 昵称回显与 API 一致 - status=200, ui=Stepby管理员, api=Stepby管理员
+[05:18:41] ✅ PASS [功能67] 清空昵称→保存：必填错误≥1 且零 PUT（客户端拦截） - errors=1, put=0
+[05:18:43] ✅ PASS [功能67] 改昵称→保存：PUT 200 + 成功 Toast≥1 + API 复核已持久化 - status=200, put=1, api=Stepby管理员A, okToast=1
+[05:18:48] ✅ PASS [功能67] 还原昵称：PUT 200 且 API 回到原值 - status=200, api=Stepby管理员
+[05:18:50] ✅ PASS [功能67] 刷新后昵称回显仍为原值（无残留） - now=Stepby管理员
+[05:18:52] ✅ PASS [功能67] 改密负例：旧密码空+两次不一致 → 错误≥2 且零 updatePwd PUT - errors=2, put=0
+[05:18:52] ✅ PASS [功能67] 全链 0 错误 Toast（未触发真实改密/登出） - err=0
+[05:18:52] ✅ PASS [功能68] 准备：API 读取调度日志基线 total - total=2
+[05:18:55] ✅ PASS [功能68] 定位「系统默认（无参）」任务行
+[05:18:58] ✅ PASS [功能68] 确认框含任务名 - text=系统提示
+[05:18:58] ✅ PASS [功能68] 执行一次：PUT /monitor/job/run 200 + 成功 Toast≥1 - status=200, ok=1
+[05:18:59] ✅ PASS [功能68] 跳调度日志且新生成日志可见（预过滤生效） - path=true, rows=2
+[05:18:59] ✅ PASS [功能68] 日志行含任务名且执行状态为成功 - text= 249 系统默认（无参） 默认 demoTask.demoNoParams demoNoParams 示例任务执行成功
+[05:19:01] ✅ PASS [功能68] 日志详情弹窗：详情卡≥3 + 标题「调度日志详细」 - cards=3
+[05:19:01] ✅ PASS [功能68] API 复核：日志 total 恰为基线+1 - before=2, after=3
+[05:19:10] ✅ PASS [功能68] 勾选删除：DELETE 200 且被删行从列表消失 - status=200, rows=1
+[05:19:10] ✅ PASS [功能68] API 复核：total 还原基线（闭环自清理） - before=2, after=2
+[05:19:10] ✅ PASS [功能68] 全链 0 错误 Toast - err=0
+[05:19:12] ✅ PASS [功能69] admin 登录获取 token - token 获取成功
+[05:19:12] ✅ PASS [功能69] 租户 A 新增（tenantCode=ta1793423952538） - POST /system/tenant
+[05:19:12] ✅ PASS [功能69] 租户 A 列表可见且 tenantId 一致 - tenantId=2529, 根部门=3140
+[05:19:13] ✅ PASS [功能69] 租户 B 新增（tenantCode=tb1793423952538） - POST /system/tenant
+[05:19:13] ✅ PASS [功能69] 租户 B 列表可见且 tenantId 一致 - tenantId=2530, 根部门=3141
+[05:19:13] ✅ PASS [功能69] 租户 A 详情查询 - deptId=2529
+[05:19:13] ✅ PASS [功能69] 租户 A 编辑 - code=200, name=租户A改1793423952538, 配额=0/0, 套餐=1
+[05:19:13] ✅ PASS [功能69] 租户 A 编辑：显式传值设置套餐/到期生效（三态语义） - code=200, packageId=1, expireTime=2099-01-01T00:00:00Z
+[05:19:13] ✅ PASS [功能69] 租户 A 编辑：显式 null 清空套餐/到期生效（三态语义） - code=200, packageId=null, expireTime=null
+[05:19:13] ✅ PASS [功能69] 租户 B 用户创建 - userId=4934
+[05:19:13] ✅ PASS [功能69] 用户归属 tenant_id=租户B 根 - tenantId=2530, 期望=2530
+[05:19:14] ✅ PASS [功能69] 租户用户登录 - user=tu1793423952538
+[05:19:14] ✅ PASS [功能69] 隔离：用户列表不见平台用户 - rows=0, leakAdmin=false
+[05:19:14] ✅ PASS [功能69] 隔离：部门树不含平台外数据 - rows=0（仅本人 data_scope 时可为空）
+[05:19:14] ✅ PASS [功能69] 隔离：租户列表仅本租户 - rows=1
+[05:19:14] ✅ PASS [功能69] 越权：租户用户改他租被拒 - code=403
+[05:19:14] ✅ PASS [功能69] 停用后租户用户登录被拒 - 对外统一 login_failed
+[05:19:14] ✅ PASS [功能69] 恢复后租户用户登录成功 - POST /login
+[05:19:14] ✅ PASS [功能69] 清理：用户与租户删除 - user=true, admin=true, B=true, A=true
+[05:19:14] ✅ PASS [功能70] admin 登录获取 token - token 获取成功
+[05:19:33] ✅ PASS [功能70] 建租户（accountCount=1） - tenantId=2531
+[05:19:33] ✅ PASS [功能70] 一次性返回租户管理员初始凭据 - adminUserName=tq1793423954841_admin
+[05:19:33] ✅ PASS [功能70] 详情：accountCount=1 且 userCount=1（管理员计入配额） - accountCount=1, userCount=1
+[05:19:33] ✅ PASS [功能70] 配额上限：超额建号被拒且提示配额 - code=400, msg=租户账号数已达上限（1），无法新增用户
+[05:19:33] ✅ PASS [功能70] 有用户时删除租户被拒 - code=400
+[05:19:34] ✅ PASS [功能70] 租户管理员用初始密码登录 - status=200, token 获取成功（尝试 1/3）
+[05:19:34] ✅ PASS [功能70] 停用前 token 可用 - code=200
+[05:19:34] ✅ PASS [功能70] 停用后已签发 token 立即失效（Redis 状态吊销） - disable=200, after=401
+[05:19:34] ✅ PASS [功能70] 清空租户用户（删除管理员） - userId=4935
+[05:19:34] ✅ PASS [功能70] 删除租户（进入回收站） - DELETE /system/tenant/{id}
+[05:19:34] ✅ PASS [功能70] 回收站语义：在册列表不含 / delFlag=2 列表含 - 在册=false, 回收站=true
+[05:19:34] ✅ PASS [功能70] 恢复租户 → 回到在册且为停用态 - status=1
+[05:19:34] ✅ PASS [功能70] 恢复后显式启用 → 状态正常 - enable=200, status=0
+[05:19:34] ✅ PASS [功能70] 清理：测试租户已回收 - 闭环自清理
+[05:19:34] ✅ PASS [功能71] admin 登录获取 token - token 获取成功
+[05:19:53] ✅ PASS [功能71] 建租户（域名绑定前置） - tenantId=2532
+[05:19:53] ✅ PASS [功能71] 套餐下拉：平台可枚举且字段完整（packageId/packageName/defaultAccountCount） - code=200, count=1, first=标准版
+[05:19:53] ✅ PASS [功能71] 新增子域名：免验证（verifyStatus=1）且首个自动主域名（isPrimary=0） - code=200, verifyStatus=1, isPrimary=0
+[05:19:53] ✅ PASS [功能71] 新增自定义域名：待验证（verifyStatus=0）且为附加域名（isPrimary=1） - code=200, verifyStatus=0, isPrimary=1
+[05:19:53] ✅ PASS [功能71] 未验证域名设为主域名被拒（400） - code=400
+[05:19:53] ✅ PASS [功能71] 重复绑定同一域名被拒（全局唯一） - code=400
+[05:19:53] ✅ PASS [功能71] 平台列表按 tenantId 过滤：2 条且字段齐备 - len=2, subPrimary=0, customPrimary=1
+[05:19:53] ✅ PASS [功能71] 子域名 verify 幂等成功（返回 TXT 记录名） - code=200, txtRecord=_stepby-verify.sub1793423974809.e2e.local
+[05:19:53] ✅ PASS [功能71] 自定义域名未配置 TXT → 验证不通过（NXDOMAIN 确定性负路径，非 DNS 故障） - code=200, verified=false
+[05:19:53] ✅ PASS [功能71] 域名停用生效（status=1） - off=200, status=1
+[05:19:54] ✅ PASS [功能71] 租户操作者无域名权限：列表/新增均被拒（403，不静默降级） - list=403, add=403
+[05:19:54] ✅ PASS [功能71] 套餐下拉：租户操作者被拒（403，套餐名录仅平台可见） - package/options=403
+[05:19:54] ✅ PASS [功能71] 删除域名绑定后列表为空（软删不参与识别） - 删除=true, 剩余=0
+[05:19:54] ✅ PASS [功能71] 清理：测试租户已回收 - 闭环自清理
+[05:19:54] ✅ PASS [功能72] admin 登录获取 token - token 获取成功
+[05:20:33] ✅ PASS [功能72] 前置：建立两个租户（A/B） - A=2533, B=2534
+[05:20:34] ✅ PASS [功能72] 租户 A/B 管理员登录 - A=status=200, token 获取成功（尝试 1/3）, B=status=200, token 获取成功（尝试 1/3）
+[05:20:34] ✅ PASS [功能72] 平台列表：治理列齐备（scope/tenantEditable/visibleToTenant） - rows=30, governed=30
+[05:20:34] ✅ PASS [功能72] 硬规则①：平台下放锁定键被强制回锁（scope/editable/visible 均锁定） - edit=200, scope=platform_only, editable=0, visible=0
+[05:20:34] ✅ PASS [功能72] 租户写 platform_only 键被拒（403，治理边界不可越） - code=403, msg=该参数受平台治理约束，租户不可修改
+[05:20:34] ✅ PASS [功能72] 前置：覆盖目标键治理为 platform_default（可证伪前提） - scope=platform_default, editable=1
+[05:20:34] ✅ PASS [功能72] 租户覆盖 platform_default 键：租户读到覆盖值，平台默认层不受污染 - add=200, 租户=theme-light, 平台=theme-auto（覆盖前=theme-auto）
+[05:20:34] ✅ PASS [功能72] 租户覆盖行治理列固定为 tenant_private（租户不得篡改治理） - scope=tenant_private, tenantId=2533, editable=1
+[05:20:34] ✅ PASS [功能72] 清理：租户覆盖行删除后回落到平台默认层 - del=200, 平台=theme-auto
+[05:20:34] ✅ PASS [功能72] 租户自建键：本租户可见、他租户不可见（B 侧 0 行） - add=200, A=1 行, B=0 行
+[05:20:34] ✅ PASS [功能72] 租户读 platform_only 平台行被拒（403） - code=403
+[05:20:34] ✅ PASS [功能72] dict：租户建平台同名类型被拒（403） - code=403, msg=字典类型与平台类型同名，租户不可创建
+[05:20:34] ✅ PASS [功能72] dict 租户自建类型：本租户可见、他租户不可见（B 侧 0 行） - add=200, A=1 行, B=0 行
+[05:20:34] ✅ PASS [功能72] (读)岗位下拉：租户仅见本租户岗位（不混入平台岗位） - 平台岗位=4，A 侧=0 行，越界=0
+[05:20:34] ✅ PASS [功能72] (读)用户表单下拉：角色/岗位均限本租户 - 平台角色=2，A 角色=1/越界=0，岗位=0/越界=0
+[05:20:34] ✅ PASS [功能72] (读)部门树：租户仅见本租户部门（A/B 互不可见、不含平台部门） - 平台部门=10，A=1 节点/越界=0，B=1/交集=0
+[05:20:34] ✅ PASS [功能72] (读)角色部门树：跨租户角色 403、本租户角色 200 - 平台 roleId=1 → A 侧 code=403；本租户 roleId=2957 → code=200
+[05:20:34] ✅ PASS [功能72] 清理：测试租户与自建数据已回收 - 闭环自清理
+[05:20:34] ✅ PASS [功能73] admin 登录获取 token - token 获取成功
+[05:20:34] ✅ PASS [功能73] 前置：注入夹具套餐（BIG 含越界菜单 105 / SMALL 不含） - BIG=492(8 项), SMALL=493(7 项)
+[05:21:14] ✅ PASS [功能73] 前置：建立租户 A（套餐=BIG）与租户 B - A=2535/ta1793424034823_admin, B=2536/tb1793424034823_admin
+[05:21:14] ✅ PASS [功能73] 前置：租户 A/B 管理员登录 - A=status=200, token 获取成功（尝试 1/3）, B=status=200, token 获取成功（尝试 1/3）
+[05:21:14] ✅ PASS [功能73] 前置：租户 A 管理员角色已含越界菜单 105（③ 收敛的可证伪前提） - roleId=2959, menuIds=5, 含 105=true
+[05:21:33] ✅ PASS [功能73] 套餐③变更收敛：套餐改小后越界菜单授权被移除 - PUT=200, 收敛前含105=true, 收敛后含=false, 剩余=4
+[05:21:33] ✅ PASS [功能73] 前置：平台为租户 A 管理员角色补齐授权（角色新增/修改 + 文件上传） - PUT=200, menuIds=7
+[05:21:33] ✅ PASS [功能73] 套餐①授权∩白名单：白名单内菜单可分配（对照，证明演员/端点/权限均可用） - code=200, menuIds=7
+[05:21:33] ✅ PASS [功能73] 套餐①授权∩白名单：越界菜单被拒 403 且角色授权无部分写入 - code=403, msg=菜单 105 不在当前租户套餐范围内，无法授权, 仍含105=false
+[05:21:33] ✅ PASS [功能73] 套餐②getRouters 剪枝：角色仍含越界菜单但返回路由树已剔除 - 角色含105=true, 路由含角色管理=true, 路由含字典管理=false
+[05:21:33] ✅ PASS [功能73] 文件跨租户下载 403：同一资源 A 自取 200（内容一致）/ B 取 403 - upload=200, url=/uploads/2535/file/b484cf32-b192-436c-ada3-931881534d61.txt, A=200(内容一致=true), B=403
+[05:21:33] ✅ PASS [功能73] 文件跨租户预览 403：/uploads/{tidA}/... A 取 200 / B 取 403 - A=200, B=403
+[05:21:53] ✅ PASS [功能73] 到期宽限期只读：读 200 / 写 403（Active 下同写 200 作对照） - active写=200, setGrace=200, grace读=200, grace写=403, msg=租户已到期（宽限期内仅可读），请续费后再执行写操作
+[05:22:13] ✅ PASS [功能73] 到期（超宽限）拒绝登录 - setExpired=200, login=401, msg=用户名或密码错误
+[05:22:33] ✅ PASS [功能73] 清理：测试租户 / 上传文件 / 夹具套餐已回收 - 残留租户=0, 残留套餐=0
+[05:22:33] ✅ PASS [功能73] 功能综合验证（全部子项通过） - 15/15
+[05:22:33] ✅ PASS [功能74] A1 平台 admin 登录获取 token - token 获取成功
+[05:23:14] ✅ PASS [功能74] A2 建立租户 A 与 B（返回管理员账号/初始密码） - A=2537/t74a1793424153865_admin, B=2538/t74b1793424153865_admin
+[05:23:14] ✅ PASS [功能74] A3 租户 A/B 管理员登录 - A=status=200, token 获取成功（尝试 1/3）, B=status=200, token 获取成功（尝试 1/3）
+[05:23:14] ✅ PASS [功能74] A4 取到 A/B 管理员 userId（各自租户列表，租户内可见） - A.userId=4941, B.userId=4942
+[05:23:14] ✅ PASS [功能74] A5 平台为租户 A 管理员角色补权 user:query/edit/remove/resetPwd - roleId=2961, PUT=200, menuIds=94, 全含1000/1002/1003/1006=true
+[05:23:15] ✅ PASS [功能74] A6 补权后 A GET /system/user/list 返回 200（证明确持有用户权限 ⇒ 后续 403 只能归因租户校验） - code=200
+[05:23:15] ✅ PASS [功能74] C1 平台 admin 创建平台岗位（tenant_id=0） - POST=200, postId=1006
+[05:23:15] ✅ PASS [功能74] C2 A 读平台岗位详情 => 403（跨租户读被拒） - status=403, code=403
+[05:23:15] ✅ PASS [功能74] C3 B 读平台岗位详情 => 403（跨租户读被拒） - status=403, code=403
+[05:23:15] ✅ PASS [功能74] C4 对照：平台 admin 读同一岗位 => 200（岗位存在、接口正常，403 系租户边界所致） - status=200, code=200
+[05:23:15] ✅ PASS [功能74] D1 平台 admin 上报带独特 marker 的前端错误（POST /monitor/frontendError/report） - code=200, msg=操作成功
+[05:23:16] ✅ PASS [功能74] D2 平台按 marker 检索 => ≥1 条（证明数据确实存在，非空断言） - total=2, ids=2
+[05:23:16] ✅ PASS [功能74] D5 遥测入库脱敏：pageUrl 只留参数名，凭据键与原始值全消失 - pageUrl=http://localhost:8080/system/user?pageNum=***&userName=***
+[05:23:16] ✅ PASS [功能74] D6 遥测入库脱敏：message/stack 查询值遮蔽（键名保留，排障不失真） - message=GET /system/user/list?phonenumber=*** failed
+[05:23:16] ✅ PASS [功能74] D3 A 按 marker 检索 => 0 条（跨租户不可见） - code=200, total=0
+[05:23:16] ✅ PASS [功能74] D4 B 按 marker 检索 => 0 条（跨租户不可见） - code=200, total=0
+[05:23:16] ✅ PASS [功能74] B1 A 跨租户停用 B 管理员（PUT /system/user/changeStatus）=> 403 - status=403, code=403
+[05:23:16] ✅ PASS [功能74] B2 A 跨租户重置 B 管理员密码（PUT /system/user/resetPwd）=> 403 - status=403, code=403
+[05:23:16] ✅ PASS [功能74] B3 A 跨租户删除 B 管理员（DELETE /system/user/{id}）=> 403 - status=403, code=403
+[05:23:16] ✅ PASS [功能74] B4 对照：A 对本租户用户 changeStatus => 200（证明并非全部拒绝） - status=200, code=200
+[05:23:16] ✅ PASS [功能74] E 清理：测试租户 / 平台岗位 / 前端错误记录已回收 - 残留租户=0, 残留前端错误=0, 岗位删除后状态=404
+[05:23:16] ✅ PASS [功能74] 功能综合验证（全部子项通过） - 21/21
+[05:23:16] ✅ PASS [功能75] A1 平台 admin 登录获取 token - token 获取成功
+[05:23:16] ✅ PASS [功能75] A2 创建加签目标用户并取 userId - userId=4943
+[05:23:16] ✅ PASS [功能75] B1 提交示例请假单 - docId=349
+[05:23:16] ✅ PASS [功能75] C1 管理视图待办含该单据（第一级） - taskId=1336
+[05:23:16] ✅ PASS [功能75] C2 加签成功且节点升级为会签（taskType=countersign） - code=200 taskType=countersign
+[05:23:16] ✅ PASS [功能75] C3 重复加签被拒（400 防重，非 500） - status=400 code=400
+[05:23:16] ✅ PASS [功能75] C4 会签未满时单据不推进（仍 pending） - approve=200 status=pending
+[05:23:17] ✅ PASS [功能75] C5 减签专用单据提交（single 两级链） - docId=350
+[05:23:17] ✅ PASS [功能75] C6 减签专用单据进入本人待办且节点为单审 - taskId=1338 taskType=single
+[05:23:19] ✅ PASS [功能75] C7 待办表格渲染出减签专用行 - visible=true
+[05:23:19] ✅ PASS [功能75] C8 单审节点无减签入口（v-if 对照组） - visible=false
+[05:23:19] ✅ PASS [功能75] C9 加签使节点升级为会签（减签前置） - code=200 taskType=countersign
+[05:23:21] ✅ PASS [功能75] C10 会签节点出现减签入口 - visible=true
+[05:23:24] ✅ PASS [功能75] C11 减签对话框远程选人并提交（UI 链闭环，未选到人不会误提交） - dialog=true option=true closed=true
+[05:23:24] ✅ PASS [功能75] C12 减签后本人待办仍在且单据仍 pending（未清空防线） - todo=true status=pending
+[05:23:24] ✅ PASS [功能75] C13 减签等效门槛减一：单独同意即推进到第二级 - approve=200 node=2 status=pending
+[05:23:24] ✅ PASS [功能75] D1 已办收录本人裁决流水且带单据标题 - action=approve title=e2e75-doc-1793424196506
+[05:23:24] ✅ PASS [功能75] D2 已办不含非裁决动作（submit 不入选） - actions=approve
+[05:23:24] ✅ PASS [功能75] E1 导出返回真 xlsx（PK 魔数，非 JSON 错误体） - status=200 bytes=5927
+[05:23:24] ✅ PASS [功能75] F1 nest 前缀与裸路径行为一致（fail-closed 下不误伤仅登录路由） - bare=200 prod-api=200
+[05:23:26] ✅ PASS [功能75] G1 审批页出现「已办」tab - visible=true
+[05:23:28] ✅ PASS [功能75] G2 已办 tab 渲染出单据标题行 - visible=true
+[05:23:30] ✅ PASS [功能75] G3 管理视图出现「导出」按钮 - visible=true
+[05:23:30] ✅ PASS [功能75] G4 看板出现「我的待办」卡片 - visible=true
+[05:23:33] ✅ PASS [功能75] H1 375px 下操作列不再固定（sticky 固定列计数为 0） - fixed=0
+[05:23:33] ✅ PASS [功能76] admin 登录获取 token - token 获取成功
+[05:23:33] ✅ PASS [功能76] A1 创建目标用户（触发 INSERT 留痕） - code=200 新增用户 e2e76u_1793424213569 成功
+[05:23:33] ✅ PASS [功能76] A2 修改用户昵称（触发 UPDATE 留痕） - code=200
+[05:23:33] ✅ PASS [功能76] B1 留痕列表按表+主键过滤 - rows=2
+[05:23:33] ✅ PASS [功能76] B2 UPDATE 留痕行存在 - changed=["nickName"]
+[05:23:33] ✅ PASS [功能76] B3 changed_fields 含 nickName
+[05:23:33] ✅ PASS [功能76] B4 before/after 快照正确（敏感列不在此）
+[05:23:33] ✅ PASS [功能76] B5 敏感列打码（password 不出现原值）
+[05:23:33] ✅ PASS [功能76] C1 留痕详情接口
+[05:23:35] ✅ PASS [功能76] C2 CSV 导出可达
+[05:23:35] ✅ PASS [功能76] D1 清理测试用户（DELETE 留痕亦可查） - code=200
+[05:23:35] ✅ PASS [功能77] admin 登录获取 token - token 获取成功
+[05:23:35] ✅ PASS [功能77] A1 新增告警规则（禁用态） - code=200 操作成功
+[05:23:35] ✅ PASS [功能77] A2 列表可查（name 过滤） - rows=1
+[05:23:35] ✅ PASS [功能77] B1 修改比较器 gt→ge - code=200 操作成功
+[05:23:35] ✅ PASS [功能77] B2 详情 comparator=ge - comparator=ge
+[05:23:35] ✅ PASS [功能77] C1 手动评估返回指标与判定 - {"metricValue":2,"fired":false,"reason":"指标 login_failed_5m 当前值 2，未命中条件（ge 999）"}
+[05:23:35] ✅ PASS [功能77] C2 启停切换 enabled=1 - code=200 修改成功
+[05:23:35] ✅ PASS [功能77] D1 非法 metric 白名单拒绝 - code=400
+[05:23:35] ✅ PASS [功能77] D2 删除规则 - code=200
+[05:23:35] ✅ PASS [功能78] admin 登录获取 token - token 获取成功
+[05:23:35] ✅ PASS [功能78] A1 事件目录 >= 16 种子 - rows=16
+[05:23:35] ✅ PASS [功能78] A2 目录含 login.success
+[05:23:35] ✅ PASS [功能78] B1 创建 hook（subscribedEvents 逗号串兼容写入） - code=200 新增成功
+[05:23:35] ✅ PASS [功能78] B2 回读 hook - rows=1
+[05:23:35] ✅ PASS [功能78] B3 逗号串已转换 subscribedEvents 含 login.success - subscribedEvents=["login.success","user.created"]
+[05:23:35] ✅ PASS [功能78] C1 subscribedEvents 数组直写 - code=200
+[05:23:35] ✅ PASS [功能78] C2 回读含 user.created - subscribedEvents=["login.success","user.created"]
+[05:23:45] ✅ PASS [功能78] D1 test-send 走真实发送链路 - {"ok":false,"statusCode":0,"response":"","error":"error sending request for url (http://1.1.1.1:81/h
+[05:23:45] ✅ PASS [功能78] E1 白名单外事件键拒绝 - code=400
+[05:23:45] ✅ PASS [功能78] F1 清理 hook - code=200
+[05:23:45] ✅ PASS [功能79] admin 登录获取 token - token 获取成功
+[05:23:46] ✅ PASS [功能79] A1 创建 PAT(withAk) - code=200
+[05:23:46] ✅ PASS [功能79] A2 返回 accessKey/secretKey（明文一次）
+[05:23:46] ✅ PASS [功能79] B1 正确签名 200 - status=200
+[05:23:46] ✅ PASS [功能79] B2 错签 401 - status=401
+[05:23:47] ✅ PASS [功能79] B3 同 nonce 重放 401 - status=401
+[05:23:47] ✅ PASS [功能79] B4 时间戳超窗 401 - status=401
+[05:23:47] ✅ PASS [功能79] C1 轮换返回新 SK
+[05:23:47] ✅ PASS [功能79] C2 旧 SK 轮换后 401 - status=401
+[05:23:47] ✅ PASS [功能79] C3 新 SK 200 - status=200
+[05:23:47] ✅ PASS [功能79] D1 吊销
+[05:23:47] ✅ PASS [功能79] D2 吊销后 401 - status=401
+[05:23:47] ✅ PASS [功能79] D3 清理测试 PAT - code=200
+[05:23:47] ✅ PASS [功能79] D3 列表不泄露 SK 明文
+[05:23:47] ✅ PASS [功能80] admin 登录获取 token - token 获取成功
+[05:23:47] ✅ PASS [功能80] A1 关闭态矩阵读 403 - status=403
+[05:23:47] ✅ PASS [功能80] A2 关闭态 field-hidden 空数组 - data=[]
+[05:23:47] ✅ PASS [功能80] A3 白名单外 tableKey 400 - status=400
+[05:23:47] ✅ PASS [功能80] B1 admin 视角列表 phonenumber 原值（超管豁免） - 无 **** 形态
+[05:23:48] ✅ PASS [功能80] B2 本人 profile 原值
+[05:23:48] ⏭ SKIP [功能80] C1 secondary 看他人手机号掩码 - SKIP：列表可读（code=200, rows=0）但无带手机号的行 ⇒ 掩码无可比对样本；DB 级掩码由集成测试 user_pii_masking 覆盖（兜底 API=无）
+[05:23:48] ✅ PASS [功能80] C2 secondary profile 接口可达且含数据 - code=200
+[05:23:48] ✅ PASS [功能81] admin 登录获取 token - token 获取成功
+[05:23:48] ✅ PASS [功能81] A1 sources 白名单返回 - keys=login_trend|login_fail_trend|user_growth|online_count|today_anomaly_ips|msg_delivery
+[05:23:48] ✅ PASS [功能81] A2 白名单外 sourceKey 400 - status=400
+[05:23:48] ✅ PASS [功能81] A3 login_trend 7d 真实取数 - {"sourceKey":"login_trend","items":[{"label":"2026-10-25","value":1136},{"label"
+[05:23:48] ✅ PASS [功能81] A4 login_trend 30d 范围取数 - code=200
+[05:23:48] ✅ PASS [功能81] A5 非法 range=1d 400（白名单契约） - status=400
+[05:23:48] ✅ PASS [功能81] B1 保存看板配置 - code=200 操作成功
+[05:23:48] ✅ PASS [功能81] B2 回读含卡片 - id=312
+[05:23:48] ✅ PASS [功能81] B3 更新看板配置生效 - code=200
+[05:23:48] ✅ PASS [功能81] B4 删除看板
+[05:23:48] ✅ PASS [功能82] admin 登录获取 token - token 获取成功
+[05:23:48] ✅ PASS [功能82] A1 全量拉取 rows.length === total - rows=16 total=16
+[05:23:48] ✅ PASS [功能82] A2 事件目录 total >= 16 - total=16
+[05:23:48] ✅ PASS [功能82] A3 第一页 10 条 < 全量（回归锚点成立） - p1=10 full=16
+[05:23:48] ✅ PASS [功能82] A4 eventKey 无重复（UNIQUE） - unique=16/16
+[05:23:48] ✅ PASS [功能82] A5 目录行字段完整 - fields=id,eventKey,name,description,payloadExample,enabled,createdAt,updatedAt
+[05:23:48] ✅ PASS [功能83] admin 登录获取 token - token 获取成功
+[05:23:48] ✅ PASS [功能83] A1 目录含 user.created 且默认启用 - id=1 enabled=1
+[05:23:48] ✅ PASS [功能83] B1 停用成功 - code=200 操作成功
+[05:23:48] ✅ PASS [功能83] B2 停用过滤命中 - rows=1
+[05:23:48] ✅ PASS [功能83] C1 停用事件订阅 400 - status=400 msg=事件键 user.created 不在事件目录中
+[05:23:48] ✅ PASS [功能83] D1 载体 hook 创建 - code=200
+[05:23:48] ✅ PASS [功能83] D2 停用事件 test-send 400 - status=400
+[05:23:48] ✅ PASS [功能83] E1 启用成功 - code=200
+[05:23:48] ✅ PASS [功能83] E2 恢复后订阅成功 - code=200
+[05:23:48] ✅ PASS [功能83] F1 非法 enabled 400 - status=400
+[05:23:48] ✅ PASS [功能83] F2 不存在事件 404 - status=404
+[05:23:51] ✅ PASS [功能84] A1 定时任务页加载且 el-table 渲染 - url=http://localhost:8080/monitor/task
+[05:23:51] ✅ PASS [功能84] A2 初始表头渲染（≥10 列：9 业务列+操作列） - cols=10
+[05:23:51] ✅ PASS [功能84] A3 RightToolbar 列设置按钮可见
+[05:23:52] ✅ PASS [功能84] A4 列设置下拉打开：全选+9 列复选框 - items=10
+[05:23:53] ✅ PASS [功能84] B1 取消勾选一列 → 表头恰好少 1 列（th 消失） - lost=["任务ID"]
+[05:23:57] ✅ PASS [功能84] C1 reload 后该列仍隐藏（偏好恢复链生效） - cols=9, lost=["任务ID"]
+[05:23:57] ✅ PASS [功能84] C2 localStorage user-prefs.tableColumns['monitor:task'] 持久化（缺该列 key） - keys=["taskName","taskType","status","progress","currentTotal","operator","resultMsg","createTime"]
+[05:23:59] ✅ PASS [功能84] D1 重新勾选 → 列恢复且表头数回到初始水平 - len0=10, len3=10
+[05:23:59] ✅ PASS [功能84] D2 恢复后偏好含全部 9 个业务列 key（不留残留） - keys=9
+[05:23:59] ✅ PASS [功能85] admin 登录获取 token - token 获取成功
+[05:23:59] ✅ PASS [功能85] A1 创建测试用户（deptId=100） - code=200 新增用户 e2e_force_pwd_1793424239483 成功
+[05:23:59] ✅ PASS [功能85] A2 查回 userId - userId=4945
+[05:24:00] ✅ PASS [功能85] B1 管理员 resetPwd（置 must_change_pwd=1） - code=200 密码重置成功
+[05:24:00] ✅ PASS [功能85] C1 测试用户登录（开关关闭基线）
+[05:24:00] ✅ PASS [功能85] C2 /getInfo 含 mustChangePassword 字段（B4 后端产物） - fields=pwdChrtype,isDefaultModifyPwd,isPasswordExpired,mustChangePassword
+[05:24:00] ✅ PASS [功能85] C3 开关关闭时 mustChangePassword === false（不拦截） - mustChangePassword=false
+[05:24:00] ✅ PASS [功能85] D1 参数配置存在且当前 false - configId=9010 value=false
+[05:24:00] ✅ PASS [功能85] D2 置开关 true（PUT /system/config） - code=200 修改成功
+[05:24:02] ✅ PASS [功能85] E1 开关开启后重新登录
+[05:24:02] ✅ PASS [功能85] E2 mustChangePassword === true（拦截生效） - mustChangePassword=true
+[05:24:02] ✅ PASS [功能85] F1 个人改密 profile/updatePwd 200 - code=200 密码修改成功
+[05:24:04] ✅ PASS [功能85] G1 新密码重新登录成功
+[05:24:04] ✅ PASS [功能85] G2 改密后 mustChangePassword === false（标志清除） - mustChangePassword=false
+[05:24:04] ✅ PASS [功能85] H1 开关恢复 false + refreshCache - code=200
+[05:24:04] ✅ PASS [功能85] H2 回读开关值确认 false - value="false"
+[05:24:04] ✅ PASS [功能85] H3 删除测试用户 - code=200 删除成功
+[05:24:04] ✅ PASS [功能86] admin 登录获取 token - token 获取成功
+[05:24:04] ✅ PASS [功能86] A1 热开启 sys.ai.enabled=true - config API + refreshCache
+[05:24:04] ✅ PASS [功能86] A2 热开启后 /ai/chat 非 403 - code=400 msg=AI 查询失败: AI api_key 未配置（建议通过环境变量 AI_API_KEY 注入）
+[05:24:04] ✅ PASS [功能86] A3 热关闭后 /ai/chat 403 - code=403
+[05:24:04] ✅ PASS [功能86] A4 再热开启
+[05:24:04] ✅ PASS [功能86] B1 历史留痕非空（含失败路径 success=0） - items=1
+[05:24:04] ✅ PASS [功能86] B2 失败路径留痕（success=0） - q=e2e86 探针
+[05:24:04] ✅ PASS [功能86] C1 开关恢复 false - put=true, configValue=false
+[05:24:08] ✅ PASS [功能87] 渠道页加载
+[05:24:24] ✅ PASS [功能87] 新增重复编码被拒绝（唯一约束负路径）
+[05:24:27] ✅ PASS [功能87] 种子邮件渠道 config_json 非空（前置守卫） - len=90
+[05:24:28] ✅ PASS [功能87] 编辑对话框 configJson 明文回显（非密文） - {"smtp_host":"smtp.qq.com","smtp_port":465,"smtp_user":"xxx@
+[05:24:35] ✅ PASS [功能87] 仅改备注时密钥配置保持（防误擦）
+[05:24:43] ✅ PASS [功能87] 显式清空渠道配置（clearFields 语义）
+[05:24:51] ✅ PASS [功能87] 种子配置写回并回显一致（零污染闭环）
+[05:24:55] ✅ PASS [功能88] 模板页加载
+[05:24:59] ✅ PASS [功能88] UI 新增模板（email 渠道 + 变量占位）
+[05:25:10] ✅ PASS [功能88] 新增后列表出现该模板行
+[05:25:25] ✅ PASS [功能88] UI 编辑模板主题生效
+[05:25:26] ✅ PASS [功能88] UI 删除模板后行消失
+[05:25:26] ✅ PASS [功能89] GET /system/uploadConfig 出参掩码 - accessKeyMasked=mi****in secretKeyMasked=mi****in backendMode=local
+[05:25:30] ✅ PASS [功能89] OSS 配置页加载（菜单 4103 修复验证）
+[05:25:30] ✅ PASS [功能89] 页面掩码/保留提示存在
+[05:25:30] ✅ PASS [功能89] PUT 空 secretKey 保留原值（掩码不变）
+[05:25:34] ✅ PASS [功能90] AI 配置页加载
+[05:25:34] ✅ PASS [功能90] 配置表单关键字段存在 - 表单就绪=true
+[05:25:34] ✅ PASS [功能90] API Key 留空保留提示存在
+[05:25:35] ✅ PASS [功能90] 空 Key 保存交互成功 - PUT 200, toast="保存成功"
+[05:25:37] ✅ PASS [功能90] 测试连通负路径无崩溃
+[05:25:38] ✅ PASS [功能90] AI 配置快照恢复 - code=200
+[05:25:43] ✅ PASS [功能91] 冒烟 任务进度（/monitor/task） - 可达=true, 主内容=true
+[05:25:48] ✅ PASS [功能91] 冒烟 数据权限规则（/system/dataRule） - 可达=true, 主内容=true
+[05:25:53] ✅ PASS [功能91] 冒烟 变更留痕（/system/log/auditChange） - 可达=true, 主内容=true
+[05:25:59] ✅ PASS [功能92] 冒烟 SCIM 用户组（/system/oauth/scimGroup） - 可达=true, 主内容=true
+[05:26:04] ✅ PASS [功能92] 冒烟 HTTP 调试器（/tool/http-debugger） - 可达=true, 主内容=true
+[05:26:13] ✅ PASS [功能92] 冒烟 Swagger 文档（/tool/swagger） - 可达=true, 主内容=true
+[05:26:13] ✅ PASS [功能93] 孤儿菜单巡检（test-menu-*） - 无残留
+[05:26:13] ✅ PASS [功能93] e2e 用户残留巡检 - 无残留
+[05:26:13] ✅ PASS [功能93] e2e WebHook 残留巡检 - 无残留
+[05:26:13] ✅ PASS [功能93] e2e OAuth Provider 残留巡检 - 无残留
+[05:26:13] ✅ PASS [功能93] e2e 报表残留巡检 - 无残留
+[05:26:16] ✅ PASS [功能94] 页面可达（/reportDataset）
+[05:26:16] ✅ PASS [功能94] dataset 工具栏渲染（按名称搜索框+新增按钮）
+[05:26:18] ✅ PASS [功能94] 新增数据集落库
+[05:26:18] ✅ PASS [功能94] SQL 明文端点回填
+[05:26:20] ✅ PASS [功能94] 编辑对话框 SQL 明文回填（打开即为原 SELECT，不必重敲） - opened=true len=39
+[05:26:22] ✅ PASS [功能94] 试跑对话框打开
+[05:26:23] ✅ PASS [功能94] 试跑对话框已关闭
+[05:26:24] ✅ PASS [功能94] 删除后列表不再命中
+[05:26:24] ✅ PASS [功能95] API 发布（version+1）
+[05:26:25] ✅ PASS [功能95] 「提交测试单据」按钮可见（已发布最新版）
+[05:26:28] ✅ PASS [功能95] 提交成功 Toast
+[05:26:28] ✅ PASS [功能95] 按图推进两级审批办结（条件真走长链）
+[05:26:28] ✅ PASS [功能96] 未勾 delegate → 403
+[05:26:28] ✅ PASS [功能96] 勾选 countersign_add 非 403（白名单放行到业务校验）
+[05:26:31] ✅ PASS [功能97] 页面可达（/reportDashboard）
+[05:26:32] ✅ PASS [功能97] 设计模式切换（designer 内嵌渲染：选择数据集下拉+添加图表按钮） - pickDataset=true, addChart=true
+[05:26:32] ✅ PASS [功能98] init 创建会话 - sessionId=725e0b0a-1a19-4f0f-a5ea-a2f0cee14c4b chunkSize=3844779
+[05:26:32] ✅ PASS [功能98] part#0 上传 - received=1
+[05:26:32] ✅ PASS [功能98] session 返回已收索引（断点续传语义） - receivedIndexes=[0]
+[05:26:32] ✅ PASS [功能98] 补传缺失片 1、2 - complete=true
+[05:26:32] ✅ PASS [功能98] complete 合并落盘 - url=/uploads/0/file/270356e1-0286-41fe-96d1-7c8d3b519430.zip
+[05:26:32] ✅ PASS [功能98] 下载回读字节一致
+[05:26:32] ✅ PASS [功能98] abort 清理后 part 拒绝 - abort=200 partStatus=400
+[05:26:36] ✅ PASS [功能99] 类型下拉含企微/钉钉机器人
+[05:26:36] ✅ PASS [功能99] API 建 wecom_robot 渠道 - code=200
+[05:26:36] ✅ PASS [功能99] 缺 webhookUrl 连通测试 400 - status=400
+[05:26:37] ✅ PASS [功能99] 补全 webhookUrl 后测试 200 - test2=200
+[05:26:37] ✅ PASS [功能99] API 建 dingtalk_robot 渠道 - code=200
+[05:26:42] ✅ PASS [功能100] 我的域名页可达且面板渲染
+[05:26:47] ✅ PASS [功能100] 我的导航页可达且主体渲染
+[05:26:53] ✅ PASS [功能100] AI 问数历史页可达且表格渲染
+[05:26:53] ✅ PASS [功能100] AI 历史管理视图接口 200 且返回分页结构 - status=200, code=200
+[05:26:53] ✅ PASS [功能100] AI 历史导出接口 200（xlsx 下载） - status=200
+[05:26:59] ✅ PASS [功能101] 任务进度页：表格+搜索+类型下拉项完整 - table=true, search=true, typeOpts=true
+[05:26:59] ✅ PASS [功能101] 数据权限规则：API 建规则并绑定角色 - ruleId=264
+[05:26:59] ✅ PASS [功能101] 数据权限规则 roleIds 回显（API 回归锁） - roleIds=[1], expect 含 1
+[05:27:04] ✅ PASS [功能101] 数据权限规则页：表格渲染 - table=true
+[05:27:10] ✅ PASS [功能101] 变更留痕页：表格渲染 + 行展开 diff 视图 - table=true, expand=true
+[05:27:11] ✅ PASS [功能101] 变更留痕页：服务端排序可触发（list 请求带排序参数） - orderByColumn=tableName, isAsc=desc
+[05:27:16] ✅ PASS [功能101] SCIM 用户组页：搜索+表格渲染 - table=true, search=true
+[05:27:16] ✅ PASS [功能101] SCIM 用户组列表接口 200 - status=200
+[05:27:22] ✅ PASS [功能101] HTTP 调试器页：方法/URL/发送控件齐全
+[05:27:22] ✅ PASS [功能101] HTTP 调试器 SSRF 防护：内网地址被拒 - status=400
+[05:27:25] ✅ PASS [功能101] Swagger 文档页：iFrame 加载 swagger-ui - iframe=true, swaggerUi=true
+[05:27:31] ✅ PASS [功能101] 告警规则页：搜索+表格+新增对话框挂载 - table=true, search=true, dlg=true
+[05:27:39] ✅ PASS [功能101] 报表大屏页：编辑模式 + 新增卡片对话框挂载 - editor=true, addBtn=true, dlg=true
+[05:27:42] ✅ PASS [功能102] ① 列表页可达且表格渲染 - not404=true, table=true
+[05:27:44] ✅ PASS [功能102] ② 空提交触发表单校验错误（负路径）
+[05:27:46] ✅ PASS [功能102] ③ 合法创建 provider（POST 200） - name=e2e_oauth_mvvym92a
+[05:27:46] ✅ PASS [功能102] ③b 列表搜索命中新建行 - 轮询到落定 5ms
+[05:27:47] ✅ PASS [功能102] ③c 编辑对话框 secret 不明文回显 - len=0
+[05:27:51] ✅ PASS [功能102] ④ 停用/启用开关往返（PUT /status 200） - off=true, on=true
+[05:27:52] ✅ PASS [功能102] ⑤ 删除确认弹「取消」→ 记录仍在
+[05:27:52] ✅ PASS [功能102] ⑤b 取消后 API 复核记录仍在
+[05:27:54] ✅ PASS [功能102] ⑥ 确认删除 → 行消失（DELETE 200） - del=true, gone=true
+[05:27:54] ✅ PASS [功能102] ⑥b API 复核已删除（自清完成）
+[05:27:54] ✅ PASS [功能103] ⓪ API 建 hook - code=200
+[05:27:57] ✅ PASS [功能103] ① 列表含 API 预建 hook
+[05:27:59] ✅ PASS [功能103] ② 事件目录对话框打开且目录项 > 0
+[05:28:03] ✅ PASS [功能103] ③ 日志页筛选可达且表格/空态渲染 - 404=false, filter=true, table=true
+[05:28:07] ✅ PASS [功能103] ④ 删除确认「取消」→ 记录仍在
+[05:28:07] ✅ PASS [功能103] ⑤ 清理：API 删除 hook - code=200
+[05:28:08] ✅ PASS [功能104] ⓪ API 建临时用户 - code=200, uid=4946
+[05:28:11] ✅ PASS [功能104] ① 搜索定位临时用户行
+[05:28:11] ✅ PASS [功能104] ①b 详情抽屉打开且账号字段非空渲染 - drawer=true, field=true
+[05:28:15] ✅ PASS [功能104] ② authRole 页表格渲染
+[05:28:16] ✅ PASS [功能104] ②b 勾选角色保存 → API 回读含该角色 - role=2, save=true, ids=[2]
+[05:28:19] ✅ PASS [功能104] ②c 取消勾选恢复初态（不含该角色） - ids=[]
+[05:28:22] ✅ PASS [功能104] ③ authUser 页表格渲染（role 2）
+[05:28:26] ✅ PASS [功能104] ③b 取消授权生效（allocatedList 不再含该用户） - cancel=true, still=false
+[05:28:26] ✅ PASS [功能104] ④ 清理临时用户 - code=200
+[05:28:39] ✅ PASS [功能105] ⓪ API 建 consent 客户端 - code=200
+[05:28:42] ✅ PASS [功能105] ① 同意页渲染：scope 列表 + 同意/拒绝按钮 - consent=true, scopes=2, deny=true, allow=true
+[05:28:43] ✅ PASS [功能105] ② 拒绝 → 回跳带 error=access_denied - url=http://localhost:8080/sso/e2e-callback?error=access_denied&error_description=%E6%82%A8%E6%8B%92%E7%BB%9D%E4%BA%86%E6%9C%
+[05:28:45] ✅ PASS [功能105] ③ 同意 → 回跳带 code 参数 - url=http://localhost:8080/sso/e2e-callback?code=9z8F8aAU4qbwGQ8OhftGQl4-TbW4Wv5Chfa3zrQMYnY&state=ftt5D-nL5yE
+[05:28:45] ✅ PASS [功能105] ④ 清理：删除 consent 客户端 - code=200
+[05:28:53] ⏭ SKIP [功能106] ① passkeys：注册失败出现错误提示（.catch 语义） - SKIP：能力位未开放（无注册按钮），仅断言卡片渲染（兜底 API=200 ✓）
+[05:28:54] ✅ PASS [功能106] ② ssoGrants：列表或空态渲染 - list=true, empty=false, api200=true
+[05:28:55] ✅ PASS [功能106] ②b 撤销确认「取消」→ 授权仍在
+[05:29:01] ✅ PASS [功能106] ③ msgPref：保存请求发出
+[05:29:04] ✅ PASS [功能106] ③b msgPref：切换持久化 - orig=0, now=0, expected=0
+[05:29:04] ✅ PASS [功能106] ③c msgPref：恢复原值 - preset=true, restored=true, fb=200
+[05:29:15] ✅ PASS [功能106] ④-pre totp：按钮点击与表单切换 - btn=true, form=true
+[05:29:15] ✅ PASS [功能106] ④ totp：解绑表单打开 - 真实启用链激活 enabled=true
+[05:29:17] ✅ PASS [功能106] ④b totp：恢复未绑定态 - disable code=200
+[05:29:22] ✅ PASS [功能107] ① 列表页可达渲染 - not404=true, table=true
+[05:29:23] ✅ PASS [功能107] ② 新增报表保存（POST 200）
+[05:29:23] ✅ PASS [功能107] ②b API 复核报表落库 - reportId=271
+[05:29:27] ✅ PASS [功能107] ③ 子报表订阅页渲染 - not404=true, table=true
+[05:29:32] ✅ PASS [功能107] ④ 删除 → 确认 → 消失（DELETE 200） - del=true
+[05:29:32] ✅ PASS [功能107] ④b API 复核已删除（自清完成）
+[05:29:36] ✅ PASS [功能108] ① 页面可达：组件面板+画布渲染 - not404=true, panel=true, board=true
+[05:29:37] ✅ PASS [功能108] ② 点击组件添加到画布
+[05:29:37] ✅ PASS [功能108] ③ 生成代码弹窗出现并 Escape 卸净 - dlg=true, closed=true
+[05:29:41] ✅ PASS [功能109] ① frontendError 详情字段非空渲染 - open=true
+[05:29:44] ✅ PASS [功能109] ② operlog 详情字段非空渲染 - open=true
+[05:29:47] ✅ PASS [功能109] ③ 公告已读情况弹窗渲染（含表格） - open=true, table=true
+[05:29:52] ✅ PASS [功能109] ④ dict 详情渲染 - nav=true, url=http://localhost:8080/system/dict-data/index/1, table=true
+[05:29:58] ✅ PASS [功能110] ① 页面可达（/system/flowDefinition）
+[05:29:58] ✅ PASS [功能110] ② 流程定义列表可加载（表格/空态渲染）
+[05:30:00] ✅ PASS [功能110] ③ 设计器画布渲染（节点/连线面板 + 添加节点按钮）
+[05:30:05] ✅ PASS [功能111] ① dataset 页可达（/system/reportDataset）
+[05:30:05] ✅ PASS [功能111] ①b dataset 工具栏渲染（按名称搜索框+新增按钮）
+[05:30:06] ✅ PASS [功能111] ② dataset 新增对话框打开并取消（零落库） - dlg=true, closed=true
+[05:30:15] ✅ PASS [功能111] ③ 大屏 view 容器渲染（.report-board 或空态）
+[05:30:15] ✅ PASS [功能111] ④ 大屏空态文案/画布内容呈现 - board=false, empty="请先选择大屏"
+[05:30:15] ✅ PASS [功能112] ⓪ API 自建 PAT（明文一次性返回） - status=200
+[05:30:20] ✅ PASS [功能112] ① 页面可达（/tool/pat）
+[05:30:20] ✅ PASS [功能112] ② 列表出现自建 PAT 行
+[05:30:20] ✅ PASS [功能112] ③ token 脱敏（HTML 无完整明文/无超出展示前缀的片段） - full=true, tail=true
+[05:30:20] ✅ PASS [功能112] ④ 吊销按钮存在
+[05:30:20] ✅ PASS [功能112] ⑤ 清理：吊销/删除自建 PAT（恢复初态） - code=200
+[05:30:26] ✅ PASS [功能113] ① 消息日志页表格/空态渲染（API 复核行数对齐 UI） - not404=true, apiRows=10, uiRows=10
+[05:30:26] ✅ PASS [功能113] ①b 发送记录页出现「标记待重试」按钮 - visible=true
+[05:30:26] ✅ PASS [功能113] ①c 未勾选时按钮禁用（多选闸门在位） - disabled=true
+[05:30:26] ✅ PASS [功能113] ①d 勾选一行后按钮变为可点（ids 透传链路活着） - enabled=true
+[05:30:27] ✅ PASS [功能113] ② API 自建公告 - code=200
+[05:30:32] ✅ PASS [功能113] ③ notice-center 列表出现自建公告行
+[05:30:33] ✅ PASS [功能113] ④ 批量标记已读接口 200（waitForResponse）
+[05:30:34] ✅ PASS [功能113] ⑤ 行未读标记消失（状态翻转）
+[05:30:34] ✅ PASS [功能113] ⑥ 清理自建公告（恢复初态） - code=200
+[05:30:40] ✅ PASS [功能114] ① 页面可达（/tool/http-debugger）
+[05:30:51] ✅ PASS [功能114] ② 发送触发 /tool/http-debug/execute - status=200
+[05:30:53] ✅ PASS [功能114] ③ UI 错误反馈呈现（响应区 danger 告警或错误 Toast） - alert=true, toast=false, execFailed=请求发送失败：error sending request for url (http://1.1.1.1:81/hook)
+[05:30:58] ✅ PASS [功能115] ① observability 页可达
+[05:30:59] ✅ PASS [功能115] ② 错误聚合 Tab：查询接口请求发生
+[05:31:04] ✅ PASS [功能115] ③ logtail 页可达
+[05:31:15] ✅ PASS [功能115] ④ autoRefresh 开启后出现轮询 tail 请求（关闭还原）
+[05:31:21] ✅ PASS [功能116] ① 页面可达（/monitor/aiHistory）
+[05:31:21] ✅ PASS [功能116] ② 导出接口 200（waitForResponse） - status=200
+[05:31:21] ✅ PASS [功能116] ③ download 事件触发（xlsx 物证） - ai_history_2026-10-31.xlsx
+[05:31:24] ✅ PASS [功能117] ① 用户分配角色 畸形深链不出网请求 - 0 条（本地闸门生效）
+[05:31:24] ✅ PASS [功能117] ② 用户分配角色 畸形深链页面落确定态 - shell=true, 正文长度=316
+[05:31:27] ✅ PASS [功能117] ③ 用户分配角色 合法不存在 ID 照常出网（对照组） - 出网 1 条, 状态=404, url=http://localhost:8080/system/user/authRole/999999
+[05:31:30] ✅ PASS [功能117] ① 角色分配用户 畸形深链不出网请求 - 0 条（本地闸门生效）
+[05:31:30] ✅ PASS [功能117] ② 角色分配用户 畸形深链页面落确定态 - shell=true, 正文长度=329
+[05:31:33] ✅ PASS [功能117] ③ 角色分配用户 合法不存在 ID 照常出网（对照组） - 出网 1 条, 状态=200, url=http://localhost:8080/system/role/authUser/allocatedList?pageNum=1&pageSize=10&roleId=9999
+[05:31:37] ✅ PASS [功能117] ① 字典数据 畸形深链不出网请求 - 0 条（本地闸门生效）
+[05:31:37] ✅ PASS [功能117] ② 字典数据 畸形深链页面落确定态 - shell=true, 正文长度=357
+[05:31:40] ✅ PASS [功能117] ③ 字典数据 合法不存在 ID 照常出网（对照组） - 出网 1 条, 状态=404, url=http://localhost:8080/system/dict/type/999999
+[05:31:40] ✅ PASS [功能118] ⓪ scimGroup 列表接口 200 - status=200
+[05:31:40] ⏭ SKIP [功能118] ② 前置 SCIM provisioning 建组 - SKIP：未注入 SCIM_BEARER_TOKEN（IdP 凭据，不入库）——注入后可跑真实 provisioning 链路（兜底 API=200 ✓）
+[05:31:45] ✅ PASS [功能118] ① 页面可达（/system/oauth/scimGroup）
+[05:31:45] ✅ PASS [功能118] ③ 未勾选任何行时批量删除按钮 disabled
+[05:31:45] ⏭ SKIP [功能118] ② 行内编辑/删除负路径 - SKIP：当前环境无 SCIM 组数据行（组由 IdP 同步产生，e2e 不构造）（兜底 API=200 ✓）
+[05:31:50] ✅ PASS [功能119] ① 页面可达（/system/oauth/scimGroup）
+[05:31:50] ⏭ SKIP [功能119] ② openEdit 异常健壮性 - SKIP：当前环境无 SCIM 组数据行可点击（组由 IdP 同步产生）（兜底 API=200 ✓）
+[05:31:56] ✅ PASS [功能120] ① 工作台页可达（/workbench/index）
+[05:31:56] ✅ PASS [功能120] ② 点「个人中心」→ URL 含 /user/profile - url=http://localhost:8080/user/profile
+[05:31:56] ✅ PASS [功能120] ③ goBack 回工作台 - url=http://localhost:8080/workbench/index
+[05:31:57] ✅ PASS [功能120] ④ 点 stat-login 统计卡 → URL 含 /monitor/logininfor - url=http://localhost:8080/monitor/logininfor
+[05:31:58] ✅ PASS [功能120] ⑤ 快捷入口「锁屏」→ URL 含 /lock - url=http://localhost:8080/lock
+[05:32:05] ✅ PASS [功能121] ① 代码生成页可达（/tool/gen）
+[05:32:05] ✅ PASS [功能121] ② 导入表对话框打开且表列表渲染
+[05:32:06] ✅ PASS [功能121] ③ 不选表点确定：错误 Toast 出现（请选择要导入的表）
+[05:32:07] ✅ PASS [功能121] ③ 0 importTable POST - post=0
+[05:32:08] ✅ PASS [功能121] ④ 创建表对话框打开
+[05:32:08] ✅ PASS [功能121] ④ 取消建表：0 createTable POST（零落库） - post=0
+[05:32:14] ✅ PASS [功能122] ① 缓存监控页可达（/monitor/cache）
+[05:32:14] ✅ PASS [功能122] ② 切「缓存列表」tab：getNames 200 且 cacheNames 表行数>0 - resp=true, rows=2
+[05:32:15] ✅ PASS [功能122] ③ 点第一行：getKeys 200 且 keys 表非空 - status=200, keyRows=6
+[05:32:16] ✅ PASS [功能122] ④ 点第一个 key：getValue 200 且 cacheForm.cacheKey 输入框有值 - resp=true, val=online:cd34fd436905ce9a37f4b44
+[05:32:17] ✅ PASS [功能122] ⑤ 清空 confirm 出现且取消：0 DELETE 请求 - box=true, del=0
+[05:32:17] ✅ PASS [功能122] ⑥ 切「缓存统计」tab：hotKeys/prefixStats 接口发生且双表渲染 - hot=true, prefix=true, rendered=true
+[05:32:22] ✅ PASS [功能123] ① 个人中心可达（/user/profile）
+[05:32:22] ✅ PASS [功能123] ② 切 MFA Tab：steps 引导组件渲染
+[05:32:23] ✅ PASS [功能123] ③ 点「生成密钥」：setup 200 - status=200
+[05:32:23] ✅ PASS [功能123] ③ QR img 出现且 secret 只读输入非空 - qr=true, secretLen=32
+[05:32:24] ✅ PASS [功能123] ④ step3 错误 6 位码：verify 失败且 enabledTag 仍「未启用」 - verifyFailed=true, tag=未启用, successToast=false
+[05:32:24] ✅ PASS [功能123] ⑤ 恢复初态复核：status.enabled 仍 false（未启用状态不落库） - code=200
+[05:32:30] ✅ PASS [功能124] ① 用户管理页可达
+[05:32:31] ✅ PASS [功能124] ② 两次查询均已发出（竞态前提成立） - reqSeq=2
+[05:32:35] ✅ PASS [功能124] ③ 迟到的慢响应被守卫丢弃：页面无 slow-marker 残留
+[05:32:35] ✅ PASS [功能124] ④ 最终渲染为最后一次响应：fast-marker 可见
+[05:32:35] ✅ PASS [功能124] ⑤ 全程无 unhandled pageerror - errs=0
+[05:32:35] ✅ PASS [功能125] ⓪ API 建数据集（白名单 SQL 落库） - code=200, datasetId=505
+[05:32:35] ✅ PASS [功能125] ⓪b API 建大屏（layout_json 2 卡片，schema 校验通过） - code=200, dashboardId=123
+[05:32:40] ✅ PASS [功能125] ① 大屏 view 页可达（/system/reportDashboard）
+[05:32:40] ✅ PASS [功能125] ② 画布容器 .report-board 渲染
+[05:32:40] ✅ PASS [功能125] ③ 图表卡片数与 layout_json 一致（2） - cards=2
+[05:32:40] ✅ PASS [功能125] ④ 两张卡片按标题渲染（stat+table） - stat=true, table=true
+[05:32:40] ✅ PASS [功能125] ⑤ 全程无 unhandled pageerror - errs=0
+[05:32:40] ✅ PASS [功能125] ⑥ 清理：删除自建大屏 - code=200
+[05:32:40] ✅ PASS [功能125] ⑦ 清理：删除自建数据集 - code=200
+[05:32:46] ✅ PASS [功能126] ① 告警规则页可达（/monitor/alert）
+[05:32:46] ✅ PASS [功能126] ② 新增对话框表单字段完整（名称/指标/比较器/阈值/静默期） - labels=规则名称|监控指标|比较器|阈值|静默期(分钟)|通知渠道|通知模板|是否启用
+[05:32:48] ✅ PASS [功能126] ③ 合法值保存（POST 200 且对话框关闭） - resp=200, closed=true
+[05:32:48] ✅ PASS [功能126] ④ 列表出现 e2e-126- 行且 API 复核落库 - ui=true, api=true, id=354
+[05:32:49] ✅ PASS [功能126] ⑤ 行级删除恢复初态（DELETE 且 API 复核已删）
+[05:32:53] ✅ PASS [功能127] ① 回调配置页可达（/system/webHook）
+[05:32:53] ✅ PASS [功能127] ② 事件目录对话框打开且目录表有行 - rows=10
+[05:32:55] ✅ PASS [功能127] ③ 订阅事件下拉出现目录选项并勾选 1 项 - opt="用户创建 (user.created)"
+[05:32:56] ✅ PASS [功能127] ④ 保存订阅（POST 200 且对话框关闭） - resp=200, closed=true
+[05:32:56] ✅ PASS [功能127] ⑤ API 复核订阅生效（subscribed_events 非空） - hook=true, subs="[\"user.created\"]"
+[05:32:57] ✅ PASS [功能127] ⑥ 列表出现自建行且删除恢复初态 - row=true, del=true
+[05:33:02] ✅ PASS [功能128] ① dataset 页可达（/system/reportDataset）
+[05:33:04] ✅ PASS [功能128] ② 合法 SQL 保存（POST 200 且对话框关闭） - resp=200, closed=true
+[05:33:04] ✅ PASS [功能128] ③ 列表出现 e2e-128- 行
+[05:33:04] ✅ PASS [功能128] ④ 试跑预览返回结构渲染（列头 v + 数据行） - open=true, col=true, rows=1
+[05:33:06] ✅ PASS [功能128] ⑤ 负例 UPDATE 被拒（错误提示+不落库） - resp=400, toast=true, open=true, absent=true
+[05:33:09] ✅ PASS [功能128] ⑥ 删除恢复初态（API 复核已删）
+[05:33:14] ✅ PASS [功能129] ① profile 页可达（/user/profile）
+[05:33:15] ✅ PASS [功能129] ① 头像上传组件渲染（.user-info-head）
+[05:33:15] ✅ PASS [功能129] ① CSP img-src 含 blob:（vue-cropper 裁剪链路回归锁） - csp=default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' da
+[05:33:15] ⏭ SKIP [功能129] ① 真实头像上传 + 恢复原头像 - SKIP：原头像不可取（avatar=空），跳过以免无法恢复（兜底 API=200 ✓）
+[05:33:20] ✅ PASS [功能129] ② oauth Tab 可达（/user/profile/oauth 直达）
+[05:33:20] ✅ PASS [功能129] ② 绑定列表渲染（提示条 + 绑定行/提供商/空态三态其一） - card=true, alert=true, content=true
+[05:33:31] ⏭ SKIP [功能129] ③ passkeys Tab 渲染 - SKIP：能力位 auth.webauthn 关闭（showPasskey=false）→ 页签按 v-if 不渲染（兜底 API=200 ✓）
+[05:33:35] ✅ PASS [功能130] ① /sso-consent 登录态直达可达
+[05:33:36] ✅ PASS [功能130] ① 无 clientId → 非法入口提示（授权请求无效 + 返回首页按钮） - result=true, title=true, btn=true
+[05:33:36] ✅ PASS [功能130] ① 同意/拒绝按钮未渲染（无授权上下文） - count=0
+[05:33:41] ✅ PASS [功能130] ② /oauth-login 页面可达（登录态直达）
+[05:33:41] ✅ PASS [功能130] ② 无参数落地态：标题「第三方登录」+「前往登录」按钮 - title=true, btn=true
+[05:33:44] ✅ PASS [功能130] ③ 未登录访问 /oauth-login：白名单直达不重定向（渲染前往登录） - url=http://localhost:8080/oauth-login, btn=true
+[05:33:44] ✅ PASS [功能130] ③ 未登录访问 /sso-consent：守卫重定向到登录页 - url=http://localhost:8080/login?redirect=/sso-consent, 等待耗时=2ms, 应用已挂载=true
+[05:33:49] ✅ PASS [功能131] ① rateLimit 页可达（/monitor/rateLimit）
+[05:33:49] ✅ PASS [功能131] ② 新增对话框字段渲染（路由前缀/桶容量/补充速率/启用状态/描述）
+[05:33:50] ✅ PASS [功能131] ③ 合法配置保存（POST 200 且对话框关闭） - resp=200, closed=true
+[05:33:50] ✅ PASS [功能131] ④ 列表出现 e2e-131- 行且 API 复核命中 - ui=true, api=id=239, capacity=100
+[05:33:51] ✅ PASS [功能131] ⑤ 删除恢复初态（MessageBox 确认 + API 复核已删）
+[05:33:56] ✅ PASS [功能132] ① dataRule 页可达（/system/dataRule）
+[05:33:57] ✅ PASS [功能132] ② 新增对话框字段渲染（规则名/目标表/目标列/操作符/值类型/规则值/生效角色）
+[05:33:58] ✅ PASS [功能132] ③ 生效角色多选回显（选中角色 tag 渲染） - roleId=2, tag=true
+[05:33:58] ✅ PASS [功能132] ③ 合法规则保存（POST 200 且对话框关闭） - resp=200, closed=true
+[05:33:58] ✅ PASS [功能132] ④ 列表出现 e2e-132- 行且 API 复核 roleIds 字段 - ui=true, api=hit, roleIds=[2], expect=2
+[05:33:59] ✅ PASS [功能132] ⑤ 删除恢复初态（MessageBox 确认 + API 复核已删）
+[05:34:04] ✅ PASS [功能133] ① 页面可达（/system/flowDefinition）
+[05:34:05] ✅ PASS [功能133] ② 列表「新增」进入编辑态（添加审批节点按钮渲染）
+[05:34:06] ✅ PASS [功能133] ③ 添加审批节点（卡片 +1）+ id/name 填写 + 审批人双 tag（dept_leader 默认 + role:admin） - cards=5→6, assignees=true
+[05:34:08] ✅ PASS [功能133] ④ 添加连线弹窗（a1→ap_e2e133、ap_e2e133→end，边卡片各 +1） - edge1=true, edge2=true
+[05:34:08] ✅ PASS [功能133] ⑤ 保存（POST /system/flow/definition 200 + 操作成功 toast + 回列表态） - resp=200, flowId=1084, code=flow_1793424845247, toast=true, back=true
+[05:34:08] ✅ PASS [功能133] ⑥ 列表出现新 flow_code 行且 API 复核命中 - ui=true, api=true
+[05:34:08] ✅ PASS [功能133] ⑦ 尾部删除自建 definition（API 复核已删，恢复初态） - flowId=1084, ok=true
+[05:34:11] ✅ PASS [功能133] ⑧ 断图保存被前端拦截（错误清单+graphInvalid toast+无 POST+保持编辑态） - alert=true, toast=true, post=false, edit=true, list="边终点不存在: a1 边起点不存在: a1"
+[05:34:17] ✅ PASS [功能134] ① 渠道页可达（/system/msg/channel）
+[05:34:18] ✅ PASS [功能134] ①b API 复核 site/email 种子渠道存在（不新建渠道） - site=id=1, email=id=85
+[05:34:18] ✅ PASS [功能134] ② site 行「测试」打开对话框（标题+descriptions 只读渲染） - title=渠道连通性测试, desc=true
+[05:34:18] ✅ PASS [功能134] ② site 测试链（POST 200 + 渠道测试通过 toast + 对话框关闭） - resp=200, toast=true, closed=true
+[05:34:20] ✅ PASS [功能134] ③ email 负路径（错误 toast + 对话框按探针定性实际行为） - probe=400/邮件服务未启用，无法发送邮件, resp=400, toast=true("邮件服务未启用，无法发送邮件（追踪号：a020805e-ece3-4f93-87"), dlgOpen=true
+[05:34:21] ✅ PASS [功能134] ④ 尾部收尾（无数据变更 + 对话框全关闭） - dialogs=0
+[05:34:21] ✅ PASS [功能135] ① /metrics 可达（Prometheus 文本格式） - bytes=1550063
+[05:34:21] ✅ PASS [功能135] ② 结构健全性（uptime>0 / db_connected=1 / shared_store_kind 在位） - uptime=2269s, db_connected=1, store=1
+[05:34:21] ✅ PASS [功能135] ③ 5xx 轮内增量 ≤ 10（累计计数器跨轮快照 delta，环境风暴信号） - prev=0, now=0, delta=0
+[05:34:21] ✅ PASS [功能135] ④ 定时任务失败计数 = 0 - job_fail_total=0
+[05:34:21] ✅ PASS [功能135] ⑤ DB 池结构健康（已上报且 busy ≤ size） - busy=1/1（size=1 为 SQLite 档配置，单次抓取 busy=1 属瞬时正常）
+[05:34:27] ✅ PASS [功能136] ① 页面可达（/monitor/observability）
+[05:34:27] ✅ PASS [功能136] ② 页签渲染（慢请求 / 错误聚合） - slow=true, error=true
+[05:34:27] ✅ PASS [功能136] ③ 统计卡渲染（慢请求数 + 错误总数） - labels=慢请求数 / 平均耗时 / 最大耗时 / 超 1s 请求 / 阈值 (ms) / 错误总数 / 运行时长 / 已用内存 / 连接客户端 / 键命中率
+[05:34:27] ✅ PASS [功能136] ④ 慢请求表格渲染（有行） - rows=30
+[05:34:27] ✅ PASS [功能136] ⑤ 页面「刷新」按钮 → 成功 toast
+[05:34:27] ✅ PASS [功能136] ⑥ local 档：Redis 专属指标显示「—」+ 档位提示（防 0 值误导） - storeKind=local, dashCards=4, hint=true
+[05:34:28] ✅ PASS [功能136] ⑦ 切「错误聚合」页签 → 面板渲染（清空错误日志按钮）
+[05:34:30] ✅ PASS [功能136] ⑧ 顶栏「刷新」按钮不崩页（tab.refreshPage 回归锁，b64 修复） - url=http://localhost:8080/monitor/observability, on500=false, container=true
+[05:34:35] ✅ PASS [功能137] ① 页面可达（/system/log/auditChange）
+[05:34:36] ✅ PASS [功能137] ② 列表渲染（有行） - rows=10
+[05:34:36] ✅ PASS [功能137] ③ 工具栏按钮（搜索/重置/导出） - search=true, reset=true, export=true
+[05:34:37] ✅ PASS [功能137] ④ 搜索过滤生效（不存在的表名 → 0 行） - filterReq=OK, filteredRows=0
+[05:34:37] ✅ PASS [功能137] ⑤ 重置恢复（行数还原 > 0） - resetReq=OK, rows=10
+[05:34:39] ✅ PASS [功能137] ⑥ 导出接口 200（/system/audit-change/export） - status=200
+[05:34:39] ✅ PASS [功能137] ⑦ 展开行 → 变更明细渲染 - expandedCells=1
+[05:34:45] ✅ PASS [功能138] ① 页面可达（/tenant-space/my-nav）
+[05:34:45] ✅ PASS [功能138] ② 卡片标题「我的导航」渲染
+[05:34:45] ✅ PASS [功能138] ③ 功能说明提示渲染（自建导航只能调整…）
+[05:34:45] ✅ PASS [功能138] ④ 平台操作者态（目标租户选择器 + 自助说明告警） - selects=1, alert=true
+[05:34:45] ✅ PASS [功能138] ⑤ 自建导航列表 API 可达（200） - status=200, code=200
+[05:34:50] ✅ PASS [功能139] ① 页面可达（/tenant-space/my-domain）
+[05:34:51] ✅ PASS [功能139] ② 卡片标题「域名管理」渲染
+[05:34:51] ✅ PASS [功能139] ③ 平台态提示告警渲染
+[05:34:51] ✅ PASS [功能139] ④ 目标租户选择器渲染 - selects=1
+[05:34:51] ✅ PASS [功能139] ⑤ 未选租户 → 域名面板未渲染（空态或"请先选择租户"提示二选一，防脏数据） - panelAbsent=true, empty=true, warnPick=true
+[05:34:51] ✅ PASS [功能139] ⑥ 域名列表 API 可达（200） - status=200, code=200
+[05:34:56] ✅ PASS [功能140] ① 页面可达（/tool/reportBoard）
+[05:34:56] ✅ PASS [功能140] ② 工具栏按钮（新建/刷新在位；未选中看板时删除按钮不渲染=门控锁） - new=true, delPresent(应为false)=false, refresh=true
+[05:34:58] ✅ PASS [功能140] ④ 新建看板落库（API 复核命中 + 删除按钮随选中出现） - board=e2e140-board-1793424896710, hit=true, delBtnAfter=true, total=1
+[05:34:59] ✅ PASS [功能140] ⑤ 删除看板（API 复核已移除） - remaining=false
+[05:35:05] ✅ PASS [功能141] ① 页面可达（/system/file）
+[05:35:05] ✅ PASS [功能141] ② 工具栏/搜索表单/上传入口渲染 - refresh=true, fileNameInput=true, fileInput=true
+[05:35:05] ✅ PASS [功能141] ③ 文件表格渲染
+[05:35:05] ✅ PASS [功能141] ④ UI 上传落库（列表首行新增 .txt） - beforeTop=270356e1-0286-41fe-96d1-7c8d3b519430.zip, newTop=f250fd91-0ac8-43a8-a8aa-feb0f22b7434.txt, ext=txt
+[05:35:05] ✅ PASS [功能141] ⑤ 列表失败态：显示「加载失败 + 重试」而不是「暂无数据」 - failText=true, retry=true, emptyShown=false
+[05:35:06] ✅ PASS [功能141] ⑥ 重试恢复：行回来（失败态不是死胡同） - retryOk=true
+[05:35:16] ✅ PASS [功能141] ⑦ 9MB 大文件走分片链落库（init/part/complete 各≥1 + 进度遮罩出现） - hit={"init":1,"part":2,"complete":1,"other":2}, complete=true, mask=true/true, before=f250fd91-0ac8-43a8-a8aa-feb0f22b7434.txt, top=1598f94b-7a62-4eed-8149-2b69066d6533.zip, ext=zip, size=9437184
+[05:35:17] ✅ PASS [功能141] ⑧ 复制链接失败必须可见，且页面不得被整页卸载 - stub=true, toast=true, table=true
+[05:35:17] ✅ PASS [功能141] ⑨ 降级通道返回成功时必须报成功（返回值被消费，不再无脑报成功/失败） - stub=true, toast=true
+[05:35:17] ✅ PASS [功能141] ⑩ 剪贴板桩已还原（后续用例不得继承改造过的通道） - restored=true
+[05:35:23] ✅ PASS [功能141] ⑪ UI 删除（API 复核已移除） - remaining=false
+[05:35:23] ✅ PASS [功能141] ⑫ 分片上传文件自清理（API 复核已移除） - remaining=false
+[05:35:24] ✅ PASS [功能142] ① 安全路径跳转（/redirect/workbench/index → /workbench/index） - finalPath=/workbench/index
+[05:35:25] ✅ PASS [功能142] ② 开放重定向防护（//evil.example.com 不回跳外域） - finalUrl=http://localhost:8080/index
+[05:35:26] ✅ PASS [功能143] ① /health 关闭态不含外部探活字段 - 看到的 HealthStatus 键集合=status,version,db,redis（顶层=code,msg,data）
+[05:35:26] ✅ PASS [功能143] ② 敏感档已播种且严于全局默认 - 全局=100/10 totp/verify=10/0.2 enabled=true
+[05:35:27] ✅ PASS [功能143] ③ 敏感档打满返回 429 - 第 5 次触发，状态序列=400,400,400,400,429
+[05:35:27] ✅ PASS [功能143] ④ 429 响应带 Retry-After - Retry-After=417 body={"code":429,"msg":"TOTP 验证失败次数过多，请 10 分钟后再试","trace_id":"2f0e3384-d329-4546-8f5b-8ac7ecff549a"}
+[05:35:27] ✅ PASS [功能143] ⑤ 敏感档打满不饿死其它接口 - /system/user/list HTTP 200（此刻 totp/verify 桶仍为空）
+[05:35:27] ✅ PASS [功能143] ⑥ 同轮第二个接口同样放行 - HTTP 200
+[05:35:38] ✅ PASS [功能144] ① 缓存路径段请求照常出网（对照组） - getKeys 请求 1 条，状态=200；getValue 1 条
+[05:35:38] ✅ PASS [功能144] ② 键名原值 ⇄ 出网路径段 ⇄ 响应回显三端闭合 - 原值=online:cd34fd436905ce9a37f4b445e764230acc201d9 出网段=online%3A/online%3Acd34fd436905ce9a37f4b445e764230acc201d956 回显=online:cd34fd436905ce9a37f4b445e764230acc201d9 编码命中=true 末段解析=2 段
+[05:35:38] ✅ PASS [功能144] ③ 出网路径无裸 # 且 getValue 段数不膨胀 - 2 条路径形状均合规
+[05:35:41] ✅ PASS [功能144] ④ 调度日志页（jobId） 畸形深链不出网 - 0 条（本地闸门生效）
+[05:35:44] ✅ PASS [功能144] ⑤ 调度日志页（jobId） 合法不存在 ID 照常出网（对照组） - 1 条：http://localhost:8080/monitor/job/999999999
+[05:35:47] ✅ PASS [功能144] ④ 生成配置修改页（tableId） 畸形深链不出网 - 0 条（本地闸门生效）
+[05:35:50] ✅ PASS [功能144] ⑤ 生成配置修改页（tableId） 合法不存在 ID 照常出网（对照组） - 1 条：http://localhost:8080/tool/gen/999999999
+[05:35:50] ✅ PASS [功能144] ⑥ OAuth 回调落确定态（畸形片段 handoff=%E4%BF） - 返回入口=true, spinner 残留=false, 提示文案="第三方身份绑定失败（凭据已过期或已被其他账号绑定），请重新发起第三方登录。"
+[05:35:50] ✅ PASS [功能144] ⑥ OAuth 回调落确定态（对照组 error=access_denied） - 返回入口=true, spinner 残留=false, 提示文案="第三方登录失败：access_denied"
+[05:35:50] ✅ PASS [功能144] ⑦ 回调页无 URIError 未捕获异常 - 页面异常总数=0（无解码类）
+[05:35:56] ✅ PASS [功能144] ⑧ 未知深链页签回落到基本资料（不留空白面板） - 选中标签="基本资料"，面板可见=true
+[05:35:56] ✅ PASS [功能144] ⑨ 渲染页签数与能力位下发一致 - 实际 7 个，期望 7（getInfo: passkeys=false ssoGrants=true pat=true）
+[05:36:02] ✅ PASS [功能144] ⑩ 对照：深链 /user/profile/pref 正常选中 - 选中标签="消息偏好 / 免打扰"（应含"消息偏好"）
+[05:36:02] ✅ PASS [功能145] ⓪ 夹具：字典类型可查（dictId 拿到） - status=200 dictId=906
+[05:36:02] ✅ PASS [功能145] ⓪b 夹具：11 条字典数据写入 - created=11
+[05:36:07] ✅ PASS [功能145] ① 字典数据页可达且首页 10 行 - opened=true rows10=true
+[05:36:08] ✅ PASS [功能145] ② 后发先回：新结果落地后，旧响应不得覆盖表格 - 按住=true 新响应落地=true 旧响应到达=true(200) 放行到落地=33ms 落地行=1 命中r02=true 命中r01=false 请求数=1/1
+[05:36:09] ✅ PASS [功能145] ③ 删空回退：删掉末页最后一条后回到第 1 页（不得停在"暂无数据"） - 回到首页=true 第2页按钮=true 第2页1行=true 删除链=true 落地行=10 当前页=1 空态=false
+[05:36:09] ✅ PASS [功能145] ④ 清理：删除自建字典数据与字典类型（恢复初态） - data=10 type=true
+[05:36:10] ✅ PASS [功能146] ① 断网：navigator.onLine=false 且登录页显示网络横幅（role=status / aria-live / 不拦点击） - loginReady=true before=true signal=true banner=true a11y={"role":"status","live":"polite","pe":true}
+[05:36:14] ✅ PASS [功能146] ①b 恢复：先给一次"已恢复"确认，随后自动收起（不长期占住顶部） - recovered=true gone=true
+[05:36:21] ✅ PASS [功能146] ② 前置：独立上下文登录成功 - url=http://localhost:8080/index
+[05:36:23] ✅ PASS [功能146] ② 跨标签页登出：另一页收到广播 → SPA 回登录页 + 提示可见 + Cookie 已清（无整页重载） - bReady=true item=true confirm=true aLogin=true alive=true toast=true tokenCleared=true
+[05:36:31] ✅ PASS [功能146] ③ 跨标签页语言：A 页切英文 ⇒ C 页 <html lang> 跟随、下拉禁用项同步、且无整页重载 - relogged=true cReady=true langBefore=zh-CN aEn=true cEn=true cAlive=true menu=[{"text":"Simplified Chinese","disabled":false},{"text":"English","disabled":true}]
+[05:36:31] ✅ PASS [功能147] ① 布局 chunk 可唯一定位（哨兵 app-wrapper 只在一个 JS chunk 里） - hits=["layout-CGDgcC5p.js"]
+[05:36:32] ✅ PASS [功能147] ② 登录页首屏不请求布局 chunk（未登录用户不需要布局树） - loginReady=true chunk=layout-CGDgcC5p.js loaded=false
+[05:36:39] ✅ PASS [功能147] ③ 登录后按需加载布局并渲染（布局 chunk 已请求 + 侧栏可见） - shell=true loaded=true sidebar=true
+[05:36:39] ✅ PASS [功能147] ④ 已登录深链刷新：异步布局可恢复（无白屏、无错误页） - shell=true sidebar=true errorPage=false
+[05:36:41] ✅ PASS [功能148] ① 失败登录：响应头 X-Request-Id 与响应体 trace_id 同源同值 - status=401 header=364b5a32-a90d-49c6-85a0-8c6219c23e7d body=364b5a32-a90d-49c6-85a0-8c6219c23e7d
+[05:36:41] ✅ PASS [功能148] ② 同一条 ID 出现在用户可见的错误提示里（不是只挂在 JSON 字段上） - toast=用户名或密码错误（追踪号：364b5a32-a90d-49c6-85a0-8c6219c23e7d）
+[05:36:41] ✅ PASS [功能148] ③ 失败后仍停留在登录页（错误提示不得把导航带偏） - url=http://localhost:8080/login
+[05:36:46] ✅ PASS [功能149] ① 页面可达（/system/file）
+[05:36:46] ✅ PASS [功能149] ② 存在可下载的文件行 - rows=20, top=270356e1-0286-41fe-96d1-7c8d3b519430.zip
+[05:36:46] ✅ PASS [功能149] ③ 行内下载按钮可定位
+[05:36:47] ✅ PASS [功能149] ④ 失败提示带后端具体理由（不是通用「下载失败」） - count=1, toast=文件已被清理，请联系管理员重新生成（b125 故障注入）（追踪号：b125dl-mvvyxzj0）
+[05:36:47] ✅ PASS [功能149] ⑤ 同一条追踪号出现在提示里（用户可抄给运维） - trace=b125dl-mvvyxzj0
+[05:36:47] ✅ PASS [功能149] ⑥ 同一次失败只出现一条提示（无重复措辞） - count=1
+[05:36:47] ✅ PASS [功能149] ⑦ 下载失败不得卸载整页
+[05:36:53] ✅ PASS [功能149] ⑧ 对照组：撤掉故障后同一按钮仍能下载 - file=270356e1-0286-41fe-96d1-7c8d3b519430.zip
+[05:36:59] ✅ PASS [功能150] ① 前置：最近访问有条目且清空按钮可用 - items=8, enabled=true
+[05:36:59] ✅ PASS [功能150] ② 清空需二次确认
+[05:37:00] ✅ PASS [功能150] ③ 写失败时提示"清空失败"（不是成功） - 清空失败：本地存储不可用或已满，数据未被删除
+[05:37:00] ✅ PASS [功能150] ④ 写失败时不得同时提示成功 - success=0
+[05:37:00] ✅ PASS [功能150] ⑤ 写失败时列表不得显示已清空 - items 8→8
+[05:37:00] ✅ PASS [功能150] ⑥ 判据桩已还原
+[05:37:03] ✅ PASS [功能150] ⑦ 对照组：存储可用时同一按钮真的清空 - ok=true, items=0
+[05:37:08] ✅ PASS [功能151] ① 页面可达（/monitor/online）
+[05:37:09] ✅ PASS [功能151] ② 前置：在线会话至少 1 行 - rows=6
+[05:37:10] ✅ PASS [功能151] ③ 勾选首行后批量按钮可用 - enabled=true
+[05:37:10] ✅ PASS [功能151] ④ 切搜索面板（纯渲染）后选中态仍在 - toggled=true, wasVisible=true, checkedRows=1, enabled=true
+[05:37:10] ✅ PASS [功能151] ⑤ 对照组：取消勾选后批量按钮变灰 - enabled=false
+[05:37:15] ✅ PASS [功能152] ① 页面可达（/system/post）
+[05:37:15] ✅ PASS [功能152] ② 前置：列表已渲染 - rows=4
+[05:37:15] ✅ PASS [功能152] ③ 前置：DOM 标记已打上（判据输入自证） - marked=true
+[05:37:16] ✅ PASS [功能152] ④ 搜索请求带筛选参数（点击真的落地） - filled=true, req=http://localhost:8080/system/post/list?pageNum=1&pageSize=10&postCode=b131_none_1793425035646
+[05:37:16] ✅ PASS [功能152] ⑤ 一次搜索只发一次列表请求 - requests=1
+[05:37:16] ✅ PASS [功能152] ⑥ 页签数不随搜索增长 - before=1, after=1
+[05:37:16] ✅ PASS [功能152] ⑦ 搜索后页面未被重建（DOM 标记仍在） - root=true, form=true
+[05:37:16] ✅ PASS [功能152] ⑧ URL 反映筛选（可分享/可刷新） - search=?pageNum=1&pageSize=10&postCode=b131_none_1793425035646
+[05:37:17] ✅ PASS [功能152] ⑨ 刷新后按 URL 复原筛选 - value=b131_none_1793425035646, req=ok
+[05:37:23] ✅ PASS [功能153] ① 页面可达（/system/notice-center）
+[05:37:23] ✅ PASS [功能153] ② 前置：首行标题可读到（深链目标可构造） - rows=6, title=温馨提醒：Stepby管理系统新版本发布啦
+[05:37:23] ✅ PASS [功能153] ③ 行内「详情」请求真的发出 - id=1
+[05:37:23] ✅ PASS [功能153] ④ 行内详情对话框显示该条标题 - dialog=温馨提醒：Stepby管理系统新版本发布啦, row=温馨提醒：Stepby管理系统新版本发布啦
+[05:37:24] ✅ PASS [功能153] ⑤ ?id= 深链打开同一公告详情 - id=1, title=温馨提醒：Stepby管理系统新版本发布啦, req=ok
+[05:37:26] ✅ PASS [功能153] ⑥ 对照组：无 id 时不请求详情、不弹窗 - reqs=0, dialog=false
+[05:37:28] ✅ PASS [功能154] ① 深链 ?pageNum=9999 打开后有数据行（不再是空页） - rows=4, total=4
+[05:37:28] ✅ PASS [功能154] ② 越界页码只发 ≤2 次列表请求（不逐页回退成风暴） - requests=2
+[05:37:28] ✅ PASS [功能154] ③ URL 的 pageNum 收敛到真实末页（可继续分享） - pageNum=1, last=1, search=?pageNum=1&pageSize=10
+[05:37:29] ✅ PASS [功能154] ④ 对照组：正常首页只发 1 次列表请求且有行 - requests=1, rows=4
+[05:37:34] ✅ PASS [功能155] ① 页面可达（/system/tenant）
+[05:37:35] ✅ PASS [功能155] ② 「新增」按钮可见
+[05:37:35] ✅ PASS [功能155] ③ 新增对话框打开（真实点击落地）
+[05:37:35] ✅ PASS [功能155] ④ 空表单提交 ⇒ 字段级校验错误渲染（处理器真跑了） - is-error=1
+[05:37:35] ✅ PASS [功能155] ⑤ 错误落在空白的必填字段上（规则文案非空） - value="", msg=租户名称不能为空, html=<div data-v-9e10f1d2="" class="el-form-item el-form-item--default is-error is-required asterisk-left el-form-item--label-right"><label id="el-id-293-83" for="el
+[05:37:35] ✅ PASS [功能155] ⑥ 首个错误字段获得焦点（校验失败必须定位） - tag=INPUT, inside=true, cls=el-input__inner, html=<input class="el-input__inner" maxlength="30" type="text" autocomplete="off" tabindex="0" aria-label="租户名称" placeholder=
+[05:37:35] ✅ PASS [功能155] ⑦ 校验未通过时零新增请求（闸门生效而非按钮失灵） - POST /system/tenant=0
+[05:37:35] ✅ PASS [功能155] ⑧ 对话框仍在、页面未卸载（校验失败不炸整页） - open=true, bodyLen=577
+[05:37:35] ✅ PASS [功能155] ⑨ 取消后重开无错误残留 - open=true, is-error=0
+[05:37:40] ✅ PASS [功能156] ① 页面可达（/monitor/ip-location）
+[05:37:41] ✅ PASS [功能156] ② 「配置」按钮可见
+[05:37:41] ✅ PASS [功能156] ③ 配置对话框打开（真实点击落地）
+[05:37:41] ✅ PASS [功能156] ④ 切换更新源后值落到 model（radio 选中 maxmind） - checked=maxmind
+[05:37:41] ✅ PASS [功能156] ⑤ 脏态按 Esc ⇒ 弹未保存确认且对话框仍在 - ask=true dlg=true
+[05:37:41] ✅ PASS [功能156] ⑥ 确认框取消 ⇒ 对话框仍在且改动保留 - dlg=true checked=maxmind
+[05:37:42] ✅ PASS [功能156] ⑦ 选择「不保存并离开」⇒ 对话框关闭 - ask=true closed=true
+[05:37:43] ✅ PASS [功能156] ⑧ 负对照：未改动时 Esc 直接关闭（不得每次都弹） - reopen=true ask=false closed=true
+[05:37:49] ✅ PASS [功能156] ⑨ 设计器页可达（/system/flowDefinition）
+[05:37:49] ✅ PASS [功能156] ⑩ 进入编辑态并改节点名（产生未保存改动） - edit=true filled=true
+[05:37:49] ✅ PASS [功能156] ⑪ 脏态点「返回」⇒ 弹确认且仍在编辑态 - btn=true ask=true editing=true
+[05:37:49] ✅ PASS [功能156] ⑫ 「返回」取消 ⇒ 改动保留（仍在编辑态） - boxClosed=true value=b135-unsaved
+[05:37:50] ✅ PASS [功能156] ⑬ 确认「返回」⇒ 回到列表（编辑态控件卸净） - ask=true list=true
+[05:37:51] ✅ PASS [功能156] ⑭ 负对照：未改动时点「返回」直接回列表（不得每次都弹） - boxGone=true edit=true ask=false list=true
+[05:37:51] ✅ PASS [功能156] ⑮ 再次进入编辑态并改动（为路由离开通道造脏态） - edit=true filled=true
+[05:37:51] ✅ PASS [功能156] ⑯ 设计器脏态点侧栏 ⇒ 弹离开确认且仍停在设计器 - menu=用户管理 ask=true url=true
+[05:37:51] ✅ PASS [功能156] ⑰ 取消离开 ⇒ 改动保留（节点名仍在） - boxClosed=true value=b135-unsaved2
+[05:37:51] ✅ PASS [功能156] ⑱ 确认离开 ⇒ 真的导航走（未落库，无残留） - menu=角色管理 ask=true btn=确 定 left=true boxStill=true url=/system/role
+[05:37:51] ✅ PASS [功能157] ① ZIP 解析器活性自证（坏输入必抛错，空包可解析） - 坏输入抛错 ✓；空包条目=0
+[05:37:52] ✅ PASS [功能157] ② 准备：sys_notice 已在生成列表（缺失则由 API 导入并自清） - tableId=324 imported=true
+[05:37:52] ✅ PASS [功能157] ③ 读取生成配置详情（PUT 的基底，避免丢列配置） - table=sys_notice
+[05:37:52] ✅ PASS [功能157] ④ API 设置 genType=1 / genPath=module/system 且写后读一致 - code=200 genType=1 genPath=module/system
+[05:37:57] ✅ PASS [功能157] ⑤ 页面可达（/tool/gen）
+[05:37:57] ✅ PASS [功能157] ⑥ 目标行与行内「生成代码」按钮可见 - row=true btn=true
+[05:37:57] ✅ PASS [功能157] ⑦ 点击「生成代码」触发真实下载（不是只弹一个成功） - file=sys_notice.zip
+[05:37:57] ✅ PASS [功能157] ⑧ ZIP 全部条目都按前缀组织（module/system/） - entries=8 sample=module/system/migration/sys_notice.sql,module/system/src/api/system/sys_notice.ts,module/system/src/entity/sys_notice.rs
+[05:37:57] ✅ PASS [功能157] ⑨ entity 条目可解压且内容非空（模板真产出） - entry=module/system/src/entity/sys_notice.rs bytes=1093
+[05:38:08] ✅ PASS [功能157] ⑩ 穿越前缀 ⇒ 无下载且错误提示可见（Zip Slip 防线） - btn=true download=false toast=路径组件包含非法字符（不允许 .. / \）：..（追踪号：a44b4259-566a-4f40-b70f-79d6e4c9b795）
+[05:38:08] ✅ PASS [功能157] ⑪ 失败路径后页面未被卸载（ErrorBoundary 不接管） - app-main=true
+[05:38:10] ✅ PASS [功能157] ⑫ 对照组：prefix=/ ⇒ 仍能下载且条目平铺（前缀真被消费） - entries=8 sample=migration/sys_notice.sql,src/api/system/sys_notice.ts
+[05:38:10] 总计: 1387  通过: 1387  失败: 0  其中 SKIP: 8

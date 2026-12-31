@@ -441,8 +441,11 @@ function selftest() {
   expect('⑭c 两轮一致必须打出 OK 句而不是空文本', repSame.includes('两轮逐功能同数'), repSame.slice(-80))
 
   // ⑬ 真实树正控：本批与上一批的两份全量 main 日志必须被解析成"与各自汇总行同数"的读数
-  //     （合成夹具只证明规则本身会响；"锁的输入非空且形状对"必须由真文件作证，前言 ⑬）
-  const REAL_LOGS = ['tests/e2e/_logs/b140_main_final2.log', 'tests/e2e/_logs/b150_main_full2.log']
+  //     （合成夹具只证明规则本身会响；"锁的输入非空且形状对"必须由真文件作证，前言 ⑬）。
+  //     b694（CI fresh clone 首跑）：原先指向 gitignored 的 tests/e2e/_logs/，CI 上两份都不在 ⇒
+  //     ⑬c 必红。现改为入库的紧凑夹具（从同一对真实日志裁剪：判定行 + 汇总行；本地路径等非判定行已剔除），
+  //     保留每份 1387 / 1412 条真实判定与汇总同数的正控语义。
+  const REAL_LOGS = ['tests/e2e/fixtures/main-logs/b140_main.log', 'tests/e2e/fixtures/main-logs/b150_main.log']
   for (const rel of REAL_LOGS) {
     const abs = path.resolve(import.meta.dirname, '..', '..', rel)
     if (!fs.existsSync(abs)) continue // 缺席由下面的 realSeen 兜住，不在这里静默
