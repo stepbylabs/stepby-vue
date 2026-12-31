@@ -86,7 +86,13 @@ export default [
       // 不属于交付物。ESLint 默认不读 .gitignore，漏这一条会让 `_tmp_*.cjs` 的
       // console/转义警告混进常驻 lint 面（b490 实测 6 条），把真实警告淹没。
       '_*.cjs',
-      '*.config.{js,ts,mjs,cjs}'
+      '*.config.{js,ts,mjs,cjs}',
+      // b694（E1 远端 CI 首跑实证）：单仓 CI 把兄弟仓 stepby-axum 检出到工作区内
+      // （跨仓镜像守卫按 resolve(VUE_ROOT,'..','stepby-axum',...) 读后端源码，单仓
+      // 工作区下 `..` 是同级目录，故检出到工作区内再建同级软链）。该目录含后端自带
+      // 压缩产物 static/swagger-ui/*.js 与脚本，被 `eslint .` 扫进来报 430 条与本仓无关的
+      // 错误。它不是本仓源码（与 .gitignore 同义：不入库、不属交付物），整体忽略。
+      'stepby-axum/**'
     ]
   },
 
