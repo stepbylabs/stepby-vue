@@ -49,6 +49,33 @@ const BASELINE_PATH = path.join(VUE_ROOT, 'tests', 'typecheck-baseline.json')
 const PROBE_REL = 'src/__vuetsc_liveness__.ts'
 const PROBE_PATH = path.join(VUE_ROOT, PROBE_REL)
 
+/**
+ * b694（E1 远端 CI 首跑实证）：tsconfig.json 的 include 显式列了 `auto-imports.d.ts` 与
+ * `components.d.ts`，而它们由 vite 构建期插件（unplugin-auto-import / unplugin-vue-components
+ * 的 dts:true）生成、且被 .gitignore 忽略 ⇒ 全新克隆上不存在。缺它们时 vue-tsc 不会报"缺文件"，
+ * 而是把 `ref` 等全局自动导入当成未定义，对 118 个文件报 398 条 TS2339 假回归（本地因文件在
+ * 树上从未暴露）。这里在跑批前先查这两份生成物：缺了 ⇒ EXIT_UNRUN 并给出生成动作（先 build），
+ * 不得让"生成物没生成"伪装成"类型债暴涨"被棘轮读成退步、更不得被 --update-baseline 写进基线。
+ */
+const GENERATED_DECLS = ['auto-imports.d.ts', 'components.d.ts']
+
+/** 缺失的生成声明（纯函数：exists 由调用方注入，自检直接喂各断面） */
+function missingGeneratedDecls(exists) {
+  return GENERATED_DECLS.filter((rel) => !exists(rel))
+}
+
+function missingGeneratedDeclsMessage(missing) {
+  return (
+    [
+      `[FATAL] 缺少 vite 构建期生成的类型声明：${missing.join(' / ')}`,
+      '  它们被 .gitignore 忽略、由 unplugin-auto-import / unplugin-vue-components 的 dts:true 在构建时写出，',
+      '  tsconfig.json include 了它们；全新克隆上没有 ⇒ vue-tsc 会把全局自动导入当未定义，',
+      '  对上百个文件报数百条 TS2339 假回归（E1 远端 CI 首跑实证：398 条 / 118 文件）。',
+      '  ⇒ 先跑 npm run build:prod（或 vite build）生成后重试；本轮不作数（UNRUN），不是类型债退步。'
+    ].join('\n') + '\n'
+  )
+}
+
 const EXIT_PASS = 0
 const EXIT_FAIL = 1
 const EXIT_UNRUN = 2
@@ -315,6 +342,13 @@ async function main(argv) {
   const flags = new Set(argv)
   if (flags.has('--selftest')) return selftest()
 
+  // b694：生成声明缺失必须先于 measure() 拦下（快失败，且不让 --update-baseline 把假回归写进基线）。
+  const missingDecls = missingGeneratedDecls((rel) => fs.existsSync(path.join(VUE_ROOT, rel)))
+  if (missingDecls.length > 0) {
+    process.stdout.write(missingGeneratedDeclsMessage(missingDecls))
+    return EXIT_UNRUN
+  }
+
   const m = measure()
   if (m.fatal) {
     process.stdout.write(`[FATAL] ${m.fatal}\n`)
@@ -514,6 +548,21 @@ async function selftest() {
   )
   // ⑲ 探针不得带 @ts-expect-error（那会把失明读成 TS2578 计数，见 ⑧）
   trueish('⑲探针不得使用 @ts-expect-error', !PROBE_SOURCE.includes('ts-expect-error'), '指令会让失明读成"有错误"')
+
+  // ⑲b 缺失生成声明（b694）：全新克隆缺 auto-imports.d.ts / components.d.ts ⇒ 必须点名缺哪份，
+  //     且"全在"必须是空集（正控——否则恒报缺 = 门禁永久 UNRUN）。
+  eq('⑲b 生成声明齐全 ⇒ 不缺', missingGeneratedDecls(() => true).length, 0)
+  eq(
+    '⑲b 缺 components.d.ts ⇒ 点名到它',
+    missingGeneratedDecls((rel) => rel !== 'components.d.ts').join(','),
+    'components.d.ts'
+  )
+  trueish(
+    '⑲b 缺失文案给出生成动作（build）并点名文件',
+    missingGeneratedDeclsMessage(['components.d.ts']).includes('npm run build:prod') &&
+      missingGeneratedDeclsMessage(['components.d.ts']).includes('components.d.ts'),
+    '文案没给动作或没点名文件'
+  )
 
   // ⑳ payload 必须能被自己的读回通道原样接受（否则"写出去"与"读回来"是两份实现；
   //    这个导出此前**没有任何消费者**，本条把它接上——AGENTS「写了没接线＝没写」）

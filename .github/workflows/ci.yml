@@ -48,6 +48,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # b694（E1 远端 CI 首跑实证，与根仓 ci.yml 同修）：构建必须先于类型门禁。
+      # unplugin-auto-import / unplugin-vue-components 的 dts 产物（auto-imports.d.ts /
+      # components.d.ts）被 .gitignore 忽略且 tsconfig.json include——全新克隆上不存在 ⇒
+      # vue-tsc 对 118 个文件报 398 条 TS2339 假回归。vite build（dts:true）会生成它们。
+      - name: Build (production)
+        run: npm run build:prod
+
       # 与根仓 CI 同一把尺：已知必错活性探针 + 逐文件棘轮，禁止裸 vue-tsc 在类型面
       # 塌陷时静默报 0 错（类型检查面自证先于本体）。
       - name: Type check gate selftest (vue-tsc activity + ratchet)
@@ -61,9 +68,6 @@ jobs:
 
       - name: Test
         run: npm run test:run
-
-      - name: Build (production)
-        run: npm run build:prod
 
       # 性能预算门禁：产物体积超 perf-budget.json 预算即失败；
       # 报告（dist/perf-budget-report.json）作为 artifact 留存，观察体积趋势。
