@@ -80,12 +80,15 @@
         <el-button
           type="primary"
           icon="Promotion"
-          :loading="loading"
+          :loading="loading && !streamingActive"
           :disabled="!question.trim() || replaying"
           v-hasPermi="['ai:chat']"
           @click="ask"
         >
           {{ t('aiPanel.ask') }}
+        </el-button>
+        <el-button v-if="streamingActive" type="danger" plain icon="VideoPause" @click="stopStream">
+          {{ t('aiPanel.stopStream') }}
         </el-button>
         <el-button
           icon="Star"
@@ -113,6 +116,18 @@
         <span v-if="multiTurn && conversationId" class="text-xs text-text-secondary">
           {{ t('aiPanel.multiTurnHint') }}
         </span>
+      </div>
+
+      <!-- b702（R6-X2）：SSE 流式输出（默认开启；关闭后走原 /ai/chat 非流式链路） -->
+      <div class="mt-2 flex flex-wrap items-center gap-3">
+        <span class="text-xs text-text-secondary">{{ t('aiPanel.stream') }}</span>
+        <el-switch
+          :model-value="streamEnabled"
+          :disabled="aiBusy"
+          :aria-label="t('aiPanel.stream')"
+          @update:model-value="onStreamChange"
+        />
+        <span class="text-xs text-text-secondary">{{ t('aiPanel.streamHint') }}</span>
       </div>
     </el-card>
 
@@ -151,6 +166,18 @@
       class="mb-3"
       @close="errorMsg = ''"
     />
+
+    <!-- b702：流式进度与增量预览（终态 result 后由结果卡接管并清空预览） -->
+    <el-card v-if="streamEnabled && (loading || streamPreview || streamNotice)" shadow="never" class="mb-3">
+      <template #header>
+        <div class="flex items-center justify-between">
+          <span class="font-medium">{{ t('aiPanel.streamTitle') }}</span>
+          <el-tag v-if="streamStageLabel" size="small" type="info">{{ streamStageLabel }}</el-tag>
+        </div>
+      </template>
+      <el-alert v-if="streamNotice" :title="streamNotice" type="info" :closable="false" class="mb-2" />
+      <pre class="stream-block">{{ streamPreview || t('aiPanel.streamWaiting') }}</pre>
+    </el-card>
 
     <!-- 结果卡 -->
     <el-card v-if="result" shadow="never">
@@ -312,7 +339,17 @@
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { aiChat, aiTables, deleteAiFavorite, listAiFavorites, saveAiFavorite, type AiFavorite } from '@/api/ai/chat'
+import {
+  aiChat,
+  aiChatStream,
+  aiTables,
+  deleteAiFavorite,
+  listAiFavorites,
+  saveAiFavorite,
+  type AiFavorite,
+  type AiChatResult
+} from '@/api/ai/chat'
+import { isAbortError } from '@/utils/aiStream'
 import request from '@/utils/request'
 import { formatClockTime } from '@/utils'
 import { csvEscape } from '@/utils/csv'
@@ -360,6 +397,35 @@ const result = ref<ChatResult | null>(null)
 // b701（R6-X1）：多轮会话与结果图表视图
 const multiTurn = ref(true)
 const conversationId = ref('')
+// b702（R6-X2）：SSE 流式输出（默认开启，可切回非流式）
+const streamEnabled = ref(true)
+const streamStage = ref('')
+const streamPreview = ref('')
+const streamNotice = ref('')
+const streamAbortController = ref<AbortController | null>(null)
+const STREAM_PREVIEW_MAX_CHARS = 20000
+const streamingActive = computed(() => loading.value && streamEnabled.value && streamAbortController.value !== null)
+const streamStageLabel = computed(() => {
+  if (!streamStage.value) return ''
+  if (
+    ['loading_context', 'generating', 'validating', 'rewriting', 'executing', 'finalizing'].includes(streamStage.value)
+  ) {
+    return t(`aiPanel.streamStage.${streamStage.value}`)
+  }
+  return streamStage.value
+})
+function onStreamChange(value: string | number | boolean): void {
+  streamEnabled.value = value === true
+}
+function stopStream(): void {
+  streamAbortController.value?.abort()
+}
+/** 清空流式过程态（预览/提示/阶段）；取消时由调用方保留预览并单独写停止提示。 */
+function clearStreamView(): void {
+  streamStage.value = ''
+  streamPreview.value = ''
+  streamNotice.value = ''
+}
 const resultView = ref<'table' | 'chart'>('table')
 const chartType = ref<AiChartType>('bar')
 const chartTypeOptions: AiChartType[] = ['bar', 'line', 'pie']
@@ -384,6 +450,8 @@ function startNewConversation(): void {
   result.value = null
   errorMsg.value = ''
   question.value = ''
+  // 新对话与 replay 都是结果区写入口：与 ask 同口径清掉上一次流式预览/停止提示，避免残留卡片伴随新结果出现
+  clearStreamView()
 }
 
 /** ask/replay 共用同一结果归一与图表推荐入口（避免两条赋值路径形状漂移）。 */
@@ -544,6 +612,7 @@ async function replay(row: HistoryItem) {
   // b348：进入态清理与 ask() 同口径——replay 成功后旧错误横幅若仍挂着，
   // 页面会同时说"出错了"和"这是结果"
   errorMsg.value = ''
+  clearStreamView()
   try {
     const resp = (await request({
       url: '/ai/replay',
@@ -602,6 +671,7 @@ async function ask() {
   loading.value = true
   errorMsg.value = ''
   result.value = null
+  clearStreamView()
   // b701：多轮开启时为本次对话惰性生成稳定 conversationId，并随每次提问回传；
   // 关闭多轮则只发单轮请求（不携带 conversationId）。
   const useMultiTurn = multiTurn.value
@@ -609,24 +679,69 @@ async function ask() {
     conversationId.value = createConversationId()
   }
   const cid = useMultiTurn ? conversationId.value : ''
+  const payload = {
+    question: q,
+    ...(cid ? { conversationId: cid } : {})
+  }
+  let controller: AbortController | null = null
   try {
-    const resp = (await aiChat({
-      question: q,
-      ...(cid ? { conversationId: cid } : {})
-    })) as unknown as AiChatResp
-    if (resp?.code === 200 && resp?.data) {
-      applyResult(resp.data)
-      if (useMultiTurn && resp.data.conversationId) {
-        conversationId.value = resp.data.conversationId
+    if (streamEnabled.value) {
+      controller = new AbortController()
+      streamAbortController.value = controller
+      const active = () => streamAbortController.value === controller && !controller!.signal.aborted
+      const streamed: AiChatResult = await aiChatStream(
+        payload,
+        {
+          onStage: (stage) => {
+            if (!active()) return
+            streamStage.value = stage
+          },
+          onDelta: (text) => {
+            if (!active()) return
+            const next = streamPreview.value + text
+            streamPreview.value =
+              next.length > STREAM_PREVIEW_MAX_CHARS ? next.slice(0, STREAM_PREVIEW_MAX_CHARS) : next
+          }
+        },
+        controller.signal
+      )
+      streamAbortController.value = null
+      applyResult(streamed)
+      if (useMultiTurn && streamed.conversationId) {
+        conversationId.value = streamed.conversationId
       }
+      clearStreamView()
     } else {
-      errorMsg.value = resp?.msg || t('aiPanel.askFailed')
+      const resp = (await aiChat(payload)) as unknown as AiChatResp
+      if (resp?.code === 200 && resp?.data) {
+        applyResult(resp.data)
+        if (useMultiTurn && resp.data.conversationId) {
+          conversationId.value = resp.data.conversationId
+        }
+      } else {
+        errorMsg.value = resp?.msg || t('aiPanel.askFailed')
+      }
     }
   } catch (e) {
-    // request 拦截器对业务错误会弹 ElMessage；此处捕获网络层/未弹层错误
-    const msg = e instanceof Error ? e.message : String(e)
-    errorMsg.value = msg.slice(0, 200) || t('aiPanel.askFailed')
+    if (controller?.signal.aborted || isAbortError(e)) {
+      // 用户主动停止：保留已收到的预览文本，不作为失败提示；后端已断开上游并归还许可
+      streamStage.value = ''
+      streamNotice.value = t('aiPanel.streamStopped')
+    } else if (streamEnabled.value) {
+      const err = e as { code?: string; message?: string }
+      const msg =
+        err?.code === 'incomplete' || err?.code === 'protocol'
+          ? t('aiPanel.streamInterrupted')
+          : err?.message || String(e)
+      errorMsg.value = msg.slice(0, 200) || t('aiPanel.askFailed')
+      streamStage.value = ''
+    } else {
+      // request 拦截器对业务错误会弹 ElMessage；此处捕获网络层/未弹层错误
+      const msg = e instanceof Error ? e.message : String(e)
+      errorMsg.value = msg.slice(0, 200) || t('aiPanel.askFailed')
+    }
   } finally {
+    streamAbortController.value = null
     loading.value = false
     // b309：历史必须在**请求结束之后**刷新。此前是在 aiChat 之前调 loadHistory，
     // 读到的是"这次提问写入历史"之前的快照 ⇒ 刚问完的一条永远不在列表里，
@@ -665,6 +780,18 @@ onMounted(() => {
   background: var(--el-fill-color-light);
   border-radius: 6px;
   padding: 10px 12px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.stream-block {
+  background: var(--el-fill-color-lighter);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 12px;
   white-space: pre-wrap;

@@ -13,6 +13,7 @@ import { shallowMount, flushPromises } from '@vue/test-utils'
 const hoisted = vi.hoisted(() => ({
   request: vi.fn(),
   aiChat: vi.fn(),
+  aiChatStream: vi.fn(),
   listAiFavorites: vi.fn(),
   saveAiFavorite: vi.fn(),
   deleteAiFavorite: vi.fn()
@@ -22,6 +23,7 @@ vi.mock('@/utils/request', () => ({ default: (...a: unknown[]) => hoisted.reques
 vi.mock('@/utils/confirm', () => ({ confirmAction: vi.fn(async () => true) }))
 vi.mock('@/api/ai/chat', () => ({
   aiChat: (...a: unknown[]) => hoisted.aiChat(...a),
+  aiChatStream: (...a: unknown[]) => hoisted.aiChatStream(...a),
   aiTables: vi.fn(async () => ({ code: 200, data: [] })),
   listAiFavorites: (...a: unknown[]) => hoisted.listAiFavorites(...a),
   saveAiFavorite: (...a: unknown[]) => hoisted.saveAiFavorite(...a),
@@ -83,6 +85,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   hoisted.request.mockResolvedValue({ data: { items: [] } })
   hoisted.aiChat.mockResolvedValue(chatOk)
+  hoisted.aiChatStream.mockResolvedValue(chatOk.data)
   hoisted.listAiFavorites.mockResolvedValue({
     code: 200,
     data: [{ id: 'fav_1', question: '旧收藏', createdAt: 1 }]
@@ -99,7 +102,7 @@ describe('AI 面板多轮会话（b701）', () => {
 
     vm.question = '第一问'
     await vm.ask()
-    const first = hoisted.aiChat.mock.calls[0][0] as { question: string; conversationId?: string }
+    const first = hoisted.aiChatStream.mock.calls[0][0] as { question: string; conversationId?: string }
     expect(first.question).toBe('第一问')
     expect(first.conversationId).toMatch(/^conv_[a-z0-9]+$/)
     const cid = first.conversationId
@@ -107,7 +110,7 @@ describe('AI 面板多轮会话（b701）', () => {
 
     vm.question = '第二问'
     await vm.ask()
-    const second = hoisted.aiChat.mock.calls[1][0] as { conversationId?: string }
+    const second = hoisted.aiChatStream.mock.calls[1][0] as { conversationId?: string }
     expect(second.conversationId).toBe(cid)
 
     vm.startNewConversation()
@@ -115,7 +118,7 @@ describe('AI 面板多轮会话（b701）', () => {
     expect(vm.result).toBeNull()
     vm.question = '新会话第一问'
     await vm.ask()
-    const third = hoisted.aiChat.mock.calls[2][0] as { conversationId?: string }
+    const third = hoisted.aiChatStream.mock.calls[2][0] as { conversationId?: string }
     expect(third.conversationId).toMatch(/^conv_/)
     expect(third.conversationId).not.toBe(cid)
 
@@ -124,8 +127,102 @@ describe('AI 面板多轮会话（b701）', () => {
     expect(vm.conversationId).toBe('')
     vm.question = '单轮问题'
     await vm.ask()
-    const fourth = hoisted.aiChat.mock.calls[3][0] as { conversationId?: string }
+    const fourth = hoisted.aiChatStream.mock.calls[3][0] as { conversationId?: string }
     expect(fourth.conversationId).toBeUndefined()
+  })
+
+  it('b702 流式：进度/增量实时展示，终态清空预览并应用结果；关闭流式回退 /ai/chat', async () => {
+    interface StreamVm extends Vm {
+      streamEnabled: boolean
+      streamStage: string
+      streamPreview: string
+      streamNotice: string
+      stopStream: () => void
+    }
+    const w = shallowMount(AiPanel, { global: globalOptions })
+    await flushPromises()
+    const vm = w.vm as unknown as StreamVm
+    let resolveStream: ((value: unknown) => void) | undefined
+    hoisted.aiChatStream.mockImplementationOnce(
+      (
+        _payload: unknown,
+        callbacks: {
+          onStage?: (stage: string) => void
+          onDelta?: (text: string, attempt: number) => void
+        }
+      ) => {
+        callbacks.onStage?.('generating')
+        callbacks.onDelta?.('SELECT ', 1)
+        callbacks.onDelta?.('1', 1)
+        expect(vm.streamStage).toBe('generating')
+        expect(vm.streamPreview).toBe('SELECT 1')
+        return new Promise((resolve) => {
+          resolveStream = resolve
+        })
+      }
+    )
+    vm.question = '流式问题'
+    const asking = vm.ask()
+    await flushPromises()
+    expect(vm.streamPreview).toBe('SELECT 1')
+    resolveStream?.({
+      answer: '完成',
+      sql: 'SELECT 1',
+      tables: [],
+      columns: [],
+      rows: [],
+      rowCount: 0,
+      conversationId: 'conv_stream'
+    })
+    await asking
+    expect(vm.streamPreview).toBe('')
+    expect(vm.streamStage).toBe('')
+    expect(vm.result).toMatchObject({ answer: '完成', conversationId: 'conv_stream' })
+    expect(hoisted.aiChat).not.toHaveBeenCalled()
+
+    vm.streamEnabled = false
+    await flushPromises()
+    vm.question = '非流式问题'
+    await vm.ask()
+    expect(hoisted.aiChat).toHaveBeenCalledTimes(1)
+    expect(hoisted.aiChatStream).toHaveBeenCalledTimes(1)
+  })
+
+  it('b702 流式取消：停止按钮 abort 请求，保留预览且不显示错误横幅', async () => {
+    interface StreamVm extends Vm {
+      loading: boolean
+      errorMsg: string
+      streamPreview: string
+      streamNotice: string
+      streamAbortController: AbortController | null
+      stopStream: () => void
+    }
+    const w = shallowMount(AiPanel, { global: globalOptions })
+    await flushPromises()
+    const vm = w.vm as unknown as StreamVm
+    hoisted.aiChatStream.mockImplementationOnce(
+      (_payload: unknown, callbacks: { onDelta?: (text: string, attempt: number) => void }, signal?: AbortSignal) => {
+        callbacks.onDelta?.('部分结果', 1)
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => {
+            const err = new Error('aborted')
+            err.name = 'AbortError'
+            reject(err)
+          })
+        })
+      }
+    )
+    vm.question = '可取消问题'
+    const asking = vm.ask()
+    await flushPromises()
+    expect(vm.streamAbortController).not.toBeNull()
+    vm.stopStream()
+    await asking
+    expect(vm.streamAbortController).toBeNull()
+    expect(vm.loading).toBe(false)
+    expect(vm.streamPreview).toBe('部分结果')
+    expect(vm.streamNotice).toBe('aiPanel.streamStopped')
+    expect(vm.errorMsg).toBe('')
   })
 
   it('收藏：加载列表、收藏当前问题、移除收藏', async () => {
