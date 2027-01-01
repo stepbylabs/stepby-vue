@@ -60,6 +60,7 @@ overrides:
   'markdown-it@14': '>=14.3.3 <15'
   'postcss@8': '>=8.5.23 <9'
   'glob@11': '>=15.0.14 <16'
+  'glob@13': '>=15.0.14 <16'
   'braces@3': '>=3.0.3 <4'
   'follow-redirects@1': '>=1.16.2 <2'
   'micromatch@4': '>=4.0.8 <5'
@@ -73,7 +74,9 @@ overrides:
   'postcss@5': '>=8.5.23 <9'
   'postcss@7': '>=8.5.23 <9'
   # b695 依赖告警治理（audit 官方源 27 条：5 low / 17 moderate / 4 high / 1 critical；
-  # 直接依赖已升 axios 1.23.0、js-beautify 2.1.0，其余传递链按同 major/兼容上界强制修复版）：
+  # 直接依赖升 axios 1.23.0；js-beautify 保持 2.0.3（其自身无公告，仅传递链 glob@13/minimatch@10
+  # 经 overrides 收敛；2.1.0 使 build chunk +3.3KB gzip 触发 R102-PERF-006 1952.1>1950，回退后实测 1948.9/1950），
+  # 其余传递链按同 major/兼容上界强制修复版）：
   # ① eslint 链 cross-spawn 7.0.6 → >=7.1.1 <8（清 1 critical + 2 high）；
   # ② vite-plugin-svg-icons 旧链 domutils 1.7.0/3.2.2 → >=4.0.3 <5（清 domutils 1 high + 3 moderate，
   #    htmlparser2 3/posthtml-parser 0.2.1 属构建期 SVG 精灵生成链，以真实 vite build 证伪兼容性）；
@@ -81,6 +84,7 @@ overrides:
   # ④ vite terser 5.50.0 → >=5.51.3 <6（清 terser sourcemap 泄露 moderate）；
   # ⑤ eslint/js-beautify 链 minimatch 10（不安全）→ >=11.0.25 <12，@isaacs/nonrecursive-glob-match → >=1.1.11 <2；
   # ⑥ workbox-build/旧 js-beautify 链 glob@11 → >=15.0.14 <16（既有 override 无上界曾跨到 13.0.7，本轮加界）；
+  #    js-beautify 2.0.3 的 glob@13 同口径收敛到 >=15.0.14 <16；
   # quill 2.0.3 无上游补丁（latest 仍 2.0.3）保留登记。
   'cross-spawn@7': '>=7.1.1 <8'
   'domutils@1': '>=4.0.3 <5'
