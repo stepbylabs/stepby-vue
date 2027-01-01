@@ -276,7 +276,18 @@ export default {
     exportFailed: '导出失败，请稍后重试',
     exportStarted: '已发起下载，请留意浏览器下载记录',
     tenantInvalid: '租户 ID 必须是不小于 0 的整数',
-    ph: { tenantFilter: '租户 ID 筛选（平台）' }
+    ph: { tenantFilter: '租户 ID 筛选（平台）' },
+    usage: {
+      section: '用量统计',
+      totalRequests: '累计请求',
+      successRate: '成功率',
+      failedRequests: '失败请求',
+      totalTokens: '累计 Tokens',
+      todayRequests: '今日请求',
+      todayTokens: '今日 Tokens',
+      avgDuration: '平均耗时',
+      promptCompletion: 'Prompt + Completion'
+    }
   },
   aiConfig: {
     title: 'AI 助手配置',
@@ -308,6 +319,14 @@ export default {
       safety:
         '安全护栏始终生效：密码/令牌/密钥等敏感列不会进入 AI 上下文或结果；字段级权限隐藏列对当前用户不可见；已软删记录自动排除；查询自动叠加当前用户的角色数据范围与行级数据权限规则。白名单仅决定可查询表，不会放开上述限制。',
       testOk: '连通正常'
+    },
+    quota: {
+      section: '日配额（成本治理）',
+      tip: '按本地自然日重置；0 = 不限额（缺省，保持原行为）。超限返回 429（带可读文案与 Retry-After），请求数按用户/租户原子计数，token 优先用供应商实耗、未上报时按字符保守估算。',
+      userRequests: '每用户每日请求上限',
+      userTokens: '每用户每日 Token 上限',
+      tenantRequests: '每租户每日请求上限',
+      tenantTokens: '每租户每日 Token 上限'
     }
   },
   uploadConfig: {

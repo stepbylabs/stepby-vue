@@ -58,6 +58,8 @@ const stubs = {
   },
   'el-form-item': { template: '<div><slot /></div>' },
   'el-input': { template: '<input />' },
+  'el-input-number': { template: '<input />' },
+  'el-divider': { template: '<div><slot /></div>' },
   'el-select': { template: '<div><slot /></div>' },
   'el-option': {
     props: ['label', 'value'],
@@ -84,6 +86,10 @@ function okVo(overrides: Record<string, unknown> = {}) {
     allowedTables: ['sys_user'],
     hasApiKey: true,
     apiKeyMasked: 'sk-***',
+    dailyRequestLimit: 100,
+    dailyTokenLimit: 200000,
+    tenantDailyRequestLimit: 2000,
+    tenantDailyTokenLimit: 4000000,
     ...overrides
   }
 }
@@ -143,7 +149,11 @@ describe('aiConfig 页面加载失败态', () => {
       baseUrl: 'https://llm.example/v1',
       apiKey: '',
       model: 'gpt-test',
-      allowedTables: ['sys_user']
+      allowedTables: ['sys_user'],
+      dailyRequestLimit: 100,
+      dailyTokenLimit: 200000,
+      tenantDailyRequestLimit: 2000,
+      tenantDailyTokenLimit: 4000000
     })
     expect(hoisted.success).toHaveBeenCalledWith('common.saveSuccess')
   })
@@ -203,7 +213,11 @@ describe('测试连接以屏上这份配置为准（b341）', () => {
       baseUrl: 'https://llm.example/v1',
       apiKey: '',
       model: 'gpt-test',
-      allowedTables: ['sys_user']
+      allowedTables: ['sys_user'],
+      dailyRequestLimit: 100,
+      dailyTokenLimit: 200000,
+      tenantDailyRequestLimit: 2000,
+      tenantDailyTokenLimit: 4000000
     })
     expect(hoisted.success).toHaveBeenCalled()
   })

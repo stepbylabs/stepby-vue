@@ -283,7 +283,18 @@ export default {
     exportFailed: 'Export failed, please retry later',
     exportStarted: 'Download started — check your browser downloads',
     tenantInvalid: 'Tenant ID must be an integer greater than or equal to 0',
-    ph: { tenantFilter: 'Tenant ID filter (platform)' }
+    ph: { tenantFilter: 'Tenant ID filter (platform)' },
+    usage: {
+      section: 'Usage Summary',
+      totalRequests: 'Total Requests',
+      successRate: 'Success Rate',
+      failedRequests: 'Failed Requests',
+      totalTokens: 'Total Tokens',
+      todayRequests: 'Today Requests',
+      todayTokens: 'Today Tokens',
+      avgDuration: 'Avg Duration',
+      promptCompletion: 'Prompt + Completion'
+    }
   },
   aiConfig: {
     title: 'AI Assistant Config',
@@ -316,6 +327,14 @@ export default {
       safety:
         "Security guards always apply: sensitive columns (passwords, tokens, secrets) never enter AI context or results; columns hidden by field-level permissions stay invisible to the current user; soft-deleted rows are excluded; queries automatically apply the current user's role data scope and row-level data permission rules. The allowlist only chooses queryable tables and never relaxes these limits.",
       testOk: 'Connection OK'
+    },
+    quota: {
+      section: 'Daily Quota (Cost Governance)',
+      tip: 'Resets at local midnight; 0 = unlimited (default, preserves existing behavior). Over-limit returns 429 with a readable message and Retry-After. Request counts are atomic per user/tenant; tokens use provider-reported usage, with a conservative character-based estimate when usage is not reported.',
+      userRequests: 'Daily Requests per User',
+      userTokens: 'Daily Tokens per User',
+      tenantRequests: 'Daily Requests per Tenant',
+      tenantTokens: 'Daily Tokens per Tenant'
     }
   },
   uploadConfig: {

@@ -26,6 +26,41 @@
         </div>
       </template>
 
+      <div v-if="usage" class="mb-4 grid grid-cols-2 md:grid-cols-4 gap-3" data-test="ai-history-usage">
+        <div class="rounded border border-border-light p-3">
+          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.totalRequests') }}</div>
+          <div class="text-lg font-semibold" data-test="usage-total-requests">{{ usage.totalRequests }}</div>
+        </div>
+        <div class="rounded border border-border-light p-3">
+          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.successRate') }}</div>
+          <div class="text-lg font-semibold" data-test="usage-success-rate">{{ successRate }}</div>
+        </div>
+        <div class="rounded border border-border-light p-3">
+          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.failedRequests') }}</div>
+          <div class="text-lg font-semibold" data-test="usage-failed-requests">{{ usage.failedRequests }}</div>
+        </div>
+        <div class="rounded border border-border-light p-3">
+          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.totalTokens') }}</div>
+          <div class="text-lg font-semibold" data-test="usage-total-tokens">{{ usage.totalTokens }}</div>
+        </div>
+        <div class="rounded border border-border-light p-3">
+          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.todayRequests') }}</div>
+          <div class="text-lg font-semibold" data-test="usage-today-requests">{{ usage.todayRequests }}</div>
+        </div>
+        <div class="rounded border border-border-light p-3">
+          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.todayTokens') }}</div>
+          <div class="text-lg font-semibold" data-test="usage-today-tokens">{{ usage.todayTokens }}</div>
+        </div>
+        <div class="rounded border border-border-light p-3">
+          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.avgDuration') }}</div>
+          <div class="text-lg font-semibold" data-test="usage-avg-duration">{{ avgDuration }}</div>
+        </div>
+        <div class="rounded border border-border-light p-3">
+          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.promptCompletion') }}</div>
+          <div class="text-xs text-text-secondary mt-1">{{ usage.promptTokens }} + {{ usage.completionTokens }}</div>
+        </div>
+      </div>
+
       <el-table :data="rows" border stripe max-height="560" v-loading="loading">
         <el-table-column prop="createTime" :label="t('aiHistory.time')" width="170">
           <template #default="scope">
@@ -59,7 +94,7 @@
 </template>
 
 <script setup lang="ts" name="AiHistory">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import request from '@/utils/request'
@@ -84,6 +119,19 @@ interface AiHistoryAdminRow {
   createTime: string
 }
 
+/** R6-Q：管理端历史页用量统计聚合（与列表同一租户筛选范围；个人视图不返回） */
+interface AiHistoryUsage {
+  totalRequests: number
+  successRequests: number
+  failedRequests: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  avgDurationMs: number
+  todayRequests: number
+  todayTokens: number
+}
+
 const { t } = useI18n()
 /**
  * 取数守卫（b119 单一实现）：这一页的「查询身份」由 页码 + 租户筛选 共同决定，
@@ -92,6 +140,15 @@ const { t } = useI18n()
  */
 const loadGuard = createLatestGuard()
 const rows = ref<AiHistoryAdminRow[]>([])
+const usage = ref<AiHistoryUsage | null>(null)
+const successRate = computed(() => {
+  if (!usage.value || usage.value.totalRequests <= 0) return '—'
+  return `${((usage.value.successRequests / usage.value.totalRequests) * 100).toFixed(1)}%`
+})
+const avgDuration = computed(() => {
+  if (!usage.value || usage.value.totalRequests <= 0) return '—'
+  return `${usage.value.avgDurationMs.toFixed(1)} ms`
+})
 const loading = ref(false)
 const loadError = ref(false)
 const page = ref(1)
@@ -132,11 +189,15 @@ async function load(p?: number) {
       url: '/system/ai/history/admin',
       method: 'get',
       params
-    })) as unknown as { code: number; data?: { items?: AiHistoryAdminRow[]; total?: number } }
+    })) as unknown as {
+      code: number
+      data?: { items?: AiHistoryAdminRow[]; total?: number; usage?: AiHistoryUsage }
+    }
     if (!loadGuard.isCurrent(ticket)) return
     const d = res.data
     rows.value = d?.items ?? []
     total.value = d?.total ?? 0
+    usage.value = d?.usage ?? null
   } catch (e) {
     // 错误提示由响应拦截器统一弹出；页面侧负责把"加载失败"与"暂无数据"分开（ListEmpty）。
     // 判票：更晚一次查询正在等它自己的结果时，旧失败不得把新页判成"加载失败"。
@@ -145,6 +206,7 @@ async function load(p?: number) {
     loadError.value = true
     rows.value = []
     total.value = 0
+    usage.value = null
     if (import.meta.env.DEV) console.error('[aiHistory] load failed:', e)
   } finally {
     if (loadGuard.isCurrent(ticket)) loading.value = false

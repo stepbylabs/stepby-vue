@@ -91,6 +91,66 @@
             <el-option v-for="tb in tableOptions" :key="tb" :label="tb" :value="tb" />
           </el-select>
         </el-form-item>
+        <el-divider content-position="left">{{ t('aiConfig.quota.section') }}</el-divider>
+        <el-alert
+          :title="t('aiConfig.quota.tip')"
+          type="info"
+          :closable="false"
+          class="mb-4"
+          data-test="ai-config-quota-tip"
+        />
+        <el-form-item :label="t('aiConfig.quota.userRequests')">
+          <el-input-number
+            v-model="form.dailyRequestLimit"
+            :min="0"
+            :max="1000000000"
+            :step="1"
+            :precision="0"
+            controls-position="right"
+            class="w-[200px]"
+            data-test="ai-config-quota-user-requests"
+            :aria-label="t('aiConfig.quota.userRequests')"
+          />
+        </el-form-item>
+        <el-form-item :label="t('aiConfig.quota.userTokens')">
+          <el-input-number
+            v-model="form.dailyTokenLimit"
+            :min="0"
+            :max="1000000000"
+            :step="1000"
+            :precision="0"
+            controls-position="right"
+            class="w-[200px]"
+            data-test="ai-config-quota-user-tokens"
+            :aria-label="t('aiConfig.quota.userTokens')"
+          />
+        </el-form-item>
+        <el-form-item :label="t('aiConfig.quota.tenantRequests')">
+          <el-input-number
+            v-model="form.tenantDailyRequestLimit"
+            :min="0"
+            :max="1000000000"
+            :step="1"
+            :precision="0"
+            controls-position="right"
+            class="w-[200px]"
+            data-test="ai-config-quota-tenant-requests"
+            :aria-label="t('aiConfig.quota.tenantRequests')"
+          />
+        </el-form-item>
+        <el-form-item :label="t('aiConfig.quota.tenantTokens')">
+          <el-input-number
+            v-model="form.tenantDailyTokenLimit"
+            :min="0"
+            :max="1000000000"
+            :step="1000"
+            :precision="0"
+            controls-position="right"
+            class="w-[200px]"
+            data-test="ai-config-quota-tenant-tokens"
+            :aria-label="t('aiConfig.quota.tenantTokens')"
+          />
+        </el-form-item>
       </el-form>
     </el-card>
   </div>
@@ -135,7 +195,13 @@ const form = ref({
   provider: 'openai',
   baseUrl: '',
   model: '',
-  allowedTables: [] as string[]
+  allowedTables: [] as string[],
+  // el-input-number 的 v-model 允许清空回写 undefined，字段类型显式纳入 undefined，
+  // 提交时再归一为 0（不限额）；避免模板类型检查报 number|undefined 不可赋给 number。
+  dailyRequestLimit: 0 as number | undefined,
+  dailyTokenLimit: 0 as number | undefined,
+  tenantDailyRequestLimit: 0 as number | undefined,
+  tenantDailyTokenLimit: 0 as number | undefined
 })
 const apiKeyInput = ref('')
 // EP switch 写回宽域 → boolean（越界丢弃；switch 实测会回弹）
@@ -155,6 +221,11 @@ async function load() {
       form.value.baseUrl = vo.baseUrl
       form.value.model = vo.model
       form.value.allowedTables = [...vo.allowedTables]
+      // R6-Q：旧后端缺字段时回退 0（不限额），避免 undefined 进入 el-input-number
+      form.value.dailyRequestLimit = Number(vo.dailyRequestLimit ?? 0)
+      form.value.dailyTokenLimit = Number(vo.dailyTokenLimit ?? 0)
+      form.value.tenantDailyRequestLimit = Number(vo.tenantDailyRequestLimit ?? 0)
+      form.value.tenantDailyTokenLimit = Number(vo.tenantDailyTokenLimit ?? 0)
       hasKey.value = vo.hasApiKey
       maskedKey.value = vo.apiKeyMasked
       // 候选下拉合并服务端白名单
@@ -182,7 +253,12 @@ function buildPayload() {
     // 留空 = 保留原值（不覆盖已存密文）；测试连接同样按"空 = 沿用已存凭据"叠加
     apiKey: apiKeyInput.value.trim(),
     model: form.value.model.trim(),
-    allowedTables: form.value.allowedTables
+    allowedTables: form.value.allowedTables,
+    // R6-Q：四项日配额始终随表单提交（0 = 不限额，显式清零可关闭限额）
+    dailyRequestLimit: Number(form.value.dailyRequestLimit ?? 0),
+    dailyTokenLimit: Number(form.value.dailyTokenLimit ?? 0),
+    tenantDailyRequestLimit: Number(form.value.tenantDailyRequestLimit ?? 0),
+    tenantDailyTokenLimit: Number(form.value.tenantDailyTokenLimit ?? 0)
   }
 }
 

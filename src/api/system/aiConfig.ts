@@ -9,6 +9,11 @@ export interface AiConfigMaskedVo {
   hasApiKey: boolean
   model: string
   allowedTables: string[]
+  /** R6-Q 日配额（0 = 不限额） */
+  dailyRequestLimit: number
+  dailyTokenLimit: number
+  tenantDailyRequestLimit: number
+  tenantDailyTokenLimit: number
 }
 
 export interface AiConfigUpdateForm {
@@ -18,6 +23,11 @@ export interface AiConfigUpdateForm {
   apiKey?: string
   model: string
   allowedTables: string[]
+  /** R6-Q 日配额（缺省 = 不改已存值；页面始终提交四项） */
+  dailyRequestLimit?: number
+  dailyTokenLimit?: number
+  tenantDailyRequestLimit?: number
+  tenantDailyTokenLimit?: number
 }
 
 // 读取有效配置（api_key 掩码回显）

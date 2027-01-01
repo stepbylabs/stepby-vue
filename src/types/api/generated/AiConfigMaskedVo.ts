@@ -3,4 +3,8 @@
 /**
  * 管理页回显 VO（api_key 掩码，永不回显明文）
  */
-export type AiConfigMaskedVo = { enabled: boolean, provider: string, baseUrl: string, apiKeyMasked: string, hasApiKey: boolean, model: string, allowedTables: Array<string>, };
+export type AiConfigMaskedVo = { enabled: boolean, provider: string, baseUrl: string, apiKeyMasked: string, hasApiKey: boolean, model: string, allowedTables: Array<string>, 
+/**
+ * R6-Q：日配额生效值（`0` = 不限额）
+ */
+dailyRequestLimit: number, dailyTokenLimit: number, tenantDailyRequestLimit: number, tenantDailyTokenLimit: number, };

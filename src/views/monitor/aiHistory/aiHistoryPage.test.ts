@@ -199,4 +199,42 @@ describe('aiHistory page', () => {
     expect(wrapper.find('.list-empty').attributes('data-error')).toBe('false')
     expect(hoisted.request.mock.calls.length).toBe(2)
   })
+
+  it('R6-Q 用量统计聚合：展示累计/成功率/失败/tokens/今日/均值，接口无 usage 时不渲染', async () => {
+    hoisted.request.mockResolvedValueOnce({
+      code: 200,
+      data: {
+        items: [],
+        total: 4,
+        usage: {
+          totalRequests: 4,
+          successRequests: 3,
+          failedRequests: 1,
+          promptTokens: 100,
+          completionTokens: 50,
+          totalTokens: 150,
+          avgDurationMs: 123.45,
+          todayRequests: 2,
+          todayTokens: 80
+        }
+      }
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const box = wrapper.find('[data-test="ai-history-usage"]')
+    expect(box.exists()).toBe(true)
+    expect(wrapper.find('[data-test="usage-total-requests"]').text()).toBe('4')
+    expect(wrapper.find('[data-test="usage-success-rate"]').text()).toBe('75.0%')
+    expect(wrapper.find('[data-test="usage-failed-requests"]').text()).toBe('1')
+    expect(wrapper.find('[data-test="usage-total-tokens"]').text()).toBe('150')
+    expect(wrapper.find('[data-test="usage-today-requests"]').text()).toBe('2')
+    expect(wrapper.find('[data-test="usage-today-tokens"]').text()).toBe('80')
+    expect(wrapper.find('[data-test="usage-avg-duration"]').text()).toBe('123.5 ms')
+
+    // 对照组：旧响应/个人视图无 usage 字段时，统计区不存在（不渲染一排 0 冒充有数据）
+    hoisted.request.mockResolvedValueOnce(ok())
+    await wrapper.findAll('.btn')[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="ai-history-usage"]').exists()).toBe(false)
+  })
 })
