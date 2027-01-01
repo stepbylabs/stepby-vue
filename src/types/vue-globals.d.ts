@@ -187,7 +187,8 @@ declare module 'vue' {
     UploadFilled: typeof import('@element-plus/icons-vue').UploadFilled
     User: typeof import('@element-plus/icons-vue').User
     UserFilled: typeof import('@element-plus/icons-vue').UserFilled
-    VideoCamera
+    VideoCamera: typeof import('@element-plus/icons-vue').VideoCamera
+    VideoPause: typeof import('@element-plus/icons-vue').VideoPause
     VideoPlay: typeof import('@element-plus/icons-vue').VideoPlay
     View: typeof import('@element-plus/icons-vue').View
     Warning: typeof import('@element-plus/icons-vue').Warning
