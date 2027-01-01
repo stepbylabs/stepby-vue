@@ -335,6 +335,18 @@ export default {
       userTokens: 'Daily Tokens per User',
       tenantRequests: 'Daily Requests per Tenant',
       tenantTokens: 'Daily Tokens per Tenant'
+    },
+    semantic: {
+      section: 'Semantic Layer & Accuracy (R6-U)',
+      tip: 'Leave any field empty to disable it (prompts stay identical to the default). Content is appended after the mandatory security rules and allowlisted schema and never overrides read-only, tenant, sensitive-column, soft-delete, or data-permission constraints; changes apply immediately. Dict mappings take one table.column=dict_type per line (e.g. sys_user.status=sys_normal_disable); labels are read from sys_dict_data with tenant overrides of platform labels, only for currently visible columns.',
+      notes: 'Business Terms & Metric Definitions',
+      notesPh: 'e.g. GMV=sum of completed order amounts; account active=status=0. Up to 4000 chars',
+      examples: 'Few-shot Questions & SQL',
+      examplesPh: 'Q: total users => SELECT COUNT(user_id) FROM sys_user WHERE tenant_id = 1',
+      template: 'Prompt Template Supplement',
+      templatePh: 'Optional guidance (must not override mandatory security rules), up to 3000 chars',
+      dictMappings: 'Dictionary Field Mappings',
+      dictMappingsPh: 'One table.column=dict_type per line, up to 50 entries'
     }
   },
   uploadConfig: {

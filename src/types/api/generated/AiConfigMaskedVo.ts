@@ -7,4 +7,8 @@ export type AiConfigMaskedVo = { enabled: boolean, provider: string, baseUrl: st
 /**
  * R6-Q：日配额生效值（`0` = 不限额）
  */
-dailyRequestLimit: number, dailyTokenLimit: number, tenantDailyRequestLimit: number, tenantDailyTokenLimit: number, };
+dailyRequestLimit: number, dailyTokenLimit: number, tenantDailyRequestLimit: number, tenantDailyTokenLimit: number, 
+/**
+ * R6-U：语义层配置（空串 = 关闭对应增强；来自 `ai_semantic_config` 单行 id=1）
+ */
+semanticNotes: string, fewShotExamples: string, promptTemplate: string, dictMappings: string, };

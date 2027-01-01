@@ -113,6 +113,58 @@
             @update:model-value="(value: number | undefined) => setQuota(field.key, value)"
           />
         </el-form-item>
+        <el-divider content-position="left">{{ t('aiConfig.semantic.section') }}</el-divider>
+        <el-alert
+          :title="t('aiConfig.semantic.tip')"
+          type="info"
+          :closable="false"
+          class="mb-4"
+          data-test="ai-config-semantic-tip"
+        />
+        <el-form-item :label="t('aiConfig.semantic.notes')">
+          <el-input
+            v-model="form.semanticNotes"
+            type="textarea"
+            :rows="3"
+            :maxlength="4000"
+            show-word-limit
+            :placeholder="t('aiConfig.semantic.notesPh')"
+            data-test="ai-config-semantic-notes"
+          />
+        </el-form-item>
+        <el-form-item :label="t('aiConfig.semantic.examples')">
+          <el-input
+            v-model="form.fewShotExamples"
+            type="textarea"
+            :rows="4"
+            :maxlength="8000"
+            show-word-limit
+            :placeholder="t('aiConfig.semantic.examplesPh')"
+            data-test="ai-config-semantic-examples"
+          />
+        </el-form-item>
+        <el-form-item :label="t('aiConfig.semantic.template')">
+          <el-input
+            v-model="form.promptTemplate"
+            type="textarea"
+            :rows="3"
+            :maxlength="3000"
+            show-word-limit
+            :placeholder="t('aiConfig.semantic.templatePh')"
+            data-test="ai-config-semantic-template"
+          />
+        </el-form-item>
+        <el-form-item :label="t('aiConfig.semantic.dictMappings')">
+          <el-input
+            v-model="form.dictMappings"
+            type="textarea"
+            :rows="3"
+            :maxlength="8000"
+            show-word-limit
+            :placeholder="t('aiConfig.semantic.dictMappingsPh')"
+            data-test="ai-config-semantic-dict"
+          />
+        </el-form-item>
       </el-form>
     </el-card>
   </div>
@@ -170,7 +222,12 @@ const form = ref({
   dailyRequestLimit: 0 as number | undefined,
   dailyTokenLimit: 0 as number | undefined,
   tenantDailyRequestLimit: 0 as number | undefined,
-  tenantDailyTokenLimit: 0 as number | undefined
+  tenantDailyTokenLimit: 0 as number | undefined,
+  // R6-U 语义层（空串 = 关闭对应增强）；上限与后端 ai::semantic 常量一致
+  semanticNotes: '',
+  fewShotExamples: '',
+  promptTemplate: '',
+  dictMappings: ''
 })
 function setQuota(key: QuotaKey, value: number | undefined) {
   form.value[key] = value
@@ -198,6 +255,11 @@ async function load() {
       form.value.dailyTokenLimit = Number(vo.dailyTokenLimit ?? 0)
       form.value.tenantDailyRequestLimit = Number(vo.tenantDailyRequestLimit ?? 0)
       form.value.tenantDailyTokenLimit = Number(vo.tenantDailyTokenLimit ?? 0)
+      // R6-U：旧后端缺字段时回退空串（关闭增强），避免 undefined 进入输入框
+      form.value.semanticNotes = vo.semanticNotes ?? ''
+      form.value.fewShotExamples = vo.fewShotExamples ?? ''
+      form.value.promptTemplate = vo.promptTemplate ?? ''
+      form.value.dictMappings = vo.dictMappings ?? ''
       hasKey.value = vo.hasApiKey
       maskedKey.value = vo.apiKeyMasked
       // 候选下拉合并服务端白名单
@@ -230,7 +292,12 @@ function buildPayload() {
     dailyRequestLimit: Number(form.value.dailyRequestLimit ?? 0),
     dailyTokenLimit: Number(form.value.dailyTokenLimit ?? 0),
     tenantDailyRequestLimit: Number(form.value.tenantDailyRequestLimit ?? 0),
-    tenantDailyTokenLimit: Number(form.value.tenantDailyTokenLimit ?? 0)
+    tenantDailyTokenLimit: Number(form.value.tenantDailyTokenLimit ?? 0),
+    // R6-U：语义层四项始终随表单提交（空串 = 清空关闭；不提交则后端保留原值）
+    semanticNotes: form.value.semanticNotes,
+    fewShotExamples: form.value.fewShotExamples,
+    promptTemplate: form.value.promptTemplate,
+    dictMappings: form.value.dictMappings
   }
 }
 

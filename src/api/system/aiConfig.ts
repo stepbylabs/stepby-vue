@@ -14,6 +14,11 @@ export interface AiConfigMaskedVo {
   dailyTokenLimit: number
   tenantDailyRequestLimit: number
   tenantDailyTokenLimit: number
+  /** R6-U 语义层配置（空串 = 关闭对应增强） */
+  semanticNotes: string
+  fewShotExamples: string
+  promptTemplate: string
+  dictMappings: string
 }
 
 export interface AiConfigUpdateForm {
@@ -28,6 +33,11 @@ export interface AiConfigUpdateForm {
   dailyTokenLimit?: number
   tenantDailyRequestLimit?: number
   tenantDailyTokenLimit?: number
+  /** R6-U 语义层配置（缺省 = 不改已存值；页面始终提交四项） */
+  semanticNotes?: string
+  fewShotExamples?: string
+  promptTemplate?: string
+  dictMappings?: string
 }
 
 // 读取有效配置（api_key 掩码回显）

@@ -327,6 +327,18 @@ export default {
       userTokens: '每用户每日 Token 上限',
       tenantRequests: '每租户每日请求上限',
       tenantTokens: '每租户每日 Token 上限'
+    },
+    semantic: {
+      section: '语义层与准确率增强（R6-U）',
+      tip: '以下四项为空即关闭（提示词与默认完全一致）。内容只追加在强制安全规则与白名单 schema 之后，不能覆盖只读/租户/敏感列/软删/数据权限约束；保存后热生效。字典映射每行一条 table.column=dict_type（如 sys_user.status=sys_normal_disable），运行时自动从 sys_dict_data 取标签并按当前租户覆盖平台标签，仅对当前可见列生效。',
+      notes: '业务术语与指标口径',
+      notesPh: '例如：GMV=已完成订单金额合计；账号可用=status=0。最多 4000 字',
+      examples: '示例问法与 SQL（few-shot）',
+      examplesPh: '问：用户总数 => SELECT COUNT(user_id) FROM sys_user WHERE tenant_id = 1',
+      template: '提示词模板补充',
+      templatePh: '可配置补充说明（不得覆盖强制安全规则），最多 3000 字',
+      dictMappings: '字典字段映射',
+      dictMappingsPh: '每行一条 table.column=dict_type，最多 50 条'
     }
   },
   uploadConfig: {

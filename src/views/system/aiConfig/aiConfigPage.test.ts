@@ -90,6 +90,10 @@ function okVo(overrides: Record<string, unknown> = {}) {
     dailyTokenLimit: 200000,
     tenantDailyRequestLimit: 2000,
     tenantDailyTokenLimit: 4000000,
+    semanticNotes: 'GMV=已完成订单金额合计',
+    fewShotExamples: '问：用户总数 => SELECT COUNT(user_id) FROM sys_user',
+    promptTemplate: '优先使用 status 列判断账号是否可用。',
+    dictMappings: 'sys_user.status=sys_normal_disable',
     ...overrides
   }
 }
@@ -153,7 +157,11 @@ describe('aiConfig 页面加载失败态', () => {
       dailyRequestLimit: 100,
       dailyTokenLimit: 200000,
       tenantDailyRequestLimit: 2000,
-      tenantDailyTokenLimit: 4000000
+      tenantDailyTokenLimit: 4000000,
+      semanticNotes: 'GMV=已完成订单金额合计',
+      fewShotExamples: '问：用户总数 => SELECT COUNT(user_id) FROM sys_user',
+      promptTemplate: '优先使用 status 列判断账号是否可用。',
+      dictMappings: 'sys_user.status=sys_normal_disable'
     })
     expect(hoisted.success).toHaveBeenCalledWith('common.saveSuccess')
   })
@@ -217,7 +225,11 @@ describe('测试连接以屏上这份配置为准（b341）', () => {
       dailyRequestLimit: 100,
       dailyTokenLimit: 200000,
       tenantDailyRequestLimit: 2000,
-      tenantDailyTokenLimit: 4000000
+      tenantDailyTokenLimit: 4000000,
+      semanticNotes: 'GMV=已完成订单金额合计',
+      fewShotExamples: '问：用户总数 => SELECT COUNT(user_id) FROM sys_user',
+      promptTemplate: '优先使用 status 列判断账号是否可用。',
+      dictMappings: 'sys_user.status=sys_normal_disable'
     })
     expect(hoisted.success).toHaveBeenCalled()
   })
