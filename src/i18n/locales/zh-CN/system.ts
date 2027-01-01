@@ -305,6 +305,8 @@ export default {
     tip: {
       dualSource: '配置热生效：sys.ai.* 优先于 config.toml [ai] 段（出厂缺省）。修改后立即影响 AI 面板，无需重启。',
       apiKeyMasked: '当前 Key：{masked}',
+      safety:
+        '安全护栏始终生效：密码/令牌/密钥等敏感列不会进入 AI 上下文或结果；字段级权限隐藏列对当前用户不可见；已软删记录自动排除；查询自动叠加当前用户的角色数据范围与行级数据权限规则。白名单仅决定可查询表，不会放开上述限制。',
       testOk: '连通正常'
     }
   },
@@ -2151,7 +2153,7 @@ export default {
     tablesLoadFail: '白名单表加载失败',
     placeholder: '用自然语言描述你要查的数据，例如：最近 7 天每天新增多少用户',
     ask: '查询',
-    hint: '结果由 AI 生成 SQL 并经安全校验后执行（只读查询，自动按租户隔离）',
+    hint: '结果由 AI 生成 SQL 并经安全校验后执行（只读查询，自动按租户隔离、过滤软删、屏蔽敏感列与字段权限隐藏列，并叠加行级数据权限）',
     resultTitle: '查询结果',
     rowCount: '{n} 行',
     tokenUsage: '{promptTokens}+{completionTokens} tokens（共 {totalTokens}）',

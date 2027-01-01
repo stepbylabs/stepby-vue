@@ -59,7 +59,10 @@ const stubs = {
   'el-form-item': { template: '<div><slot /></div>' },
   'el-input': { template: '<input />' },
   'el-select': { template: '<div><slot /></div>' },
-  'el-option': { template: '<div />' },
+  'el-option': {
+    props: ['label', 'value'],
+    template: '<div class="opt-stub" :data-value="value">{{ label }}</div>'
+  },
   'el-switch': { template: '<div />' }
 }
 
@@ -249,5 +252,42 @@ describe('aiConfig 保存/测试连接同步防重入（b606）', () => {
     release({})
     await flushPromises()
     expect(hoisted.success).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('aiConfig 白名单默认候选与安全提示（b698）', () => {
+  const NEW_DEFAULT = [
+    'sys_user',
+    'sys_dept',
+    'sys_role',
+    'sys_post',
+    'sys_dict_type',
+    'sys_dict_data',
+    'sys_notice',
+    'sys_job',
+    'sys_logininfor',
+    'sys_oper_log'
+  ]
+
+  it('默认候选与后端 10 表缺省一致：不含 sys_config / sys_tenant，且合并服务端自定义值', async () => {
+    hoisted.getAiConfig.mockResolvedValue({ data: okVo({ allowedTables: ['sys_user', 'sys_custom'] }) })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const values = wrapper.findAll('.opt-stub').map((o) => o.attributes('data-value'))
+    expect(values).toEqual(expect.arrayContaining(NEW_DEFAULT))
+    expect(values).toContain('sys_custom')
+    expect(values).not.toContain('sys_config')
+    expect(values).not.toContain('sys_tenant')
+    expect(new Set(values).size).toBe(values.length)
+  })
+
+  it('页面常驻安全护栏提示（敏感列/字段权限/软删/行级数据权限）', async () => {
+    hoisted.getAiConfig.mockResolvedValue({ data: okVo() })
+    const wrapper = mountPage()
+    await flushPromises()
+    const tip = wrapper.find('[data-test="ai-config-safety-tip"]')
+    expect(tip.exists()).toBe(true)
+    expect(tip.text()).toContain('aiConfig.tip.safety')
   })
 })

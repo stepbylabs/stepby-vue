@@ -26,6 +26,13 @@
       </template>
 
       <el-alert :title="t('aiConfig.tip.dualSource')" type="info" :closable="false" class="mb-4" />
+      <el-alert
+        :title="t('aiConfig.tip.safety')"
+        type="warning"
+        :closable="false"
+        class="mb-4"
+        data-test="ai-config-safety-tip"
+      />
       <el-alert v-if="loadError" type="error" :closable="false" class="mb-4" data-test="ai-config-load-error">
         <template #title>
           <div class="flex items-center justify-between">
@@ -108,14 +115,19 @@ const maskedKey = ref('')
  * 一次加载失败就能把整段 AI 配置清空并关闭。 */
 const loaded = ref(false)
 const loadError = ref(false)
+// 与后端 `default_ai_allowed_tables`（10 表）逐项一致：旧清单里的 sys_config（含
+// config_value 配置明文）与 sys_tenant（租户主数据）不得再作为默认可选项露给管理员。
 const tableOptions = ref<string[]>([
   'sys_user',
   'sys_dept',
   'sys_role',
   'sys_post',
-  'sys_config',
   'sys_dict_type',
-  'sys_dict_data'
+  'sys_dict_data',
+  'sys_notice',
+  'sys_job',
+  'sys_logininfor',
+  'sys_oper_log'
 ])
 
 const form = ref({

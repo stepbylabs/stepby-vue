@@ -313,6 +313,8 @@ export default {
       dualSource:
         'Hot-applied: sys.ai.* takes precedence over the config.toml [ai] factory defaults. Changes affect the AI panel immediately without restart.',
       apiKeyMasked: 'Current key: {masked}',
+      safety:
+        "Security guards always apply: sensitive columns (passwords, tokens, secrets) never enter AI context or results; columns hidden by field-level permissions stay invisible to the current user; soft-deleted rows are excluded; queries automatically apply the current user's role data scope and row-level data permission rules. The allowlist only chooses queryable tables and never relaxes these limits.",
       testOk: 'Connection OK'
     }
   },
@@ -2210,7 +2212,7 @@ export default {
     tablesLoadFail: 'Failed to load whitelisted tables',
     placeholder: 'Describe the data you want in natural language, e.g. new users per day for the last 7 days',
     ask: 'Ask',
-    hint: 'The AI generates SQL which is security-checked then executed (read-only, tenant-isolated)',
+    hint: 'The AI generates SQL which is security-checked then executed (read-only, tenant-isolated, soft-delete filtered, sensitive and field-permission-hidden columns masked, row-level data permissions applied)',
     resultTitle: 'Query result',
     rowCount: '{n} rows',
     tokenUsage: '{promptTokens}+{completionTokens} tokens (total {totalTokens})',
