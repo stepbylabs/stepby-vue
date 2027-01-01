@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/utils/request', () => ({ default: vi.fn() }))
+vi.mock('@/utils/request', () => ({ default: vi.fn(), notifySessionExpired: vi.fn(() => Promise.resolve()) }))
 vi.mock('@/utils/auth', () => ({ getToken: () => 'test-token' }))
 vi.mock('@/i18n', () => ({ getLanguage: () => 'zh-CN' }))
 
 import { aiChatStream, type AiChatResult } from './chat'
+import { notifySessionExpired } from '@/utils/request'
 
 function makeSseResponse(
   payload: string,
@@ -107,6 +108,25 @@ describe('aiChatStream（b702 R6-X2）', () => {
       code: 'http',
       httpStatus: 429
     })
+    expect(notifySessionExpired).not.toHaveBeenCalled()
+  })
+
+  it('401 走统一会话失效链路（与 blobRequest 直连通道同口径）', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ code: 401, msg: '登录状态已过期' }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' }
+        })
+      )
+    )
+    await expect(aiChatStream({ question: 'x' })).rejects.toMatchObject({
+      message: '登录状态已过期',
+      code: 'http',
+      httpStatus: 401
+    })
+    expect(notifySessionExpired).toHaveBeenCalledTimes(1)
   })
 
   it('未见 result 就正常结束：按流式中断报错而不是返回空结果', async () => {

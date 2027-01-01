@@ -67,6 +67,14 @@ const ALLOWED: AllowedChannel[] = [
       '（否则遥测故障会伪装成业务故障），失败结局由服务端 sys_frontend_error 表与采样率承担'
   },
   {
+    file: 'src/api/ai/chat.ts',
+    why:
+      'SSE 流式问数必须用 fetch 逐块读取 ReadableStream：axios 浏览器适配器不提供流式响应体，' +
+      'blobRequest 要读完整包才返回 Blob（取消前拿不到增量）；AbortSignal 取消即断连，触发后端释放推理并发许可。' +
+      '该通道已自行复用 getToken/语言头/X-Request-Id，非 2xx 解析后端 msg，429 保留状态供 UI 提示，' +
+      '401 调 notifySessionExpired() 走统一会话失效链路，并受后端 chat_stream_budget(2*timeout+30s) 与用户停止按钮兜底'
+  },
+  {
     file: 'src/api/upload.ts',
     why:
       '分片上传编排：单片失败的处置权在编排器——静默后由续传轮按服务端 receivedIndexes 收敛、' +

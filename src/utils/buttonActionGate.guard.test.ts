@@ -38,8 +38,6 @@ export interface ButtonActionFinding {
 export const BUTTON_ACTION_GATE_EXEMPT: Record<string, string> = {
   'src/components/ExcelImportDialog/index.vue#handleHttpRequest:isUploading':
     'Element Plus 上传回调；唯一入口 handleSubmit 已在同步首行守卫 isUploading，且 uploadRef.submit() 同步派发 http-request',
-  'src/views/ai/panel/index.vue#ask:loading':
-    '只读问答（AI 对话）动作，由 aiBusy 跨写者互斥闸同步挡住，不属于写/出站动作',
   'src/layout/components/HeaderNotice/DetailView.vue#fetchDetail:loading':
     '只读通知详情；按最新请求票据收敛，允许切换通知目标时重入',
   'src/views/monitor/job/JobStatsPanel.vue#load:loading': '只读任务统计；按最新请求票据收敛，允许切换时间范围时重入',

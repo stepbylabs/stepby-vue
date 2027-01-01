@@ -1,4 +1,4 @@
-import request from '@/utils/request'
+import request, { notifySessionExpired } from '@/utils/request'
 import { getToken } from '@/utils/auth'
 import { getLanguage } from '@/i18n'
 import { AiSseDecoder, type AiStreamError, type AiSseEvent } from '@/utils/aiStream'
@@ -91,6 +91,10 @@ export async function aiChatStream(
     signal
   })
   if (!resp.ok) {
+    if (resp.status === 401) {
+      // 与 blobRequest 直连通道同口径：会话过期走统一重新登录链路，而不是只弹一句错误
+      void notifySessionExpired().catch(() => undefined)
+    }
     const text = await resp.text().catch(() => '')
     let message = `HTTP ${resp.status}`
     try {

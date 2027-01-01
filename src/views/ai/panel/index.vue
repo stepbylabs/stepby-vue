@@ -80,8 +80,8 @@
         <el-button
           type="primary"
           icon="Promotion"
-          :loading="loading && !streamingActive"
-          :disabled="!question.trim() || replaying"
+          :loading="loading"
+          :disabled="!question.trim() || aiBusy"
           v-hasPermi="['ai:chat']"
           @click="ask"
         >
@@ -667,7 +667,7 @@ async function ask() {
   // b324 跨写者互斥：ask 与 replay 写同一个结果区（result/errorMsg），且都会刷新历史
   // ——ask 进行中不得 replay（旧结果被 replay 覆盖）、replay 进行中不得 ask（同族反向）。
   // 此前两个闸各自独立（loading/replaying），互不禁用 ⇒ 双写竞态。
-  if (!q || aiBusy.value) return
+  if (!q || loading.value || aiBusy.value) return
   loading.value = true
   errorMsg.value = ''
   result.value = null
