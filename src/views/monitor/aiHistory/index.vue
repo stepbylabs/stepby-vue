@@ -27,37 +27,14 @@
       </template>
 
       <div v-if="usage" class="mb-4 grid grid-cols-2 md:grid-cols-4 gap-3" data-test="ai-history-usage">
-        <div class="rounded border border-border-light p-3">
-          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.totalRequests') }}</div>
-          <div class="text-lg font-semibold" data-test="usage-total-requests">{{ usage.totalRequests }}</div>
-        </div>
-        <div class="rounded border border-border-light p-3">
-          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.successRate') }}</div>
-          <div class="text-lg font-semibold" data-test="usage-success-rate">{{ successRate }}</div>
-        </div>
-        <div class="rounded border border-border-light p-3">
-          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.failedRequests') }}</div>
-          <div class="text-lg font-semibold" data-test="usage-failed-requests">{{ usage.failedRequests }}</div>
-        </div>
-        <div class="rounded border border-border-light p-3">
-          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.totalTokens') }}</div>
-          <div class="text-lg font-semibold" data-test="usage-total-tokens">{{ usage.totalTokens }}</div>
-        </div>
-        <div class="rounded border border-border-light p-3">
-          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.todayRequests') }}</div>
-          <div class="text-lg font-semibold" data-test="usage-today-requests">{{ usage.todayRequests }}</div>
-        </div>
-        <div class="rounded border border-border-light p-3">
-          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.todayTokens') }}</div>
-          <div class="text-lg font-semibold" data-test="usage-today-tokens">{{ usage.todayTokens }}</div>
-        </div>
-        <div class="rounded border border-border-light p-3">
-          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.avgDuration') }}</div>
-          <div class="text-lg font-semibold" data-test="usage-avg-duration">{{ avgDuration }}</div>
-        </div>
-        <div class="rounded border border-border-light p-3">
-          <div class="text-xs text-text-secondary">{{ t('aiHistory.usage.promptCompletion') }}</div>
-          <div class="text-xs text-text-secondary mt-1">{{ usage.promptTokens }} + {{ usage.completionTokens }}</div>
+        <div v-for="card in usageCards" :key="card.test" class="rounded border border-border-light p-3">
+          <div class="text-xs text-text-secondary">{{ t(card.label) }}</div>
+          <div
+            :class="card.small ? 'text-xs text-text-secondary mt-1' : 'text-lg font-semibold'"
+            :data-test="`usage-${card.test}`"
+          >
+            {{ card.value }}
+          </div>
         </div>
       </div>
 
@@ -131,6 +108,12 @@ interface AiHistoryUsage {
   todayRequests: number
   todayTokens: number
 }
+interface AiUsageCard {
+  test: string
+  label: string
+  value: number | string
+  small?: boolean
+}
 
 const { t } = useI18n()
 /**
@@ -148,6 +131,25 @@ const successRate = computed(() => {
 const avgDuration = computed(() => {
   if (!usage.value || usage.value.totalRequests <= 0) return '—'
   return `${usage.value.avgDurationMs.toFixed(1)} ms`
+})
+const usageCards = computed<AiUsageCard[]>(() => {
+  const u = usage.value
+  if (!u) return []
+  return [
+    { test: 'total-requests', label: 'aiHistory.usage.totalRequests', value: u.totalRequests },
+    { test: 'success-rate', label: 'aiHistory.usage.successRate', value: successRate.value },
+    { test: 'failed-requests', label: 'aiHistory.usage.failedRequests', value: u.failedRequests },
+    { test: 'total-tokens', label: 'aiHistory.usage.totalTokens', value: u.totalTokens },
+    { test: 'today-requests', label: 'aiHistory.usage.todayRequests', value: u.todayRequests },
+    { test: 'today-tokens', label: 'aiHistory.usage.todayTokens', value: u.todayTokens },
+    { test: 'avg-duration', label: 'aiHistory.usage.avgDuration', value: avgDuration.value },
+    {
+      test: 'prompt-completion',
+      label: 'aiHistory.usage.promptCompletion',
+      value: `${u.promptTokens} + ${u.completionTokens}`,
+      small: true
+    }
+  ]
 })
 const loading = ref(false)
 const loadError = ref(false)

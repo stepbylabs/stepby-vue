@@ -99,56 +99,18 @@
           class="mb-4"
           data-test="ai-config-quota-tip"
         />
-        <el-form-item :label="t('aiConfig.quota.userRequests')">
+        <el-form-item v-for="field in quotaFields" :key="field.key" :label="t(field.label)">
           <el-input-number
-            v-model="form.dailyRequestLimit"
+            :model-value="form[field.key]"
             :min="0"
             :max="1000000000"
-            :step="1"
+            :step="field.step"
             :precision="0"
             controls-position="right"
             class="w-[200px]"
-            data-test="ai-config-quota-user-requests"
-            :aria-label="t('aiConfig.quota.userRequests')"
-          />
-        </el-form-item>
-        <el-form-item :label="t('aiConfig.quota.userTokens')">
-          <el-input-number
-            v-model="form.dailyTokenLimit"
-            :min="0"
-            :max="1000000000"
-            :step="1000"
-            :precision="0"
-            controls-position="right"
-            class="w-[200px]"
-            data-test="ai-config-quota-user-tokens"
-            :aria-label="t('aiConfig.quota.userTokens')"
-          />
-        </el-form-item>
-        <el-form-item :label="t('aiConfig.quota.tenantRequests')">
-          <el-input-number
-            v-model="form.tenantDailyRequestLimit"
-            :min="0"
-            :max="1000000000"
-            :step="1"
-            :precision="0"
-            controls-position="right"
-            class="w-[200px]"
-            data-test="ai-config-quota-tenant-requests"
-            :aria-label="t('aiConfig.quota.tenantRequests')"
-          />
-        </el-form-item>
-        <el-form-item :label="t('aiConfig.quota.tenantTokens')">
-          <el-input-number
-            v-model="form.tenantDailyTokenLimit"
-            :min="0"
-            :max="1000000000"
-            :step="1000"
-            :precision="0"
-            controls-position="right"
-            class="w-[200px]"
-            data-test="ai-config-quota-tenant-tokens"
-            :aria-label="t('aiConfig.quota.tenantTokens')"
+            :data-test="`ai-config-quota-${field.test}`"
+            :aria-label="t(field.label)"
+            @update:model-value="(value: number | undefined) => setQuota(field.key, value)"
           />
         </el-form-item>
       </el-form>
@@ -190,6 +152,13 @@ const tableOptions = ref<string[]>([
   'sys_oper_log'
 ])
 
+type QuotaKey = 'dailyRequestLimit' | 'dailyTokenLimit' | 'tenantDailyRequestLimit' | 'tenantDailyTokenLimit'
+const quotaFields: { key: QuotaKey; label: string; step: number; test: string }[] = [
+  { key: 'dailyRequestLimit', label: 'aiConfig.quota.userRequests', step: 1, test: 'user-requests' },
+  { key: 'dailyTokenLimit', label: 'aiConfig.quota.userTokens', step: 1000, test: 'user-tokens' },
+  { key: 'tenantDailyRequestLimit', label: 'aiConfig.quota.tenantRequests', step: 1, test: 'tenant-requests' },
+  { key: 'tenantDailyTokenLimit', label: 'aiConfig.quota.tenantTokens', step: 1000, test: 'tenant-tokens' }
+]
 const form = ref({
   enabled: false,
   provider: 'openai',
@@ -203,6 +172,9 @@ const form = ref({
   tenantDailyRequestLimit: 0 as number | undefined,
   tenantDailyTokenLimit: 0 as number | undefined
 })
+function setQuota(key: QuotaKey, value: number | undefined) {
+  form.value[key] = value
+}
 const apiKeyInput = ref('')
 // EP switch 写回宽域 → boolean（越界丢弃；switch 实测会回弹）
 const setEnabled = writeRefField(form, 'enabled', isBoolean)
