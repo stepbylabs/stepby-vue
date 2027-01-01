@@ -37,25 +37,29 @@ onlyBuiltDependencies:
 #    `>=fix` 会跨 major 逃逸（vitest 被 `>=4.1.11` 拉到 5.1.2，peer 冲突 + API 破坏）。
 # 终态：39 → 3（16 high 全部清零；余 quill low 无上游补丁 / glob、minimatch 跨 major
 # 破坏 callback API 挂待——三者均为 devDependencies 或无修复版，运行时零暴露）。
+# b695 复核：glob@11/minimatch@10/@11 的跨 major override 已经真实 build+lint+vitest 证伪并清零；
+# 全部 override 值统一补上上界（<目标 major+1）——上界按「重写后目标 major」而非原 selector
+# major：旧树 override 本身是有意跨 major 升级到已证伪兼容的新版本，按 selector 紧界会退回旧
+# major 并重新引入漏洞（b695 实测 svgo@2 退回 2.8.4 带回 domutils 2.8.0/css-what 6.2.2 ⇒ 2 high + 6 moderate）。
 overrides:
-  'brace-expansion@5': '>=5.0.11'
-  'ini@1': '>=1.3.8'
-  'nanoid@3': '>=3.3.18'
-  'source-map-js': '>=1.2.2'
+  'brace-expansion@5': '>=5.0.11 <6'
+  'ini@1': '>=7.0.0 <8'
+  'nanoid@3': '>=6.0.2 <7'
+  'source-map-js': '>=1.2.4 <2'
   'decode-uri-component@0': '>=0.5.1 <1'
-  'nth-check@2': '>=2.0.1'
-  'css-what@5': '>=5.0.1'
-  'svgo@2': '>=2.8.4'
+  'nth-check@2': '>=3.0.1 <4'
+  'css-what@5': '>=8.1.0 <9'
+  'svgo@2': '>=4.1.0 <5'
   'fast-uri@3': '>=3.1.5 <4'
   'fast-uri@4': '>=4.2.3 <5'
-  'js-yaml@4': '>=4.3.2'
-  'dompurify@3': '>=3.4.16'
-  'undici@7': '>=7.29.1'
+  'js-yaml@4': '>=5.5.0 <6'
+  'dompurify@3': '>=3.4.16 <4'
+  'undici@7': '>=7.29.1 <8'
   'undici@8': '>=8.12.2 <9'
   'vitest@4': '>=4.1.12 <5'
   'markdown-it@14': '>=14.3.3 <15'
-  'postcss@8': '>=8.5.23'
-  'glob@11': '>=11.1.0'
+  'postcss@8': '>=8.5.23 <9'
+  'glob@11': '>=15.0.14 <16'
   'braces@3': '>=3.0.3 <4'
   'follow-redirects@1': '>=1.16.2 <2'
   'micromatch@4': '>=4.0.8 <5'
@@ -68,3 +72,21 @@ overrides:
   'micromatch@3': '>=4.0.8 <5'
   'postcss@5': '>=8.5.23 <9'
   'postcss@7': '>=8.5.23 <9'
+  # b695 依赖告警治理（audit 官方源 27 条：5 low / 17 moderate / 4 high / 1 critical；
+  # 直接依赖已升 axios 1.23.0、js-beautify 2.1.0，其余传递链按同 major/兼容上界强制修复版）：
+  # ① eslint 链 cross-spawn 7.0.6 → >=7.1.1 <8（清 1 critical + 2 high）；
+  # ② vite-plugin-svg-icons 旧链 domutils 1.7.0/3.2.2 → >=4.0.3 <5（清 domutils 1 high + 3 moderate，
+  #    htmlparser2 3/posthtml-parser 0.2.1 属构建期 SVG 精灵生成链，以真实 vite build 证伪兼容性）；
+  # ③ css-select@6 / svgo@4 的 css-what 7.0.0 → >=8.1.0 <9（清 css-what 2 moderate）；
+  # ④ vite terser 5.50.0 → >=5.51.3 <6（清 terser sourcemap 泄露 moderate）；
+  # ⑤ eslint/js-beautify 链 minimatch 10（不安全）→ >=11.0.25 <12，@isaacs/nonrecursive-glob-match → >=1.1.11 <2；
+  # ⑥ workbox-build/旧 js-beautify 链 glob@11 → >=15.0.14 <16（既有 override 无上界曾跨到 13.0.7，本轮加界）；
+  # quill 2.0.3 无上游补丁（latest 仍 2.0.3）保留登记。
+  'cross-spawn@7': '>=7.1.1 <8'
+  'domutils@1': '>=4.0.3 <5'
+  'domutils@3': '>=4.0.3 <5'
+  'css-what@7': '>=8.1.0 <9'
+  'terser@5': '>=5.51.3 <6'
+  'minimatch@10': '>=11.0.25 <12'
+  'minimatch@11': '>=11.0.25 <12'
+  '@isaacs/nonrecursive-glob-match@1': '>=1.1.11 <2'
