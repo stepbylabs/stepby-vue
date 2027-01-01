@@ -14,7 +14,13 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock('@/utils/request', () => ({ default: (...a: unknown[]) => hoisted.request(...a) }))
 vi.mock('@/utils/confirm', () => ({ confirmAction: () => hoisted.confirmAction() }))
-vi.mock('@/api/ai/chat', () => ({ aiChat: vi.fn(), aiTables: vi.fn() }))
+vi.mock('@/api/ai/chat', () => ({
+  aiChat: vi.fn(),
+  aiTables: vi.fn(),
+  listAiFavorites: vi.fn(async () => ({ code: 200, data: [] })),
+  saveAiFavorite: vi.fn(async () => ({ code: 200, data: null })),
+  deleteAiFavorite: vi.fn(async () => ({ code: 200, data: null }))
+}))
 vi.mock('@/utils/saveBlob', () => ({ saveBlob: vi.fn(() => true) }))
 vi.mock('@/utils/permission', () => ({ checkPermi: () => true }))
 vi.mock('vue-router', async (orig) => {
@@ -31,6 +37,8 @@ import AiPanel from './index.vue'
 const stubs = {
   'el-card': { template: '<div><slot /><slot name="header" /></div>' },
   'el-button': { template: '<button><slot /></button>' },
+  'el-button-group': { template: '<div><slot /></div>' },
+  'el-switch': true,
   'el-input': true,
   'el-tag': true,
   'el-alert': true,

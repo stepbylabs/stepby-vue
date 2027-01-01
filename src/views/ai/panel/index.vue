@@ -46,7 +46,37 @@
         </el-tag>
       </div>
 
-      <div class="mt-3 flex items-center gap-3">
+      <!-- b701：本人常用问题收藏（sys_user_pref.extra.aiFavorites，跨设备同步） -->
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <span class="text-xs text-text-secondary">{{ t('aiPanel.favoritesTitle') }}</span>
+        <el-tag
+          v-for="fav in favorites"
+          :key="fav.id"
+          class="cursor-pointer"
+          type="success"
+          effect="plain"
+          closable
+          role="button"
+          tabindex="0"
+          @click="question = fav.question"
+          @keydown.enter.prevent="question = fav.question"
+          @keydown.space.prevent="question = fav.question"
+          @close="removeFavorite(fav)"
+        >
+          {{ fav.question }}
+        </el-tag>
+        <span v-if="favoritesLoadError" class="text-xs text-danger">
+          {{ t('aiPanel.favoritesLoadFail') }}
+        </span>
+        <span v-else-if="favorites.length === 0 && !favoritesLoading" class="text-xs text-text-secondary">
+          {{ t('aiPanel.favoritesEmpty') }}
+        </span>
+        <el-button v-if="favoritesLoadError" link type="primary" size="small" @click="loadFavorites">
+          {{ t('common.retry') }}
+        </el-button>
+      </div>
+
+      <div class="mt-3 flex flex-wrap items-center gap-3">
         <el-button
           type="primary"
           icon="Promotion"
@@ -57,7 +87,32 @@
         >
           {{ t('aiPanel.ask') }}
         </el-button>
+        <el-button
+          icon="Star"
+          :loading="favoriteSaving"
+          :disabled="!question.trim() || aiBusy || isCurrentFavorited"
+          @click="favoriteCurrent"
+        >
+          {{ isCurrentFavorited ? t('aiPanel.favorited') : t('aiPanel.favorite') }}
+        </el-button>
         <span class="text-xs text-text-secondary">{{ t('aiPanel.hint') }}</span>
+      </div>
+
+      <!-- b701（R6-X1）：多轮追问（携带本会话最近 3 轮 Q&A 上下文；可随时显式开启新对话） -->
+      <div class="mt-2 flex flex-wrap items-center gap-3">
+        <span class="text-xs text-text-secondary">{{ t('aiPanel.multiTurn') }}</span>
+        <el-switch
+          :model-value="multiTurn"
+          :disabled="aiBusy"
+          :aria-label="t('aiPanel.multiTurn')"
+          @update:model-value="onMultiTurnChange"
+        />
+        <el-button link type="primary" size="small" :disabled="aiBusy || !conversationId" @click="startNewConversation">
+          {{ t('aiPanel.newConversation') }}
+        </el-button>
+        <span v-if="multiTurn && conversationId" class="text-xs text-text-secondary">
+          {{ t('aiPanel.multiTurnHint') }}
+        </span>
       </div>
     </el-card>
 
@@ -126,8 +181,39 @@
       <!-- AI 文本回答 -->
       <el-alert v-if="result.answer" :title="result.answer" type="info" :closable="false" class="mb-3" />
 
+      <!-- 表格 / 图表视图切换（b701 R6-X1：可画数据自动推荐图表类型，也保留表格与导出 CSV） -->
+      <div v-if="result.columns.length > 0 && result.rows.length > 0" class="mb-2 flex flex-wrap items-center gap-2">
+        <el-button-group>
+          <el-button size="small" :type="resultView === 'table' ? 'primary' : 'default'" @click="resultView = 'table'">
+            {{ t('aiPanel.chartTable') }}
+          </el-button>
+          <el-button
+            size="small"
+            :type="resultView === 'chart' ? 'primary' : 'default'"
+            :disabled="!chartAvailable"
+            @click="resultView = 'chart'"
+          >
+            {{ t('aiPanel.chartView') }}
+          </el-button>
+        </el-button-group>
+        <el-button-group v-if="chartAvailable && resultView === 'chart'">
+          <el-button
+            v-for="ct in chartTypeOptions"
+            :key="ct"
+            size="small"
+            :type="chartType === ct ? 'primary' : 'default'"
+            @click="chartType = ct"
+          >
+            {{ t(`aiPanel.chartType.${ct}`) }}
+          </el-button>
+        </el-button-group>
+        <el-tag v-if="chartSuggestion" size="small" type="info" effect="plain">
+          {{ t('aiPanel.chartRecommended', { type: t(`aiPanel.chartType.${chartSuggestion.type}`) }) }}
+        </el-tag>
+      </div>
+
       <!-- 数据表格（动态列） -->
-      <el-table :data="result.rows" border stripe max-height="480">
+      <el-table v-if="resultView === 'table' || !chartAvailable" :data="result.rows" border stripe max-height="480">
         <el-table-column
           v-for="col in result.columns"
           :key="col"
@@ -137,6 +223,7 @@
           show-overflow-tooltip
         />
       </el-table>
+      <AiResultChart v-else :columns="result.columns" :rows="result.rows" :type="chartType" />
       <el-empty v-if="result.columns.length > 0 && result.rows.length === 0" :description="t('aiPanel.emptyResult')" />
     </el-card>
 
@@ -222,10 +309,10 @@
 </template>
 
 <script setup lang="ts" name="AiPanel">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { aiChat, aiTables } from '@/api/ai/chat'
+import { aiChat, aiTables, deleteAiFavorite, listAiFavorites, saveAiFavorite, type AiFavorite } from '@/api/ai/chat'
 import request from '@/utils/request'
 import { formatClockTime } from '@/utils'
 import { csvEscape } from '@/utils/csv'
@@ -235,6 +322,10 @@ import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useWidgetLoad } from '@/composables/useWidgetLoad'
 import { useRouter } from 'vue-router'
 import { checkPermi } from '@/utils/permission'
+import { inferAiChart, type AiChartType } from '@/utils/aiChart'
+
+// ECharts 按需加载：只有结果可画且用户处于图表视图时才拉取图表组件，避免拖慢 AI 面板首屏包体
+const AiResultChart = defineAsyncComponent(() => import('./AiResultChart.vue'))
 
 interface ChatResult {
   answer: string
@@ -244,6 +335,7 @@ interface ChatResult {
   rows: Array<Record<string, unknown>>
   rowCount: number
   tokenUsage?: { promptTokens: number; completionTokens: number; totalTokens: number }
+  conversationId?: string
 }
 
 interface AiChatResp {
@@ -264,6 +356,126 @@ const question = ref('')
 const loading = ref(false)
 const errorMsg = ref('')
 const result = ref<ChatResult | null>(null)
+
+// b701（R6-X1）：多轮会话与结果图表视图
+const multiTurn = ref(true)
+const conversationId = ref('')
+const resultView = ref<'table' | 'chart'>('table')
+const chartType = ref<AiChartType>('bar')
+const chartTypeOptions: AiChartType[] = ['bar', 'line', 'pie']
+const chartSuggestion = computed(() => {
+  if (!result.value) return null
+  return inferAiChart(result.value.columns, result.value.rows)
+})
+const chartAvailable = computed(() => chartSuggestion.value !== null)
+
+/** 创建本对话的会话 ID（后端只接受 ASCII 字母/数字/-/_ 且 ≤64 字符）。 */
+function createConversationId(): string {
+  const cryptoObj = globalThis.crypto as Crypto | undefined
+  if (cryptoObj && typeof cryptoObj.randomUUID === 'function') {
+    return `conv_${cryptoObj.randomUUID().replace(/-/g, '')}`
+  }
+  return `conv_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
+}
+
+function startNewConversation(): void {
+  if (aiBusy.value) return
+  conversationId.value = ''
+  result.value = null
+  errorMsg.value = ''
+  question.value = ''
+}
+
+/** ask/replay 共用同一结果归一与图表推荐入口（避免两条赋值路径形状漂移）。 */
+function applyResult(data: ChatResult): void {
+  const normalized: ChatResult = {
+    answer: data.answer ?? '',
+    sql: data.sql ?? '',
+    tables: data.tables ?? [],
+    columns: data.columns ?? [],
+    rows: data.rows ?? [],
+    rowCount: data.rowCount ?? 0,
+    tokenUsage: data.tokenUsage ?? undefined,
+    conversationId: data.conversationId ?? undefined
+  }
+  result.value = normalized
+  const suggestion = inferAiChart(normalized.columns, normalized.rows)
+  chartType.value = suggestion?.type ?? 'bar'
+  // 可画数据默认展示推荐图表；不可画（如仅 1 行/无维度/无指标）保持表格
+  resultView.value = suggestion && normalized.rows.length > 0 ? 'chart' : 'table'
+}
+
+function onMultiTurnChange(value: string | number | boolean): void {
+  multiTurn.value = value === true
+}
+
+watch(multiTurn, (enabled: boolean) => {
+  // 关闭多轮 = 结束当前会话；再次开启从新会话开始，避免携带旧上下文造成混淆
+  if (!enabled) conversationId.value = ''
+})
+
+// b701：本人 AI 常用问题收藏
+const favorites = ref<AiFavorite[]>([])
+const favoritesLoading = ref(false)
+const favoritesLoadError = ref(false)
+const favoriteSaving = ref(false)
+const removingFavoriteIds = ref<string[]>([])
+const isCurrentFavorited = computed(() => {
+  const q = question.value.trim()
+  return q !== '' && favorites.value.some((f) => f.question === q)
+})
+
+async function loadFavorites(): Promise<void> {
+  if (favoritesLoading.value) return
+  favoritesLoading.value = true
+  favoritesLoadError.value = false
+  try {
+    const resp = (await listAiFavorites()) as unknown as { code?: number; data?: AiFavorite[] }
+    if (resp?.code === 200 && Array.isArray(resp.data)) {
+      favorites.value = resp.data
+    } else if (resp?.code === 200 && resp.data === undefined) {
+      favorites.value = []
+    } else {
+      favoritesLoadError.value = true
+    }
+  } catch (e) {
+    favoritesLoadError.value = true
+    if (import.meta.env.DEV) console.warn('[aiPanel] loadFavorites failed:', e)
+  } finally {
+    favoritesLoading.value = false
+  }
+}
+
+async function favoriteCurrent(): Promise<void> {
+  const q = question.value.trim()
+  if (!q || favoriteSaving.value || isCurrentFavorited.value) return
+  favoriteSaving.value = true
+  try {
+    await saveAiFavorite(q)
+    await loadFavorites()
+  } catch (e) {
+    if (import.meta.env.DEV) console.error('[aiPanel] favoriteCurrent failed:', e)
+    ElMessage.error(t('aiPanel.favoriteFailed'))
+  } finally {
+    favoriteSaving.value = false
+  }
+}
+
+async function removeFavorite(fav: AiFavorite): Promise<void> {
+  if (removingFavoriteIds.value.includes(fav.id)) return
+  removingFavoriteIds.value = [...removingFavoriteIds.value, fav.id]
+  try {
+    await deleteAiFavorite(fav.id)
+    favorites.value = favorites.value.filter((f) => f.id !== fav.id)
+  } catch (e) {
+    if (import.meta.env.DEV) console.error('[aiPanel] removeFavorite failed:', e)
+    ElMessage.error(t('aiPanel.favoriteRemoveFailed'))
+    // 404 等失败可能意味着列表已过期，回源刷新一次
+    void loadFavorites()
+  } finally {
+    removingFavoriteIds.value = removingFavoriteIds.value.filter((id) => id !== fav.id)
+  }
+}
 
 const tables = ref<Array<{ table: string; columns: Array<{ name: string }> }>>([])
 const tablesLoading = ref(false)
@@ -342,15 +554,10 @@ async function replay(row: HistoryItem) {
       // b274（W-1）：与 ask() 分支同口径的字段归一——此前原样赋值 resp.data，
       // 契约漂移（老历史记录缺 rows/columns）时模板直接 .length 抛 TypeError
       // 卸整页、exportCsv 同炸；两条赋值路径形状必须一致。
-      result.value = {
-        answer: resp.data.answer ?? '',
-        sql: resp.data.sql ?? '',
-        tables: resp.data.tables ?? [],
-        columns: resp.data.columns ?? [],
-        rows: resp.data.rows ?? [],
-        rowCount: resp.data.rowCount ?? 0,
-        tokenUsage: resp.data.tokenUsage ?? undefined
-      }
+      applyResult(resp.data)
+      // 重放记录由后端以 conversation_id='' 落库，不进入任何多轮上下文；
+      // 清空当前会话 ID，下一次追问从新会话开始，避免上下文仍是重放前的那串。
+      conversationId.value = ''
       loadHistory()
     } else {
       errorMsg.value = resp.msg || t('aiPanel.history.replayFailed')
@@ -395,17 +602,22 @@ async function ask() {
   loading.value = true
   errorMsg.value = ''
   result.value = null
+  // b701：多轮开启时为本次对话惰性生成稳定 conversationId，并随每次提问回传；
+  // 关闭多轮则只发单轮请求（不携带 conversationId）。
+  const useMultiTurn = multiTurn.value
+  if (useMultiTurn && !conversationId.value) {
+    conversationId.value = createConversationId()
+  }
+  const cid = useMultiTurn ? conversationId.value : ''
   try {
-    const resp = (await aiChat({ question: q })) as unknown as AiChatResp
+    const resp = (await aiChat({
+      question: q,
+      ...(cid ? { conversationId: cid } : {})
+    })) as unknown as AiChatResp
     if (resp?.code === 200 && resp?.data) {
-      result.value = {
-        answer: resp.data.answer ?? '',
-        sql: resp.data.sql ?? '',
-        tables: resp.data.tables ?? [],
-        columns: resp.data.columns ?? [],
-        rows: resp.data.rows ?? [],
-        rowCount: resp.data.rowCount ?? 0,
-        tokenUsage: resp.data.tokenUsage ?? undefined
+      applyResult(resp.data)
+      if (useMultiTurn && resp.data.conversationId) {
+        conversationId.value = resp.data.conversationId
       }
     } else {
       errorMsg.value = resp?.msg || t('aiPanel.askFailed')
@@ -440,10 +652,15 @@ function exportCsv() {
 onMounted(() => {
   // AI-02：面板加载即拉本人历史（失败静默，历史为辅助信息）
   loadHistory()
+  // b701：加载本人常用问题收藏（失败给行内重试，不阻塞提问）
+  void loadFavorites()
 })
 </script>
 
 <style scoped>
+.text-danger {
+  color: var(--el-color-danger);
+}
 .sql-block {
   background: var(--el-fill-color-light);
   border-radius: 6px;
