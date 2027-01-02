@@ -18,8 +18,8 @@ vi.mock('@/api/ai/chat', () => ({
   aiChat: vi.fn(),
   aiTables: vi.fn(),
   listAiFavorites: vi.fn(async () => ({ code: 200, data: [] })),
-  saveAiFavorite: vi.fn(async () => ({ code: 200, data: null })),
-  deleteAiFavorite: vi.fn(async () => ({ code: 200, data: null }))
+  saveAiFavorite: vi.fn(async () => ({ code: 200, data: [] })),
+  deleteAiFavorite: vi.fn(async () => ({ code: 200, data: [] }))
 }))
 vi.mock('@/utils/saveBlob', () => ({ saveBlob: vi.fn(() => true) }))
 vi.mock('@/utils/permission', () => ({ checkPermi: () => true }))

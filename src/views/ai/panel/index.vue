@@ -307,7 +307,7 @@
             <el-button
               link
               type="primary"
-              :disabled="!scope.row.success || loading"
+              :disabled="!scope.row.success || aiBusy"
               @click="replay(scope.row as HistoryItem)"
             >
               {{ t('aiPanel.history.replay') }}
@@ -357,6 +357,7 @@ import { saveBlob } from '@/utils/saveBlob'
 import { confirmAction } from '@/utils/confirm'
 import { useRowActionGuard } from '@/composables/useRowActionGuard'
 import { useWidgetLoad } from '@/composables/useWidgetLoad'
+import { createLatestGuard } from '@/composables/latestRequest'
 import { useRouter } from 'vue-router'
 import { checkPermi } from '@/utils/permission'
 import { inferAiChart, type AiChartType } from '@/utils/aiChart'
@@ -497,24 +498,66 @@ const isCurrentFavorited = computed(() => {
   return q !== '' && favorites.value.some((f) => f.question === q)
 })
 
+// b706：收藏列表的唯一权威来源是服务端每次变更响应携带的完整列表（与导出预设面板同口径）。
+// 旧实现保存/删除成功后忽略响应再发一次 GET，而 loadFavorites 的单飞闸会把这次刷新
+// 直接吞掉（首屏 GET 未返回时点收藏 ⇒ 后端已落库，界面永远看不到新收藏）；且变更与
+// 在途 GET 无先后仲裁，迟到的旧列表会覆盖新列表。这里用共享原语 createLatestGuard 给
+// 列表读取发票，变更成功/卸载即 invalidate 作废在途 GET；多次收藏/删除串行排队，
+// 保证响应按服务端写入顺序应用。
+const favoritesLoadGuard = createLatestGuard()
+let favoritesMutationChain: Promise<void> = Promise.resolve()
+
+function favoritesListFromResponse(resp: unknown): AiFavorite[] | null {
+  const r = resp as { code?: number; data?: unknown } | null | undefined
+  if (r?.code !== 200 || !Array.isArray(r?.data)) return null
+  return r.data as AiFavorite[]
+}
+
+function applyMutationFavorites(list: AiFavorite[]): void {
+  favoritesLoadGuard.invalidate()
+  favoritesLoading.value = false
+  favoritesLoadError.value = false
+  favorites.value = list
+}
+
+function invalidateFavoritesOnUnmount(): void {
+  favoritesLoadGuard.invalidate()
+  favoritesLoading.value = false
+}
+
+function enqueueFavoritesMutation(action: () => Promise<void>): Promise<void> {
+  const run = favoritesMutationChain.then(action, action)
+  favoritesMutationChain = run.catch(() => undefined)
+  return run
+}
+
 async function loadFavorites(): Promise<void> {
-  if (favoritesLoading.value) return
+  const ticket = favoritesLoadGuard.begin()
   favoritesLoading.value = true
   favoritesLoadError.value = false
   try {
-    const resp = (await listAiFavorites()) as unknown as { code?: number; data?: AiFavorite[] }
-    if (resp?.code === 200 && Array.isArray(resp.data)) {
-      favorites.value = resp.data
-    } else if (resp?.code === 200 && resp.data === undefined) {
-      favorites.value = []
+    const resp = (await listAiFavorites()) as unknown
+    if (disposed || !favoritesLoadGuard.isCurrent(ticket)) return
+    const list = favoritesListFromResponse(resp)
+    if (list) {
+      favorites.value = list
+    } else if ((resp as { code?: number } | null | undefined)?.code === 200) {
+      // 兼容 data 缺省的历史响应形状（后端当前契约始终返回数组）
+      const data = (resp as { data?: unknown }).data
+      if (data === undefined) favorites.value = []
+      else favoritesLoadError.value = true
     } else {
       favoritesLoadError.value = true
     }
   } catch (e) {
-    favoritesLoadError.value = true
+    if (!disposed && favoritesLoadGuard.isCurrent(ticket)) {
+      favoritesLoadError.value = true
+    }
     if (import.meta.env.DEV) console.warn('[aiPanel] loadFavorites failed:', e)
   } finally {
-    favoritesLoading.value = false
+    if (!disposed && favoritesLoadGuard.isCurrent(ticket)) {
+      favoritesLoading.value = false
+    }
   }
 }
 
@@ -523,9 +566,16 @@ async function favoriteCurrent(): Promise<void> {
   if (!q || favoriteSaving.value || isCurrentFavorited.value) return
   favoriteSaving.value = true
   try {
-    await saveAiFavorite(q)
-    await loadFavorites()
+    await enqueueFavoritesMutation(async () => {
+      if (disposed) return
+      const resp = await saveAiFavorite(q)
+      if (disposed) return
+      const list = favoritesListFromResponse(resp)
+      if (!list) throw new Error('invalid saveAiFavorite response')
+      applyMutationFavorites(list)
+    })
   } catch (e) {
+    if (disposed) return
     if (import.meta.env.DEV) console.error('[aiPanel] favoriteCurrent failed:', e)
     ElMessage.error(t('aiPanel.favoriteFailed'))
   } finally {
@@ -537,9 +587,16 @@ async function removeFavorite(fav: AiFavorite): Promise<void> {
   if (removingFavoriteIds.value.includes(fav.id)) return
   removingFavoriteIds.value = [...removingFavoriteIds.value, fav.id]
   try {
-    await deleteAiFavorite(fav.id)
-    favorites.value = favorites.value.filter((f) => f.id !== fav.id)
+    await enqueueFavoritesMutation(async () => {
+      if (disposed) return
+      const resp = await deleteAiFavorite(fav.id)
+      if (disposed) return
+      const list = favoritesListFromResponse(resp)
+      if (!list) throw new Error('invalid deleteAiFavorite response')
+      applyMutationFavorites(list)
+    })
   } catch (e) {
+    if (disposed) return
     if (import.meta.env.DEV) console.error('[aiPanel] removeFavorite failed:', e)
     ElMessage.error(t('aiPanel.favoriteRemoveFailed'))
     // 404 等失败可能意味着列表已过期，回源刷新一次
@@ -789,6 +846,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  // b706：作废在途收藏列表读取，卸载后迟到响应不得再写组件状态
+  invalidateFavoritesOnUnmount()
   // b704：终止在途查询（流式与非流式同一入口），释放前端连接与后端推理并发许可。
   streamAbortController.value?.abort()
   inflightAbort?.abort()

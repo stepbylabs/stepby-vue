@@ -22,10 +22,7 @@
 <script setup lang="ts">
 import { setLanguage, switchOutcome } from '@/i18n'
 import { ElMessage } from 'element-plus'
-import NProgress from 'nprogress'
-
-// 语言切换的短促进度条反馈：与全局进度管理（@/utils/progress）独立，路由无关
-NProgress.configure({ showSpinner: false, trickleSpeed: 200 })
+import { startProgress, doneProgress } from '@/utils/progress'
 
 const { t, locale } = useI18n()
 
@@ -47,28 +44,33 @@ async function handleSetLang(lang: 'zh-CN' | 'en-US'): Promise<void> {
   if (lang === currentLang.value) return
   // 切换语言：vue-i18n 响应式更新，菜单/面包屑/标签页等通过 useMenuTitle 自动跟随
   // 无需 location.reload()，避免页面闪烁和状态丢失
-  // 短促进度条反馈（U5）：语言已切换，通知 ElMessage 成功提示后再结束进度条
-  NProgress.start()
-  // b121：en-US 按需加载 ⇒ 切换是异步的。三种结局必须分开：
-  //   加载失败 ⇒ 保留原语言并报错（不得先报成功）；
-  //   被更晚的点击取代 ⇒ 静默退出（新调用自己会给结局）；
-  //   成功但持久化失败 ⇒ 本次会话已生效，提示"偏好未能保存"而不是成功。
-  const outcome = switchOutcome(await setLanguage(lang))
-  if (outcome === 'failed') {
-    ElMessage.error(t('langSelect.switchFailed'))
-    NProgress.done()
-    return
+  // b706：进度条统一走 utils/progress 的 token 记账，与路由/请求共享 pending 计数。
+  // 旧实现直接 NProgress.start/done 且延时 300ms 结束：旧调用被新点击取代时仍会
+  // 调 NProgress.done()，以及旧定时器到点，都会提前关掉新调用的进度条；直接
+  // configure 还会全局改掉路由进度条配置，且组件卸载时定时器无人清理。
+  const token = startProgress(15_000)
+  try {
+    // b121：en-US 按需加载 ⇒ 切换是异步的。三种结局必须分开：
+    //   加载失败 ⇒ 保留原语言并报错（不得先报成功）；
+    //   被更晚的点击取代 ⇒ 静默退出（新调用自己会给结局）；
+    //   成功但持久化失败 ⇒ 本次会话已生效，提示"偏好未能保存"而不是成功。
+    const outcome = switchOutcome(await setLanguage(lang))
+    if (outcome === 'failed') {
+      ElMessage.error(t('langSelect.switchFailed'))
+      return
+    }
+    if (outcome === 'superseded') {
+      // 更晚的一次点击会自己给结局：旧调用静默退出（不重复弹两条相反的提示）
+      return
+    }
+    if (outcome === 'switched') {
+      ElMessage.success(t('langSelect.switchSuccess'))
+    } else if (outcome === 'switched-not-persisted') {
+      ElMessage.warning(t('langSelect.switchNotPersisted'))
+    }
+  } finally {
+    // 只归还本次票据：被取代的旧调用不会影响新调用仍在途的进度条；成功提示即时结束
+    doneProgress(token)
   }
-  if (outcome === 'superseded') {
-    // 更晚的一次点击会自己给结局：旧调用静默退出（不重复弹两条相反的提示）
-    NProgress.done()
-    return
-  }
-  if (outcome === 'switched') {
-    ElMessage.success(t('langSelect.switchSuccess'))
-  } else if (outcome === 'switched-not-persisted') {
-    ElMessage.warning(t('langSelect.switchNotPersisted'))
-  }
-  window.setTimeout(() => NProgress.done(), 300)
 }
 </script>

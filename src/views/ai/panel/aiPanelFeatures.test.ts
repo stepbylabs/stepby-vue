@@ -7,6 +7,9 @@
  * - 关闭多轮后请求不携带 conversationId（单轮语义）；
  * - 收藏/取消收藏调用新接口并更新列表。
  */
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { shallowMount, flushPromises } from '@vue/test-utils'
 
@@ -16,7 +19,10 @@ const hoisted = vi.hoisted(() => ({
   aiChatStream: vi.fn(),
   listAiFavorites: vi.fn(),
   saveAiFavorite: vi.fn(),
-  deleteAiFavorite: vi.fn()
+  deleteAiFavorite: vi.fn(),
+  messageError: vi.fn(),
+  messageSuccess: vi.fn(),
+  messageWarning: vi.fn()
 }))
 
 vi.mock('@/utils/request', () => ({ default: (...a: unknown[]) => hoisted.request(...a) }))
@@ -38,6 +44,17 @@ vi.mock('vue-router', async (orig) => {
 vi.mock('vue-i18n', async (orig) => {
   const actual = await orig<typeof import('vue-i18n')>()
   return { ...actual, useI18n: () => ({ t: (k: string) => k }) }
+})
+vi.mock('element-plus', async (orig) => {
+  const actual = await orig<typeof import('element-plus')>()
+  return {
+    ...actual,
+    ElMessage: {
+      error: hoisted.messageError,
+      success: hoisted.messageSuccess,
+      warning: hoisted.messageWarning
+    }
+  }
 })
 
 import AiPanel from './index.vue'
@@ -63,6 +80,9 @@ interface Vm {
   conversationId: string
   result: unknown
   favorites: Array<{ id: string; question: string; createdAt: number }>
+  favoritesLoading: boolean
+  favoriteSaving: boolean
+  removingFavoriteIds: string[]
   ask: () => Promise<void>
   startNewConversation: () => void
   favoriteCurrent: () => Promise<void>
@@ -101,8 +121,17 @@ beforeEach(() => {
     code: 200,
     data: [{ id: 'fav_1', question: '旧收藏', createdAt: 1 }]
   })
-  hoisted.saveAiFavorite.mockResolvedValue({ code: 200, data: { id: 'fav_2', question: '新问题', createdAt: 2 } })
-  hoisted.deleteAiFavorite.mockResolvedValue({ code: 200, data: null })
+  hoisted.saveAiFavorite.mockResolvedValue({
+    code: 200,
+    data: [
+      { id: 'fav_1', question: '旧收藏', createdAt: 1 },
+      { id: 'fav_2', question: '新问题', createdAt: 2 }
+    ]
+  })
+  hoisted.deleteAiFavorite.mockResolvedValue({
+    code: 200,
+    data: [{ id: 'fav_2', question: '新问题', createdAt: 2 }]
+  })
 })
 
 describe('AI 面板多轮会话（b701）', () => {
@@ -278,7 +307,7 @@ describe('AI 面板多轮会话（b701）', () => {
     expect(hoisted.request).toHaveBeenCalledTimes(1)
   })
 
-  it('收藏：加载列表、收藏当前问题、移除收藏', async () => {
+  it('收藏：加载列表、收藏当前问题、移除收藏均以服务端返回列表为权威（不额外 GET）', async () => {
     const w = shallowMount(AiPanel, { global: globalOptions })
     await flushPromises()
     const vm = w.vm as unknown as Vm
@@ -288,20 +317,154 @@ describe('AI 面板多轮会话（b701）', () => {
     vm.question = ' 新问题 '
     await vm.favoriteCurrent()
     expect(hoisted.saveAiFavorite).toHaveBeenCalledWith('新问题')
-    expect(hoisted.listAiFavorites).toHaveBeenCalledTimes(2)
-
-    hoisted.listAiFavorites.mockResolvedValueOnce({
-      code: 200,
-      data: [
-        { id: 'fav_1', question: '旧收藏', createdAt: 1 },
-        { id: 'fav_2', question: '新问题', createdAt: 2 }
-      ]
-    })
-    await vm.favoriteCurrent()
-    await flushPromises()
-    expect(vm.favorites).toHaveLength(2)
+    expect(hoisted.listAiFavorites).toHaveBeenCalledTimes(1)
+    expect(vm.favorites).toEqual([
+      { id: 'fav_1', question: '旧收藏', createdAt: 1 },
+      { id: 'fav_2', question: '新问题', createdAt: 2 }
+    ])
+    expect(vm.favoriteSaving).toBe(false)
 
     await vm.removeFavorite(vm.favorites[0])
     expect(hoisted.deleteAiFavorite).toHaveBeenCalledWith('fav_1')
+    expect(hoisted.listAiFavorites).toHaveBeenCalledTimes(1)
+    expect(vm.favorites).toEqual([{ id: 'fav_2', question: '新问题', createdAt: 2 }])
+    expect(vm.removingFavoriteIds).toEqual([])
+  })
+
+  it('b706 竞态：初始列表 GET 迟到不得覆盖新收藏，收藏不依赖二次 GET', async () => {
+    let resolveList: ((v: unknown) => void) | undefined
+    let resolveSave: ((v: unknown) => void) | undefined
+    hoisted.listAiFavorites.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveList = resolve
+        })
+    )
+    hoisted.saveAiFavorite.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve
+        })
+    )
+    const w = shallowMount(AiPanel, { global: globalOptions })
+    const vm = w.vm as unknown as Vm
+    expect(hoisted.listAiFavorites).toHaveBeenCalledTimes(1)
+    expect(vm.favoritesLoading).toBe(true)
+
+    vm.question = '竞态问题'
+    const saving = vm.favoriteCurrent()
+    await flushPromises()
+    expect(hoisted.saveAiFavorite).toHaveBeenCalledWith('竞态问题')
+    resolveSave?.({
+      code: 200,
+      data: [{ id: 'fav_new', question: '竞态问题', createdAt: 2 }]
+    })
+    await saving
+    await flushPromises()
+    expect(vm.favorites).toEqual([{ id: 'fav_new', question: '竞态问题', createdAt: 2 }])
+    expect(vm.favoritesLoading).toBe(false)
+
+    // 首屏 GET 在收藏成功之后才返回旧列表：代际号已推进，旧响应必须丢弃
+    resolveList?.({ code: 200, data: [] })
+    await flushPromises()
+    expect(vm.favorites).toEqual([{ id: 'fav_new', question: '竞态问题', createdAt: 2 }])
+    expect(hoisted.listAiFavorites).toHaveBeenCalledTimes(1)
+  })
+
+  it('b706 串行队列：保存未返回时触发删除，删除在保存之后发送并应用权威列表', async () => {
+    let resolveSave: ((v: unknown) => void) | undefined
+    let resolveDelete: ((v: unknown) => void) | undefined
+    const oldFav = { id: 'fav_1', question: '旧收藏', createdAt: 1 }
+    const newFav = { id: 'fav_2', question: '新问题', createdAt: 2 }
+    const w = shallowMount(AiPanel, { global: globalOptions })
+    await flushPromises()
+    const vm = w.vm as unknown as Vm
+    hoisted.saveAiFavorite.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve
+        })
+    )
+    hoisted.deleteAiFavorite.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDelete = resolve
+        })
+    )
+    vm.question = '新问题'
+    const saving = vm.favoriteCurrent()
+    await flushPromises()
+    expect(hoisted.saveAiFavorite).toHaveBeenCalledWith('新问题')
+    const removing = vm.removeFavorite(oldFav)
+    await flushPromises()
+    expect(hoisted.deleteAiFavorite).not.toHaveBeenCalled()
+    expect(vm.removingFavoriteIds).toContain(oldFav.id)
+
+    resolveSave?.({ code: 200, data: [oldFav, newFav] })
+    await saving
+    await flushPromises()
+    expect(hoisted.deleteAiFavorite).toHaveBeenCalledWith('fav_1')
+    resolveDelete?.({ code: 200, data: [newFav] })
+    await removing
+    await flushPromises()
+    expect(vm.favorites).toEqual([newFav])
+    expect(vm.favoritesLoading).toBe(false)
+    expect(vm.removingFavoriteIds).toEqual([])
+  })
+
+  it('b706 失败：响应非法不得清空列表，失败提示后保持原列表且可继续操作', async () => {
+    const oldFav = { id: 'fav_1', question: '旧收藏', createdAt: 1 }
+    const w = shallowMount(AiPanel, { global: globalOptions })
+    await flushPromises()
+    const vm = w.vm as unknown as Vm
+    vm.question = '失败问题'
+    hoisted.saveAiFavorite.mockResolvedValueOnce({ code: 200, data: null })
+    await vm.favoriteCurrent()
+    await flushPromises()
+    expect(vm.favorites).toEqual([oldFav])
+    expect(vm.favoriteSaving).toBe(false)
+    expect(hoisted.messageError).toHaveBeenCalledWith('aiPanel.favoriteFailed')
+
+    hoisted.saveAiFavorite.mockRejectedValueOnce(new Error('network'))
+    await vm.favoriteCurrent()
+    await flushPromises()
+    expect(vm.favorites).toEqual([oldFav])
+    expect(hoisted.messageError).toHaveBeenCalledTimes(2)
+  })
+
+  it('b706 删除失败：回源刷新列表且不受单飞闸吞掉', async () => {
+    const oldFav = { id: 'fav_1', question: '旧收藏', createdAt: 1 }
+    const w = shallowMount(AiPanel, { global: globalOptions })
+    await flushPromises()
+    const vm = w.vm as unknown as Vm
+    hoisted.deleteAiFavorite.mockRejectedValueOnce(new Error('404'))
+    hoisted.listAiFavorites.mockResolvedValueOnce({ code: 200, data: [] })
+    await vm.removeFavorite(oldFav)
+    await flushPromises()
+    expect(hoisted.messageError).toHaveBeenCalledWith('aiPanel.favoriteRemoveFailed')
+    expect(hoisted.listAiFavorites).toHaveBeenCalledTimes(2)
+    expect(vm.favorites).toEqual([])
+  })
+
+  it('b706 卸载：在途列表读取返回后不写状态也不触发刷新', async () => {
+    let resolveList: ((v: unknown) => void) | undefined
+    hoisted.listAiFavorites.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveList = resolve
+        })
+    )
+    const w = shallowMount(AiPanel, { global: globalOptions })
+    const vm = w.vm as unknown as Vm
+    w.unmount()
+    resolveList?.({ code: 200, data: [{ id: 'late', question: '迟到', createdAt: 3 }] })
+    await flushPromises()
+    expect(vm.favorites).toEqual([])
+  })
+
+  it('b706 回放按钮：重放进行中（replaying）也必须禁用，与 aiBusy 守卫一致', () => {
+    const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'index.vue'), 'utf8')
+    expect(source).toContain(':disabled="!scope.row.success || aiBusy"')
+    expect(source).not.toContain(':disabled="!scope.row.success || loading"')
   })
 })
