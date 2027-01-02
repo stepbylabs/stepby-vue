@@ -284,4 +284,42 @@ describe('frontendErrorReporter', () => {
     expect(__testables.reportedAssetCount()).toBe(0)
     expect(__testables.shouldReportAsset('https://cdn.example.com/a599.png', now)).toBe(true)
   })
+
+  it('resetFrontendErrorReporterSession 清除已累计的 LCP/CLS/INP，旧会话指标不得借新账号 token 上报（b707）', () => {
+    __testables.vitals.recordLcp(2500)
+    __testables.vitals.recordCls({ startTime: 100, value: 0.24, hadRecentInput: false } as never)
+    __testables.vitals.recordInteraction(1, 180)
+    __testables.vitals.recordInteraction(2, 240)
+    expect(__testables.vitals.snapshot()).toEqual({ lcp: 2500, cls: 0.24, interactionCount: 2 })
+
+    resetFrontendErrorReporterSession()
+    expect(__testables.vitals.snapshot()).toEqual({ lcp: 0, cls: 0, interactionCount: 0 })
+    const emitted: Array<{ name: string; value: number }> = []
+    __testables.vitals.flush((m) => emitted.push(m))
+    expect(emitted).toEqual([])
+  })
+
+  it('INP 交互累计表有硬上界（淘汰最旧），同一 interactionId 取最长耗时（b707）', () => {
+    const acc = __testables.createVitalsAccumulator()
+    acc.recordInteraction(1, 120)
+    acc.recordInteraction(1, 80) // 旧值更短：忽略
+    acc.recordInteraction(0, 999) // 非法 interactionId：忽略
+    acc.recordInteraction(2, Number.NaN) // 非法耗时：忽略
+    expect(acc.snapshot().interactionCount).toBe(1)
+
+    for (let i = 1; i <= 600; i++) acc.recordInteraction(i, 40 + (i % 100))
+    expect(acc.snapshot().interactionCount).toBeLessThanOrEqual(500)
+    expect(acc.snapshot().interactionCount).toBe(500)
+    // 持续新增不会突破上限
+    for (let i = 601; i <= 700; i++) acc.recordInteraction(i, 90)
+    expect(acc.snapshot().interactionCount).toBe(500)
+
+    const emitted: Array<{ name: string; value: number }> = []
+    acc.flush((m) => emitted.push(m))
+    expect(emitted.map((m) => m.name)).toEqual(['INP'])
+    expect(emitted[0].value).toBeGreaterThan(0)
+
+    acc.reset()
+    expect(acc.snapshot()).toEqual({ lcp: 0, cls: 0, interactionCount: 0 })
+  })
 })

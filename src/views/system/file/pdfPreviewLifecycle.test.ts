@@ -129,8 +129,11 @@ function fakeBlob(from: string): Blob {
 
 interface PageVm {
   handlePdfPreview: (row: { fileName: string }) => Promise<void>
+  handleTextPreview: (row: { fileName: string }) => Promise<void>
   handleUpload: (options: { file: File }) => Promise<void>
+  cancelPreviewIfCurrent: (kind: 'pdf' | 'text' | 'office') => void
   pdfPreview: { open: boolean; loading: boolean; url: string; name: string }
+  textPreview: { open: boolean; loading: boolean; name: string; content: string; truncated: boolean }
 }
 
 function mountPage(): { wrapper: ReturnType<typeof mount>; vm: PageVm } {
@@ -290,18 +293,26 @@ describe('文件页 PDF 预览：一次预览一份 objectURL，且只有"这次
     expect(revoked, '卸载把最后一枚也收掉 ⇒ 在途与在屏的句柄账必须闭合').toEqual(['blob:mock/1', 'blob:mock/2'])
   })
 
-  it('③ 在途时用户关掉框：不造 objectURL（造出来就没有人再 revoke 它）', async () => {
+  it('③ 在途时用户关掉框：立即作废票据并 abort 请求，且不造 objectURL（b495 / b707）', async () => {
     const { wrapper, vm } = mountPage()
     await flushPromises()
     let finish!: (b: Blob) => void
-    hoisted.downloadFileBlob.mockReturnValue(new Promise<Blob>((resolve) => (finish = resolve)))
+    let signal: AbortSignal | undefined
+    hoisted.downloadFileBlob.mockImplementation((_name: string, s?: AbortSignal) => {
+      signal = s
+      return new Promise<Blob>((resolve) => (finish = resolve))
+    })
 
     void vm.handlePdfPreview({ fileName: 'a.pdf' })
     await flushPromises()
     expect(vm.pdfPreview.open).toBe(true)
+    expect(signal?.aborted).toBe(false)
 
-    // 用户关掉对话框：v-model 把 open 置 false（`@closed` 里那次 revoke 时 url 还是空串 ⇒ 空操作）
+    // 用户关掉对话框（v-model 置 false 触发 @close）：在途请求必须立即中止，不能继续下载整份文件
     vm.pdfPreview.open = false
+    vm.cancelPreviewIfCurrent('pdf')
+    expect(signal?.aborted, '关框后仍在下载 = 白占带宽（b707）').toBe(true)
+    expect(vm.pdfPreview.loading, '关闭后 loading 必须立即落下，不等待被 abort 的请求').toBe(false)
 
     finish(fakeBlob('a.pdf'))
     await flushPromises()
@@ -309,10 +320,49 @@ describe('文件页 PDF 预览：一次预览一份 objectURL，且只有"这次
     expect(created, '没有观众的 blob 不得造句柄').toEqual([])
     expect(revoked).toEqual([])
     expect(vm.pdfPreview.url).toBe('')
-    expect(vm.pdfPreview.loading, '关框不等于取消请求：骨架屏仍须由本次请求收尾').toBe(false)
+    expect(vm.pdfPreview.loading).toBe(false)
 
     wrapper.unmount()
     expect(revoked, '没有句柄可收 ⇒ 卸载也不得多调一次').toEqual([])
+  })
+
+  it('③b 切到文本预览后，旧 PDF 框迟到的 close 不得误伤新请求（b707 槽位判定）', async () => {
+    const { wrapper, vm } = mountPage()
+    await flushPromises()
+    const signals: Record<string, AbortSignal | undefined> = {}
+    const finishes: Record<string, (b: Blob) => void> = {}
+    hoisted.downloadFileBlob.mockImplementation((name: string, s?: AbortSignal) => {
+      signals[name] = s
+      return new Promise<Blob>((resolve) => (finishes[name] = resolve))
+    })
+
+    void vm.handlePdfPreview({ fileName: 'old.pdf' })
+    await flushPromises()
+    void vm.handleTextPreview({ fileName: 'new.txt' })
+    await flushPromises()
+
+    expect(signals['old.pdf']?.aborted, '换预览时旧请求已被 abort').toBe(true)
+    expect(signals['new.txt']?.aborted, '新请求在途').toBe(false)
+    expect(vm.textPreview.loading).toBe(true)
+
+    // 模拟旧 PDF 对话框的 close 事件在新请求启动之后才送达：不得作废/中止文本预览
+    vm.cancelPreviewIfCurrent('pdf')
+    expect(signals['new.txt']?.aborted, '旧槽位的 close 误伤了新槽位请求').toBe(false)
+    expect(vm.textPreview.loading, '旧槽位的 close 不得清掉新槽位 loading').toBe(true)
+
+    // 真正关闭文本预览：只收当前槽位，并立即使 loading 落下
+    vm.textPreview.open = false
+    vm.cancelPreviewIfCurrent('text')
+    expect(signals['new.txt']?.aborted).toBe(true)
+    expect(vm.textPreview.loading).toBe(false)
+
+    // 两条被取消的请求即使后到也不得写屏/造句柄
+    finishes['old.pdf'](fakeBlob('old.pdf'))
+    finishes['new.txt'](fakeBlob('new.txt'))
+    await flushPromises()
+    expect(created).toEqual([])
+    expect(vm.textPreview.content).toBe('')
+    wrapper.unmount()
   })
 
   it('④ 缓存页：失活不回收（回来还要能看），卸载才回收', async () => {

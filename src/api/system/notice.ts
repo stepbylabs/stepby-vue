@@ -88,10 +88,15 @@ export function markAllUnreadNoticeRead(): Promise<AjaxResult<number>> {
 }
 
 // 查询公告已读用户列表
-export function listNoticeReadUsers(query: NoticeReadUserQueryParams): Promise<TableDataInfo<NoticeReadUser>> {
+// b707：可选 `AbortSignal`——查看器关闭时必须中止在途查询，避免旧公告的迟到响应回填到新打开的公告上
+export function listNoticeReadUsers(
+  query: NoticeReadUserQueryParams,
+  signal?: AbortSignal
+): Promise<TableDataInfo<NoticeReadUser>> {
   return request({
     url: '/system/notice/readUsers/list',
     method: 'get',
-    params: query
+    params: query,
+    signal
   })
 }

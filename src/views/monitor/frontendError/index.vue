@@ -597,6 +597,14 @@ const {
     // 现在两个参数都转发，后端用同一份 `SourceScope` 裁决（包含优先）。
     const excludeSource = queryParams.value.excludeSource
     const source = queryParams.value.source
+    // b707：统计必须跟随列表的**全部**筛选维度（级别/设备/错误名/显式租户）。
+    // 此前只转发 source/excludeSource，选租户或级别后列表已收窄、统计卡片仍画全量。
+    const filterScope = {
+      level: queryParams.value.level,
+      name: queryParams.value.name,
+      deviceType: queryParams.value.deviceType,
+      tenantId: queryParams.value.tenantId
+    }
     const res = await getFrontendErrorStats(
       window.beginTime && window.endTime
         ? {
@@ -604,9 +612,10 @@ const {
             beginTime: window.beginTime,
             endTime: window.endTime,
             excludeSource,
-            source
+            source,
+            ...filterScope
           }
-        : { days: window.days, excludeSource, source }
+        : { days: window.days, excludeSource, source, ...filterScope }
     )
     return (res.data || { bySource: [], daily: [] }) as FrontendErrorStats
   },

@@ -250,6 +250,7 @@
       top="4vh"
       append-to-body
       destroy-on-close
+      @close="cancelPreviewIfCurrent('pdf')"
       @closed="revokePdfUrl"
     >
       <div v-loading="pdfPreview.loading" class="min-h-[60vh]">
@@ -269,6 +270,7 @@
       top="6vh"
       append-to-body
       destroy-on-close
+      @close="cancelPreviewIfCurrent('text')"
       @closed="textPreview.content = ''"
     >
       <div v-loading="textPreview.loading" class="min-h-[200px]">
@@ -292,6 +294,7 @@
       top="5vh"
       append-to-body
       destroy-on-close
+      @close="cancelPreviewIfCurrent('office')"
       @closed="clearOfficePreview"
     >
       <div v-loading="officePreview.loading" class="office-preview-body">
@@ -666,6 +669,28 @@ const previewGuard = createLatestGuard()
  * 起手换文件时也 abort 上一枚：票已经作废，继续下载只是白占带宽。
  */
 let previewController: AbortController | null = null
+type PreviewKind = 'pdf' | 'text' | 'office'
+/** 当前预览槽占用的类型；关闭事件只允许收掉"自己那一槽"的请求 */
+let activePreviewKind: PreviewKind | null = null
+
+/**
+ * 用户关闭预览框（b707）：关闭即取消在途下载，而不是让整份文件继续在后台跑完。
+ *
+ * 改造前 `@closed` 只清 url/正文，不 abort 也不作废票据：用户点“预览”后立刻关框，
+ * 几百 MB 的 PDF/文本/Office 仍会下载到完（只是响应被 `!open` 丢掉），白占带宽且
+ * 在慢网络下持续占用并发连接。这里按“当前槽位”判定：切换预览时旧框的 `close`
+ * 事件可能晚于新请求启动才送达，若不判槽会误伤新请求的 controller。
+ */
+function cancelPreviewIfCurrent(kind: PreviewKind): void {
+  if (activePreviewKind !== kind) return
+  activePreviewKind = null
+  previewGuard.invalidate()
+  previewController?.abort()
+  previewController = null
+  if (kind === 'pdf') pdfPreview.loading = false
+  else if (kind === 'text') textPreview.loading = false
+  else officePreview.loading = false
+}
 
 function isPdf(ext?: string): boolean {
   return (ext || '').toLowerCase() === 'pdf'
@@ -696,6 +721,7 @@ async function handlePdfPreview(row: FileInfo): Promise<void> {
   const controller = new AbortController()
   previewController = controller
   const ticket = previewGuard.begin()
+  activePreviewKind = 'pdf'
   pdfPreview.open = true
   pdfPreview.loading = true
   pdfPreview.name = row.fileName
@@ -746,6 +772,7 @@ async function handleTextPreview(row: FileInfo): Promise<void> {
   const controller = new AbortController()
   previewController = controller
   const ticket = previewGuard.begin()
+  activePreviewKind = 'text'
   textPreview.open = true
   textPreview.loading = true
   textPreview.name = row.fileName
@@ -785,6 +812,7 @@ async function handleOfficePreview(row: FileInfo): Promise<void> {
   const controller = new AbortController()
   previewController = controller
   const ticket = previewGuard.begin()
+  activePreviewKind = 'office'
   officePreview.open = true
   officePreview.loading = true
   officePreview.name = row.fileName
@@ -821,6 +849,7 @@ async function handleOfficePreview(row: FileInfo): Promise<void> {
 // `pdfPreview.open` 也还开着，会在已卸载的组件里再造一枚没人回收的 objectURL。
 // 所以先作废票（让任何后到的响应失去写权），再 abort（停止后台下载），最后回收在屏句柄。
 onBeforeUnmount(() => {
+  activePreviewKind = null
   previewGuard.invalidate()
   previewController?.abort()
   previewController = null

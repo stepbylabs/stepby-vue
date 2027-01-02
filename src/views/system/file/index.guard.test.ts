@@ -67,6 +67,18 @@ describe('文件管理页文本预览（b590）', () => {
     expect(SRC).toMatch(/previewController\?\.abort\(\)/)
   })
 
+  it('b707：三个预览对话框的 @close 都接 cancelPreviewIfCurrent（关框即 abort），且按槽位判定', () => {
+    expect(SRC).toMatch(/@close="cancelPreviewIfCurrent\('pdf'\)"/)
+    expect(SRC).toMatch(/@close="cancelPreviewIfCurrent\('text'\)"/)
+    expect(SRC).toMatch(/@close="cancelPreviewIfCurrent\('office'\)"/)
+    const idx = SRC.indexOf('function cancelPreviewIfCurrent')
+    expect(idx).toBeGreaterThan(-1)
+    const body = SRC.slice(idx, idx + 700)
+    expect(body).toMatch(/activePreviewKind\s*!==\s*kind/)
+    expect(body).toMatch(/previewGuard\.invalidate\(\)/)
+    expect(body).toMatch(/previewController\?\.abort\(\)/)
+  })
+
   it('批量下载按钮与在途互斥都已接线', () => {
     expect(SRC).toMatch(/v-hasPermi="\['system:file:download'\]"/)
     expect(SRC).toMatch(/handleBatchDownload/)

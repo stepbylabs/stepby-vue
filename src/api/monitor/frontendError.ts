@@ -53,6 +53,19 @@ export interface FrontendErrorStatsParams {
    * （显式选择胜过默认排除），因此不会相与成空集。
    */
   source?: string
+  /**
+   * 级别筛选（与列表 `FrontendErrorQueryParams.level` 同字段）。
+   *
+   * b707：统计此前只转发时间 + 来源，页面按级别/设备/错误名/租户筛选时只有列表收窄，
+   * 同屏统计卡片仍是全量口径。所有列表筛选维度都必须原样转发到统计端点。
+   */
+  level?: string
+  /** 错误名模糊筛选（与列表 `name` 同字段、同一 LIKE 转义口径） */
+  name?: string
+  /** 设备类型筛选（mobile / tablet / desktop，与列表 `deviceType` 同字段） */
+  deviceType?: string
+  /** 显式按租户筛选（与列表 `tenantId` 同字段；后端与行级租户范围相与，只能收窄） */
+  tenantId?: number
 }
 export function getFrontendErrorStats(params: FrontendErrorStatsParams): Promise<AjaxResult<FrontendErrorStats>> {
   return request({

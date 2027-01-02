@@ -123,6 +123,71 @@ let installed = false
  * 仍会再发一条更新值，不丢后续数据。
  */
 const lastVitalValues = new Map<string, number>()
+/** INP interactions 最长保留条数：长会话里交互事件无限累积会让 Map 无界增长（b707）。 */
+const MAX_INP_INTERACTIONS = 500
+
+/**
+ * 记录一次按 interactionId 聚合的交互耗时（b707）。
+ *
+ * - 同一 interactionId 只保留更长值（INP 以交互为单位取最长事件）；
+ * - 新交互插入使表超过上限时淘汰最早插入的键（Map 保序），与资源去重表同款有界策略。
+ */
+function recordInpInteraction(interactions: Map<number, number>, interactionId: number, duration: number): void {
+  if (!Number.isFinite(interactionId) || interactionId <= 0) return
+  if (!Number.isFinite(duration) || duration <= 0) return
+  const previous = interactions.get(interactionId) ?? 0
+  if (duration <= previous) return
+  if (!interactions.has(interactionId) && interactions.size >= MAX_INP_INTERACTIONS) {
+    const oldest = interactions.keys().next().value
+    if (oldest !== undefined) interactions.delete(oldest)
+  }
+  interactions.set(interactionId, duration)
+}
+
+interface VitalsAccumulator {
+  recordLcp(startTime: number): void
+  recordCls(entry: LayoutShiftLike): void
+  recordInteraction(interactionId: number, duration: number): void
+  /** 汇总一次性指标（LCP/CLS/INP），只把有效值交给 emit */
+  flush(emit: (metric: VitalMetric) => void): void
+  /** 会话边界复位：旧登录者累计的指标不得借下一个账号的 token 上报（b707） */
+  reset(): void
+  snapshot(): { lcp: number; cls: number; interactionCount: number }
+}
+
+function createVitalsAccumulator(): VitalsAccumulator {
+  let lcp = 0
+  let clsState = createClsState()
+  const interactions = new Map<number, number>()
+  return {
+    recordLcp(startTime) {
+      if (Number.isFinite(startTime) && startTime > 0) lcp = startTime
+    },
+    recordCls(entry) {
+      addClsEntry(clsState, entry)
+    },
+    recordInteraction(interactionId, duration) {
+      recordInpInteraction(interactions, interactionId, duration)
+    },
+    flush(emit) {
+      if (lcp > 0) emit({ name: 'LCP', value: lcp })
+      if (clsState.value > 0) emit({ name: 'CLS', value: clsState.value })
+      const inp = calculateInp([...interactions.values()])
+      if (inp > 0) emit({ name: 'INP', value: inp })
+    },
+    reset() {
+      lcp = 0
+      clsState = createClsState()
+      interactions.clear()
+    },
+    snapshot() {
+      return { lcp, cls: clsState.value, interactionCount: interactions.size }
+    }
+  }
+}
+
+/** 页面生命周期内的性能累计器（observeVitals 写入；会话边界 reset） */
+const vitals = createVitalsAccumulator()
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -286,6 +351,9 @@ export function resetFrontendErrorReporterSession(): void {
   buffer = []
   lastVitalValues.clear()
   reportedAssets.clear()
+  // b707：只清 lastVitalValues 不够——累计的 LCP/CLS/INP 仍留在观察器闭包里，
+  // 下一个账号触发 hidden/pagehide 时会被以新 token 重新上报（跨账号遥测污染）。
+  vitals.reset()
 }
 
 /** errorReporter transport：把错误项标准化后入队（此处 console/角标已由 errorHub 负责，本处只做持久化） */
@@ -350,10 +418,9 @@ function observeVitals(): void {
   }
 
   // LCP：取最后一个候选（largest 语义）
-  let lcp = 0
   safeObserve('largest-contentful-paint', {}, (entries) => {
     const last = entries[entries.length - 1] as PerformanceEntry & { startTime?: number }
-    if (last?.startTime != null) lcp = last.startTime
+    if (last?.startTime != null) vitals.recordLcp(last.startTime)
   })
 
   // FCP
@@ -363,19 +430,15 @@ function observeVitals(): void {
   })
 
   // CLS：取最大会话窗口，而不是全页偏移总和
-  const clsState = createClsState()
   safeObserve('layout-shift', {}, (entries) => {
-    for (const entry of entries) addClsEntry(clsState, entry as LayoutShiftLike)
+    for (const entry of entries) vitals.recordCls(entry as LayoutShiftLike)
   })
 
-  // INP：每个 interactionId 取最长一次，最后取 98 分位
-  const interactions = new Map<number, number>()
+  // INP：每个 interactionId 取最长一次，最后取 98 分位（累计表有界，见 recordInpInteraction）
   safeObserve('event', { durationThreshold: 40 }, (entries) => {
     for (const entry of entries) {
       const interactionId = Number((entry as PerformanceEntry & { interactionId?: number }).interactionId) || 0
-      if (interactionId <= 0) continue
-      const previous = interactions.get(interactionId) ?? 0
-      if (entry.duration > previous) interactions.set(interactionId, entry.duration)
+      vitals.recordInteraction(interactionId, entry.duration)
     }
   })
 
@@ -391,10 +454,7 @@ function observeVitals(): void {
 
   // 页面隐藏时汇总一次性指标（LCP/CLS/INP 需在生命周期结束后才有确定值）
   const flushVitals = (): void => {
-    if (lcp > 0) emitVital({ name: 'LCP', value: lcp })
-    if (clsState.value > 0) emitVital({ name: 'CLS', value: clsState.value })
-    const inp = calculateInp([...interactions.values()])
-    if (inp > 0) emitVital({ name: 'INP', value: inp })
+    vitals.flush(emitVital)
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -430,6 +490,8 @@ export const __testables = {
   isBenignError,
   shouldReportAsset,
   reportedAssetCount: (): number => reportedAssets.size,
+  vitals,
+  createVitalsAccumulator,
   reset: (): void => {
     resetFrontendErrorReporterSession()
   }

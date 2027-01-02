@@ -112,6 +112,25 @@ describe('frontendError/index.vue 接线锁', () => {
       if (!/(?<!exclude)\bsource\s*[,:}]/.test(callArgs)) {
         out.push('统计请求没有转发 source（选了来源后分布图仍是全量）')
       }
+      // b707：统计必须跟随列表的全部筛选维度（级别/设备/错误名/显式租户）。
+      // 判据落在统计取数函数块（`filterScope` 定义 + 调用实参）里，要求四个字段都出现，
+      // 防止只把字段留在 queryParams 而未转发给后端（同屏列表收窄、统计仍是全量）。
+      const statsBlockStart = text.indexOf('const excludeSource = queryParams.value.excludeSource')
+      const statsBlock =
+        statsBlockStart >= 0
+          ? text.slice(statsBlockStart, text.indexOf('getFrontendErrorStats(', statsBlockStart) + 600)
+          : ''
+      for (const [field, scope] of [
+        ['level', '级别'],
+        ['name', '错误名'],
+        ['deviceType', '设备类型'],
+        ['tenantId', '租户']
+      ] as const) {
+        const fieldRe = new RegExp(`\\b${field}\\s*:\\s*queryParams\\.value\\.${field}\\b`)
+        if (!fieldRe.test(statsBlock)) {
+          out.push(`统计请求没有转发 ${field}（列表按${scope}收窄后统计卡片仍是全量口径）`)
+        }
+      }
     }
     // b457：来源下拉必须有联动处理——选 `vital` 时清掉 `excludeSource`，
     // 否则下拉里选着 vital、开关却显示"排除采样"，界面自相矛盾。
@@ -190,12 +209,22 @@ describe('frontendError/index.vue 接线锁', () => {
 
   // b457：source 转发、联动、getter 三处各一条变异（还原缺陷本身，锁必须红）
   it('变异：统计请求丢掉 source 必须被抓', () => {
-    // 模拟"只转发 excludeSource"的旧写法：删掉 `const source = ...` 与两处 `source` 实参
+    // 模拟"只转发 excludeSource"的旧写法：删掉 `const source = ...` 与两处 `source` 转发实参
     const mutant = src
       .replace(/const source = queryParams\.value\.source\s*\n/, '')
-      .replace(/,\n\s*source\n\s*\}/, '\n          }')
-      .replace(/,\s*source\s*\}/, ' }')
+      .replace(/\bsource,\s*(?=\.\.\.filterScope)/g, '')
     expect(wiringViolations(mutant).some((s) => s.includes('统计请求没有转发 source'))).toBe(true)
+  })
+
+  // b707：列表筛选维度（级别/设备/错误名/租户）漏转发给统计时必须被抓
+  it('变异：统计请求丢掉租户筛选必须被抓', () => {
+    const mutant = src.replace(/\s*tenantId:\s*queryParams\.value\.tenantId/, '')
+    expect(wiringViolations(mutant).some((s) => s.includes('没有转发 tenantId'))).toBe(true)
+  })
+
+  it('变异：统计请求丢掉级别筛选必须被抓', () => {
+    const mutant = src.replace(/\s*level:\s*queryParams\.value\.level/, '')
+    expect(wiringViolations(mutant).some((s) => s.includes('没有转发 level'))).toBe(true)
   })
 
   it('变异：删掉 handleSourceChange 必须被抓', () => {

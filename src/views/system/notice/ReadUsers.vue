@@ -120,6 +120,8 @@ const visible = ref(false)
 const loading = ref(false)
 /** 列表请求守卫：连续打开不同公告时只让最后一次请求的结局生效（b119） */
 const listGuard = createLatestGuard()
+/** b707：在途查询的 AbortController——关闭/重查时真正中止 HTTP 请求，而不只是丢响应 */
+let listController: AbortController | null = null
 // 列表加载失败标记：失败置真（空态显示"加载失败 + 重试"），成功置假
 const loadError = ref(false)
 const noticeTitle = ref('')
@@ -144,14 +146,22 @@ function open(row: SysNotice) {
   queryParams.orderByColumn = undefined
   queryParams.isAsc = undefined
   userTableRef.value?.clearSort()
+  // 开窗先把上一轮的行/失败态清空：新查询在途期间不得继续展示上一份公告的读者列表
+  userList.value = []
+  total.value = 0
+  loadError.value = false
   visible.value = true
   getList()
 }
 
 function getList() {
   const ticket = listGuard.begin()
+  // 先作废旧票再中止旧请求：旧请求的 catch 看到 isCurrent=false，不会把新请求的 loading 落下
+  listController?.abort()
+  const controller = new AbortController()
+  listController = controller
   loading.value = true
-  listNoticeReadUsers(queryParams)
+  listNoticeReadUsers(queryParams, controller.signal)
     .then((res) => {
       if (!listGuard.isCurrent(ticket)) return
       const nextPage = pageAfterEmptyResult(queryParams.pageNum, res.rows?.length ?? 0, res.total ?? 0)
@@ -172,6 +182,7 @@ function getList() {
       total.value = 0
     })
     .finally(() => {
+      if (listController === controller) listController = null
       if (listGuard.isCurrent(ticket)) loading.value = false
     })
 }
@@ -196,6 +207,13 @@ function resetQuery() {
 }
 
 function handleClose() {
+  // b707：关闭即作废并中止在途查询——此前只看列表行/总数，迟到的响应仍会回填已关闭的
+  // 弹窗（甚至在新公告打开后被旧响应干扰，若新票未及时建立）；loading 也必须立即复位。
+  listGuard.invalidate()
+  listController?.abort()
+  listController = null
+  loading.value = false
+  loadError.value = false
   userList.value = []
   total.value = 0
   queryParams.searchValue = undefined
