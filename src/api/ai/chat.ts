@@ -1,15 +1,19 @@
 import request, { notifySessionExpired } from '@/utils/request'
+import { CONTROL_REQUEST_TIMEOUT, LONG_TASK_TIMEOUT } from '@/utils/timeouts'
 import { getToken } from '@/utils/auth'
 import { getLanguage } from '@/i18n'
 import { AiSseDecoder, type AiStreamError, type AiSseEvent } from '@/utils/aiStream'
 
 /** AI 助手（NL2SQL）对话：返回 { code, msg, data: { answer, sql, tables, columns, rows, rowCount, tokenUsage, conversationId? } } */
-export function aiChat(data: { question: string; conversationId?: string }) {
+export function aiChat(data: { question: string; conversationId?: string }, signal?: AbortSignal) {
   return request({
     url: '/ai/chat',
     method: 'post',
     data,
-    timeout: 60000
+    // b704：后端 /ai/chat 已纳入长任务档（默认最坏 3×timeout_secs+30s=120s），
+    // 客户端必须比 360s 服务端档更久；旧 60s 会先撤断连接，让正常慢查询失去终态/历史。
+    timeout: LONG_TASK_TIMEOUT,
+    ...(signal ? { signal } : {})
   })
 }
 
@@ -199,7 +203,7 @@ export function listAiFavorites() {
   return request({
     url: '/system/profile/ai-favorites',
     method: 'get',
-    timeout: 30000
+    timeout: CONTROL_REQUEST_TIMEOUT
   })
 }
 
@@ -209,7 +213,7 @@ export function saveAiFavorite(question: string) {
     url: '/system/profile/ai-favorites',
     method: 'post',
     data: { question },
-    timeout: 30000
+    timeout: CONTROL_REQUEST_TIMEOUT
   })
 }
 
@@ -218,7 +222,7 @@ export function deleteAiFavorite(favoriteId: string) {
   return request({
     url: `/system/profile/ai-favorites/${encodeURIComponent(favoriteId)}`,
     method: 'delete',
-    timeout: 30000
+    timeout: CONTROL_REQUEST_TIMEOUT
   })
 }
 
@@ -227,6 +231,6 @@ export function aiTables() {
   return request({
     url: '/ai/tables',
     method: 'get',
-    timeout: 30000
+    timeout: CONTROL_REQUEST_TIMEOUT
   })
 }

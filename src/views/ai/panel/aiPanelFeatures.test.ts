@@ -69,6 +69,17 @@ interface Vm {
   removeFavorite: (fav: { id: string; question: string; createdAt: number }) => Promise<void>
 }
 
+interface StreamVm extends Vm {
+  loading: boolean
+  errorMsg: string
+  streamEnabled: boolean
+  streamStage: string
+  streamPreview: string
+  streamNotice: string
+  streamAbortController: AbortController | null
+  stopStream: () => void
+}
+
 const chatOk = {
   code: 200,
   data: {
@@ -132,13 +143,6 @@ describe('AI 面板多轮会话（b701）', () => {
   })
 
   it('b702 流式：进度/增量实时展示，终态清空预览并应用结果；关闭流式回退 /ai/chat', async () => {
-    interface StreamVm extends Vm {
-      streamEnabled: boolean
-      streamStage: string
-      streamPreview: string
-      streamNotice: string
-      stopStream: () => void
-    }
     const w = shallowMount(AiPanel, { global: globalOptions })
     await flushPromises()
     const vm = w.vm as unknown as StreamVm
@@ -189,14 +193,6 @@ describe('AI 面板多轮会话（b701）', () => {
   })
 
   it('b702 流式取消：停止按钮 abort 请求，保留预览且不显示错误横幅', async () => {
-    interface StreamVm extends Vm {
-      loading: boolean
-      errorMsg: string
-      streamPreview: string
-      streamNotice: string
-      streamAbortController: AbortController | null
-      stopStream: () => void
-    }
     const w = shallowMount(AiPanel, { global: globalOptions })
     await flushPromises()
     const vm = w.vm as unknown as StreamVm
@@ -223,6 +219,63 @@ describe('AI 面板多轮会话（b701）', () => {
     expect(vm.streamPreview).toBe('部分结果')
     expect(vm.streamNotice).toBe('aiPanel.streamStopped')
     expect(vm.errorMsg).toBe('')
+  })
+
+  it('b704 卸载：流式在途请求 abort，且收尾不再刷新已卸载组件的历史', async () => {
+    const w = shallowMount(AiPanel, { global: globalOptions })
+    await flushPromises()
+    expect(hoisted.request).toHaveBeenCalledTimes(1)
+    const vm = w.vm as unknown as StreamVm
+    let captured: AbortSignal | undefined
+    hoisted.aiChatStream.mockImplementationOnce(
+      (_payload: unknown, callbacks: { onDelta?: (text: string, attempt: number) => void }, signal?: AbortSignal) => {
+        captured = signal
+        callbacks.onDelta?.('部分结果', 1)
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => {
+            const err = new Error('aborted')
+            err.name = 'AbortError'
+            reject(err)
+          })
+        })
+      }
+    )
+    vm.question = '关闭页签中的流式问题'
+    const asking = vm.ask()
+    await flushPromises()
+    expect(captured?.aborted).toBe(false)
+    expect(vm.streamAbortController).not.toBeNull()
+    w.unmount()
+    expect(captured?.aborted).toBe(true)
+    await asking
+    expect(hoisted.request).toHaveBeenCalledTimes(1)
+  })
+
+  it('b704 卸载：非流式请求同样携带 AbortSignal 并在卸载时取消', async () => {
+    const w = shallowMount(AiPanel, { global: globalOptions })
+    await flushPromises()
+    const vm = w.vm as unknown as StreamVm
+    vm.streamEnabled = false
+    await flushPromises()
+    let captured: AbortSignal | undefined
+    hoisted.aiChat.mockImplementationOnce((_payload: unknown, signal?: AbortSignal) => {
+      captured = signal
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          const err = new Error('canceled')
+          err.name = 'CanceledError'
+          reject(err)
+        })
+      })
+    })
+    vm.question = '关闭页签中的非流式问题'
+    const asking = vm.ask()
+    await flushPromises()
+    expect(captured?.aborted).toBe(false)
+    w.unmount()
+    expect(captured?.aborted).toBe(true)
+    await asking
+    expect(hoisted.request).toHaveBeenCalledTimes(1)
   })
 
   it('收藏：加载列表、收藏当前问题、移除收藏', async () => {

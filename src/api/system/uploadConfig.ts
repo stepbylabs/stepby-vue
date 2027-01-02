@@ -1,4 +1,5 @@
 import request from '@/utils/request'
+import { CONNECTIVITY_TEST_TIMEOUT } from '@/utils/timeouts'
 import type { AjaxResult } from '@/types'
 
 export interface UploadConfigMaskedVo {
@@ -75,11 +76,12 @@ export function buildCredentialPatch(
  *
  * 必须显式给 body：服务端现在按草稿叠加探活，无 body 会被 JSON 提取器拒成 400。
  */
+// b704：S3 客户端单请求硬超时 30s，另含 SSRF（5s DNS 上限）与 DB 开销，旧 15s 会先撤。
 export function testUploadConfig(form: UploadConfigUpdateForm = {}): Promise<AjaxResult<string>> {
   return request({
     url: '/system/uploadConfig/test',
     method: 'post',
     data: form,
-    timeout: 15000
+    timeout: CONNECTIVITY_TEST_TIMEOUT
   })
 }

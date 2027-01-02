@@ -25,7 +25,13 @@ import { resolveApiErrorMessage } from '@/utils/apiError'
 import { parseRetryAfterSeconds, RETRY_AFTER_HEADER } from '@/utils/retryAfter'
 import { captureStopReasonKey, maybeAutoDisarmCapture, maybeInjectCaptureHeader } from '@/utils/opRecordingCapture'
 import { isRequestAborted } from '@/utils/requestAbort'
-import { CONTROL_REQUEST_TIMEOUT, FILE_DOWNLOAD_TIMEOUT, LONG_TASK_TIMEOUT, UPLOAD_TIMEOUT } from '@/utils/timeouts'
+import {
+  CONNECTIVITY_TEST_TIMEOUT,
+  CONTROL_REQUEST_TIMEOUT,
+  FILE_DOWNLOAD_TIMEOUT,
+  LONG_TASK_TIMEOUT,
+  UPLOAD_TIMEOUT
+} from '@/utils/timeouts'
 
 // b125：实现移到 utils/blobError（plugins/download 也要用），这里原样 re-export
 // 保留既有导入点（request.blobError.test.ts / request.traceId.test.ts）。
@@ -38,7 +44,7 @@ export { parseRetryAfterSeconds, RETRY_AFTER_HEADER }
 
 // b138：等待上限常量移到 utils/timeouts（零依赖，plugins/download 与 utils/blobRequest
 // 不该为一个常量把整个请求栈拖进模块图），这里同样 re-export 保留既有导入点。
-export { CONTROL_REQUEST_TIMEOUT, FILE_DOWNLOAD_TIMEOUT, LONG_TASK_TIMEOUT, UPLOAD_TIMEOUT }
+export { CONNECTIVITY_TEST_TIMEOUT, CONTROL_REQUEST_TIMEOUT, FILE_DOWNLOAD_TIMEOUT, LONG_TASK_TIMEOUT, UPLOAD_TIMEOUT }
 
 const t = i18n.global.t
 

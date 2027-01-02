@@ -1,4 +1,5 @@
 import request from '@/utils/request'
+import { CONNECTIVITY_TEST_TIMEOUT } from '@/utils/timeouts'
 import type { AjaxResult } from '@/types'
 
 // 请求头单项
@@ -30,12 +31,14 @@ export interface HttpDebugResult {
 
 const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'] as const
 
-// 执行一次调试请求（服务端转发 + SSRF 防护）
+// 执行一次调试请求（服务端转发 + SSRF 防护）。b704：后端 timeoutSecs clamp 到 30s，
+// 且重定向链/错误体读取共用该预算，默认 30s 会在服务端即将返回详细结果时先被前端取消。
 export function executeHttpDebug(data: HttpDebugRequest): Promise<AjaxResult<HttpDebugResult>> {
   return request({
     url: '/tool/http-debug/execute',
     method: 'post',
-    data
+    data,
+    timeout: CONNECTIVITY_TEST_TIMEOUT
   })
 }
 

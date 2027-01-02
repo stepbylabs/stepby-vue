@@ -336,7 +336,7 @@
 </template>
 
 <script setup lang="ts" name="AiPanel">
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
@@ -403,6 +403,10 @@ const streamStage = ref('')
 const streamPreview = ref('')
 const streamNotice = ref('')
 const streamAbortController = ref<AbortController | null>(null)
+// b704：组件销毁（关闭页签/路由卸载）时取消在途请求；不取消的话流式连接会继续占用
+// 后端推理并发许可、消耗 token 并写回已卸载组件触发无用历史请求。
+let disposed = false
+let inflightAbort: AbortController | null = null
 const STREAM_PREVIEW_MAX_CHARS = 20000
 const streamingActive = computed(() => loading.value && streamEnabled.value && streamAbortController.value !== null)
 const streamStageLabel = computed(() => {
@@ -613,12 +617,16 @@ async function replay(row: HistoryItem) {
   // 页面会同时说"出错了"和"这是结果"
   errorMsg.value = ''
   clearStreamView()
+  const requestAbort = new AbortController()
+  inflightAbort = requestAbort
   try {
     const resp = (await request({
       url: '/ai/replay',
       method: 'post',
-      data: { historyId: row.id }
+      data: { historyId: row.id },
+      signal: requestAbort.signal
     })) as unknown as AiChatResp
+    if (disposed || requestAbort.signal.aborted) return
     if (resp.code === 200 && resp.data) {
       // b274（W-1）：与 ask() 分支同口径的字段归一——此前原样赋值 resp.data，
       // 契约漂移（老历史记录缺 rows/columns）时模板直接 .length 抛 TypeError
@@ -632,8 +640,10 @@ async function replay(row: HistoryItem) {
       errorMsg.value = resp.msg || t('aiPanel.history.replayFailed')
     }
   } catch (e) {
+    if (disposed || requestAbort.signal.aborted) return
     if (import.meta.env.DEV) console.error('[aiPanel] replay failed:', e)
   } finally {
+    if (inflightAbort === requestAbort) inflightAbort = null
     replaying.value = false
   }
 }
@@ -683,10 +693,12 @@ async function ask() {
     question: q,
     ...(cid ? { conversationId: cid } : {})
   }
+  const requestAbort = new AbortController()
+  inflightAbort = requestAbort
   let controller: AbortController | null = null
   try {
     if (streamEnabled.value) {
-      controller = new AbortController()
+      controller = requestAbort
       streamAbortController.value = controller
       const active = () => streamAbortController.value === controller && !controller!.signal.aborted
       const streamed: AiChatResult = await aiChatStream(
@@ -705,6 +717,7 @@ async function ask() {
         },
         controller.signal
       )
+      if (disposed || controller.signal.aborted) return
       streamAbortController.value = null
       applyResult(streamed)
       if (useMultiTurn && streamed.conversationId) {
@@ -712,7 +725,8 @@ async function ask() {
       }
       clearStreamView()
     } else {
-      const resp = (await aiChat(payload)) as unknown as AiChatResp
+      const resp = (await aiChat(payload, requestAbort.signal)) as unknown as AiChatResp
+      if (disposed || requestAbort.signal.aborted) return
       if (resp?.code === 200 && resp?.data) {
         applyResult(resp.data)
         if (useMultiTurn && resp.data.conversationId) {
@@ -723,6 +737,7 @@ async function ask() {
       }
     }
   } catch (e) {
+    if (disposed) return
     if (controller?.signal.aborted || isAbortError(e)) {
       // 用户主动停止：保留已收到的预览文本，不作为失败提示；后端已断开上游并归还许可
       streamStage.value = ''
@@ -741,12 +756,14 @@ async function ask() {
       errorMsg.value = msg.slice(0, 200) || t('aiPanel.askFailed')
     }
   } finally {
+    if (inflightAbort === requestAbort) inflightAbort = null
     streamAbortController.value = null
     loading.value = false
     // b309：历史必须在**请求结束之后**刷新。此前是在 aiChat 之前调 loadHistory，
     // 读到的是"这次提问写入历史"之前的快照 ⇒ 刚问完的一条永远不在列表里，
     // 用户以为没记录、再问一遍（失败记录同样会入库，所以成功/失败都刷）。
-    loadHistory()
+    // b704：卸载取消后的收尾不得再发一次无人消费的历史请求。
+    if (!disposed) loadHistory()
   }
 }
 
@@ -769,6 +786,13 @@ onMounted(() => {
   loadHistory()
   // b701：加载本人常用问题收藏（失败给行内重试，不阻塞提问）
   void loadFavorites()
+})
+onBeforeUnmount(() => {
+  disposed = true
+  // b704：终止在途查询（流式与非流式同一入口），释放前端连接与后端推理并发许可。
+  streamAbortController.value?.abort()
+  inflightAbort?.abort()
+  inflightAbort = null
 })
 </script>
 

@@ -8,7 +8,7 @@
  */
 
 /**
- * 服务端同步长任务（备份创建 / 恢复 / IP 库热更新 / 租户包导出）的前端等待上限。
+ * 服务端同步长任务（备份创建 / 恢复 / IP 库热更新 / AI 非流式问数）的前端等待上限。
  *
  * 后端子进程/下载硬预算是 300s（`sys_backup_service.rs::BACKUP_TIMEOUT_SECS`、
  * `ip_location_service.rs::IP_DOWNLOAD_TIMEOUT_SECS`），全局 axios timeout 只有 30s ⇒
@@ -22,8 +22,28 @@
  * 客户端收到一个可归因的 408。取 360s + 30s 余量；两端错开但同源，且这一条关系由
  * **两侧的锁同时对账**（前端 `api/blobTimeout.guard.test.ts` 与后端
  * `middleware::request_timeout::tests::frontend_waits_longer_than_the_server_tier`）。
+ *
+ * b704：非流式 `POST /ai/chat` 也纳入服务端同一长任务档（其最坏链路是两次 LLM +
+ * 一次受控 SQL，不能再按旧全局 30s 或 60s 等待），因此 `api/ai/chat.ts` 同步使用本常量。
  */
 export const LONG_TASK_TIMEOUT = 390_000
+
+/**
+ * 管理端「连通性测试 / 手动诊断」请求的等待上限（b704）。
+ *
+ * 服务端这些接口会在 handler 内同步等待一次出站请求，且各自的内部硬超时最高 30s：
+ * - S3 存储连通测试（`storage/s3.rs` 客户端 `timeout(30s)`）
+ * - WebHook 手动测试（`sys_web_hook_service.rs::MAX_TIMEOUT_SECS = 30`）
+ * - 在线 HTTP 调试（`sys_http_debug_service.rs::MAX_TIMEOUT_SECS = 30`）
+ * - AI 连通测试（`ai/config_service.rs::probe` 请求 `timeout(10s)` + SSRF 校验）
+ *
+ * 前端原先散落 `15000` 或走全局 30s：15s 小于 S3 的 30s 预算；默认 30s 又与
+ * WebHook/HTTP 调试的最大预算贴边，出站刚好在 30s 返回时客户端先撤，用户只看到
+ * "超时"而服务端仍可能完成并落库。统一取 30s 预算 + 30s 余量（覆盖 DB/审计/SSRF 的
+ * 5s DNS 上限），仍远小于这些接口的请求层 120s 档；跨仓由
+ * `src/api/connectivityTimeout.guard.test.ts` 对账，禁止再写裸字面量。
+ */
+export const CONNECTIVITY_TEST_TIMEOUT = 60_000
 
 /**
  * 文件下载（blob 传输）的等待上限：耗时不取决于服务端处理时长，而取决于文件大小与链路。

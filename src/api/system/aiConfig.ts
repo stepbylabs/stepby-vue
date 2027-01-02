@@ -1,4 +1,5 @@
 import request from '@/utils/request'
+import { CONNECTIVITY_TEST_TIMEOUT } from '@/utils/timeouts'
 import type { AjaxResult } from '@/types'
 
 export interface AiConfigMaskedVo {
@@ -57,19 +58,16 @@ export function updateAiConfig(form: AiConfigUpdateForm): Promise<AjaxResult> {
   })
 }
 
-// 连通性测试（独立 15s 超时）：后端这一支是 `AjaxResult::success_msg(&摘要)` ⇒
-// 摘要在 **msg**、`data` 结构上缺席，所以载荷类型写 `void`（写 `string` 是在教调用点读 `.data`，
-// 而那条路永远 undefined）。台账 b87 §8 取证。
-//
-// b341：入参 = **屏上那份草稿**（与 update 同一个 DTO）。改造前这个端点没有 body，
-// 只能测已保存配置——管理员改了 baseUrl/model 点"测试"拿到的是旧值的结果，
-// 于是"测通了、保存后推理全挂"与"测失败了、但改的其实是对的"两种误导都无解。
-// 空字段沿用已存值（apiKey 传空 = 保留原凭据），与 `uploadConfig` 的 draft 通道同一判据。
+// 连通性测试（b704：统一连接测试上限；后端 probe 请求硬超时 10s，另含 SSRF 5s DNS 上限、
+// DB 读取与审计开销，旧 15s 贴近服务端预算边界）。入参 = **屏上那份草稿**（与 update 同一个 DTO）。
+// 改造前这个端点没有 body，只能测已保存配置——管理员改了 baseUrl/model 点"测试"拿到的是旧值
+// 的结果，于是"测通了、保存后推理全挂"与"测失败了、但改的其实是对的"两种误导都无解。
+// b341：空字段沿用已存值（apiKey 传空 = 保留原凭据），与 `uploadConfig` 的 draft 通道同一判据。
 export function testAiConfig(form: AiConfigUpdateForm): Promise<AjaxResult<void>> {
   return request({
     url: '/system/aiConfig/test',
     method: 'post',
     data: form,
-    timeout: 15000
+    timeout: CONNECTIVITY_TEST_TIMEOUT
   })
 }

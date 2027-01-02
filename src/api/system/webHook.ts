@@ -1,5 +1,5 @@
-import request from '@/utils/request'
-import { download } from '@/utils/request'
+import request, { download } from '@/utils/request'
+import { CONNECTIVITY_TEST_TIMEOUT } from '@/utils/timeouts'
 import type {
   WebHookQueryParams,
   WebHookLogQueryParams,
@@ -81,7 +81,9 @@ export function testWebHook(
   return request({
     url: '/monitor/webHook/' + id + '/test',
     method: 'post',
-    data: data
+    data: data,
+    // b704：后端按回调自身 timeout_secs（上限 30s）+ 落库回填等待，默认 30s 会与其最大预算贴边。
+    timeout: CONNECTIVITY_TEST_TIMEOUT
   })
 }
 
