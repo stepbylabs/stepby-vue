@@ -163,6 +163,17 @@ function formatMs(ms: number): string {
   return `${ms}ms`
 }
 
+function resetWindowView(): void {
+  // b708：换窗口 = 换问题，先作废旧图表的在途绘制（renderGuard 由 renderTrend 取票判票）
+  // 并释放旧实例、清空统计；`load` 自身的取数结局由 loadGuard 在 await 后判票。
+  renderGuard.invalidate()
+  dispose()
+  stats.value = null
+  loadedDays.value = null
+  lastSuccessAt.value = null
+  loadError.value = false
+}
+
 async function load() {
   // b195：票据在第一个 await 之前同步取（点击/切换序），每个落地处都判票——
   // 先发（旧 days）的响应后到时不得覆盖新 day 的统计、错误态与 loading。
@@ -171,12 +182,7 @@ async function load() {
   // b708：换统计窗口 = 换了要回答的问题。旧窗口的统计/图表不得留在新窗口标题下；
   // 先清空并释放旧图表。同窗口刷新失败才保留旧值（失败条会标注成功时刻）。
   if (loadedDays.value !== null && loadedDays.value !== requestedDays) {
-    renderGuard.invalidate()
-    dispose()
-    stats.value = null
-    loadedDays.value = null
-    lastSuccessAt.value = null
-    loadError.value = false
+    resetWindowView()
   }
   loading.value = true
   try {
