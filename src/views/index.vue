@@ -9,8 +9,10 @@
             <el-icon><DataLine /></el-icon>
             {{ t('dashboard.loginStatTitle') }}
           </span>
-          <el-tag type="info" size="small">
-            {{ t('dashboard.loginStatSummary', { success: totalSuccess, fail: totalFail }) }}
+          <el-tag type="info" size="small" data-testid="login-stat-summary">
+            {{
+              lastSuccessAt !== null ? t('dashboard.loginStatSummary', { success: totalSuccess, fail: totalFail }) : '-'
+            }}
           </el-tag>
         </div>
       </template>
@@ -258,6 +260,11 @@ watch([() => settingsStore.isDark, locale], async () => {
 
 onMounted(() => {
   loadLoginStats()
+})
+
+onBeforeUnmount(() => {
+  // b708：离开首页后在途登录统计响应不得再写状态
+  statsGuard.invalidate()
 })
 
 // U18 优化：resize 防抖（150ms）与实例复用统一交由 useChart().resize() 处理，

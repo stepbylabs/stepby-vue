@@ -74,6 +74,7 @@ vi.mock('vue-i18n', async (orig) => {
 
 import AuditDashboard from './index.vue'
 import AlarmPanel from './AlarmPanel.vue'
+import StatCards from './StatCards.vue'
 
 const stubs = {
   'el-row': { template: '<div><slot /></div>' },
@@ -239,6 +240,40 @@ describe('审计大屏：取数失败不得被读成"没有异常 / 没有数据
     slow.resolve({ data: { ...statsVo, daily: [{ date: '2026-10-01', success: 1, fail: 0 }] } })
     await flushPromises()
     expect(vm.lastDaily).toEqual([{ date: '2026-10-20', success: 99, fail: 0 }])
+    expect(vm.chartError).toBe(false)
+  })
+
+  it('b708 统计卡：成功时显示真实数字；换窗口失败时显示占位符而不是 0', async () => {
+    const w = await mountReady()
+    const cards = w.findComponent(StatCards)
+    expect(cards.text()).toContain('120')
+
+    hoisted.request.mockRejectedValueOnce(new Error('down'))
+    const vm = w.vm as unknown as Vm
+    vm.days = 14
+    await flushPromises()
+    expect(vm.statsLoaded).toBe(false)
+    const failedText = cards.text()
+    expect(failedText).toContain('-')
+    expect(failedText).not.toMatch(/\b0\b/)
+  })
+
+  it('b708 卸载后在途统计/告警响应不得写回已卸载组件', async () => {
+    const slowStats = deferred<{ data: typeof statsVo }>()
+    hoisted.request.mockImplementation((cfg: { url: string }) =>
+      cfg.url === '/monitor/operlog/stats-by-type'
+        ? Promise.resolve({ data: { insert: 0, update: 0, delete: 0, other: 0 } })
+        : slowStats.promise
+    )
+    const slowAlarm = deferred<typeof alarmOk>()
+    hoisted.getAlarmStatus.mockReturnValueOnce(slowAlarm.promise)
+    const w = mount(AuditDashboard, { global: globalOptions })
+    const vm = w.vm as unknown as Vm
+    w.unmount()
+    slowStats.resolve({ data: statsVo })
+    slowAlarm.resolve(alarmOk)
+    await flushPromises()
+    expect(vm.statsLoaded).toBe(false)
     expect(vm.chartError).toBe(false)
   })
 })

@@ -216,7 +216,8 @@ export default {
       noFailures: '窗口内无失败记录',
       jobName: '任务名称',
       failedCount: '失败次数',
-      truncated: '窗口内日志行数达到统计上界，结果按前 200000 行聚合——建议缩小窗口或先清理历史日志',
+      truncated:
+        '窗口内日志行数超过统计上界，结果按最近 200000 行聚合（更早的记录未计入）——建议缩小窗口或先清理历史日志',
       legend: {
         exec: '执行次数',
         failed: '失败率'

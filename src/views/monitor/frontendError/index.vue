@@ -619,7 +619,23 @@ const {
     )
     return (res.data || { bySource: [], daily: [] }) as FrontendErrorStats
   },
-  { bySource: [], daily: [] }
+  { bySource: [], daily: [] },
+  // b708：统计取数的同屏口径含日期窗口 + 全部筛选。scopeKey 变化后旧数据属于另一个
+  // 问题——新请求失败时必须清空并显示失败态，不能让旧窗口/旧筛选的分布挂在新条件下。
+  {
+    scopeKey: () =>
+      JSON.stringify({
+        days: statsDays.value,
+        beginTime: statsWindow.value.beginTime,
+        endTime: statsWindow.value.endTime,
+        excludeSource: queryParams.value.excludeSource,
+        source: queryParams.value.source,
+        level: queryParams.value.level,
+        name: queryParams.value.name,
+        deviceType: queryParams.value.deviceType,
+        tenantId: queryParams.value.tenantId
+      })
+  }
 )
 
 /** 最近一次成功取数的墙钟时刻（本地时区，只取时分秒——同一天内的"新鲜度"判读足够） */

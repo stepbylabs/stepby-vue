@@ -217,7 +217,7 @@ export default {
       jobName: 'Job Name',
       failedCount: 'Failures',
       truncated:
-        'Log rows reached the stats cap; aggregated first 200000 rows. Narrow the window or clean old logs first.',
+        'Log rows exceeded the stats cap; aggregated the latest 200000 rows (older rows excluded). Narrow the window or clean old logs first.',
       legend: {
         exec: 'Executions',
         failed: 'Failure Rate'

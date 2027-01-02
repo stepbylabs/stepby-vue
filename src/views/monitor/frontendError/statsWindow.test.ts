@@ -175,6 +175,31 @@ describe('frontendError/index.vue 接线锁', () => {
     if (/@(?:click|change|keyup\.enter|search)="handleQuery"/.test(text)) {
       out.push('仍有筛选入口直接绑 handleQuery（只刷列表、不刷统计）')
     }
+    // b708：统计改用 useWidgetLoad 的 scopeKey 守住"换筛选/窗口后失败不得保留旧口径数据"。
+    // 口径必须包含窗口（days/beginTime/endTime）与全部列表筛选项，否则旧结果会被当成当前筛选的新结果。
+    const scopeAt = text.indexOf('scopeKey:')
+    if (scopeAt < 0) {
+      out.push('统计 useWidgetLoad 未声明 scopeKey（换筛选/窗口后失败会把旧数据挂在新条件下）')
+    } else {
+      const scopeBlock = text.slice(scopeAt, scopeAt + 900)
+      const expected: Array<[string, string]> = [
+        ['days', 'statsDays\\.value'],
+        ['beginTime', 'statsWindow\\.value\\.beginTime'],
+        ['endTime', 'statsWindow\\.value\\.endTime'],
+        ['excludeSource', 'queryParams\\.value\\.excludeSource'],
+        ['source', 'queryParams\\.value\\.source'],
+        ['level', 'queryParams\\.value\\.level'],
+        ['name', 'queryParams\\.value\\.name'],
+        ['deviceType', 'queryParams\\.value\\.deviceType'],
+        ['tenantId', 'queryParams\\.value\\.tenantId']
+      ]
+      for (const [field, valueExpr] of expected) {
+        const fieldRe = new RegExp(`\\b${field}\\s*:\\s*${valueExpr}\\b`)
+        if (!fieldRe.test(scopeBlock)) {
+          out.push(`scopeKey 未包含 ${field}（换该项后失败仍会显示旧口径统计）`)
+        }
+      }
+    }
     return out
   }
 
@@ -243,6 +268,16 @@ describe('frontendError/index.vue 接线锁', () => {
   it('变异：筛选入口退回裸 handleQuery 必须被抓', () => {
     const mutant = src.replace('@click="handleQueryAll"', '@click="handleQuery"')
     expect(wiringViolations(mutant).some((s) => s.includes('handleQuery'))).toBe(true)
+  })
+
+  it('b708 变异：统计 useWidgetLoad 去掉 scopeKey 必须被抓（换筛选后失败会留旧口径数据）', () => {
+    const mutant = src.replace('scopeKey:', 'scopeKeyDisabled:')
+    expect(wiringViolations(mutant).some((s) => s.includes('未声明 scopeKey'))).toBe(true)
+  })
+
+  it('b708 变异：scopeKey 丢掉窗口天数必须被抓', () => {
+    const mutant = src.replace(/\n\s*days:\s*statsDays\.value,/, '')
+    expect(wiringViolations(mutant).some((s) => s.includes('scopeKey 未包含 days'))).toBe(true)
   })
 
   it('变异：handleQueryAll 变成空壳必须被抓', () => {

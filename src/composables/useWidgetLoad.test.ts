@@ -148,4 +148,71 @@ describe('useWidgetLoad（看板小组件取数状态）', () => {
     expect(w.loadError.value).toBe(false)
     expect(w.loaded.value).toBe(false)
   })
+
+  it('b708 scopeKey 变化后新请求失败：旧作用域数据必须清空，不得冒充新筛选结果', async () => {
+    let scope = 'days=7'
+    let ok = true
+    const w = useWidgetLoad<number>(
+      async () => {
+        if (!ok) throw new Error('down')
+        return scope === 'days=7' ? 7 : 14
+      },
+      0,
+      { scopeKey: () => scope }
+    )
+
+    await w.load()
+    expect(w.data.value).toBe(7)
+    expect(w.loaded.value).toBe(true)
+    const firstAt = w.lastSuccessAt.value
+    expect(firstAt).not.toBeNull()
+
+    scope = 'days=14'
+    ok = false
+    await w.load()
+    expect(w.data.value).toBe(0)
+    expect(w.loaded.value).toBe(false)
+    expect(w.loadError.value).toBe(true)
+    expect(w.lastSuccessAt.value).toBeNull()
+  })
+
+  it('b708 scopeKey 相同刷新失败：仍保留同作用域旧值并标注失败（原语义不变）', async () => {
+    let ok = true
+    const w = useWidgetLoad<number>(
+      async () => {
+        if (!ok) throw new Error('down')
+        return 3
+      },
+      0,
+      { scopeKey: () => 'level=error' }
+    )
+    await w.load()
+    const loadedAt = w.lastSuccessAt.value
+    ok = false
+    await w.load()
+    expect(w.data.value).toBe(3)
+    expect(w.loaded.value).toBe(true)
+    expect(w.loadError.value).toBe(true)
+    expect(w.lastSuccessAt.value).toBe(loadedAt)
+  })
+
+  it('b708 scopeKey 变化时旧作用域迟到响应不得写回新作用域', async () => {
+    let scope = 'A'
+    const slow = deferred<number>()
+    const fast = deferred<number>()
+    const queue = [slow, fast]
+    const w = useWidgetLoad<number>(() => queue.shift()!.promise, 0, { scopeKey: () => scope })
+    const p1 = w.load()
+    scope = 'B'
+    const p2 = w.load()
+    fast.resolve(20)
+    await p2
+    expect(w.data.value).toBe(20)
+    expect(w.loaded.value).toBe(true)
+
+    slow.resolve(10)
+    await p1
+    expect(w.data.value).toBe(20)
+    expect(w.loaded.value).toBe(true)
+  })
 })

@@ -37,7 +37,13 @@
          失败态必须在界面上可见且可重试（AGENTS ㊷①：失败与没有是两种界面，不是两种文案）。 -->
     <el-alert v-if="loadError" type="error" :closable="false" show-icon class="mb-3">
       <template #title>
-        <span class="mr-2">{{ t('common.loadFailed') }}</span>
+        <span class="mr-2">
+          {{
+            stats && lastSuccessAt !== null
+              ? t('common.staleDataHintAt', { time: formatClockTime(lastSuccessAt) })
+              : t('common.loadFailed')
+          }}
+        </span>
       </template>
       <template #default>
         <el-button size="small" type="primary" plain icon="Refresh" @click="load">
@@ -111,12 +117,15 @@
         </div>
       </div>
     </template>
-    <SkeletonTable v-else :rows="2" :columns="2" />
+    <!-- b708：骨架屏只在"确实在加载且没有数据"时显示。原 `v-else` 在首次取数失败
+         （loading=false、stats=null、loadError=true）时仍挂骨架屏，失败条下方永远
+         转着假加载；换窗口后新请求失败也已清空 stats，这里同样不得回落骨架屏。 -->
+    <SkeletonTable v-else-if="loading" :rows="2" :columns="2" />
   </el-card>
 </template>
 
 <script setup lang="ts" name="JobStatsPanel">
-import { onMounted, ref, watchEffect } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getJobLogStats } from '@/api/monitor/jobLog'
 import type { JobLogStats, JobStatsDaily } from '@/types'
@@ -124,6 +133,7 @@ import { createLatestGuard } from '@/composables/latestRequest'
 import { useChart, withDarkOption } from '@/composables/useChart'
 import useSettingsStore from '@/store/modules/settings'
 import SkeletonTable from '@/components/SkeletonTable/index.vue'
+import { formatClockTime } from '@/utils'
 import { type EChartsOption } from '@/utils/echarts'
 
 const { t, locale } = useI18n()
@@ -134,13 +144,19 @@ const loadError = ref(false)
 const collapsed = ref(false)
 const days = ref(7)
 const stats = ref<JobLogStats | null>(null)
+/** 屏上统计属于哪个窗口；null = 当前没有可展示统计。b708：换窗口失败时不得留旧窗口数据 */
+const loadedDays = ref<number | null>(null)
+/** 当前屏上统计最近一次成功取数的时刻（同窗口刷新失败时说明这是几点的数据） */
+const lastSuccessAt = ref<number | null>(null)
 const trendRef = useTemplateRef<HTMLDivElement>('trendRef')
 // b354：趋势图接回 useChart 单源通道——此前裸 echarts.init 绕过了 ResizeObserver/
 // useWindowResize 的尺寸通道（全仓 8 处图表页唯一漏网），窗口缩放/侧栏折叠后画布
 // 不自适应。getChart 的实例与 observer 归 useChart 的卸载钩子统一 dispose。
-const { getChart } = useChart()
+const { getChart, dispose } = useChart()
 /** 取数守卫（b195）：切换 days / 手动刷新会并发触发 load，只让最后一次的结局落地 */
 const loadGuard = createLatestGuard()
+/** 图表绘制守卫（b708）：换窗口清图/卸载/再次重绘时，迟到的 getChart 不得把旧图画回去 */
+const renderGuard = createLatestGuard()
 
 function formatMs(ms: number): string {
   if (ms >= 1000) return `${(ms / 1000).toFixed(1)}s`
@@ -151,9 +167,20 @@ async function load() {
   // b195：票据在第一个 await 之前同步取（点击/切换序），每个落地处都判票——
   // 先发（旧 days）的响应后到时不得覆盖新 day 的统计、错误态与 loading。
   const ticket = loadGuard.begin()
+  const requestedDays = days.value
+  // b708：换统计窗口 = 换了要回答的问题。旧窗口的统计/图表不得留在新窗口标题下；
+  // 先清空并释放旧图表。同窗口刷新失败才保留旧值（失败条会标注成功时刻）。
+  if (loadedDays.value !== null && loadedDays.value !== requestedDays) {
+    renderGuard.invalidate()
+    dispose()
+    stats.value = null
+    loadedDays.value = null
+    lastSuccessAt.value = null
+    loadError.value = false
+  }
   loading.value = true
   try {
-    const res = await getJobLogStats(days.value)
+    const res = await getJobLogStats(requestedDays)
     if (!loadGuard.isCurrent(ticket)) return
     // 后端 200 但载荷为空同样算"没读到"——把 null 直接交给 `v-if="stats"` 就是那条
     // 无限骨架屏的第二条入口（b133 规则②：默认值/空值不得冒充用户的真实状态）
@@ -162,12 +189,13 @@ async function load() {
       return
     }
     stats.value = res.data
+    loadedDays.value = requestedDays
+    lastSuccessAt.value = Date.now()
     loadError.value = false
   } catch (e) {
     if (!loadGuard.isCurrent(ticket)) return
     if (import.meta.env.DEV) console.error('[jobStats] load failed:', e)
-    // 刷新失败时**保留旧统计**（上面那条失败条说明它不是最新时刻），
-    // 只有从未成功时才没有可渲染的内容（b109 的同一条分岔）
+    // 同窗口刷新失败时保留旧统计（失败条说明它是几点的数据）；换窗口已在请求前清空。
     loadError.value = true
   } finally {
     if (loadGuard.isCurrent(ticket)) loading.value = false
@@ -176,10 +204,12 @@ async function load() {
 
 async function renderTrend() {
   const el = trendRef.value
-  if (!el || !stats.value) return
+  const current = stats.value
+  if (!el || !current) return
+  const ticket = renderGuard.begin()
   const chart = await getChart(el)
-  if (!chart) return
-  const daily: JobStatsDaily[] = stats.value.daily
+  if (!chart || !renderGuard.isCurrent(ticket) || stats.value !== current) return
+  const daily: JobStatsDaily[] = current.daily
   const option: EChartsOption = {
     tooltip: { trigger: 'axis' },
     legend: { data: [t('jobLog.stats.legend.exec'), t('jobLog.stats.legend.failed')] },
@@ -221,6 +251,12 @@ watchEffect(() => {
 })
 
 onMounted(load)
+
+onBeforeUnmount(() => {
+  // 卸载后迟到响应/迟到的 getChart 都不得再写状态或画回已卸载的图
+  loadGuard.invalidate()
+  renderGuard.invalidate()
+})
 
 defineExpose({ load })
 </script>

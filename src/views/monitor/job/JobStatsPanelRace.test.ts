@@ -155,5 +155,66 @@ describe('JobStatsPanel 统计切换竞态（b195）', () => {
     expect(vm.loadError).toBe(true)
     // 失败保留旧统计（b109 分岔）
     expect(vm.stats?.windowDays).toBe(7)
+    // b708：同窗口刷新失败说明屏上是几点的数据，而不是无时效的"加载失败"
+    expect(wrapper.text()).toContain('common.staleDataHintAt')
+  })
+
+  it('b708 切换窗口后新请求失败：旧窗口统计必须清空，且不得回落骨架屏', async () => {
+    hoisted.getJobLogStats.mockResolvedValueOnce(stats(7))
+    const wrapper = mountPanel()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {
+      days: number
+      stats: { windowDays: number } | null
+      loadError: boolean
+      loading: boolean
+      lastSuccessAt: number | null
+      load: () => void
+    }
+    expect(vm.stats?.windowDays).toBe(7)
+    expect(vm.lastSuccessAt).not.toBeNull()
+
+    vm.days = 14
+    hoisted.getJobLogStats.mockRejectedValueOnce(new Error('down14'))
+    vm.load()
+    await flushPromises()
+
+    expect(vm.stats).toBeNull()
+    expect(vm.lastSuccessAt).toBeNull()
+    expect(vm.loadError).toBe(true)
+    expect(vm.loading).toBe(false)
+    expect(wrapper.find('.skeleton').exists()).toBe(false)
+    expect(wrapper.text()).toContain('common.loadFailed')
+    expect(wrapper.text()).not.toContain('common.staleDataHintAt')
+  })
+
+  it('b708 首次取数失败：失败条可见，骨架屏不得一直转（旧实现 v-else 恒渲染骨架）', async () => {
+    hoisted.getJobLogStats.mockRejectedValueOnce(new Error('down'))
+    const wrapper = mountPanel()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { stats: unknown; loadError: boolean; loading: boolean }
+    expect(vm.stats).toBeNull()
+    expect(vm.loadError).toBe(true)
+    expect(vm.loading).toBe(false)
+    expect(wrapper.find('.skeleton').exists()).toBe(false)
+    expect(wrapper.text()).toContain('common.loadFailed')
+  })
+
+  it('b708 卸载后在途响应不得写回状态', async () => {
+    let resolvePending!: (v: unknown) => void
+    hoisted.getJobLogStats.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePending = resolve
+        })
+    )
+    const wrapper = mountPanel()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { stats: unknown; loadError: boolean }
+    wrapper.unmount()
+    resolvePending(stats(7))
+    await flushPromises()
+    expect(vm.stats).toBeNull()
+    expect(vm.loadError).toBe(false)
   })
 })

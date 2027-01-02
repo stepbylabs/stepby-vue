@@ -6,7 +6,9 @@
           <el-icon><Document /></el-icon>
         </div>
         <div class="stat-info">
-          <div class="stat-value text-2xl font-semibold leading-tight text-text-primary">{{ stats.totalOps }}</div>
+          <div class="stat-value text-2xl font-semibold leading-tight text-text-primary">
+            {{ display(stats.totalOps) }}
+          </div>
           <div class="stat-label text-text-secondary mt-1">{{ t('auditDashboard.stat.totalOps') }}</div>
         </div>
       </div>
@@ -20,7 +22,7 @@
         </div>
         <div class="stat-info">
           <div class="stat-value text-2xl font-semibold leading-tight text-text-primary">
-            {{ stats.successOps }}
+            {{ display(stats.successOps) }}
           </div>
           <div class="stat-label text-text-secondary mt-1">{{ t('auditDashboard.stat.successOps') }}</div>
         </div>
@@ -34,7 +36,9 @@
           <el-icon><CircleClose /></el-icon>
         </div>
         <div class="stat-info">
-          <div class="stat-value text-2xl font-semibold leading-tight text-text-primary">{{ stats.failOps }}</div>
+          <div class="stat-value text-2xl font-semibold leading-tight text-text-primary">
+            {{ display(stats.failOps) }}
+          </div>
           <div class="stat-label text-text-secondary mt-1">{{ t('auditDashboard.stat.failOps') }}</div>
         </div>
       </div>
@@ -48,7 +52,7 @@
         </div>
         <div class="stat-info">
           <div class="stat-value text-2xl font-semibold leading-tight text-text-primary">
-            {{ stats.activeUsers }}
+            {{ display(stats.activeUsers) }}
           </div>
           <div class="stat-label text-text-secondary mt-1">{{ t('auditDashboard.stat.activeUsers') }}</div>
         </div>
@@ -68,9 +72,18 @@ interface Stats {
   activeUsers: number
 }
 
-defineProps<{
-  stats: Stats
-}>()
+const props = withDefaults(
+  defineProps<{
+    stats: Stats
+    /** 是否已有成功取到的当前窗口统计；false 时显示占位符，避免把失败/加载中渲染成 0（b708） */
+    loaded?: boolean
+  }>(),
+  { loaded: false }
+)
+
+function display(n: number): string {
+  return props.loaded ? String(n) : '-'
+}
 
 const { t } = useI18n()
 const { staggerChildren } = useMotionPresets()

@@ -124,7 +124,7 @@ describe('经典首页：登录统计失败必须说明"几点的数据"', () =>
     expect(w.text()).toContain('common.staleDataHintAt:')
   })
 
-  it('从未成功就失败 ⇒ 文案为"加载失败"，不谎称有时刻', async () => {
+  it('从未成功就失败 ⇒ 文案为"加载失败"，不谎称有时刻，汇总徽标不显示成 0/0', async () => {
     hoisted.request.mockRejectedValueOnce(new Error('down'))
     const w = await mountReady()
     const vm = vmOf(w)
@@ -133,6 +133,8 @@ describe('经典首页：登录统计失败必须说明"几点的数据"', () =>
     expect(vm.lastSuccessAt).toBeNull()
     expect(vm.chartErrorText).toBe('dashboard.chartLoadFail')
     expect(w.text()).not.toContain('common.staleDataHintAt:')
+    expect(w.get('[data-testid="login-stat-summary"]').text()).toBe('-')
+    expect(w.get('[data-testid="login-stat-summary"]').text()).not.toContain('0')
   })
 
   it('后发先回：旧请求晚到不得覆盖新结果', async () => {

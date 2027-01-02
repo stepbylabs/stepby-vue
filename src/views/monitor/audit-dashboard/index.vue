@@ -2,7 +2,7 @@
   <div class="app-container audit-dashboard p-4">
     <!-- 顶部统计卡片 -->
     <el-row :gutter="16" class="stat-row mb-4">
-      <stat-cards :stats="stats" />
+      <stat-cards :stats="stats" :loaded="statsLoaded" />
     </el-row>
 
     <!-- 图表区 -->
@@ -497,14 +497,23 @@ watch([() => settingsStore.isDark, locale], async () => {
   ])
 })
 
+/** b708：卸载标志——onMounted 里 `await nextTick()` 之后组件可能已卸载，
+ *  不得在那个时点才发起新请求（invalidate 发生在 begin 之前的守卫拦不住它） */
+let auditDisposed = false
+
 onMounted(async () => {
   await nextTick()
+  if (auditDisposed) return
   await Promise.all([loadStats(), loadAlarm()])
 })
 
 onBeforeUnmount(() => {
   // 图表实例由 useChart 的 onBeforeUnmount 自动清理，无需手动 dispose
   // resize 监听的解绑归 useWindowResize 通道
+  // b708：卸载后在途统计/告警响应不得再写状态或触发图表重绘
+  auditDisposed = true
+  statsGuard.invalidate()
+  alarmGuard.invalidate()
   clearResizeTimer()
 })
 </script>
