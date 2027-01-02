@@ -60,7 +60,12 @@ const stubs = {
   'el-input': { template: '<input />' },
   'el-input-number': { template: '<input />' },
   'el-divider': { template: '<div><slot /></div>' },
-  'el-select': { template: '<div><slot /></div>' },
+  'el-select': {
+    name: 'ElSelect',
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<div class="select-stub"><slot /></div>'
+  },
   'el-option': {
     props: ['label', 'value'],
     template: '<div class="opt-stub" :data-value="value">{{ label }}</div>'
@@ -278,6 +283,90 @@ describe('aiConfig 保存/测试连接同步防重入（b606）', () => {
     release({})
     await flushPromises()
     expect(hoisted.success).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('aiConfig 原生 provider 选项与切换默认值（R6-P b703）', () => {
+  it('provider 下拉包含 openai / custom / anthropic / gemini 四个受控枚举值', async () => {
+    hoisted.getAiConfig.mockResolvedValue({ data: okVo() })
+    const wrapper = mountPage()
+    await flushPromises()
+    const values = wrapper.findAll('.opt-stub').map((o) => o.attributes('data-value'))
+    expect(values).toEqual(expect.arrayContaining(['openai', 'custom', 'anthropic', 'gemini']))
+  })
+
+  it('从默认 openai 切到 anthropic：自动填入 Anthropic 原生协议默认 Base URL 与模型', async () => {
+    hoisted.getAiConfig.mockResolvedValue({
+      data: okVo({ provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' })
+    })
+    hoisted.updateAiConfig.mockResolvedValue({})
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const providerSelect = wrapper.findAllComponents({ name: 'ElSelect' })[0]
+    providerSelect.vm.$emit('update:modelValue', 'anthropic')
+    await flushPromises()
+    const saveBtn = wrapper.findAll('.btn-stub').find((b) => b.text().includes('common.save'))!
+    await saveBtn.trigger('click')
+    await flushPromises()
+
+    expect(hoisted.updateAiConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: 'anthropic',
+        baseUrl: 'https://api.anthropic.com/v1',
+        model: 'claude-sonnet-4-5-20250929'
+      })
+    )
+  })
+
+  it('切换 provider 不覆盖管理员已自定义的 Base URL 与模型', async () => {
+    hoisted.getAiConfig.mockResolvedValue({
+      data: okVo({ provider: 'openai', baseUrl: 'https://llm.example/v1', model: 'gpt-test' })
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const providerSelect = wrapper.findAllComponents({ name: 'ElSelect' })[0]
+    providerSelect.vm.$emit('update:modelValue', 'gemini')
+    await flushPromises()
+    const testBtn = wrapper.findAll('.btn-stub').find((b) => b.text().includes('aiConfig.btn.test'))!
+    await testBtn.trigger('click')
+    await flushPromises()
+
+    expect(hoisted.testAiConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: 'gemini',
+        baseUrl: 'https://llm.example/v1',
+        model: 'gpt-test'
+      })
+    )
+  })
+
+  it('从原生 provider 切到 custom 时清空未改动的上一协议默认端点', async () => {
+    hoisted.getAiConfig.mockResolvedValue({
+      data: okVo({
+        provider: 'anthropic',
+        baseUrl: 'https://api.anthropic.com/v1',
+        model: 'claude-sonnet-4-5-20250929'
+      })
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const providerSelect = wrapper.findAllComponents({ name: 'ElSelect' })[0]
+    providerSelect.vm.$emit('update:modelValue', 'custom')
+    await flushPromises()
+    const testBtn = wrapper.findAll('.btn-stub').find((b) => b.text().includes('aiConfig.btn.test'))!
+    await testBtn.trigger('click')
+    await flushPromises()
+
+    expect(hoisted.testAiConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: 'custom',
+        baseUrl: '',
+        model: ''
+      })
+    )
   })
 })
 

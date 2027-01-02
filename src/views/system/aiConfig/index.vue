@@ -47,18 +47,30 @@
           <el-switch :model-value="form.enabled" @update:model-value="setEnabled" />
         </el-form-item>
         <el-form-item :label="t('aiConfig.field.provider')">
-          <el-select v-model="form.provider" class="w-[280px]">
-            <el-option :label="t('aiConfig.provider.openai')" value="openai" />
-            <el-option :label="t('aiConfig.provider.custom')" value="custom" />
-          </el-select>
+          <div>
+            <el-select
+              :model-value="form.provider"
+              class="w-[280px]"
+              data-test="ai-config-provider"
+              @update:model-value="onProviderChange"
+            >
+              <el-option :label="t('aiConfig.provider.openai')" value="openai" />
+              <el-option :label="t('aiConfig.provider.custom')" value="custom" />
+              <el-option :label="t('aiConfig.provider.anthropic')" value="anthropic" />
+              <el-option :label="t('aiConfig.provider.gemini')" value="gemini" />
+            </el-select>
+            <div class="text-xs text-text-secondary mt-1 w-[520px]">
+              {{ t('aiConfig.tip.provider') }}
+            </div>
+          </div>
         </el-form-item>
         <el-form-item :label="t('aiConfig.field.baseUrl')">
           <el-input
             v-model="form.baseUrl"
             :maxlength="300"
-            :placeholder="t('aiConfig.ph.baseUrl')"
+            :placeholder="baseUrlPlaceholder"
             class="w-[420px]"
-            :aria-label="t('aiConfig.ph.baseUrl')"
+            :aria-label="baseUrlPlaceholder"
           />
         </el-form-item>
         <el-form-item :label="t('aiConfig.field.apiKey')">
@@ -75,7 +87,13 @@
           </div>
         </el-form-item>
         <el-form-item :label="t('aiConfig.field.model')">
-          <el-input v-model="form.model" :maxlength="100" class="w-[280px]" />
+          <el-input
+            v-model="form.model"
+            :maxlength="100"
+            :placeholder="modelPlaceholder"
+            :aria-label="modelPlaceholder"
+            class="w-[280px]"
+          />
         </el-form-item>
         <el-form-item :label="t('aiConfig.field.allowedTables')">
           <el-select
@@ -171,7 +189,7 @@
 </template>
 
 <script setup lang="ts" name="AiConfig">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Setting } from '@element-plus/icons-vue'
@@ -229,6 +247,39 @@ const form = ref({
   promptTemplate: '',
   dictMappings: ''
 })
+// R6-P：各 provider 的原生/兼容协议默认值（仅用于切换提供方时自动填充，不覆盖自定义值）
+const PROVIDER_PRESETS: Record<string, { baseUrl: string; model: string }> = {
+  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  custom: { baseUrl: '', model: '' },
+  anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-5-20250929' },
+  gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash' }
+}
+const baseUrlPlaceholder = computed(() => {
+  if (form.value.provider === 'anthropic') return t('aiConfig.ph.baseUrlAnthropic')
+  if (form.value.provider === 'gemini') return t('aiConfig.ph.baseUrlGemini')
+  return t('aiConfig.ph.baseUrl')
+})
+const modelPlaceholder = computed(() => {
+  if (form.value.provider === 'anthropic') return t('aiConfig.ph.modelAnthropic')
+  if (form.value.provider === 'gemini') return t('aiConfig.ph.modelGemini')
+  return t('aiConfig.ph.model')
+})
+/** 切换 provider：仅当当前 Base URL/模型尚未被管理员改过（为空或仍是上一提供方的默认值）时
+ *  自动切换为新协议的默认值——含切到 `custom` 时清空原协议默认端点（否则会拿 Anthropic 地址
+ *  按 OpenAI 兼容协议发请求）；管理员手填的自定义端点/模型保持不动。 */
+function onProviderChange(value: unknown) {
+  if (typeof value !== 'string' || value === form.value.provider) return
+  const previous = PROVIDER_PRESETS[form.value.provider]
+  const next = PROVIDER_PRESETS[value]
+  if (!next) return
+  const currentBase = form.value.baseUrl.trim()
+  const currentModel = form.value.model.trim()
+  form.value.provider = value
+  const baseUntouched = !currentBase || (!!previous?.baseUrl && currentBase === previous.baseUrl)
+  const modelUntouched = !currentModel || (!!previous?.model && currentModel === previous.model)
+  if (baseUntouched) form.value.baseUrl = next.baseUrl
+  if (modelUntouched) form.value.model = next.model
+}
 function setQuota(key: QuotaKey, value: number | undefined) {
   form.value[key] = value
 }

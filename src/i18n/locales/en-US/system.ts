@@ -301,7 +301,9 @@ export default {
     loadFailed: 'Failed to load configuration; the form is locked so defaults cannot overwrite the server config',
     provider: {
       openai: 'OpenAI Compatible',
-      custom: 'Custom'
+      custom: 'Custom',
+      anthropic: 'Anthropic (Claude native)',
+      gemini: 'Google Gemini (native)'
     },
     btn: {
       test: 'Test Connection'
@@ -316,6 +318,11 @@ export default {
     },
     ph: {
       baseUrl: 'https://api.openai.com/v1 or http://localhost:11434/v1',
+      baseUrlAnthropic: 'https://api.anthropic.com/v1',
+      baseUrlGemini: 'https://generativelanguage.googleapis.com/v1beta',
+      model: 'gpt-4o-mini',
+      modelAnthropic: 'claude-sonnet-4-5-20250929',
+      modelGemini: 'gemini-2.5-flash',
       apiKeyKeep: 'Leave empty to keep the saved key',
       apiKeyNew: 'Enter API Key',
       allowedTables: 'Select or type a table name, press Enter'
@@ -323,6 +330,8 @@ export default {
     tip: {
       dualSource:
         'Hot-applied: sys.ai.* takes precedence over the config.toml [ai] factory defaults. Changes affect the AI panel immediately without restart.',
+      provider:
+        'openai / Custom use the OpenAI-compatible protocol (/chat/completions); Anthropic uses the native Messages API (/messages, x-api-key auth); Google Gemini uses the native generateContent API (/models/{model}:generateContent, x-goog-api-key auth). Switching provider auto-fills that protocol\u2019s default Base URL and model name (customized values are preserved).',
       apiKeyMasked: 'Current key: {masked}',
       safety:
         "Security guards always apply: sensitive columns (passwords, tokens, secrets) never enter AI context or results; columns hidden by field-level permissions stay invisible to the current user; soft-deleted rows are excluded; queries automatically apply the current user's role data scope and row-level data permission rules. The allowlist only chooses queryable tables and never relaxes these limits.",

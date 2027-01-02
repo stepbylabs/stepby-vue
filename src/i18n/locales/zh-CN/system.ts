@@ -294,7 +294,9 @@ export default {
     loadFailed: '配置加载失败，表单已锁定以免用默认值覆盖服务端配置',
     provider: {
       openai: 'OpenAI 兼容',
-      custom: '自定义'
+      custom: '自定义',
+      anthropic: 'Anthropic（Claude 原生）',
+      gemini: 'Google Gemini（原生）'
     },
     btn: {
       test: '测试连通'
@@ -309,12 +311,19 @@ export default {
     },
     ph: {
       baseUrl: 'https://api.openai.com/v1 或 http://localhost:11434/v1',
+      baseUrlAnthropic: 'https://api.anthropic.com/v1',
+      baseUrlGemini: 'https://generativelanguage.googleapis.com/v1beta',
+      model: 'gpt-4o-mini',
+      modelAnthropic: 'claude-sonnet-4-5-20250929',
+      modelGemini: 'gemini-2.5-flash',
       apiKeyKeep: '留空保留已保存的 Key',
       apiKeyNew: '输入 API Key',
       allowedTables: '选择或输入表名，回车确认'
     },
     tip: {
       dualSource: '配置热生效：sys.ai.* 优先于 config.toml [ai] 段（出厂缺省）。修改后立即影响 AI 面板，无需重启。',
+      provider:
+        'openai / 自定义走 OpenAI 兼容协议（/chat/completions）；Anthropic 走原生 Messages API（/messages，x-api-key 鉴权）；Google Gemini 走原生 generateContent API（/models/{model}:generateContent，x-goog-api-key 鉴权）。切换提供方时会自动填入该协议默认的 Base URL 与模型名（不改动已自定义的值）。',
       apiKeyMasked: '当前 Key：{masked}',
       safety:
         '安全护栏始终生效：密码/令牌/密钥等敏感列不会进入 AI 上下文或结果；字段级权限隐藏列对当前用户不可见；已软删记录自动排除；查询自动叠加当前用户的角色数据范围与行级数据权限规则。白名单仅决定可查询表，不会放开上述限制。',
